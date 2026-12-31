@@ -157,8 +157,7 @@ impl Dialer {
     pub fn new(roots: &[CertificateDer<'static>], timeouts: Timeouts, own: u16) -> Result<Self, rustls::Error> {
         let mut store = rustls::RootCertStore::empty();
         store.add_parsable_certificates(roots.iter().cloned());
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
-        let config = rustls::ClientConfig::builder_with_provider(provider)
+        let config = rustls::ClientConfig::builder_with_provider(andromeda_rt::web::ring())
             .with_safe_default_protocol_versions()?
             .with_root_certificates(store)
             .with_no_client_auth();

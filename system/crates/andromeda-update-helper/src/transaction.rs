@@ -7,10 +7,12 @@ use std::path::Path;
 use std::rc::Rc;
 
 use alpm::{Alpm, EventType, PackageReason, PrepareData, Progress, Question, TransFlag, Usage};
+use andromeda_rt::proxy::Relay;
 use anyhow::{Context, Result, anyhow, bail};
 
 use crate::apps::{Report, Stop};
 use crate::databases::{self, Databases};
+use crate::fetch::{Fetch, Listener};
 use crate::guard::Journal;
 
 pub enum Event {
@@ -262,11 +264,20 @@ fn open_at(db: Option<&Path>) -> Result<(pacmanconf::Config, Alpm)> {
 /// Reinstalls the journalled targets (`name version`; `-name` removals are skipped) from the synced databases, so
 /// every package of a cut-off commit is complete and its hooks run. The packages come from the cache the commit
 /// filled. An "update-first" error: only a full update can finish them. It asks nothing.
-pub fn repair(targets: &[String], journal_time: std::time::SystemTime, _accepted: &[String]) -> Result<Vec<String>> {
-    let alpm = open()?.1;
+pub fn repair(
+    targets: &[String],
+    journal_time: std::time::SystemTime,
+    _accepted: &[String],
+    relay: Option<&Relay>,
+) -> Result<Vec<String>> {
+    let (conf, mut alpm) = open()?;
+    let fetch = relay.map(Fetch::new).transpose()?;
+    if let Some(fetch) = &fetch {
+        fetch.attach(&conf, &mut alpm)?;
+    }
     // The commit had started, so the databases it took stay.
     databases::discard(Path::new(alpm.dbpath()))?;
-    repair_on(alpm, targets, journal_time).map(|()| Vec::new())
+    repair_on(alpm, fetch.as_ref(), targets, journal_time).map(|()| Vec::new())
 }
 
 /// Undoes a commit that was cut off before its first change: the system's old databases, no copy and no lock.
@@ -300,7 +311,12 @@ fn remove_stale_lock(alpm: &Alpm, journal_time: std::time::SystemTime) -> Result
     Ok(())
 }
 
-fn repair_on(mut alpm: Alpm, targets: &[String], journal_time: std::time::SystemTime) -> Result<()> {
+fn repair_on(
+    mut alpm: Alpm,
+    fetch: Option<&Fetch>,
+    targets: &[String],
+    journal_time: std::time::SystemTime,
+) -> Result<()> {
     remove_stale_lock(&alpm, journal_time)?;
     alpm.trans_init(TransFlag::NONE).context("start transaction")?;
     let result = (|| -> Result<()> {
@@ -318,7 +334,11 @@ fn repair_on(mut alpm: Alpm, targets: &[String], journal_time: std::time::System
             }
         }
         alpm.trans_prepare().map_err(|e| anyhow!("prepare: {e}"))?;
-        alpm.trans_commit().map_err(|e| anyhow!("commit: {e}"))?;
+        if let Some(fetch) = fetch {
+            fetch.expect(&alpm);
+        }
+        let done = alpm.trans_commit().map_err(|e| anyhow!("commit: {e}"));
+        done.map_err(|e| because(fetch, e, alpm.last_error()))?;
         // A package the cut-off commit never reached is installed as explicit by the add above.
         for line in targets.iter().filter_map(|t| t.strip_suffix(DEPENDENCY)) {
             let name = line.split_once(' ').map_or(line, |(name, _)| name);
@@ -336,10 +356,15 @@ fn repair_on(mut alpm: Alpm, targets: &[String], journal_time: std::time::System
 /// partial upgrade, and so would a new package that brings newer ones for what is here.
 pub fn install(
     package: &str,
+    relay: Option<&Relay>,
     report: &Report,
     before_commit: &mut dyn FnMut(&[String]) -> Result<Journal>,
 ) -> Result<()> {
     let (conf, mut alpm) = open()?;
+    let fetch = relay.map(Fetch::new).transpose()?;
+    if let Some(fetch) = &fetch {
+        fetch.attach(&conf, &mut alpm)?;
+    }
     let asked = Rc::new(RefCell::new(Vec::new()));
     // Of several packages that do the same the first one, as pacman offers; any other question stops the install.
     record_questions(&alpm, &asked, &[]);
@@ -375,22 +400,29 @@ pub fn install(
         report(0, total);
         let report = report.clone();
         let done = RefCell::new(std::collections::HashMap::<String, u64>::new());
+        let count: Listener = Rc::new(move |file: &str, bytes| {
+            // A signature counts for nothing in the size of a package.
+            if Path::new(file).extension().is_none_or(|end| end != "sig") {
+                let mut done = done.borrow_mut();
+                done.insert(file.to_owned(), bytes);
+                report(done.values().sum::<u64>().min(total), total);
+            }
+        });
+        if let Some(fetch) = &fetch {
+            fetch.expect(&alpm);
+            fetch.watch(count.clone());
+        }
         alpm.set_dl_cb((), move |file, event, ()| {
             let bytes = match event.event() {
                 alpm::DownloadEvent::Progress(p) => p.downloaded,
                 alpm::DownloadEvent::Completed(c) => c.total,
                 _ => return,
             };
-            // A signature counts for nothing in the size of a package.
-            if Path::new(file).extension().is_none_or(|end| end != "sig") {
-                let mut done = done.borrow_mut();
-                done.insert(file.to_owned(), u64::try_from(bytes).unwrap_or(0));
-                report(done.values().sum::<u64>().min(total), total);
-            }
+            count(file, u64::try_from(bytes).unwrap_or(0));
         });
         let answer = alpm.trans_commit().map_err(|e| anyhow!("commit: {e}"));
         refuse_questions(&asked)?;
-        answer.map_err(|e| why_not(&e, &alpm))
+        answer.map_err(|e| why_not(&because(fetch.as_ref(), e, alpm.last_error()), &alpm))
     })();
     let _ = alpm.trans_release();
     drop(conf);
@@ -460,15 +492,19 @@ fn why_not(e: &anyhow::Error, alpm: &Alpm) -> anyhow::Error {
 /// the questions (nothing committed).
 /// `add`: packages installed by the same transaction, for `Scope::All` only; the journal lines ("name version") among
 /// them are the targets of an interrupted commit. `before_commit` gets the journal lines of this one.
+/// With a `relay` every download goes through it, else libalpm downloads by itself.
 pub fn upgrade(
     scope: Scope,
     add: &[String],
     dry_run: bool,
     accepted: &[String],
+    relay: Option<&Relay>,
     events: &tokio::sync::mpsc::UnboundedSender<Event>,
     before_commit: &mut dyn FnMut(&[String]) -> Result<Journal>,
 ) -> Result<Outcome> {
-    upgrade_on(&open_at, scope, add, dry_run, accepted, events, before_commit)
+    let fetch = relay.map(Fetch::new).transpose()?;
+    let libalpm = Libalpm { open_at: &open_at, fetch: fetch.as_ref() };
+    upgrade_on(&libalpm, scope, add, dry_run, accepted, events, before_commit)
 }
 
 /// Opens libalpm on the system's databases (`None`) or on those of a folder.
@@ -481,11 +517,46 @@ fn own_databases(open_at: Open) -> Result<(Alpm, Databases)> {
     Ok((system, copy))
 }
 
-fn sync(conf: &pacmanconf::Config, alpm: &mut Alpm, scope: Scope) -> Result<()> {
-    match scope {
-        Scope::All => {
-            alpm.syncdbs_mut().update(false).context("sync databases")?;
+/// libalpm as the system or a test sets it up, and the downloads through a proxy relay when there is one.
+struct Libalpm<'a> {
+    open_at: Open<'a>,
+    fetch: Option<&'a Fetch>,
+}
+
+impl Libalpm<'_> {
+    fn open(&self, db: Option<&Path>) -> Result<(pacmanconf::Config, Alpm)> {
+        let (conf, mut alpm) = (self.open_at)(db)?;
+        self.attach(&conf, &mut alpm)?;
+        Ok((conf, alpm))
+    }
+
+    fn attach(&self, conf: &pacmanconf::Config, alpm: &mut Alpm) -> Result<()> {
+        self.fetch.map_or(Ok(()), |fetch| fetch.attach(conf, alpm))
+    }
+
+    fn expect(&self, alpm: &Alpm) {
+        if let Some(fetch) = self.fetch {
+            fetch.expect(alpm);
         }
+    }
+
+    fn refresh(&self, alpm: &mut Alpm) -> Result<()> {
+        let answer = alpm.syncdbs_mut().update(false).map(drop);
+        answer.map_err(|e| because(self.fetch, anyhow::Error::new(e).context("sync databases"), e))
+    }
+}
+
+/// `error` with why the relay's download failed, when it did.
+fn because(fetch: Option<&Fetch>, error: anyhow::Error, last: alpm::Error) -> anyhow::Error {
+    match fetch {
+        Some(fetch) => fetch.because(error, last),
+        None => error,
+    }
+}
+
+fn sync(libalpm: &Libalpm, conf: &pacmanconf::Config, alpm: &mut Alpm, scope: Scope) -> Result<()> {
+    match scope {
+        Scope::All => libalpm.refresh(alpm)?,
         // Only our database: the others stay at the state the installed system came from, so dependencies
         // resolve against it, never against newer Arch packages.
         Scope::Andromeda => {
@@ -495,14 +566,15 @@ fn sync(conf: &pacmanconf::Config, alpm: &mut Alpm, scope: Scope) -> Result<()> 
                 bail!("no [andromeda] repository in pacman.conf");
             }
             let mut ours = alpm_utils::alpm_with_conf(&only).context("libalpm")?;
-            ours.syncdbs_mut().update(false).context("sync database")?;
+            libalpm.attach(&only, &mut ours)?;
+            libalpm.refresh(&mut ours)?;
         }
     }
     Ok(())
 }
 
 fn upgrade_on(
-    open_at: Open,
+    libalpm: &Libalpm,
     scope: Scope,
     add: &[String],
     dry_run: bool,
@@ -510,7 +582,7 @@ fn upgrade_on(
     events: &tokio::sync::mpsc::UnboundedSender<Event>,
     before_commit: &mut dyn FnMut(&[String]) -> Result<Journal>,
 ) -> Result<Outcome> {
-    let run = Run { open_at, scope, add, accepted, events, asked: Rc::default() };
+    let run = Run { libalpm, scope, add, accepted, events, asked: Rc::default() };
     let result = if dry_run { run.preview() } else { run.update(before_commit) };
     // A safe answer often makes libalpm fail (a conflict not removed, a key not imported): the question is the cause.
     let questions = run.asked.borrow().clone();
@@ -528,7 +600,7 @@ fn upgrade_on(
 
 /// One run of `upgrade_on`.
 struct Run<'a> {
-    open_at: Open<'a>,
+    libalpm: &'a Libalpm<'a>,
     scope: Scope,
     add: &'a [String],
     accepted: &'a [String],
@@ -539,7 +611,7 @@ struct Run<'a> {
 impl Run<'_> {
     /// libalpm on the databases of `db`, or on the system's; its questions and its progress come here.
     fn open(&self, db: Option<&Path>) -> Result<(pacmanconf::Config, Alpm)> {
-        let (conf, alpm) = (self.open_at)(db)?;
+        let (conf, alpm) = self.libalpm.open(db)?;
         self.asked.borrow_mut().clear();
         record_questions(&alpm, &self.asked, self.accepted);
         alpm.set_progress_cb(self.events.clone(), |p: Progress, pkg: &str, percent: i32, _: usize, _: usize, tx| {
@@ -559,7 +631,7 @@ impl Run<'_> {
 
     /// Plans and downloads with a copy of the databases. Then the system takes them over, and the same plan commits.
     fn update(&self, before_commit: &mut dyn FnMut(&[String]) -> Result<Journal>) -> Result<Outcome> {
-        let (mut system, copy) = own_databases(self.open_at)?;
+        let (mut system, copy) = own_databases(self.libalpm.open_at)?;
         let (targets, journal) = self.download(&copy, before_commit)?;
         let Some(journal) = journal else { return Ok(self.outcome(targets, false)) };
         copy.take()?;
@@ -593,7 +665,7 @@ impl Run<'_> {
         before_commit: &mut dyn FnMut(&[String]) -> Result<Journal>,
     ) -> Result<(Vec<String>, Option<Journal>)> {
         let (conf, mut alpm) = self.open(Some(&copy.path()))?;
-        sync(&conf, &mut alpm, self.scope)?;
+        sync(self.libalpm, &conf, &mut alpm, self.scope)?;
         // The lock it takes is the copy's own.
         alpm.trans_init(TransFlag::DOWNLOAD_ONLY).context("start transaction")?;
         let result = (|| {
@@ -616,7 +688,9 @@ impl Run<'_> {
             let journal = before_commit(&lines)?;
             // Without a package to download libalpm would go on to the removals.
             if !alpm.trans_add().is_empty() {
-                alpm.trans_commit().map_err(|e| anyhow!("commit: {e}"))?;
+                self.libalpm.expect(&alpm);
+                let done = alpm.trans_commit().map_err(|e| anyhow!("commit: {e}"));
+                done.map_err(|e| because(self.libalpm.fetch, e, alpm.last_error()))?;
             }
             Ok((targets, Some(journal)))
         })();
@@ -693,6 +767,7 @@ pub mod file {
     use std::path::Path;
     use std::sync::atomic::AtomicBool;
 
+    use andromeda_rt::proxy::Relay;
     use anyhow::Result;
 
     use crate::apps::{Report, Stop, Wanted};
@@ -703,13 +778,14 @@ pub mod file {
         _wanted: &Wanted,
         _state_dir: &Path,
         _stop: &AtomicBool,
+        _relay: Option<&Relay>,
         _report: &Report,
         _before_commit: &mut dyn FnMut(&[String]) -> Result<Journal>,
     ) -> Result<()> {
         Err(Stop::error("distribution", "Debian packages are not for this system"))
     }
 
-    pub fn remove(_: &str, _: &Path, _: &mut dyn FnMut(&[String]) -> Result<Journal>) -> Result<()> {
+    pub fn remove(_: &str, _: &Path, _: Option<&Relay>, _: &mut dyn FnMut(&[String]) -> Result<Journal>) -> Result<()> {
         Err(Stop::error("distribution", "Debian packages are not for this system"))
     }
 }
@@ -724,12 +800,18 @@ mod tests {
     use alpm::SigLevel;
 
     use super::*;
+    use crate::fetch::fake::{self, Server};
     use crate::guard;
 
     /// A private root, database and `file://` repository; nothing outside the temporary folder is used.
     struct Machine {
         dir: tempfile::TempDir,
         published: Vec<String>,
+        /// The mirrors of the repository; empty: its folder.
+        servers: Vec<String>,
+        /// Downloads go through a proxy relay.
+        fetch: Option<Fetch>,
+        signatures: SigLevel,
     }
 
     struct Ran {
@@ -745,7 +827,7 @@ mod tests {
                 std::fs::create_dir_all(dir.path().join(sub)).unwrap();
             }
             std::fs::write(dir.path().join("db/local/ALPM_DB_VERSION"), "9\n").unwrap();
-            Self { dir, published: Vec::new() }
+            Self { dir, published: Vec::new(), servers: Vec::new(), fetch: None, signatures: SigLevel::NONE }
         }
 
         fn path(&self, sub: &str) -> PathBuf {
@@ -811,8 +893,9 @@ mod tests {
         fn update(&self, add: &[String]) -> Result<Outcome> {
             let (events, _received) = tokio::sync::mpsc::unbounded_channel();
             let state = self.path("state");
+            let open_at = |db: Option<&Path>| Ok((pacmanconf::Config::default(), self.alpm_at(db, &[])));
             let outcome = upgrade_on(
-                &|db| Ok((pacmanconf::Config::default(), self.alpm_at(db, &[]))),
+                &Libalpm { open_at: &open_at, fetch: self.fetch.as_ref() },
                 Scope::All,
                 add,
                 false,
@@ -870,8 +953,14 @@ mod tests {
             alpm.set_hookdirs([text("hooks")].iter()).unwrap();
             alpm.add_cachedir(text("cache")).unwrap();
             alpm.set_ignorepkgs(ignored.iter()).unwrap();
-            let db = alpm.register_syncdb_mut("test", SigLevel::NONE).unwrap();
-            db.add_server(format!("file://{}", text("repo"))).unwrap();
+            alpm.set_gpgdir(text("gnupg")).unwrap();
+            let db = alpm.register_syncdb_mut("test", self.signatures).unwrap();
+            if self.servers.is_empty() {
+                db.add_server(format!("file://{}", text("repo"))).unwrap();
+            }
+            for server in &self.servers {
+                db.add_server(server.clone()).unwrap();
+            }
             db.set_usage(Usage::ALL).unwrap();
             alpm
         }
@@ -882,8 +971,9 @@ mod tests {
             let accepted: Vec<String> = accepted.iter().map(|s| (*s).to_owned()).collect();
             let (events, mut received) = tokio::sync::mpsc::unbounded_channel();
             let mut journal = Vec::new();
+            let open_at = |db: Option<&Path>| Ok((pacmanconf::Config::default(), self.alpm_at(db, ignored)));
             let result = upgrade_on(
-                &|db| Ok((pacmanconf::Config::default(), self.alpm_at(db, ignored))),
+                &Libalpm { open_at: &open_at, fetch: self.fetch.as_ref() },
                 Scope::All,
                 &add,
                 dry_run,
@@ -994,7 +1084,7 @@ mod tests {
         let run = machine.install(&["app"], false, &[], &[], false);
         assert_eq!(machine.local("app"), None);
         machine.alpm(&[]).syncdbs_mut().update(false).unwrap();
-        repair_on(machine.alpm(&[]), &run.journal, std::time::SystemTime::now()).unwrap();
+        repair_on(machine.alpm(&[]), None, &run.journal, std::time::SystemTime::now()).unwrap();
         assert_eq!(machine.local("app").map(|p| p.1), Some(PackageReason::Explicit));
         assert_eq!(machine.local("lib").map(|p| p.1), Some(PackageReason::Depend));
     }
@@ -1073,15 +1163,16 @@ mod tests {
         arch.publish("lib", "2-1", &[]);
         ours.publish("shell", "2-1", &[]);
         let (events, _received) = tokio::sync::mpsc::unbounded_channel();
+        let open_at = |db: Option<&Path>| {
+            let mut conf = conf.clone();
+            if let Some(db) = db {
+                conf.db_path = db.to_str().unwrap().to_owned();
+            }
+            let alpm = alpm_utils::alpm_with_conf(&conf)?;
+            Ok((conf, alpm))
+        };
         let outcome = upgrade_on(
-            &|db| {
-                let mut conf = conf.clone();
-                if let Some(db) = db {
-                    conf.db_path = db.to_str().unwrap().to_owned();
-                }
-                let alpm = alpm_utils::alpm_with_conf(&conf)?;
-                Ok((conf, alpm))
-            },
+            &Libalpm { open_at: &open_at, fetch: None },
             Scope::Andromeda,
             &[],
             false,
@@ -1225,7 +1316,7 @@ mod tests {
         assert_eq!(sorted(journal.clone()), ["app 1-1", "lib 1-1 dependency"]);
         // The packages are in the cache: no network at boot.
         std::fs::remove_dir_all(machine.path("repo")).unwrap();
-        repair_on(machine.alpm(&[]), &journal, SystemTime::now()).unwrap();
+        repair_on(machine.alpm(&[]), None, &journal, SystemTime::now()).unwrap();
         assert_eq!(machine.local("app"), Some(("1-1".to_owned(), PackageReason::Explicit)));
         assert_eq!(machine.local("lib"), Some(("1-1".to_owned(), PackageReason::Depend)));
     }
@@ -1235,7 +1326,7 @@ mod tests {
         let mut machine = Machine::new();
         let journal = machine.cut_off();
         machine.drop_file("app", "1-1");
-        let gone = repair_on(machine.alpm(&[]), &journal, SystemTime::now()).unwrap_err();
+        let gone = repair_on(machine.alpm(&[]), None, &journal, SystemTime::now()).unwrap_err();
         assert_eq!(crate::apps::reason_of(&gone), "update-first");
         // A full update that fails before its first change keeps the journal of the one to repair.
         machine.publish("app", "2-1", &[("depend", "DEPENDS", "lib")]);
@@ -1245,7 +1336,7 @@ mod tests {
         // A later sync does not turn the repair into a partial upgrade.
         machine.publish("app", "2-1", &[("depend", "DEPENDS", "lib")]);
         machine.alpm(&[]).syncdbs_mut().update(false).unwrap();
-        let newer = repair_on(machine.alpm(&[]), &journal, SystemTime::now()).unwrap_err();
+        let newer = repair_on(machine.alpm(&[]), None, &journal, SystemTime::now()).unwrap_err();
         assert_eq!(crate::apps::reason_of(&newer), "update-first");
         assert_eq!(machine.version("app"), None);
         assert!(machine.update(&journal).unwrap().committed);
@@ -1264,5 +1355,154 @@ mod tests {
         assert!(lock.exists());
         remove_stale_lock(&machine.alpm(&[]), written).unwrap();
         assert!(!lock.exists());
+    }
+
+    /// The repository behind a proxy relay: nothing can reach its address but through it.
+    fn behind_relay(machine: &mut Machine) -> Server {
+        let relay = Server::new("127.0.0.1", machine.path("repo"));
+        machine.servers = vec![format!("http://{}/repo", fake::HOST)];
+        machine.fetch = Some(Fetch::new(&relay.relay()).unwrap());
+        relay
+    }
+
+    #[test]
+    fn an_update_downloads_through_the_relay_and_asks_for_the_database_by_its_time() {
+        let mut machine = Machine::new();
+        let relay = behind_relay(&mut machine);
+        let heard = Rc::new(RefCell::new(Vec::new()));
+        let hear = heard.clone();
+        let listener = move |file: &str, bytes| hear.borrow_mut().push((file.to_owned(), bytes));
+        machine.fetch.as_ref().unwrap().watch(Rc::new(listener));
+        machine.installed("old", "1-1");
+        machine.publish("old", "2-1", &[]);
+        let package = "old-2-1-any.pkg.tar";
+        let size = std::fs::metadata(machine.path("repo").join(package)).unwrap().len();
+        assert!(machine.update(&[]).unwrap().committed);
+        assert_eq!(machine.version("old").as_deref(), Some("2-1"));
+        assert!(relay.asked("test.db")[0].starts_with("GET http://repo.invalid/repo/test.db HTTP/1.1\r\n"));
+        assert_eq!(relay.asked(package).len(), 1);
+        assert_eq!(heard.borrow().last(), Some(&(package.to_owned(), size)));
+
+        relay.forget();
+        assert!(machine.update(&[]).unwrap().targets.is_empty());
+        assert!(relay.asked("test.db")[0].contains("\nif-modified-since:"));
+        assert_eq!(relay.requests().len(), 1);
+        machine.publish("old", "3-1", &[]);
+        assert!(machine.update(&[]).unwrap().committed);
+        assert_eq!(machine.version("old").as_deref(), Some("3-1"));
+    }
+
+    #[test]
+    fn the_next_mirror_is_asked_through_the_relay() {
+        let mut machine = Machine::new();
+        let relay = behind_relay(&mut machine);
+        machine.servers.insert(0, "http://other.invalid/repo".into());
+        machine.publish("app", "1-1", &[]);
+        assert!(machine.update(&["app".to_owned()]).unwrap().committed);
+        // The database and the package were each asked of the first mirror, then came from the second.
+        let requests = relay.requests();
+        assert_eq!(requests.iter().filter(|request| request.contains("other.invalid")).count(), 2, "{requests:?}");
+        for name in ["test.db", "app-1-1-any.pkg.tar"] {
+            assert!(relay.asked(name).last().is_some_and(|asked| asked.contains(fake::HOST)), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_missing_package_or_database_signature_is_as_without_a_relay() {
+        let mut machine = Machine::new();
+        let relay = behind_relay(&mut machine);
+        machine.signatures = SigLevel::DATABASE | SigLevel::DATABASE_OPTIONAL;
+        machine.installed("old", "1-1");
+        machine.publish("old", "2-1", &[]);
+        machine.drop_file("old", "2-1");
+        let failed = format!("{:#}", machine.update(&[]).err().unwrap());
+        let why = "old-2-1-any.pkg.tar from repo.invalid: the server answered 404";
+        assert!(failed.contains(why), "{failed}");
+        assert_eq!(relay.asked("test.db.sig").len(), 1);
+        assert_eq!(machine.version("old").as_deref(), Some("1-1"));
+        assert_eq!(machine.journals(), 0);
+        machine.publish("old", "3-1", &[]);
+        assert!(machine.update(&[]).unwrap().committed);
+    }
+
+    #[test]
+    fn a_broken_connection_leaves_a_part_that_the_next_update_resumes() {
+        let mut machine = Machine::new();
+        let relay = behind_relay(&mut machine);
+        machine.installed("old", "1-1");
+        machine.publish("old", "2-1", &[]);
+        relay.cut(Some("test.db"));
+        assert!(machine.update(&[]).is_err());
+        assert_eq!(machine.offered("old"), None);
+
+        let package = "old-2-1-any.pkg.tar";
+        relay.cut(Some(package));
+        assert!(machine.update(&[]).is_err());
+        assert_eq!(machine.version("old").as_deref(), Some("1-1"));
+        let half = std::fs::metadata(machine.path("repo").join(package)).unwrap().len() / 2;
+        let part = machine.path("cache").join(format!("{package}.part"));
+        assert_eq!(std::fs::metadata(&part).unwrap().len(), half);
+        assert!(!machine.path("cache").join(package).exists());
+
+        relay.cut(None);
+        relay.forget();
+        assert!(machine.update(&[]).unwrap().committed);
+        assert!(relay.asked(package)[0].contains(&format!("\nrange: bytes={half}-")));
+        assert_eq!(std::fs::read(machine.path("root/usr/share/old")).unwrap(), b"2-1");
+        assert!(!part.exists());
+    }
+
+    #[test]
+    fn a_part_that_is_longer_than_the_file_starts_over() {
+        let mut machine = Machine::new();
+        let relay = behind_relay(&mut machine);
+        machine.publish("app", "1-1", &[]);
+        let package = "app-1-1-any.pkg.tar";
+        let size = std::fs::metadata(machine.path("repo").join(package)).unwrap().len();
+        let part = machine.path("cache").join(format!("{package}.part"));
+        std::fs::write(&part, vec![0; usize::try_from(size).unwrap()]).unwrap();
+        assert!(machine.update(&["app".to_owned()]).unwrap().committed);
+        assert_eq!(relay.asked(package).len(), 2);
+        assert_eq!(std::fs::read(machine.path("root/usr/share/app")).unwrap(), b"1-1");
+    }
+
+    #[test]
+    fn a_package_larger_than_the_database_says_is_refused() {
+        let mut machine = Machine::new();
+        let _relay = behind_relay(&mut machine);
+        machine.publish("app", "1-1", &[]);
+        let package = machine.path("repo/app-1-1-any.pkg.tar");
+        let mut content = std::fs::read(&package).unwrap();
+        content.push(0);
+        std::fs::write(&package, content).unwrap();
+        let failed = format!("{:#}", machine.update(&["app".to_owned()]).err().unwrap());
+        assert!(failed.contains("larger than expected"), "{failed}");
+        assert_eq!(std::fs::read_dir(machine.path("cache")).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_relay_that_does_not_answer_fails_the_update_and_nothing_goes_direct() {
+        let mut machine = Machine::new();
+        // Loopback too, but not one of the addresses that go direct.
+        let origin = Server::new("127.0.0.2", machine.path("repo"));
+        machine.servers = vec![format!("http://{}/repo", origin.at)];
+        let (_held, relay) = fake::dead();
+        machine.fetch = Some(Fetch::new(&relay).unwrap());
+        machine.publish("app", "1-1", &[]);
+        let failed = format!("{:#}", machine.update(&["app".to_owned()]).err().unwrap());
+        assert!(failed.contains("test.db from 127.0.0.2"), "{failed}");
+        assert!(origin.requests().is_empty());
+        assert_eq!(machine.offered("app"), None);
+    }
+
+    #[test]
+    fn without_a_relay_libalpm_downloads_by_itself() {
+        let mut machine = Machine::new();
+        let origin = Server::new("127.0.0.1", machine.path("repo"));
+        machine.servers = vec![format!("http://{}/repo", origin.at)];
+        machine.publish("app", "1-1", &[]);
+        assert!(machine.update(&["app".to_owned()]).unwrap().committed);
+        let asked = origin.asked("test.db");
+        assert!(asked[0].starts_with("GET /repo/test.db ") && !asked[0].contains("ureq"), "{asked:?}");
     }
 }

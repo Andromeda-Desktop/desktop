@@ -9,6 +9,7 @@ use std::process::{Command, Stdio};
 use anyhow::{Context, Result, bail};
 
 use andromeda_packages::apt::uri_bytes;
+use andromeda_rt::proxy::Relay;
 
 use crate::apps::{Report, Stop};
 use crate::guard::Journal;
@@ -49,6 +50,16 @@ pub struct Outcome {
 
 pub(super) fn apt_get() -> Command {
     apt_get_at("apt-get")
+}
+
+/// The variables of the person's proxy relay on a command that downloads; apt's own `Acquire::http::Proxy` still wins.
+/// Refused unless the person's relay is who listens. The command connects later: a port that is freed and taken by
+/// another user in between is not seen.
+pub(super) fn through<'a>(command: &'a mut Command, relay: Option<&Relay>) -> Result<&'a mut Command> {
+    if let Some(relay) = relay {
+        relay.listening().context("the proxy relay")?;
+    }
+    Ok(command.envs(relay.map(Relay::variables).unwrap_or_default()))
 }
 
 pub fn package_lock() -> Result<Vec<std::fs::File>> {
@@ -143,6 +154,7 @@ pub fn upgrade(
     add: &[String],
     dry_run: bool,
     accepted: &[String],
+    relay: Option<&Relay>,
     events: &tokio::sync::mpsc::UnboundedSender<Event>,
     before_commit: &mut dyn FnMut(&[String]) -> Result<Journal>,
 ) -> Result<Outcome> {
@@ -150,10 +162,10 @@ pub fn upgrade(
         bail!("installing apps is not supported with apt");
     }
     if scope == Scope::Andromeda {
-        return upgrade_andromeda(dry_run, accepted, events, before_commit);
+        return upgrade_andromeda(dry_run, accepted, relay, events, before_commit);
     }
     if !dry_run {
-        let out = apt_get().args(["-qq", "update"]).output().context("apt-get update")?;
+        let out = through(&mut apt_get(), relay)?.args(["-qq", "update"]).output().context("apt-get update")?;
         let said = String::from_utf8_lossy(&out.stderr);
         if !out.status.success() {
             bail!("apt-get update: {}", said.trim());
@@ -184,7 +196,7 @@ pub fn upgrade(
     };
     before_commit(&targets)?.start()?;
     if apt_installs || !removed.is_empty() {
-        apt_run(&command, !removed.is_empty(), &mut |e| drop(events.send(e)))?;
+        apt_run(&command, !removed.is_empty(), relay, &mut |e| drop(events.send(e)))?;
     }
     if !snaps.is_empty() {
         let _ = events.send(Event::Progress("snaps".into(), 0, String::new()));
@@ -201,12 +213,13 @@ pub fn upgrade(
 fn upgrade_andromeda(
     dry_run: bool,
     accepted: &[String],
+    relay: Option<&Relay>,
     events: &tokio::sync::mpsc::UnboundedSender<Event>,
     before_commit: &mut dyn FnMut(&[String]) -> Result<Journal>,
 ) -> Result<Outcome> {
     if !dry_run {
         let source = format!("Dir::Etc::sourcelist={}", andromeda_update::repo::APT_SOURCE);
-        let out = apt_get()
+        let out = through(&mut apt_get(), relay)?
             .args(["-qq", "-o", &source, "-o", "Dir::Etc::sourceparts=-", "-o", "APT::Get::List-Cleanup=0"])
             // Else a list that is unsigned or did not come counts as "nothing new".
             .args(["-o", "APT::Update::Error-Mode=any", "update"])
@@ -248,7 +261,7 @@ fn upgrade_andromeda(
         explicit(&targets[..targets.len() - removed.len()], &removed, accepted)?
     };
     before_commit(&targets)?.start()?;
-    apt_run(&command, !removed.is_empty(), &mut |e| drop(events.send(e)))?;
+    apt_run(&command, !removed.is_empty(), relay, &mut |e| drop(events.send(e)))?;
     Ok(Outcome { targets, questions, committed: true })
 }
 
@@ -294,7 +307,8 @@ fn system_upgrades(text: &str, ours: &std::collections::HashSet<String>) -> Vec<
         .collect()
 }
 
-/// "name version" for each pending snap refresh; none when snapd is not installed.
+/// "name version" for each pending snap refresh; none when snapd is not installed. snapd downloads with its own proxy
+/// settings, so no relay is given to `snap`.
 fn snap_refreshes() -> Result<Vec<String>> {
     let out = match Command::new("snap").args(["refresh", "--list"]).env("LC_ALL", "C").output() {
         Ok(out) => out,
@@ -322,11 +336,16 @@ fn snap_targets(text: &str) -> Vec<String> {
 /// Finishes a cut-off dpkg run: configures the unpacked packages, then completes what apt left half done. dpkg's
 /// own lock dies with its process, so there is no stale lock. A package that apt would remove for it is a question, as in
 /// an upgrade: while one is not in `accepted` nothing is removed, and the questions are returned.
-pub fn repair(_targets: &[String], _journal_time: std::time::SystemTime, accepted: &[String]) -> Result<Vec<String>> {
-    repair_with("dpkg", "apt-get", accepted)
+pub fn repair(
+    _targets: &[String],
+    _journal_time: std::time::SystemTime,
+    accepted: &[String],
+    relay: Option<&Relay>,
+) -> Result<Vec<String>> {
+    repair_with("dpkg", "apt-get", accepted, relay)
 }
 
-fn repair_with(dpkg: &str, apt: &str, accepted: &[String]) -> Result<Vec<String>> {
+fn repair_with(dpkg: &str, apt: &str, accepted: &[String], relay: Option<&Relay>) -> Result<Vec<String>> {
     let configure = Command::new(dpkg)
         .env("LC_ALL", "C")
         .env("DEBIAN_FRONTEND", "noninteractive")
@@ -347,7 +366,7 @@ fn repair_with(dpkg: &str, apt: &str, accepted: &[String]) -> Result<Vec<String>
     if !crate::helper::consented(&questions, accepted) {
         return Ok(questions);
     }
-    let fix = apt_get_at(apt)
+    let fix = through(&mut apt_get_at(apt), relay)?
         .args(["-y", "-q", "-f", "install"])
         .args(if removed.is_empty() { &["--no-remove"][..] } else { &[][..] })
         .args(["-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"])
@@ -363,11 +382,12 @@ fn repair_with(dpkg: &str, apt: &str, accepted: &[String]) -> Result<Vec<String>
 /// Installs one package with what it needs. A plan that removes something stops it: nobody was asked about that.
 pub fn install(
     package: &str,
+    relay: Option<&Relay>,
     report: &Report,
     before_commit: &mut dyn FnMut(&[String]) -> Result<Journal>,
 ) -> Result<()> {
     // Old lists name files that the servers no longer have. Without a connection the files may still be here.
-    match apt_get().args(["-qq", "update"]).output() {
+    match through(&mut apt_get(), relay)?.args(["-qq", "update"]).output() {
         Ok(out) if out.status.success() => {}
         Ok(out) => log::warn!("apt-get update: {}", String::from_utf8_lossy(&out.stderr).trim()),
         Err(e) => log::warn!("apt-get update: {e}"),
@@ -387,7 +407,7 @@ pub fn install(
     targets.retain(|t| t.split_once(' ').is_some_and(|(name, _)| name == package));
     let pinned = targets.first().and_then(|t| t.split_once(' ')).map(|(name, version)| format!("{name}={version}"));
     let action = ["install".to_owned(), pinned.unwrap_or_else(|| package.to_owned())];
-    apt_run(&action, false, &mut |Event::Progress(stage, percent, _)| {
+    apt_run(&action, false, relay, &mut |Event::Progress(stage, percent, _)| {
         let part = if stage == "download" { u64::try_from(percent).unwrap_or(0) } else { 100 };
         report(total / 100 * part, total);
     })
@@ -406,7 +426,7 @@ pub fn remove(package: &str, before_commit: &mut dyn FnMut(&[String]) -> Result<
         return Ok(());
     }
     before_commit(&[format!("-{package}")])?.start()?;
-    apt_run(&action, true, &mut |_| {}).map_err(|e| why(&e))
+    apt_run(&action, true, None, &mut |_| {}).map_err(|e| why(&e))
 }
 
 /// What apt would install or upgrade, and what it would remove.
@@ -449,10 +469,15 @@ pub(super) fn why(e: &anyhow::Error) -> anyhow::Error {
     Stop::error(reason, text)
 }
 
-pub(super) fn apt_run(action: &[String], remove: bool, report: &mut dyn FnMut(Event)) -> Result<()> {
+pub(super) fn apt_run(
+    action: &[String],
+    remove: bool,
+    relay: Option<&Relay>,
+    report: &mut dyn FnMut(Event),
+) -> Result<()> {
     // --no-remove: a removal that appears after the plan aborts instead of being taken. `remove`: `action` names the
     // accepted removals and a simulation of it removed nothing else (`explicit`).
-    let mut child = apt_get()
+    let mut child = through(&mut apt_get(), relay)?
         .args(["-y", "-q"])
         .args(if remove { &[][..] } else { &["--no-remove"][..] })
         .args(action)
@@ -555,7 +580,7 @@ mod tests {
             file.display().to_string()
         };
         let apt = format!(
-            "case \" $* \" in *' -s '*) cat {} ;; *) echo \"apt $*\" >> {calls} ;; esac",
+            "case \" $* \" in *' -s '*) cat {} ;; *) echo \"apt $* via $http_proxy $https_proxy\" >> {calls} ;; esac",
             dir.join("plan").display()
         );
         (tool("dpkg", &format!("echo \"dpkg $*\" >> {calls}")), tool("apt-get", &apt))
@@ -566,27 +591,56 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let ran = || std::fs::read_to_string(dir.path().join("calls")).unwrap_or_default().contains("apt ");
         let (dpkg, apt) = stand_ins(dir.path(), "Inst lib [1] (2 Ubuntu:26.04 [amd64])\nRemv app [2]\n");
-        assert_eq!(repair_with(&dpkg, &apt, &[]).unwrap(), ["remove app"]);
-        assert_eq!(repair_with(&dpkg, &apt, &["remove other".to_owned()]).unwrap(), ["remove app"]);
+        assert_eq!(repair_with(&dpkg, &apt, &[], None).unwrap(), ["remove app"]);
+        assert_eq!(repair_with(&dpkg, &apt, &["remove other".to_owned()], None).unwrap(), ["remove app"]);
         assert!(!ran());
-        assert!(repair_with(&dpkg, &apt, &["remove app".to_owned()]).unwrap().is_empty());
+        assert!(repair_with(&dpkg, &apt, &["remove app".to_owned()], None).unwrap().is_empty());
         assert!(ran());
+    }
+
+    #[test]
+    fn what_downloads_is_given_the_relay_only_while_it_listens() {
+        let dir = tempfile::tempdir().unwrap();
+        let uid = rustix::process::getuid().as_raw();
+        let folder = dir.path().join(uid.to_string()).join("andromeda-proxy");
+        std::fs::create_dir_all(&folder).unwrap();
+        let relay_at = |address: std::net::SocketAddr| {
+            let url = format!("http://{address}");
+            std::fs::write(folder.join("address"), format!("{url}\n")).unwrap();
+            (Relay::find(dir.path(), uid, |_| None).unwrap(), url)
+        };
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let (relay, url) = relay_at(listener.local_addr().unwrap());
+        let (dpkg, apt) = stand_ins(dir.path(), "Inst lib [1] (2 Ubuntu:26.04 [amd64])\n");
+        assert!(repair_with(&dpkg, &apt, &[], Some(&relay)).unwrap().is_empty());
+        let calls = || std::fs::read_to_string(dir.path().join("calls")).unwrap();
+        let downloaded = calls().lines().find(|call| call.starts_with("apt ")).map(str::to_owned).unwrap();
+        assert!(downloaded.ends_with(&format!(" via {url} {url}")), "{downloaded}");
+
+        // A port held by a socket that does not listen.
+        let held =
+            rustix::net::socket(rustix::net::AddressFamily::INET, rustix::net::SocketType::STREAM, None).unwrap();
+        rustix::net::bind(&held, &std::net::SocketAddr::from(([127, 0, 0, 1], 0))).unwrap();
+        let (relay, url) = relay_at(rustix::net::getsockname(&held).unwrap().try_into().unwrap());
+        let refused = format!("{:#}", repair_with(&dpkg, &apt, &[], Some(&relay)).unwrap_err());
+        assert_eq!(refused, format!("the proxy relay: nothing listens at the proxy relay's address {url}"));
+        assert_eq!(calls().lines().filter(|call| call.starts_with("apt ")).count(), 1, "{}", calls());
     }
 
     #[test]
     fn a_package_that_waits_for_another_does_not_end_the_repair() {
         let dir = tempfile::tempdir().unwrap();
         let (_, apt) = stand_ins(dir.path(), "Inst lib [1] (2 Ubuntu:26.04 [amd64])\n");
-        assert!(repair_with("false", &apt, &[]).unwrap().is_empty());
+        assert!(repair_with("false", &apt, &[], None).unwrap().is_empty());
         assert!(std::fs::read_to_string(dir.path().join("calls")).unwrap().contains("-f install"));
-        assert!(repair_with("false", "false", &[]).is_err(), "nothing helped");
+        assert!(repair_with("false", "false", &[], None).is_err(), "nothing helped");
     }
 
     #[test]
     fn a_repair_without_removals_stays_without_them() {
         let dir = tempfile::tempdir().unwrap();
         let (dpkg, apt) = stand_ins(dir.path(), "Inst lib [1] (2 Ubuntu:26.04 [amd64])\n");
-        assert!(repair_with(&dpkg, &apt, &[]).unwrap().is_empty());
+        assert!(repair_with(&dpkg, &apt, &[], None).unwrap().is_empty());
         let calls = std::fs::read_to_string(dir.path().join("calls")).unwrap();
         assert!(calls.lines().any(|call| call.starts_with("apt ") && call.contains(" --no-remove ")), "{calls}");
     }

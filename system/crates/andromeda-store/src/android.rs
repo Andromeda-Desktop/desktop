@@ -159,6 +159,7 @@ impl Runner {
         let mut child = Command::new(&self.0)
             .args(args)
             .args(files)
+            .envs(andromeda_rt::proxy::own_variables())
             .stdin(Stdio::null())
             .stdout(out.try_clone()?)
             .stderr(err.try_clone()?)

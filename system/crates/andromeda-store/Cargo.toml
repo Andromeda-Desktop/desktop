@@ -9,7 +9,7 @@ publish.workspace = true
 [dependencies]
 andromeda-app-file = { path = "../andromeda-app-file" }
 andromeda-packages = { path = "../andromeda-packages" }
-andromeda-rt = { path = "../andromeda-rt", features = ["network", "notify"] }
+andromeda-rt = { path = "../andromeda-rt", features = ["network", "notify", "ureq"] }
 anyhow.workspace = true
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 futures-util.workspace = true
@@ -23,7 +23,7 @@ serde_json.workspace = true
 sha2 = "0.10"
 tempfile = "3"
 tokio.workspace = true
-ureq = { version = "3", default-features = false, features = ["rustls"] }
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
 zbus.workspace = true
 
 [lints]

@@ -65,6 +65,7 @@ pub async fn check(db: &Path) -> Result<(Vec<Update>, Vec<Update>)> {
         .arg("--nocolor")
         .env("CHECKUPDATES_DB", db)
         .env("LC_ALL", "C")
+        .envs(andromeda_rt::proxy::own_variables())
         .output()
         .await
         .context("checkupdates (pacman-contrib)")?;

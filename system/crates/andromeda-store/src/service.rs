@@ -6,7 +6,7 @@ mod from_file;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -147,8 +147,27 @@ fn now() -> i64 {
 }
 
 /// Blocking work on its own thread; a panic there is an error here.
+/// Work of `blocking` that has not ended.
+static WORKING: AtomicUsize = AtomicUsize::new(0);
+/// Long enough after the last call for its answer to have left.
+const QUIET: Duration = Duration::from_secs(5);
+
+struct Working;
+
+impl Drop for Working {
+    fn drop(&mut self) {
+        WORKING.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> anyhow::Result<T> + Send + 'static) -> anyhow::Result<T> {
-    tokio::task::spawn_blocking(work).await.unwrap_or_else(|e| Err(e.into()))
+    WORKING.fetch_add(1, Ordering::SeqCst);
+    let working = Working;
+    let done = tokio::task::spawn_blocking(move || {
+        let _working = working;
+        work()
+    });
+    done.await.unwrap_or_else(|e| Err(e.into()))
 }
 
 fn failed(e: &anyhow::Error) -> Error {
@@ -216,6 +235,11 @@ impl Store {
             return Duration::ZERO;
         }
         lock(&self.0.last_use).elapsed()
+    }
+
+    /// Nothing is in line, loads or is being answered: an exit now loses nothing.
+    pub fn quiet(&self) -> bool {
+        WORKING.load(Ordering::SeqCst) == 0 && self.idle() >= QUIET
     }
 
     fn used(&self) {

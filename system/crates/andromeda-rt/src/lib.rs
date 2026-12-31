@@ -11,6 +11,11 @@ pub mod logged;
 pub mod network;
 #[cfg(feature = "notify")]
 pub mod notify;
+#[cfg(feature = "peer")]
+pub mod peer;
+pub mod proxy;
+#[cfg(feature = "ureq")]
+pub mod web;
 
 use std::future::Future;
 use std::sync::Arc;

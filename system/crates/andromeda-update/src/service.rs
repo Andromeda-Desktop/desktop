@@ -22,6 +22,7 @@ use crate::{flatpak, fwupd, packages, snap};
 use andromeda_rt::logged::Logged;
 use andromeda_rt::network::metered;
 use andromeda_rt::notify;
+use andromeda_rt::proxy::Relay;
 
 pub const PATH: &str = "/org/andromeda/Update1";
 /// checkupdates downloads every sync database; firmware and Flatpak answer faster.
@@ -460,7 +461,8 @@ impl Update {
                 .await;
             },
             async {
-                let feed = bounded("news", async { tokio::task::spawn_blocking(news::fetch).await?.map(Some) }).await;
+                let fetch = || news::fetch(Relay::own().as_ref());
+                let feed = bounded("news", async { tokio::task::spawn_blocking(fetch).await?.map(Some) }).await;
                 let token = self.read_token().await;
                 if let Ok(Some(items)) = &feed {
                     let mut state = self.lock();

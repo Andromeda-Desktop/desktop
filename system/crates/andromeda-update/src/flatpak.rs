@@ -51,6 +51,7 @@ pub async fn check() -> Result<Option<Vec<Update>>> {
     let out = match Command::new("flatpak")
         .args(["remote-ls", "--updates", "--columns=application,version,download-size"])
         .env("LC_ALL", "C")
+        .envs(andromeda_rt::proxy::own_variables())
         .output()
         .await
     {

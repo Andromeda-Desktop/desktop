@@ -344,7 +344,7 @@ async fn a_request_ends_when_its_client_leaves_and_waits_while_it_only_stopped_s
     let counted = looks.clone();
     let owner: Owner = Arc::new(move |peer, local| {
         counted.fetch_add(1, Ordering::SeqCst);
-        andromeda_proxy::peer::owner(peer, local)
+        andromeda_rt::peer::owner(peer, local)
     });
     let world = world_with(Options { owner, ..Options::default() }).await;
     let id = world.add(&server.at(), None, &[]).await;

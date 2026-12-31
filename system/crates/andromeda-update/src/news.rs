@@ -1,6 +1,8 @@
 //! Arch news (<https://archlinux.org/feeds/news/>): items newer than the user's read token block System updates until
 //! the user confirms "I have read this" (docs/system.md §1, the manual-intervention guard).
 
+use andromeda_rt::proxy::Relay;
+use andromeda_rt::web;
 use anyhow::{Context, Result};
 use quick_xml::Reader;
 use quick_xml::events::Event;
@@ -112,10 +114,14 @@ pub fn unread(items: &[Item], read_until: i64) -> Vec<Item> {
     unread
 }
 
-/// `ANDROMEDA_UPDATE_FEED` replaces the feed URL, for tests.
-pub fn fetch() -> Result<Vec<Item>> {
+/// Through `relay`, the one of the person who is asking. `ANDROMEDA_UPDATE_FEED` replaces the feed URL, for tests.
+pub fn fetch(relay: Option<&Relay>) -> Result<Vec<Item>> {
     let url = std::env::var("ANDROMEDA_UPDATE_FEED").unwrap_or_else(|_| FEED.to_owned());
-    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(FETCH_TIMEOUT)).build().into();
+    let config = web::config().timeout_global(Some(FETCH_TIMEOUT));
+    let agent: ureq::Agent = match relay {
+        Some(relay) => web::checked(config, relay).context("the proxy relay")?,
+        None => config.build().into(),
+    };
     let body = agent
         .get(&url)
         .call()

@@ -16,6 +16,7 @@ use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const TIMEOUT: Duration = Duration::from_secs(60);
@@ -79,12 +80,12 @@ fn check(paths: &Paths, stage_dir: &Path, url: &str) -> Result<String> {
         }
         swap::discard(paths)?;
     }
-    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(TIMEOUT)).build().into();
+    let agent: ureq::Agent = web_config().timeout_global(Some(TIMEOUT)).build().into();
     let manifest = fetch_manifest(&agent, url)?;
     if compare_versions(&manifest.version, &current)? != Ordering::Greater {
         return Ok("none".to_owned());
     }
-    let zip_agent: ureq::Agent = ureq::Agent::config_builder()
+    let zip_agent: ureq::Agent = web_config()
         .timeout_connect(Some(TIMEOUT))
         .timeout_recv_response(Some(TIMEOUT))
         .timeout_per_read(Some(STALL))
@@ -92,6 +93,14 @@ fn check(paths: &Paths, stage_dir: &Path, url: &str) -> Result<String> {
         .into();
     stage(&zip_agent, paths, stage_dir, &manifest)?;
     Ok(format!("ready {}", manifest.version))
+}
+
+/// TLS by ring: ureq brings no crypto library in this build. This macOS helper does not take `andromeda-rt`.
+#[expect(deprecated, reason = "ring has no post-quantum keys; aws-lc would add cmake and a second C library to builds")]
+fn web_config() -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
+    let ring = Arc::new(rustls::crypto::ring::default_provider());
+    let tls = ureq::tls::TlsConfig::builder().unversioned_rustls_crypto_provider(ring).build();
+    ureq::Agent::config_builder().tls_config(tls)
 }
 
 fn fetch_manifest(agent: &ureq::Agent, url: &str) -> Result<Manifest> {

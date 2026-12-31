@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, SystemTime};
 
+use andromeda_rt::proxy;
 use anyhow::{Context, Result, bail};
 
 use crate::web;
@@ -60,7 +61,8 @@ pub fn picture(folder: &Path, address: &str) -> Result<PathBuf> {
         let _ = fs::File::open(&file).and_then(|f| f.set_modified(SystemTime::now()));
         return Ok(file);
     }
-    let mut answer = agent().get(address).call().with_context(|| address.to_owned())?;
+    let get = proxy::follow(agent().get(address));
+    let mut answer = get.and_then(ureq::RequestBuilder::call).with_context(|| address.to_owned())?;
     let bytes = answer.body_mut().with_config().limit(MAX_PICTURE).read_to_vec().with_context(|| address.to_owned())?;
     if !is_picture(&bytes) {
         bail!("{address} is not a picture");

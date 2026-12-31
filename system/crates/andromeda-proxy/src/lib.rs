@@ -9,7 +9,6 @@ pub mod list;
 pub mod listener;
 pub mod network;
 pub mod pac;
-pub mod peer;
 pub mod publish;
 pub mod relay;
 pub mod route;

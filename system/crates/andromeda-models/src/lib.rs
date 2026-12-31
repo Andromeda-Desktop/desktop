@@ -220,11 +220,14 @@ fn network(error: &ureq::Error) -> Failure {
 
 /// The file at `url` to `part`, whose checksum and size must then be the list's.
 fn fetch(file: &ModelFile, part: &Path, cancel: &AtomicBool, progress: &dyn Fn(u64)) -> Result<(), Failure> {
-    let config = ureq::Agent::config_builder()
+    let config = andromeda_rt::web::config()
         .timeout_connect(Some(NETWORK_WAIT))
         .timeout_recv_response(Some(NETWORK_WAIT))
         .build();
-    let response = ureq::Agent::from(config).get(&file.url).call().map_err(|e| network(&e))?;
+    let agent = ureq::Agent::from(config);
+    let response = andromeda_rt::proxy::follow(agent.get(&file.url))
+        .and_then(ureq::RequestBuilder::call)
+        .map_err(|e| network(&e))?;
     let mut body = response.into_body().into_reader();
     let mut out = File::create(part).map_err(|e| disk(&e))?;
     let mut hash = Sha256::new();

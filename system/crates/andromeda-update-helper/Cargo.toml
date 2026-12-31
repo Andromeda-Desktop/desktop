@@ -8,13 +8,15 @@ publish.workspace = true
 
 [dependencies]
 andromeda-packages = { path = "../andromeda-packages" }
-andromeda-rt = { path = "../andromeda-rt", features = ["bus"] }
+andromeda-rt = { path = "../andromeda-rt", features = ["bus", "peer", "ureq"] }
 # libalpm and these bindings are GPL; the helper binary is GPL as a whole. No code of theirs is copied here.
 alpm = { version = "5", optional = true }
 alpm-utils = { version = "5", optional = true }
 andromeda-update = { path = "../andromeda-update", default-features = false }
 anyhow.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["std"], optional = true }
 log.workspace = true
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"], optional = true }
 pacmanconf = { version = "3", optional = true }
 rustix = { workspace = true, features = ["fs", "process"] }
 serde.workspace = true
@@ -27,8 +29,11 @@ zbus_polkit.workspace = true
 
 [features]
 default = ["arch"]
-arch = ["dep:alpm", "dep:alpm-utils", "dep:pacmanconf", "andromeda-update/arch"]
+arch = ["dep:alpm", "dep:alpm-utils", "dep:chrono", "dep:pacmanconf", "dep:ureq", "andromeda-update/arch"]
 apt = ["andromeda-update/apt"]
+
+[dev-dependencies]
+rustix = { workspace = true, features = ["net"] }
 
 [lints]
 workspace = true

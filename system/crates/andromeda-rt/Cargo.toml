@@ -11,14 +11,26 @@ publish = false
 anyhow = "1"
 env_logger = { version = "0.11", default-features = false, features = ["auto-color"] }
 log = "0.4"
-nix = { version = "0.31", default-features = false, features = ["socket", "user", "poll"] }
+netlink-sys = { version = "0.8", default-features = false, optional = true }
+nix = { version = "0.31", default-features = false, features = ["socket", "user", "poll", "fs"] }
+# ureq comes without a crypto library: ring is the one here, given to each agent (web.rs). 3.6 forwards plain HTTP
+# through a proxy.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
 tokio = { version = "1", features = ["rt", "macros", "time", "sync", "signal", "net", "io-util"] }
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"], optional = true }
 zbus = { version = "6", default-features = false, features = ["tokio"], optional = true }
 
 [features]
 notify = ["dep:zbus"]
 network = ["dep:zbus", "zbus/proxy"]
 bus = ["dep:zbus", "zbus/proxy"]
+ureq = ["dep:ureq", "dep:rustls"]
+# Whose a loopback socket is (sock_diag).
+peer = ["dep:netlink-sys"]
+
+[dev-dependencies]
+nix = { version = "0.31", default-features = false, features = ["net"] }
+tempfile = "3"
 
 [lints]
 workspace = true

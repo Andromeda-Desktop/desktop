@@ -160,6 +160,7 @@ dependencies = [
  "anyhow",
  "pgp",
  "rustix",
+ "rustls",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -228,6 +229,7 @@ dependencies = [
 name = "andromeda-models"
 version = "0.1.0"
 dependencies = [
+ "andromeda-rt",
  "anyhow",
  "log",
  "serde",
@@ -300,7 +302,6 @@ dependencies = [
  "httparse",
  "listenfd",
  "log",
- "netlink-sys",
  "rcgen",
  "rustix",
  "rustls",
@@ -334,8 +335,12 @@ dependencies = [
  "anyhow",
  "env_logger",
  "log",
+ "netlink-sys",
  "nix",
+ "rustls",
+ "tempfile",
  "tokio",
+ "ureq",
  "zbus",
 ]
 
@@ -491,6 +496,7 @@ dependencies = [
  "andromeda-rt",
  "andromeda-update",
  "anyhow",
+ "chrono",
  "log",
  "pacmanconf",
  "rustix",
@@ -499,6 +505,7 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "tokio",
+ "ureq",
  "zbus",
  "zbus_polkit",
 ]
@@ -3886,9 +3893,9 @@ dependencies = [
 
 [[package]]
 name = "rustls"
-version = "0.23.46"
+version = "0.23.49"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "48e13bd8c0e9365c43cfa5c9e8f9ad49d3c8444926c9aac819e0e4dc503c8fdf"
+checksum = "4f50569e424c72a5b49c9f321ca3ecde65f8eb362d4e4c97d651575eb6bec11f"
 dependencies = [
  "log",
  "once_cell",
@@ -4771,9 +4778,9 @@ dependencies = [
 
 [[package]]
 name = "ureq"
-version = "3.5.1"
+version = "3.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7be76686bdf7198002062423ca0d8cf9b75a27c8e1de804513b97e97b555d9d"
+checksum = "b019e091c7f0b7d69ff216293c10bfaffc2073516b55ee4bb38e897fbed17559"
 dependencies = [
  "base64",
  "log",
@@ -4787,9 +4794,9 @@ dependencies = [
 
 [[package]]
 name = "ureq-proto"
-version = "0.7.1"
+version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "622dce33c252115466d83f63e9744a18f12b4406aae51a01c15ad8fcf1185eb3"
+checksum = "c52bf72dd94070b2931265ffa590a5a6db92a6878e1795ce0c5591196edb0704"
 dependencies = [
  "base64",
  "http",

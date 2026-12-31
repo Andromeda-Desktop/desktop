@@ -9,6 +9,7 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 use std::{env, fs};
 
+use andromeda_rt::proxy;
 use anyhow::{Context, Result, bail};
 use libflatpak::glib::{KeyFile, KeyFileFlags};
 use serde_json::{Value, json};
@@ -69,7 +70,8 @@ fn get(service: Service, path: &str) -> Result<Value> {
         return Err(Failure::error("network", "the service did not answer a moment ago"));
     }
     let address = format!("{}/{path}", service.address());
-    let answer = agent().get(&address).call().map_err(anyhow::Error::from).and_then(body);
+    let get = proxy::follow(agent().get(&address)).and_then(ureq::RequestBuilder::call);
+    let answer = get.map_err(anyhow::Error::from).and_then(body);
     if answer.is_err() {
         failed().get_or_insert_default().insert(service, Instant::now());
     }
@@ -78,7 +80,8 @@ fn get(service: Service, path: &str) -> Result<Value> {
 
 fn post(path: &str, message: &Value) -> Result<Value> {
     let address = format!("{}/{path}", Service::Odrs.address());
-    let answer = agent().post(&address).content_type("application/json").send(message.to_string());
+    let post = proxy::follow(agent().post(&address).content_type("application/json"));
+    let answer = post.and_then(|post| post.send(message.to_string()));
     answer.map_err(anyhow::Error::from).and_then(body).context(address)
 }
 

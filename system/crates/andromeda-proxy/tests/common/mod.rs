@@ -11,10 +11,11 @@ use std::time::Duration;
 use andromeda_proxy::dial::{Dialer, Resolve, Timeouts};
 use andromeda_proxy::hub::{Config, Fields, Hub, Listed};
 use andromeda_proxy::keyring::{Lookup, Secret, Secrets};
+use andromeda_proxy::list;
 use andromeda_proxy::list::Kind;
 use andromeda_proxy::relay::{Owner, Relay};
 use andromeda_proxy::state::State;
-use andromeda_proxy::{list, peer};
+use andromeda_rt::peer;
 use futures_util::FutureExt as _;
 use futures_util::future::BoxFuture;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
@@ -446,8 +447,7 @@ fn tls() -> (tokio_rustls::TlsAcceptor, CertificateDer<'static>) {
     let signed = rcgen::generate_simple_self_signed(vec!["127.0.0.1".to_owned()]).unwrap();
     let certificate = signed.cert.der().clone();
     let key = PrivateKeyDer::Pkcs8(signed.signing_key.serialize_der().into());
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let config = rustls::ServerConfig::builder_with_provider(provider)
+    let config = rustls::ServerConfig::builder_with_provider(andromeda_rt::web::ring())
         .with_safe_default_protocol_versions()
         .unwrap()
         .with_no_client_auth()

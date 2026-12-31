@@ -64,9 +64,9 @@ pub fn fetch(url: &str, roots: &[CertificateDer<'static>]) -> Result<String, Str
     } else {
         let certs: Vec<ureq::tls::Certificate<'static>> =
             roots.iter().map(|der| ureq::tls::Certificate::from_der(der).to_owned()).collect();
-        let tls = ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::new_with_certs(&certs)).build();
+        let tls = andromeda_rt::web::tls(ureq::tls::RootCerts::new_with_certs(&certs));
         let agent: ureq::Agent =
-            ureq::Agent::config_builder().proxy(None).tls_config(tls).timeout_global(Some(FETCH_LIMIT)).build().into();
+            andromeda_rt::web::config().proxy(None).tls_config(tls).timeout_global(Some(FETCH_LIMIT)).build().into();
         // The URL can carry a token, so no error repeats it.
         let mut response = agent.get(url).call().map_err(|e| match e {
             ureq::Error::StatusCode(code) => format!("the server answered {code}"),
