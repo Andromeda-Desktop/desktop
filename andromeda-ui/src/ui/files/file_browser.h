@@ -514,7 +514,8 @@ private:
   void showChips();
   void querySearch();
   void syncSearchView();
-  void refreshSidebar();
+  void refreshSidebar(bool look = true); // look: see again which of the user's folders are there
+  void lookForUserFolders();
   void releaseSidebar();
   [[nodiscard]] bool sidebarRail() const;
   [[nodiscard]] std::unique_ptr<Node> buildSidebarCaption(const std::string& text, bool first) const;
@@ -617,6 +618,11 @@ private:
   } m_pendingSelect;
   std::set<std::string> m_openedSelection; // what the folder opened with, until a press or a key selects
   bool m_pruneRevealPosted = false;
+  std::set<std::filesystem::path> m_goneFolders; // of the user's folders; a sidebar row shows until a look says so
+  struct {
+    bool busy = false;
+    bool again = false;
+  } m_folderLook;
   void selectMatching(const std::vector<std::string>& names, bool exact);
   TypeAhead m_typeAhead;
   struct Band {

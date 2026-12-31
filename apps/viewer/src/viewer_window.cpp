@@ -266,6 +266,7 @@ namespace viewer {
     if (active && m_focusPassword && m_password != nullptr) {
       m_focusPassword = false;
       m_window.input().setFocus(m_password->inputArea());
+      kLog.info("a password is asked for");
     }
     // Once per rebuild: a document shorter than the old offset clamps, and must not loop.
     // A placed note's field takes the keys at once.
@@ -335,6 +336,7 @@ namespace viewer {
     dropHelper();
     m_budget.inFlight -= m_inFlight;
     unloadTextures();
+    util::secureWipe(m_openPassword);
   }
 
   void ViewerWindow::unloadTextures() {
@@ -444,6 +446,8 @@ namespace viewer {
     m_scanPending = m_snippetPending = m_selectPending = m_selectDirty = m_selecting = false;
     m_searchText.clear();
     m_model.clearSearch();
+    m_keepHit.reset();
+    m_searchKeepsView = false;
     m_scrollOffset = 0.0F;
     m_restorePage.reset();
     m_savedView.reset();
@@ -474,6 +478,9 @@ namespace viewer {
     m_savedDepth = 0;
     m_copiedDepth.reset();
     m_changing = 0;
+    if (path != m_path) {
+      util::secureWipe(m_openPassword);
+    }
     m_path = path;
     m_keepPlace.reset();
     follow();
@@ -546,7 +553,7 @@ namespace viewer {
     m_password->setValue("");
   }
 
-  void ViewerWindow::openPdf(const std::string& password) {
+  void ViewerWindow::openPdf(const std::string& password, bool kept) {
     m_mode = Mode::Loading;
     if (!m_lost) {
       m_file = OpenedFile::open(m_path);
@@ -561,21 +568,37 @@ namespace viewer {
     watchHelper();
     m_loop.addSource(m_helper.get());
     std::vector<std::uint8_t> bytes(password.begin(), password.end());
+    if (!password.empty() && !kept) {
+      util::secureWipe(m_openPassword);
+      m_openPassword = password;
+    }
     m_helper->request({.op = preview::op::Info}, bytes,
-                      [this, generation = m_generation, withPassword = !password.empty()](const preview::HelperReply& reply) {
+                      [this, kept, generation = m_generation, withPassword = !password.empty()](const preview::HelperReply& reply) {
       if (generation != m_generation) {
         return;
       }
       if (reply.msg.op != preview::op::InfoReply || reply.msg.b == 0) {
-        DeferredCall::callLaterIfAlive(m_alive, [this, generation] {
+        const bool locked = reply.msg.op == preview::op::Error && reply.msg.a == preview::kPasswordRequired;
+        // Another version of a document whose password the user gave here.
+        const bool again = locked && !withPassword && !m_lost && !m_openPassword.empty();
+        DeferredCall::callLaterIfAlive(m_alive, [this, generation, again] {
           if (generation == m_generation) {
             dropHelper();
+            if (again) {
+              openPdf(m_openPassword, true);
+            }
           }
         });
-        if (reply.msg.op == preview::op::Error && reply.msg.a == preview::kPasswordRequired) {
+        if (again) {
+          return;
+        }
+        if (locked) {
+          if (withPassword) {
+            util::secureWipe(m_openPassword);
+          }
           m_mode = Mode::Locked;
           m_focusPassword = true;
-          m_error = withPassword ? i18n::tr("viewer.locked.wrong") : "";
+          m_error = withPassword && !kept ? i18n::tr("viewer.locked.wrong") : "";
           rebuild();
         } else if (m_lost) {
           tellNotRepaired(false);
@@ -658,6 +681,15 @@ namespace viewer {
       m_restorePage = there ? keep->first : m_model.pageCount() - 1;
       m_restoreShift = there ? keep->second : 0.0F;
       m_readAgain = true;
+    }
+    // The words of the version before, or typed while this one opened.
+    if (!m_searchText.empty() && m_model.query().empty()) {
+      const std::size_t last = std::max<std::size_t>(m_model.pageCount(), 1) - 1;
+      m_snippets.clear();
+      m_search.advance();
+      m_model.startSearch(m_searchText, std::min(m_keepHit ? m_keepHit->first : m_restorePage.value_or(0), last), 0.0F,
+                          m_keepHit ? std::optional(m_keepHit->second) : std::nullopt);
+      scanNext();
     }
     enterChapters();
     requestFields();
@@ -2060,6 +2092,8 @@ namespace viewer {
       setWord(Word::Read); // where the results show
     }
     m_searchText = capQuery(query);
+    m_keepHit.reset();
+    m_searchKeepsView = false;
     // The old query's rows go in place; the list refills as the scan runs.
     for (const ResultRow& r : m_resultRows) {
       (void)m_resultList->removeChild(r.row);
@@ -2124,7 +2158,7 @@ namespace viewer {
             }
           }
           m_model.setHits(page, std::move(hits));
-          if (m_model.selectInitialHit()) {
+          if (m_model.selectInitialHit() && !m_searchKeepsView) {
             showCurrentHit();
           }
           if (m_model.searchDone()) {

@@ -6,6 +6,7 @@
 #include "core/input/keybind_matcher.h"
 #include "core/sys/secure_wipe.h"
 #include "design_tokens.h"
+#include "dbus/accounts/account_files.h"
 #include "dbus/polkit/polkit_agent.h"
 #include "shell/polkit/askpass_broker.h"
 #include "system/distro_info.h"

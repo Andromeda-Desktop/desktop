@@ -107,6 +107,17 @@ int main() {
     expect(model.currentOrdinal() == 1, "a sole earlier match is not missed");
   }
 
+  // Run again on a new version, a search takes the match nearest the old one, also the second of a line.
+  {
+    DocumentModel model;
+    model.reset(3, 600.0F, 800.0F);
+    model.startSearch("word", 1, 0.0F, RectF{300.0F, 100.0F, 340.0F, 112.0F});
+    model.setHits(0, hits(1));
+    expect(!model.selectInitialHit(), "an earlier page is not taken");
+    model.setHits(1, {{72.0F, 100.0F, 112.0F, 112.0F}, {302.0F, 101.0F, 342.0F, 113.0F}, {72.0F, 400.0F, 112.0F, 412.0F}});
+    expect(model.selectInitialHit() && model.currentOrdinal() == 3, "the match at the old place stays current");
+  }
+
   // Search walks hits in page order, skips pages without hits and wraps at the end.
   {
     DocumentModel model;

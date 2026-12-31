@@ -836,23 +836,6 @@ void AuthColumn::playRejected() {
   );
 }
 
-std::string accountPicturePath(const std::string& login, const std::string& home) {
-  std::error_code ec;
-  if (!login.empty() && login.find('/') == std::string::npos) {
-    const std::filesystem::path icon = std::filesystem::path("/var/lib/AccountsService/icons") / login;
-    if (std::filesystem::is_regular_file(icon, ec)) {
-      return icon.string();
-    }
-  }
-  if (!home.empty()) {
-    const std::filesystem::path face = std::filesystem::path(home) / ".face";
-    if (std::filesystem::is_regular_file(face, ec)) {
-      return face.string();
-    }
-  }
-  return {};
-}
-
 bool AuthColumn::capsuleHit(float sceneX, float sceneY) const {
   return m_columnGroup->visible() && m_capsule->containsScenePoint(sceneX, sceneY);
 }

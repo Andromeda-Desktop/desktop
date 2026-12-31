@@ -5,6 +5,7 @@
 #include "core/blocking_pool.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
+#include "core/sys/secure_wipe.h"
 #include "flow_view.h"
 #include "hide_view.h"
 #include "page_edit.h"
@@ -113,14 +114,18 @@ namespace viewer {
   }
 
   // A helper of its own opens the new one, so that the pages stay until it is known to open.
-  void ViewerWindow::readAgain(std::unique_ptr<OpenedFile> file) {
+  void ViewerWindow::readAgain(std::unique_ptr<OpenedFile> file, bool withPassword) {
     auto helper = preview::HelperClient::start(preview::HelperKind::Pdf, file->path());
     if (!helper) {
       return;
     }
-    m_next = std::make_unique<NextVersion>(NextVersion{.file = std::move(file), .helper = std::move(helper)});
+    m_next = std::make_unique<NextVersion>(NextVersion{.file = std::move(file), .helper = std::move(helper), .withPassword = withPassword});
     m_loop.addSource(m_next->helper.get());
-    m_next->helper->request({.op = preview::op::Info}, [this, look = m_look](const preview::HelperReply& reply) {
+    std::vector<std::uint8_t> bytes;
+    if (withPassword) {
+      bytes.assign(m_openPassword.begin(), m_openPassword.end());
+    }
+    m_next->helper->request({.op = preview::op::Info}, bytes, [this, look = m_look](const preview::HelperReply& reply) {
       // Not from within the helper's own answer: it is dropped or becomes the document's.
       DeferredCall::callLaterIfAlive(m_alive, [this, look, info = reply.msg] {
         if (look == m_look && m_next) {
@@ -128,6 +133,9 @@ namespace viewer {
         }
       });
     });
+    if (!bytes.empty()) {
+      util::secureWipe(bytes.data(), bytes.size());
+    }
   }
 
   void ViewerWindow::dropNext() {
@@ -138,8 +146,18 @@ namespace viewer {
   }
 
   void ViewerWindow::showAgain(const preview::HelperMsg& info) {
-    // Half a file, or one that needs a password: the pages stay, and the next change tries again.
-    if (info.op != preview::op::InfoReply || info.b == 0) {
+    const bool locked = info.op == preview::op::Error && info.a == preview::kPasswordRequired;
+    const bool withPassword = m_next->withPassword;
+    // Without it first: half a file opened with a password reads as a wrong password.
+    if (locked && !withPassword && !m_openPassword.empty()) {
+      std::unique_ptr<OpenedFile> file = std::move(m_next->file);
+      dropNext();
+      readAgain(std::move(file), true);
+      return;
+    }
+    const bool refused = locked && withPassword;
+    // Half a file, or one with a password nobody gave here: the pages stay, and the next change tries again.
+    if (!refused && (info.op != preview::op::InfoReply || info.b == 0)) {
       kLog.info("{} does not open as it is now, the pages stay", m_path.string());
       dropNext();
       return;
@@ -156,13 +174,17 @@ namespace viewer {
       const std::size_t page = targetPage();
       place = {page, m_scrollOffset - pageTop(page)};
     }
+    const std::string words = m_searchText;
+    std::optional<std::pair<std::size_t, RectF>> match = m_keepHit;
+    if (const auto hit = m_model.currentHit()) {
+      match = {hit->page, m_model.hits(hit->page)[hit->index]};
+    }
     saveViewState();
     std::unique_ptr<NextVersion> next = std::move(m_next);
     m_loop.removeSource(next->helper.get());
     clearDocument();
     m_identity = next->file->version();
     m_file = std::move(next->file);
-    m_helper = std::move(next->helper);
     m_depth = 0;
     m_savedDepth = 0;
     m_copiedDepth.reset();
@@ -171,14 +193,31 @@ namespace viewer {
     m_losses = {};
     m_changing = 0;
     m_keptCount = 0;
-    m_encrypted = false;
+    m_encrypted = withPassword;
+    if (withPassword) {
+      m_kept.reset(); // nothing of it is written to the disk
+      m_keeps = false;
+    }
     m_foreign.reset();
     m_told.reset();
+    m_searchText = words;
+    m_keepHit = match;
+    m_searchKeepsView = !words.empty();
+    m_keepPlace = place;
+    if (refused) {
+      util::secureWipe(m_openPassword);
+      m_mode = Mode::Locked;
+      m_focusPassword = true;
+      updateTitle();
+      rebuild();
+      return;
+    }
+    m_unlocked = withPassword;
+    m_helper = std::move(next->helper);
     m_paper = Paper::White; // a new helper draws on white
     watchHelper();
     m_loop.addSource(m_helper.get());
     m_mode = Mode::Loading;
-    m_keepPlace = place;
     updateTitle();
     rebuild();
     layOutPages(info);

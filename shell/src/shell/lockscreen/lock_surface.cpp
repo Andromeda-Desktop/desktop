@@ -10,6 +10,7 @@
 #include "core/files/wallpaper_library.h"
 #include "core/log.h"
 #include "core/ui_phase.h"
+#include "dbus/accounts/account_files.h"
 #include "dbus/andromeda/people_service.h"
 #include "dbus/link/link_phone_state.h"
 #include "session/power_inhibitors.h"

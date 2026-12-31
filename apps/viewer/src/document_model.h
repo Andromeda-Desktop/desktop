@@ -117,7 +117,8 @@ namespace viewer {
     [[nodiscard]] std::pair<std::size_t, std::size_t> visiblePages(float top, float bottom) const;
 
     // Search: hits arrive per page in points; the current hit moves in page order and wraps.
-    void startSearch(std::string query, std::size_t page = 0, float topPt = 0.0F);
+    // `near`: where the current match was; on `page` the one closest to it is taken instead of the first below `topPt`.
+    void startSearch(std::string query, std::size_t page = 0, float topPt = 0.0F, std::optional<RectF> near = std::nullopt);
     bool selectInitialHit();
     void clearSearch();
     [[nodiscard]] const std::string& query() const noexcept { return m_query; }
@@ -169,6 +170,7 @@ namespace viewer {
     std::size_t m_hitCount = 0;
     std::size_t m_searchPage = 0;
     float m_searchTop = 0.0F;
+    std::optional<RectF> m_searchNear;
     std::optional<HitRef> m_current;
   };
 

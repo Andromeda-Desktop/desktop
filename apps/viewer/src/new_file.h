@@ -13,7 +13,7 @@ namespace viewer {
   // A file that takes its name once it is whole.
   class NewFile {
   public:
-    // Null when none can be made there.
+    // Null when none can be made there, or it cannot take the group and mode of the file it replaces.
     static std::shared_ptr<NewFile> at(const std::filesystem::path& target);
     [[nodiscard]] int fd() const noexcept { return m_fd.get(); }
     // `written`: all of it is there. `done` runs on the loop thread.

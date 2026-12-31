@@ -1,6 +1,7 @@
 #include "shell/settings/settings_content_lock.h"
 
 #include "auth/pam_authenticator.h"
+#include "dbus/accounts/account_files.h"
 #include "i18n/i18n.h"
 #include "shell/auth/auth_clock.h"
 #include "shell/auth/auth_column.h"

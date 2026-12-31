@@ -3125,6 +3125,15 @@ if build_tests
       ],
       depends: app_updates_exe,
     )
+    accounts_service_exe = executable('accounts_service_test',
+      sources: files('tests/accounts_service_test.cpp'),
+      dependencies: noctalia_core_dep,
+      override_options: ['b_ndebug=false'],
+    )
+    test('accounts_service', find_program('sh'),
+      args: [files('tests/accounts_service.sh'), accounts_service_exe.full_path()],
+      depends: accounts_service_exe,
+    )
     standalone_wireless_exe = executable('standalone_wireless_integration_test',
       sources: files('tests/standalone_wireless_integration_test.cpp'),
       dependencies: noctalia_core_dep,

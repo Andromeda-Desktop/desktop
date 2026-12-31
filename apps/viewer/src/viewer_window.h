@@ -399,7 +399,8 @@ namespace viewer {
     void openOffice(const std::string& password = {}); // makes a PDF of it, beside it, and opens that
     void getOffice();
     [[nodiscard]] std::unique_ptr<Node> buildMaking();
-    void openPdf(const std::string& password = {});
+    // `kept`: the password is m_openPassword, not one the user just typed.
+    void openPdf(const std::string& password = {}, bool kept = false);
     void unlock();
     void openImage();
     void loadFolder();
@@ -785,10 +786,11 @@ namespace viewer {
     struct NextVersion {
       std::unique_ptr<OpenedFile> file;
       std::unique_ptr<preview::HelperClient> helper;
+      bool withPassword = false;
     };
     void follow(); // watches m_path
     void sayChanged();
-    void readAgain(std::unique_ptr<OpenedFile> file);
+    void readAgain(std::unique_ptr<OpenedFile> file, bool withPassword = false);
     void showAgain(const preview::HelperMsg& info);
     void dropNext();
     [[nodiscard]] bool inHand() const; // something a new version would throw away and no save keeps
@@ -803,6 +805,9 @@ namespace viewer {
     std::optional<std::pair<std::size_t, float>> m_keepPlace;
     float m_restoreShift = 0.0F;
     bool m_readAgain = false;
+    // The page and place of the current match, through reading the file again.
+    std::optional<std::pair<std::size_t, RectF>> m_keepHit;
+    bool m_searchKeepsView = false; // a search run again picks its match and leaves the view
     void saveTo(const SaveTo& to, std::function<void()> then);
     void askChanged(const FileId& other, std::function<void()> then);
     // Saves once the save under way is done, or the document has a helper again.
@@ -862,6 +867,7 @@ namespace viewer {
     Input* m_password = nullptr;
     bool m_focusPassword = false;
     bool m_encrypted = false; // it opened with a password
+    std::string m_openPassword; // of m_path, for its next version; never written or logged
     std::uint64_t m_generation = 0; // of the helper and the pages: a repair is another one
     std::uint64_t m_document = 0;   // of open()
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true); // a tab closed in the same loop pass frees this before its deferred calls run

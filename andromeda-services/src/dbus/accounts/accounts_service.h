@@ -7,6 +7,7 @@
 #include <string>
 #include <string_view>
 #include <sys/types.h>
+#include <vector>
 
 class SystemBus;
 
@@ -24,9 +25,10 @@ public:
 
   [[nodiscard]] uid_t sessionUid() const noexcept { return m_sessionUid; }
   [[nodiscard]] const std::string& iconFile() const noexcept { return m_iconFile; }
-  // The session user's full name; empty until AccountsService answers or when the user has none.
+  // The session user's full name; empty when the user has none.
   [[nodiscard]] const std::string& realName() const noexcept { return m_realName; }
 
+  // False when it is refused at once.
   [[nodiscard]] bool setIconFile(std::string_view filename);
 
   // Changes the session user's full name; accounts-daemon asks polkit. `done` gets an empty string on success, else the
@@ -43,7 +45,12 @@ public:
   );
 
 private:
+  using UserCall = std::function<void(sdbus::IProxy* user)>;
+  void readFiles();
   void findSessionUser();
+  // Runs `call` with the user's object, starting accounts-daemon when needed; null when it does not answer.
+  void withUser(UserCall call);
+  void answerWaiting();
   void bindUser(const std::string& userPath);
   void emitChangedIfNeeded(std::string_view nextIconFile, std::string_view nextRealName);
 
@@ -51,6 +58,8 @@ private:
   std::unique_ptr<sdbus::IProxy> m_accountsProxy;
   std::unique_ptr<sdbus::IProxy> m_pendingUserProxy;
   std::unique_ptr<sdbus::IProxy> m_userProxy;
+  bool m_looking = false; // FindUserById or the first GetAll is on its way
+  std::vector<UserCall> m_waiting;
   uid_t m_sessionUid = 0;
   std::string m_iconFile;
   std::string m_realName;

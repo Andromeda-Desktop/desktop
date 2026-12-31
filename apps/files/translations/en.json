@@ -105,20 +105,6 @@
     "search": "Search apps",
     "title": "Open With"
   },
-  "cloud": {
-    "add-failed": "The account could not be added.",
-    "busy": "An app still uses files in this account.",
-    "could-not-start": "could not start",
-    "download-failed": "{name} could not be downloaded.",
-    "more-input": "rclone needs one more answer.",
-    "name-chars": "A name cannot contain “/”, “:” or brackets.",
-    "name-empty": "Give the account a name.",
-    "name-exists": "An account with this name exists.",
-    "no-public-links": "This account has no public links.",
-    "not-in-account": "This item is not in a cloud account.",
-    "open-failed": "The account could not be opened.",
-    "provider-unsupported": "This provider is not supported."
-  },
   "commands": {
     "app-settings": "Settings…",
     "conflict-apply-all": "Apply to All",

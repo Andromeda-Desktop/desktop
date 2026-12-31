@@ -31,7 +31,18 @@ namespace viewer {
     umask(mask);
     struct stat old {};
     const bool replaces = ::stat(target->c_str(), &old) == 0;
-    (void)fchmod(fd, replaces ? old.st_mode & 07777 : 0666 & ~mask); // mkostemp makes it for the owner alone
+    const mode_t mode = replaces ? old.st_mode & 07777 : 0666 & ~mask; // mkostemp makes it for the owner alone
+    // As writeFileReplacing: the person's own file hands on its group, before the mode lets that group in, and these
+    // three errors say that the file system keeps no modes.
+    struct stat made {};
+    const bool grouped = !replaces || old.st_uid != ::geteuid()
+        || (::fstat(fd, &made) == 0
+            && (made.st_gid == old.st_gid || ::fchown(fd, static_cast<uid_t>(-1), old.st_gid) == 0));
+    if (!grouped || (::fchmod(fd, mode) != 0 && replaces && errno != EPERM && errno != ENOTSUP && errno != ENOSYS)) {
+      ::close(fd);
+      ::unlink(temp.c_str());
+      return nullptr;
+    }
     return std::make_shared<NewFile>(fd, std::move(temp), *target);
   }
 
