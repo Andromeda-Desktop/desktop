@@ -23,5 +23,10 @@ TEST_MAIN(app_opened_log) {
   read.parse(log.serialize() + "nonsense\n\n17\n");
   TEST_CHECK(read.since() == 100 && read.last("org.kde.krita") == 105 && read.last("org.gimp.GIMP") == 101);
   TEST_CHECK(read.serialize() == log.serialize());
+
+  // Days older than the record keeps go, and the record then starts no earlier than the oldest day it can know.
+  TEST_CHECK(log.note("org.kde.okular", 102 + AppOpenedLog::kKeepDays));
+  TEST_CHECK(!log.last("org.gimp.GIMP").has_value() && log.last("org.kde.krita") == 105);
+  TEST_CHECK(log.since() == 102);
   return 0;
 }

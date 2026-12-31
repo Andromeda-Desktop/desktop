@@ -43,6 +43,7 @@
 #include "core/input/keybind_matcher.h"
 #include "core/log.h"
 #include "core/process/process.h"
+#include "core/shared_worker.h"
 #include "dbus/accounts/accounts_service.h"
 #include "dbus/andromeda/shell_service.h"
 #include "dbus/appmenu/app_menu_registrar.h"
@@ -124,6 +125,7 @@
 #include "shell/tooltip/tooltip_manager.h"
 #include "system/app_open.h"
 #include "system/brightness_service.h"
+#include "system/cache_limits.h"
 #include "system/crash_report.h"
 #include "system/day_night_schedule.h"
 #include "system/desktop_entry_launch.h"
@@ -1233,6 +1235,18 @@ void Application::initNotificationAndOsd() {
   m_idleGraceOverlay.initialize(m_wayland, &m_renderContext);
   m_screenFlash.initialize(m_wayland, &m_renderContext);
   m_pluginIdleWatches.initialize(m_wayland);
+  // Host 0 is the shell itself; script hosts count from 1. The caches are trimmed once, at the first long idle.
+  constexpr std::uint32_t kCacheTrimIdleMs = 5 * 60 * 1000;
+  m_pluginIdleWatches.watch(0, 0, kCacheTrimIdleMs, false, [this](bool idle) {
+    if (!idle) {
+      return;
+    }
+    // Deferred: unwatch destroys this callback.
+    DeferredCall::callLater([this] { m_pluginIdleWatches.unwatch(0, 0); });
+    SharedWorker::instance().post([cache = std::filesystem::path(xdg::cacheHome())] {
+      cache_limits::trimAll(cache, std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()));
+    });
+  });
   m_wayland.setIdleCapabilitiesReadyCallback([this] {
     idleManager().reload(idleSettings(m_configService.config()));
     m_pluginIdleWatches.onCapabilitiesReady();

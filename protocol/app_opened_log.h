@@ -1,6 +1,7 @@
 #pragma once
 
 #include "xdg_dirs.h"
+#include <algorithm>
 #include <cstdint>
 #include <ctime>
 #include <map>
@@ -14,6 +15,8 @@
 // never leaves the computer.
 class AppOpenedLog {
 public:
+  static constexpr std::int64_t kKeepDays = 400;
+
   // A local calendar day, counted from 1970.
   static std::int64_t dayOf(std::time_t at) {
     std::tm local{};
@@ -41,6 +44,11 @@ public:
       return false;
     }
     it->second = day;
+    const std::int64_t from = day - kKeepDays;
+    // A dropped app may have been opened before `from`, so the record starts no earlier than that.
+    if (std::erase_if(m_days, [from](const auto& entry) { return entry.second < from; }) > 0) {
+      m_since = std::max(*m_since, from);
+    }
     return true;
   }
 
