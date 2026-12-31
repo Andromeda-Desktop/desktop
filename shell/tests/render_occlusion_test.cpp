@@ -11,6 +11,7 @@
 #include "tests/test_check.h"
 #include "tests/test_main.h"
 
+#include <GLES2/gl2.h>
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -360,6 +361,103 @@ namespace {
     }
   }
 
+  // More nested rounded clips than the shaders take at once cut like the few that draw the same shape.
+  void checkDeepRoundedClips(RenderContext& context, RenderTarget& target, RenderTarget& second) {
+    constexpr auto alphaAt = [](const std::vector<std::uint8_t>& pixels, std::size_t x, std::size_t y) {
+      return pixels[(y * kSize + x) * 4 + 3];
+    };
+    struct Nested {
+      std::unique_ptr<Node> root;
+      RectNode* leaf = nullptr;
+    };
+    const auto nested = [](int count, bool inset, float outerRadius = 32.0F) {
+      Nested out{.root = std::make_unique<Node>()};
+      out.root->setSize(kSize, kSize);
+      Node* parent = out.root.get();
+      float size = 64.0F;
+      for (int i = 0; i < count; ++i) {
+        auto clip = std::make_unique<Node>();
+        const float step = inset && i > 0 ? 1.0F : 0.0F;
+        size -= 2.0F * step;
+        clip->setPosition(step, step);
+        clip->setSize(size, size);
+        clip->setClipChildren(true);
+        clip->setClipRadii(Radii(i == 0 ? outerRadius : 1.0F));
+        Node* next = clip.get();
+        parent->addChild(std::move(clip));
+        parent = next;
+      }
+      auto leaf = std::make_unique<RectNode>();
+      leaf->setSize(size, size);
+      leaf->setStyle(RoundedRectStyle{.fill = rgba(1, 1, 1, 1), .softness = 0.0F});
+      out.leaf = leaf.get();
+      parent->addChild(std::move(leaf));
+      return out;
+    };
+    const auto drawn = [&](Node& root) {
+      target.forgetPixels();
+      return render(context, target, root);
+    };
+    const auto few = nested(3, false);
+    const auto want = drawn(*few.root);
+    TEST_CHECK(alphaAt(want, 5, 5) == 0 && alphaAt(want, 16, 16) == 255);
+    TEST_CHECK(drawn(*nested(33, false).root) == want);
+    const auto inset = drawn(*nested(4, true).root);
+    TEST_CHECK(alphaAt(inset, 5, 5) == 0 && alphaAt(inset, 16, 16) == 255);
+
+    const auto deep = nested(4, false);
+    TEST_CHECK(drawn(*deep.root) == want);
+    deep.leaf->markPaintDirty({24, 24, 40, 40});
+    TEST_CHECK(render(context, target, *deep.root) == want);
+    deep.leaf->setStyle(RoundedRectStyle{.fill = rgba(1, 0, 0, 1), .softness = 0.0F});
+    deep.root->clearDirty();
+    deep.leaf->markPaintDirty({0, 0, 16, 16});
+    const auto corner = render(context, target, *deep.root);
+    TEST_CHECK(alphaAt(corner, 5, 5) == 0 && alphaAt(corner, 32, 32) == 255);
+
+    // A driver that cannot make the mask (here: a GL error is pending) still gets a frame, cut by the innermost clips.
+    const auto inner = drawn(*nested(3, false, 1.0F).root);
+    const auto failing = nested(4, false);
+    target.forgetPixels();
+    glEnable(GL_INVALID_ENUM);
+    TEST_CHECK(context.renderScene(target, failing.root.get()));
+    std::vector<std::uint8_t> fallback(kSize * kSize * 4);
+    TEST_CHECK(context.readPixels(target, fallback));
+    TEST_CHECK(alphaAt(fallback, 5, 5) == 255 && alphaAt(fallback, 32, 32) == 255);
+    TEST_CHECK(fallback == inner);
+    TEST_CHECK(alphaAt(fallback, 70, 70) == 0);
+    TEST_CHECK(alphaAt(want, 58, 5) == 0 && alphaAt(fallback, 58, 5) == 255);
+    failing.root->clearDirty();
+    TEST_CHECK(!context.renderScene(target, failing.root.get()));
+    const auto other = nested(4, false);
+    second.forgetPixels();
+    TEST_CHECK(render(context, second, *other.root) == inner);
+    // The idle sweep releases layer/mask resources without forgetting the target's existing pixels.
+    TEST_CHECK(context.makeCurrent(target));
+    context.backend().releaseLayer();
+    failing.leaf->markPaintDirty({0, 0, 16, 16});
+    const auto recovered = render(context, target, *failing.root);
+    TEST_CHECK(alphaAt(recovered, 5, 5) == 0);
+    TEST_CHECK(recovered == want);
+    other.leaf->markPaintDirty({48, 0, 64, 16});
+    TEST_CHECK(render(context, second, *other.root) == want);
+    // Releasing healthy caches does not force another frame.
+    context.backend().releaseLayer();
+    TEST_CHECK(!context.renderScene(target, failing.root.get()));
+    // The recovery itself is sufficient damage, even when the next render has no scene edits.
+    target.forgetPixels();
+    glEnable(GL_INVALID_ENUM);
+    TEST_CHECK(render(context, target, *failing.root) == inner);
+    context.backend().releaseLayer();
+    TEST_CHECK(context.renderScene(target, failing.root.get()));
+    const auto idleRetry = [&] {
+      std::vector<std::uint8_t> pixels(kSize * kSize * 4);
+      TEST_CHECK(context.readPixels(target, pixels));
+      return pixels;
+    }();
+    TEST_CHECK(idleRetry == want);
+  }
+
   // A picture drawn as a plain copy looks as the image shader draws it. The monochrome tint changes no pixel of a white
   // picture and forces that shader.
   void checkPlainImages(RenderContext& context, RenderTarget& target) {
@@ -504,6 +602,7 @@ TEST_MAIN(render_occlusion) {
   prepare(context, full);
 
   checkRoundedOccluder(context, partial, full);
+  checkDeepRoundedClips(context, partial, full);
   checkPlainImages(context, full);
   checkStretchedRects(context, full);
   checkCollapsedRect(context, partial, full);

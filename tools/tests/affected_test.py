@@ -2,8 +2,10 @@
 """Tests for tools/affected.py through its CLI."""
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import tomllib
 from pathlib import Path
 
@@ -38,6 +40,45 @@ def affected_files(*paths):
     else:
         assert data["reason"] == "", data
     return data
+
+
+def test_fallback_needs_module_inventory():
+    # Use a separate checkout-shaped directory; never rename the real manifest.
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        tools = root / "tools"
+        tools.mkdir()
+        docs = root / "docs"
+        docs.mkdir()
+        shutil.copyfile(SCRIPT, tools / SCRIPT.name)
+        shutil.copyfile(ROOT / "tools/module-check.py", tools / "module-check.py")
+
+        def fixture_cli():
+            return subprocess.run(
+                [sys.executable, str(tools / SCRIPT.name), "--json", "--files"],
+                input="motion/ease.h\n",
+                capture_output=True,
+                text=True,
+                cwd=root,
+            )
+
+        # Neither missing nor malformed metadata may report success with an empty
+        # list of modules: downstream CI filters would skip the actual checks.
+        for manifest in (None, "[modules\n"):
+            if manifest is not None:
+                (docs / "modules.toml").write_text(manifest, encoding="utf-8")
+            proc = fixture_cli()
+            assert proc.returncode != 0, (manifest, proc.returncode, proc.stdout)
+            assert "internal error" in proc.stderr, proc.stderr
+
+        # After inventory succeeds, failing during dependency discovery still
+        # selects all known modules conservatively. The fixture has no Git repo.
+        shutil.copyfile(ROOT / "docs/modules.toml", docs / "modules.toml")
+        proc = fixture_cli()
+        assert proc.returncode == 0, (proc.returncode, proc.stderr)
+        data = json.loads(proc.stdout)
+        assert data["all"] and "internal error" in data["reason"], data
+        assert "motion" in data["modules"] and "shell" in data["modules"], data
 
 
 def test_usage_and_plain_output():
@@ -229,6 +270,7 @@ def test_every_modules_toml_edge():
 def main():
     tests = [
         test_usage_and_plain_output,
+        test_fallback_needs_module_inventory,
         test_rule_1_git_refs_and_renames,
         test_rule_2_modules_and_apps,
         test_rule_3_transitive_and_real_edges,

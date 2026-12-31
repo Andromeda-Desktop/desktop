@@ -56,6 +56,15 @@ void SessionModule::startLogind() {
             m_hooks.inhibitorsChanged();
           }
         });
+    // A restarted System1 tells only later changes.
+    m_system1Watch = NameOwnerWatch::changes(
+        m_systemBus->connection(), std::string(busname::kSystem1),
+        [this](const std::string& /*name*/, const std::string& /*oldOwner*/, const std::string& newOwner) {
+          if (!newOwner.empty()) {
+            m_hooks.inhibitorsChanged();
+          }
+        }
+    );
     m_hooks.inhibitorsChanged();
     m_hooks.powerStarted(*m_logind, *m_powerConfig);
     m_guard.initialize(m_systemBus.get(), &m_ipc);

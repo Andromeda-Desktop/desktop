@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/files/file_model.h"
+#include "core/latest_request.h"
 #include "core/timer_manager.h"
 #include "render/core/color.h"
 #include "ui/controls/context_menu.h"
@@ -23,6 +24,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 class Flex;
@@ -123,6 +125,7 @@ public:
     std::function<void()> pressed;
     // Per-folder views (FILES-UI-SPEC §16): the view a folder opens with (nullopt = keep the current one), and the
     // view to keep after the user changes it there. Folders only: listings (Trash, Recents, search) never ask.
+    // viewFor runs on a worker and touches nothing of the window; viewSaved returns at once.
     std::function<std::optional<struct FileBrowserViewState>(const std::filesystem::path&)> viewFor;
     // Set and returning true: the host shows something else in place of the view the Gallery was opened from.
     std::function<bool()> leaveGallery;
@@ -266,6 +269,8 @@ public:
   void go(const std::filesystem::path& dir);
   void jump(const std::filesystem::path& dir);
   void showListing(Listing listing); // a jump
+  // The host's first folder comes later: until a navigation the browser stays empty instead of opening home.
+  void awaitLocation() { m_awaitsLocation = true; }
   void back();
   void forward();
   void up();
@@ -297,9 +302,11 @@ public:
   using SavedTab = FileBrowserSavedTab; // at most kSavedHistory folders each way; listings are left out
   static constexpr std::size_t kSavedHistory = 30;
   [[nodiscard]] std::vector<SavedTab> savedTabs() const;
-  // Tab 0 is the open one; one tab per later entry follows it (missing folders are skipped). Each gets its saved
-  // history, then tab `current` shows.
+  // Tab 0 is the open one; one tab per later folder follows it. Each gets its saved history, then tab `current` shows.
+  // A folder a worker finds gone loses its tab; the first tab goes back to where the window opened.
   void restoreTabs(const std::vector<SavedTab>& tabs, std::size_t current);
+  // The folder just navigated to gives way to `dir`, without history, if it turns out not to be there.
+  void fallBackTo(std::filesystem::path dir);
   // Icons view icon size in logical px, 48-128 on the 16 grid (path bar zoom slider); 0 = component.grid.icon.
   void setIconSize(float size);
   [[nodiscard]] float iconSize() const noexcept;
@@ -565,6 +572,21 @@ private:
   std::string m_pendingGallery;
   bool m_galleryTransient = false; // the Gallery opened on one photo: leaving it restores the view, nothing is saved
   bool m_applyingView = false;             // navigate applies the folder's stored view: nothing to save
+  // The folder's stored view on its way from a worker: the new listing waits for it.
+  struct FolderView {
+    bool arrived = false;
+    std::optional<FileBrowserViewState> stored;
+  };
+  std::optional<FolderView> m_folderView; // from navigate until applied
+  LatestRequest m_viewRead;
+  // The parts of the view picked while m_folderView was set: they stay over the stored ones.
+  static constexpr std::uint8_t kChoseView = 1, kChoseIconSize = 2, kChoseSort = 4, kChoseHidden = 8, kChoseGroup = 16,
+                                kChoseExtensions = 32, kChoseColumns = 64;
+  std::uint8_t m_viewChosen = 0;
+  void chose(std::uint8_t part);
+  void readFolderView();
+  void applyFolderView();
+  void applyReloadedView(const FileBrowserViewState& view);
   void saveView();
   void applySort();
   void openSoon(const std::string& name); // after the running input callback
@@ -630,6 +652,10 @@ private:
   bool m_tabsAlways = false;
   [[nodiscard]] Tab tabNow() const;         // the shown tab with its history and selection
   void showTab(Tab tab);                    // m_tab's place and history become the shown ones
+  using TabFolder = std::pair<std::uint64_t, std::filesystem::path>; // a tab's id and the folder it was restored on
+  void dropGoneTabs(const std::vector<TabFolder>& gone, std::uint64_t first, const HistoryEntry& opened);
+  bool fallBack(); // true: the shown folder is not there, and m_fallback follows
+  std::optional<std::filesystem::path> m_fallback;
   void rememberClosed(Tab tab, std::size_t index);
   [[nodiscard]] SavedTab savedTab(std::size_t index) const;
   void tabsChanged(); // the strip changed around the shown tab
@@ -652,6 +678,7 @@ private:
   Motion m_pendingMotion = Motion::None;
   std::uint64_t m_presentGen = 0; // bumps per present(); stale settle callbacks skip
   bool m_waiting = false;    // a navigation waits for its listing
+  bool m_awaitsLocation = false;
   Timer m_skeletonTimer;     // 200 ms after a listing starts
   Timer m_skeletonHoldTimer; // a shown skeleton stays >= 400 ms
   bool m_skeletonShown = false;

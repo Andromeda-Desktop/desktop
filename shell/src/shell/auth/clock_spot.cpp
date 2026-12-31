@@ -577,6 +577,39 @@ namespace {
     spot.dateDetail = mean(sums.detail, spot.dateX, spot.dateY);
   }
 
+  // The clock where the user put it, moved no further than it takes to keep it on the screen and clear of the field.
+  ClockSpot fixedSpot(const SpotScene& scene, const Sums& sums, const ClockSpotInput& input, float shortSide, float cell) {
+    const ClockCut& cut = input.cuts.front();
+    const float ink = std::max(0.1F, cut.inkBottom - cut.inkTop);
+    const float margin = kSideMargin * input.sw;
+    const float rows = cut.lines.size() > 1 || cut.lines.empty() ? kStacked : 1.0F;
+    ClockSpot spot{.kind = ClockSpot::Kind::Open};
+    spot.size = std::floor(std::min({
+        input.size > 0.0F ? input.size : kHeights[2] * rows * shortSide / ink,
+        (input.bottom - input.top) / ink,
+        (input.sw - 2.0F * margin) / std::max(0.1F, cut.width),
+    }));
+    const float halfW = cut.width * spot.size * 0.5F;
+    const float halfH = ink * spot.size * 0.5F;
+    spot.x = std::round(std::clamp(input.at->first, margin + halfW, std::max(margin + halfW, input.sw - margin - halfW)));
+    const float middle = std::clamp(input.at->second, input.top + halfH, std::max(input.top + halfH, input.bottom - halfH));
+    spot.y = std::round(middle - halfH - cut.inkTop * spot.size);
+    if (!sums.anyFront) {
+      return spot;
+    }
+    const Sized sized = sizedClock(cut, spot.size, cell, spot.size * ink / shortSide);
+    const int x = static_cast<int>(std::lround((spot.x - halfW) / cell));
+    const int y = static_cast<int>(std::lround(spot.y / cell));
+    const float hidden = sized.slots.empty()
+        ? sums.front.mean(x, y + sized.inkTop, x + sized.width, y + sized.inkBottom)
+        : HiddenMaps(sums, sized, scene.columns, scene.rows).at(x, y).mean;
+    if (hidden > 0.0F) {
+      const bool reads = input.behind && !sized.slots.empty() && (!input.reads || input.reads(facesAt(cut, spot, 1.0F)));
+      spot.kind = reads ? ClockSpot::Kind::Behind : ClockSpot::Kind::Over;
+    }
+    return spot;
+  }
+
 } // namespace
 
 SpotScene spotScene(const LumaGrid& screen, float sw, float sh) {
@@ -618,6 +651,13 @@ ClockSpot clockSpot(const SpotScene& scene, const ClockSpotInput& input) {
   const Sums sums = sumsOf(scene);
   const float shortSide = std::min(input.sh, input.sw * kSidePerWidth);
   const float cell = input.sh / static_cast<float>(scene.rows);
+  if (input.at) {
+    ClockSpot spot = fixedSpot(scene, sums, input, shortSide, cell);
+    placeDate(spot, scene, sums, input);
+    spot.dateX = std::round(spot.dateX);
+    spot.dateY = std::round(spot.dateY);
+    return spot;
+  }
   Finds finds;
   for (std::size_t i = 0; i < input.cuts.size(); ++i) {
     const ClockCut& cut = input.cuts[i];

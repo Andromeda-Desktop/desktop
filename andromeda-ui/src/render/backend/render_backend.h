@@ -172,7 +172,7 @@ public:
   ) = 0;
   // Whether readPicture() can work at all.
   [[nodiscard]] virtual bool canReadPictures() = 0;
-  // Builds what the first readPicture() would otherwise build, for an idle moment.
+  // Builds what the first readPicture() would otherwise build, for the wait before the picture is there.
   virtual void preparePictureRead() = 0;
 
   virtual void initialize(GlSharedContext& shared) = 0;
@@ -228,6 +228,8 @@ public:
   virtual void endLayer() = 0;
   // Frees the layer's memory; the next beginLayer() makes it again.
   virtual void releaseLayer() = 0;
+  // Drops live-art resources whose owners are gone; the context must be current.
+  virtual void releaseUnusedLiveArt() {}
   // Frees what only a running wallpaper transition draws with. The context must be current.
   virtual void releaseWallpaperEffects() = 0;
   // Until something draws elsewhere, the driver keeps the buffers of the last target.
@@ -303,6 +305,15 @@ public:
   ) = 0;
 
   [[nodiscard]] virtual TextureManager& textureManager() = 0;
+
+  // Retrying an approximation invalidates old target pixels once, without discarding their GPU resources.
+  [[nodiscard]] std::uint64_t contentRecoveryVersion() const noexcept { return m_contentRecoveryVersion; }
+
+protected:
+  void invalidateApproximatePixels() noexcept { ++m_contentRecoveryVersion; }
+
+private:
+  std::uint64_t m_contentRecoveryVersion = 0;
 };
 
 [[nodiscard]] std::unique_ptr<RenderBackend> createDefaultRenderBackend();

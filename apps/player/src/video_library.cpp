@@ -136,7 +136,7 @@ void VideoLibrary::scan(std::function<void()> done, std::function<void()> finish
     return;
   }
   BlockingPool::instance().run<Result>(
-      m_alive,
+      m_root, m_alive,
       [root = m_root, found = m_found, places = places(), cacheFile = m_scanned ? fs::path() : m_cacheFile, alive = m_alive] {
         Result out;
         if (!cacheFile.empty()) {
@@ -252,8 +252,13 @@ void VideoLibrary::readLengths() {
   std::vector<VideoFile> batch(from, m_wanted.end());
   m_wanted.erase(from, m_wanted.end());
   using Read = std::vector<std::pair<std::string, Length>>;
+  std::vector<fs::path> paths;
+  paths.reserve(batch.size());
+  for (const VideoFile& video : batch) {
+    paths.push_back(video.path);
+  }
   BlockingPool::instance().run<Read>(
-      m_alive,
+      paths, m_alive,
       [batch = std::move(batch), alive = m_alive] {
         Read out;
         for (const VideoFile& video : batch) {

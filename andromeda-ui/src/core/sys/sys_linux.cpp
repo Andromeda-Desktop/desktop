@@ -7,6 +7,8 @@
 #include "protocols/xdg_dirs.h"
 #include "release_version.h"
 
+#include <algorithm>
+#include <array>
 #include <cerrno>
 #include <chrono>
 #include <stdexcept>
@@ -18,6 +20,9 @@
 #include <fcntl.h>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
+#include <optional>
+#include <poll.h>
 #include <pthread.h>
 #include <sched.h>
 #include <sstream>
@@ -127,6 +132,100 @@ namespace sys {
   void installCrashThreadStack() { andromeda::crash::installThreadStack(); }
 
   bool inMemoryFilesystem(const std::filesystem::path& path) { return andromeda::onTmpfs(path); }
+
+  namespace {
+    struct MountPoint {
+      std::string path;
+      bool remote = false;
+    };
+
+    bool isRemoteType(std::string_view type) {
+      return std::ranges::any_of(std::array{"nfs", "cifs", "smb", "fuse", "9p", "afs", "ceph"},
+                                 [type](std::string_view family) { return type.starts_with(family); })
+          && type != "fuseblk";
+    }
+
+    // mountinfo writes a space, tab, newline and backslash in a path as \ooo.
+    std::string unescapeMount(std::string_view escaped) {
+      std::string path;
+      path.reserve(escaped.size());
+      for (std::size_t i = 0; i < escaped.size(); ++i) {
+        if (escaped[i] == '\\' && i + 3 < escaped.size()) {
+          const auto digit = [&](std::size_t at) { return escaped[i + at] - '0'; };
+          path.push_back(static_cast<char>(digit(1) * 64 + digit(2) * 8 + digit(3)));
+          i += 3;
+        } else {
+          path.push_back(escaped[i]);
+        }
+      }
+      return path;
+    }
+
+    std::vector<MountPoint> readMounts(int fd) {
+      std::string text;
+      std::array<char, 4096> chunk{};
+      if (::lseek(fd, 0, SEEK_SET) != 0) {
+        return {};
+      }
+      for (;;) {
+        const ssize_t got = ::read(fd, chunk.data(), chunk.size());
+        if (got > 0) {
+          text.append(chunk.data(), static_cast<std::size_t>(got));
+        } else if (got == 0 || errno != EINTR) {
+          break;
+        }
+      }
+      std::vector<MountPoint> mounts;
+      std::istringstream lines(text);
+      for (std::string line; std::getline(lines, line);) {
+        std::istringstream fields(line);
+        std::string id, parent, device, root, point, field, type;
+        fields >> id >> parent >> device >> root >> point;
+        while (fields >> field && field != "-") {
+        }
+        if (fields >> type) {
+          mounts.push_back({.path = unescapeMount(point), .remote = isRemoteType(type)});
+        }
+      }
+      return mounts;
+    }
+
+    bool holds(std::string_view mount, std::string_view path) {
+      return path.starts_with(mount)
+          && (path.size() == mount.size() || mount.ends_with('/') || path[mount.size()] == '/');
+    }
+  } // namespace
+
+  std::string remoteMount(std::string_view path) {
+    static std::mutex mutex;
+    static const int table = ::open("/proc/self/mountinfo", O_RDONLY | O_CLOEXEC);
+    static std::optional<std::vector<MountPoint>> mounts;
+    if (table < 0 || !path.starts_with('/')) {
+      return {};
+    }
+    std::string normal;
+    if (path.contains("/..")) {
+      normal = std::filesystem::path(path).lexically_normal().string();
+      path = normal;
+    }
+    const std::scoped_lock lock(mutex);
+    // The kernel flags the open table once per change.
+    pollfd changed{.fd = table, .events = POLLPRI, .revents = 0};
+    if (::poll(&changed, 1, 0) != 0 || !mounts) {
+      mounts = readMounts(table);
+    }
+    if (std::ranges::none_of(*mounts, [path](const MountPoint& m) { return m.remote && holds(m.path, path); })) {
+      return {};
+    }
+    // The longest mount point holds the path; of two at one point the later one covers the earlier.
+    const MountPoint* holder = nullptr;
+    for (const MountPoint& m : *mounts) {
+      if (holds(m.path, path) && (holder == nullptr || m.path.size() >= holder->path.size())) {
+        holder = &m;
+      }
+    }
+    return holder->remote ? holder->path : std::string{};
+  }
 
   void recordCrashBreadcrumb(char level, const char* section, std::string_view message) noexcept {
     andromeda::crash::record(level, section, message);

@@ -332,7 +332,7 @@ void WallpaperDepth::check(const std::string& path, Entry& entry) {
   apply(entry, Event::Check);
   entry.lookup = ++m_lookups;
   BlockingPool::instance().run<Lookup>(
-      m_alive,
+      path, m_alive,
       [path, dir = m_cacheDir] {
         Lookup result{.key = fileKey(path)};
         if (!result.key.empty()) {
@@ -389,7 +389,7 @@ void WallpaperDepth::pump() {
   m_busy = true;
   m_cancel = std::make_shared<std::atomic<bool>>(false);
   BlockingPool::instance().run<Decoded>(
-      m_alive,
+      *next, m_alive,
       [path = *next, key = entry.key, cancel = m_cancel] {
         Decoded decoded{.key = key};
         if (cancel->load()) {
@@ -509,7 +509,7 @@ void WallpaperDepth::launch(const std::string& path, const Cancel& cancel, Decod
 
 void WallpaperDepth::write(const std::string& path, const Cancel& cancel, const Decoded& decoded, std::string mask) {
   BlockingPool::instance().run<Written>(
-      m_alive,
+      path, m_alive,
       [path, cancel, dir = m_cacheDir, key = decoded.key, width = decoded.width, height = decoded.height,
        sourceWidth = decoded.sourceWidth, sourceHeight = decoded.sourceHeight, input = decoded.input,
        mask = std::move(mask)]() mutable {

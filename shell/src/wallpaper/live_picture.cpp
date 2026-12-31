@@ -6,6 +6,7 @@
 #include "platform/surface.h"
 #include "render/live/live_art.h"
 #include "render/live/live_svg.h"
+#include "render/render_context.h"
 #include "render/render_target.h"
 #include "render/scene/live_art_node.h"
 #include "render/scene/live_scene_node.h"
@@ -165,7 +166,11 @@ void LivePicture::start(std::shared_ptr<live::Art> art) {
     m_art->setOpacity(0.0F);
     m_shownFor = 0.0;
   }
+  const bool replacesArt = m_art->art() != nullptr;
   m_art->setArt(std::move(art));
+  if (replacesArt && m_surface.renderContext() != nullptr) {
+    m_surface.renderContext()->scheduleIdleCacheExpiry();
+  }
   m_seconds = 0.0;
   begin();
 }
@@ -194,6 +199,9 @@ void LivePicture::drop() {
   m_height = 0;
   if (m_art != nullptr) {
     (void)m_parent.removeChild(std::exchange(m_art, nullptr));
+    if (m_surface.renderContext() != nullptr) {
+      m_surface.renderContext()->scheduleIdleCacheExpiry();
+    }
     m_surface.requestRedraw();
   }
   if (m_scene != nullptr) {

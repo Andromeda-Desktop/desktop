@@ -1,3 +1,4 @@
+#include "core/timer_manager.h"
 #include "ipc/ipc_poll_source.h"
 #include "ipc/ipc_service.h"
 #include "tests/test_check.h"
@@ -6,6 +7,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -13,6 +15,7 @@
 #include <poll.h>
 #include <string>
 #include <string_view>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -258,6 +261,34 @@ TEST_MAIN(ipc_service) {
     ::close(fd);
     pollOnce();
     TEST_CHECK(ipc.subscriberFds().empty());
+  }
+
+  // Out of descriptors, a client stays queued: the server stops watching for it, then answers it.
+  {
+    IpcPollSource source(ipc);
+    const auto turn = [&source] {
+      std::vector<pollfd> fds;
+      const std::size_t start = source.addPollFds(fds);
+      const int ready = ::poll(fds.data(), fds.size(), 0);
+      source.dispatch(fds, start);
+      return ready;
+    };
+    const int fd = connectTo(socketPath);
+    writeAll(fd, "status waiting");
+    TEST_CHECK(::shutdown(fd, SHUT_WR) == 0);
+    rlimit normal{};
+    TEST_CHECK(::getrlimit(RLIMIT_NOFILE, &normal) == 0);
+    const int lowest = ::dup(0);
+    ::close(lowest);
+    const rlimit none{.rlim_cur = static_cast<rlim_t>(lowest), .rlim_max = normal.rlim_max};
+    TEST_CHECK(::setrlimit(RLIMIT_NOFILE, &none) == 0);
+    TEST_CHECK(turn() == 1);
+    TEST_CHECK(turn() == 0);
+    TEST_CHECK(::setrlimit(RLIMIT_NOFILE, &normal) == 0);
+    TimerManager::instance().tickAt(std::chrono::steady_clock::now() + ipc::kAcceptRest);
+    TEST_CHECK(turn() == 1);
+    TEST_CHECK(readAll(fd) == "status:waiting\n");
+    ::close(fd);
   }
 
   TEST_CHECK(::unsetenv("XDG_RUNTIME_DIR") == 0);

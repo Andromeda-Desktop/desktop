@@ -3,11 +3,12 @@
 #include "util/bounded_cache.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <memory>
 #include <string>
-#include <unordered_set>
+#include <unordered_map>
 #include <vector>
 
 struct WallpaperEntry {
@@ -20,18 +21,27 @@ struct WallpaperEntry {
   bool live = false; // moves (wallpaper_library::mayMove)
 };
 
+// What the worker saw of a scanned folder.
+struct WallpaperDirStamp {
+  bool directory = false; // false: there is no folder of that name
+  std::uint64_t device = 0;
+  std::uint64_t inode = 0;
+  std::filesystem::file_time_type modified{};
+  bool operator==(const WallpaperDirStamp&) const = default;
+};
+
 struct WallpaperScanResult {
   std::string dir;
   std::vector<WallpaperEntry> entries;
-  std::filesystem::file_time_type dirMtime;
+  WallpaperDirStamp stamp;
   bool flatten = false;
 };
 
-// Walks wallpaper directories on BlockingPool, so the per-entry stat calls never run on the UI thread. Results land
-// in a main-thread cache and fire onComplete().
+// Looks at and walks wallpaper directories on BlockingPool, so no file call runs on the UI thread. Results land in a
+// main-thread cache and fire onComplete().
 class WallpaperScanner {
 public:
-  // Fired on the main thread after a scan lands in the cache.
+  // Fired on the main thread after a scan lands in the cache, and when a cached folder turns out to have changed.
   using CompletionCallback = std::function<void()>;
 
   WallpaperScanner() = default;
@@ -41,16 +51,15 @@ public:
 
   void setOnComplete(CompletionCallback callback) { m_onComplete = std::move(callback); }
 
-  // Ensures (dir, flatten) is cached and fresh against the directory's mtime.
-  // Returns true when a fresh cached result already exists (nothing queued);
-  // returns false when a worker scan was queued — onComplete() fires later.
-  // A missing/empty directory caches an empty result and returns true.
+  // Checks (dir, flatten) against its folder on a worker and scans it when it changed. Returns true when cached() has
+  // a result to show meanwhile, false while the first one or a changed one is still to come; onComplete() fires then.
+  // An empty path caches an empty result and returns true.
   bool requestScan(const std::filesystem::path& dir, bool flatten);
 
   // Cached result for (dir, flatten), or nullptr. Pure main-thread lookup.
   [[nodiscard]] const WallpaperScanResult* cached(const std::filesystem::path& dir, bool flatten) const;
 
-  // True if a scan for (dir, flatten) is queued or in flight.
+  // True while a first or a changed result of (dir, flatten) is still to come.
   [[nodiscard]] bool scanning(const std::filesystem::path& dir, bool flatten) const;
 
   // Drops all cached results so the next requestScan() re-walks.
@@ -68,6 +77,8 @@ private:
     }
   };
 
+  void unchanged(const CacheKey& key);
+  void changed(const CacheKey& key);
   void apply(WallpaperScanResult result);
   [[nodiscard]] static std::size_t resultBytes(const WallpaperScanResult& result);
 
@@ -75,7 +86,8 @@ private:
   BoundedCache<CacheKey, WallpaperScanResult, CacheKeyHash> m_cache{
       "wallpaper.scans", {.entries = 8, .bytes = 32 * 1024 * 1024}, &WallpaperScanner::resultBytes
   };
-  std::unordered_set<CacheKey, CacheKeyHash> m_pending;
+  // Keys a worker has; true once it walks a folder that no longer is what the cache holds.
+  std::unordered_map<CacheKey, bool, CacheKeyHash> m_pending;
   CompletionCallback m_onComplete;
   // Scans finish on the main loop only while the scanner lives.
   std::shared_ptr<int> m_alive = std::make_shared<int>(0);

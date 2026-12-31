@@ -141,6 +141,24 @@ int main() {
     expect(!fs::exists(file.string() + ".broken"), "a log of a newer version is taken for damaged");
   }
   {
+    // Two windows that opened the list before either added, the second while the first's copy waits to be written.
+    put(root / "card2/DCIM/a.jpg", "photo");
+    put(root / "card2/DCIM/b.jpg", "other photo");
+    PhotoImport first("shared.json");
+    PhotoImport second("shared.json");
+    std::promise<void> release;
+    andromeda::runFileOpAsync([held = release.get_future().share()] {
+      held.wait();
+      return true;
+    });
+    first.remember({root / "card2/DCIM/a.jpg"});
+    second.remember({root / "card2/DCIM/b.jpg"});
+    release.set_value();
+    written();
+    expect(PhotoImport("shared.json").pending(root / "card2/DCIM").empty(), "two windows overwrite each other's imports");
+    expect(first.pending(root / "card2/DCIM").empty(), "a window offers what another imported");
+  }
+  {
     const fs::path file = root / "state/andromeda/files/phone-imports.json";
     fs::remove(file.string() + ".broken");
     nlohmann::json log{{"album:a", "newer"}, {"a", nlohmann::json::array({{{"tag", 1}}})}};

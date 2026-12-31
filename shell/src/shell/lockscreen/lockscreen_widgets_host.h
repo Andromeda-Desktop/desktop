@@ -13,7 +13,9 @@
 #include <unordered_map>
 #include <vector>
 
+class ClockDepth;
 class ConfigService;
+class DesktopGlassClock;
 class LockScreen;
 class LockSurface;
 class PixelStreamView;
@@ -28,9 +30,9 @@ using LockscreenWidgetsSnapshot = LockscreenWidgetsConfig;
 
 class LockscreenWidgetsHost {
 public:
-  LockscreenWidgetsHost() = default;
+  LockscreenWidgetsHost();
   // Stream callbacks capture the host: stop the helper and drop the views first.
-  ~LockscreenWidgetsHost() { hide(); }
+  ~LockscreenWidgetsHost();
   LockscreenWidgetsHost(const LockscreenWidgetsHost&) = delete;
   LockscreenWidgetsHost& operator=(const LockscreenWidgetsHost&) = delete;
 
@@ -58,6 +60,9 @@ private:
     AnimationManager animations;
     Node* transformNode = nullptr;
     std::unique_ptr<DesktopWidget> widget;
+    // `widget`, where it is a text of the user's own, and what of the picture stands in front of it.
+    DesktopGlassClock* glass = nullptr;
+    std::unique_ptr<ClockDepth> depth;
     // Plugin widgets draw in the lock helper process; their frames arrive in `stream`.
     PixelStreamView* stream = nullptr;
     // Null for a live wallpaper: the still wallpaper under it shows until the first frame.
@@ -80,6 +85,8 @@ private:
   void onStreamDropped();
   void attachToSurface(WidgetInstance& instance);
   void detachFromSurface(WidgetInstance& instance);
+  // Tells `surface` which of its widgets are glass.
+  void syncGlass(LockSurface& surface);
   void syncSurfaceFrameTick(LockSurface* surface);
   [[nodiscard]] WidgetInstance* findInstance(const std::string& id);
   [[nodiscard]] LockSurface* findSurfaceForOutput(LockScreen& lockScreen, const std::string& outputKey) const;

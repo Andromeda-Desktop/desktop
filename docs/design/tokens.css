@@ -248,6 +248,8 @@
   --component-desktop-clock-size: 212.0px;
   --component-desktop-clock-size-min: 40.0px;
   --component-desktop-clock-size-max: 320.0px;
+  --component-desktop-clock-words: 84.0px;
+  --component-desktop-clock-words-min: 24.0px;
   --component-share-qr-size: 216.0px;
   --component-share-qr-padding: 20.0px;
   --component-share-qr-radius: 20.0px;
@@ -424,6 +426,7 @@
   --component-editor-card-width: 364.0px;
   --component-editor-card-top: 84.0px;
   --component-editor-font-tile: 52.0px;
+  --component-editor-words: 64.0px;
   --component-editor-pad-width: 172.0px;
   --component-editor-pad-height: 132.0px;
   --component-editor-swatch: 28.0px;

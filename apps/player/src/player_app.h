@@ -395,7 +395,7 @@ private:
   void toggleCutPlay();
   // Asks a worker for the time of a picture; `then` runs if the pieces are still the same.
   bool afterAnswer(std::function<void()> action); // true: a worker is at it, and the action runs behind it
-  void askPicture(std::function<double()> ask, std::function<void(double)> then);
+  void askPicture(const std::filesystem::path& file, std::function<double()> ask, std::function<void(double)> then);
   void splitCut();
   void removeCutPiece();
   void undoCut(bool again);
@@ -448,6 +448,8 @@ private:
   void updatePipProgress();
   [[nodiscard]] std::unique_ptr<Node> buildContent(Renderer& renderer, float width, float height);
   [[nodiscard]] static std::string resumeKey(const std::string& path);
+  // keepPerFile (per_file_state.h) on the app's state, ordered by the watch history.
+  void keepForFile(const std::string& pointer, nlohmann::json value);
 
   [[nodiscard]] MpvPlayer& mpv() noexcept { return m_session.engine(); }
   [[nodiscard]] const MpvPlayer& mpv() const noexcept { return m_session.engine(); }

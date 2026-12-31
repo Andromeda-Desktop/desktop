@@ -503,15 +503,18 @@ namespace viewer {
     // A Word or Excel file goes in as the PDF of it.
     const std::string name = path.filename().string();
     m_host.toast(i18n::tr("viewer.office.making", "name", name), {}, {});
-    BlockingPool::instance().run<preview::OfficePdf>(m_alive, [path] { return preview::officePdf(path); }, [this, name](const preview::OfficePdf& made) {
-      if (!made.path.empty()) {
-        m_host.toast({}, {}, {});
-        putFile(made.path);
-        return;
-      }
-      m_host.toast(i18n::tr(made.missing ? "viewer.office.needs" : "viewer.pages.not-added", "name", name), {}, {});
-      putNext();
-    });
+    BlockingPool::instance().run<preview::OfficePdf>(
+        path, m_alive, [path] { return preview::officePdf(path); },
+        [this, name](const preview::OfficePdf& made) {
+          if (!made.path.empty()) {
+            m_host.toast({}, {}, {});
+            putFile(made.path);
+            return;
+          }
+          m_host.toast(i18n::tr(made.missing ? "viewer.office.needs" : "viewer.pages.not-added", "name", name), {}, {});
+          putNext();
+        }
+    );
   }
 
   void PagesView::putFile(const std::filesystem::path& path) {

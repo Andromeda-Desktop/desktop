@@ -27,7 +27,10 @@ type_text() { ydotool type --key-delay "$1" "$2" > /dev/null 2>&1; }
 backspaces() { for _ in $(seq "$1"); do ydotool key 14:1 14:0 > /dev/null 2>&1; done; }
 for t in foot mpv ffmpeg ydotool notify-send busctl; do command -v "$t" > /dev/null || { echo "missing $t" >&2; exit 2; }; done
 
-comp=$(pgrep -xn -u "$(id -u)" andromeda); shellpid=$(pgrep -xn -u "$(id -u)" andromeda-shell)
+comp=$(pgrep -xn -u "$(id -u)" andromeda)
+# The lock screen's process has the shell's name too.
+shellpid=$(systemctl --user show -p MainPID --value andromeda-shell.service 2> /dev/null)
+((${shellpid:-0})) || shellpid=$(pgrep -xo -u "$(id -u)" andromeda-shell)
 glass0=$(sed -n 's/^glass *= *//p' "$SETTINGS" | head -1); scheme0=$(sed -n "s/^scheme *= *'\?\([a-z]*\)'\?/\1/p" "$SETTINGS" | head -1)
 reduce0=$(sed -n 's/^reduce_transparency *= *\([a-z]*\).*/\1/p' "$SETTINGS" | head -1)
 banner=0
@@ -39,6 +42,7 @@ close_banner() {
 }
 restore() {
   close_banner
+  load_stop
   if [[ -n $reduce0 ]]; then set_reduce "$reduce0"; else sed -i '/^reduce_transparency *=/d' "$SETTINGS"; fi
   [[ -f $SHELL_CONF.glass-live ]] && mv "$SHELL_CONF.glass-live" "$SHELL_CONF"
   [[ -f $SHELL_CONF.glass-live-none ]] && rm -f "$SHELL_CONF" "$SHELL_CONF.glass-live-none"
@@ -77,10 +81,13 @@ scroller() {
 : > "$OUT/scenarios.txt"
 scenario() {
   local name=$1; shift
+  # What a scenario needs around it is set up before its clock starts.
+  if declare -F "before_$name" > /dev/null; then "before_$name"; fi
   local t0 e0 c0 s0; t0=$(mono_ns); e0=$(glass_energy sudo -n); c0=$(ticks "$comp"); s0=$(ticks "$shellpid")
   "$@"
   local t1 e1 c1 s1; t1=$(mono_ns); e1=$(glass_energy sudo -n); c1=$(ticks "$comp"); s1=$(ticks "$shellpid")
   echo "$name $t0 $t1 $e0 $e1 $c0 $c1 $s0 $s1 $(rss "$comp") $(rss "$shellpid")" >> "$OUT/scenarios.txt"
+  if declare -F "after_$name" > /dev/null; then "after_$name"; fi
   grim -s 0.5 "$OUT/$name.png" 2> /dev/null || true
 }
 
@@ -188,6 +195,90 @@ s_worst() {
   msg panel-close launcher; kill "$v"
 }
 
+# The control center over a video while the machine is short of everything: LOAD_RAM_MB of memory in all (the rest is
+# locked away), and at once an index crawl, previews, a compile on every CPU and an update's work, each in the slice and
+# with the weights the real one has. Compare with calm, the same scene without the load. calm.txt and contention.txt: the
+# video's lost frames, out-of-memory kills, and whether the compositor and the shell are still the same processes.
+# Needs g++, magick, zstd, sudo -n. SCENARIOS="calm contention".
+LOAD_RAM_MB=${LOAD_RAM_MB:-4096}
+LOAD_DIR=/var/tmp/agent/glass-load
+load_stop() {
+  [[ -d $LOAD_DIR ]] || return 0
+  systemctl --user stop glass-load-index glass-load-previews glass-load-compile 2> /dev/null
+  sudo -n systemctl stop glass-load-update glass-load-ram 2> /dev/null
+  sudo -n rm -rf "$LOAD_DIR"
+}
+load_start() {
+  local index=${INDEX:-/usr/bin/andromeda-index} away
+  for t in "$index" g++ magick zstd; do command -v "$t" > /dev/null || { echo "missing $t" >&2; exit 2; }; done
+  mkdir -p "$LOAD_DIR"/{index,previews}
+  printf '#include <%s>\n' regex ranges format map functional filesystem > "$LOAD_DIR/unit.cpp"
+  echo 'int main() { return std::regex_match("a", std::regex("a+")) ? (int)std::format("{}", 1).size() : 0; }' >> "$LOAD_DIR/unit.cpp"
+  magick -size 6000x4000 plasma: "$LOAD_DIR/photo.jpg"
+  away=$(($(awk '/^MemTotal/ {print int($2 / 1024)}' /proc/meminfo) - LOAD_RAM_MB))
+  if ((away > 0)); then
+    sudo -n systemd-run -q --unit=glass-load-ram -p LimitMEMLOCK=infinity -p OOMScoreAdjust=-1000 python3 -I -c "
+import ctypes, mmap, signal
+held = mmap.mmap(-1, $away << 20)
+if ctypes.CDLL(None, use_errno=True).mlock(ctypes.byref(ctypes.c_char.from_buffer(held)), ctypes.c_size_t($away << 20)):
+    raise SystemExit('mlock: errno %d' % ctypes.get_errno())
+print('locked', flush=True)
+signal.pause()"
+    for _ in $(seq 100); do [[ $(awk '/^Mlocked/ {print int($2 / 1024)}' /proc/meminfo) -ge $away ]] && break; sleep 0.1; done
+    [[ $(awk '/^Mlocked/ {print int($2 / 1024)}' /proc/meminfo) -ge $away ]] || { echo "the memory was not locked away" >&2; exit 1; }
+  fi
+  systemd-run --user -q --unit=glass-load-index --slice=background.slice -p Nice=10 -p IOSchedulingClass=idle \
+    -E XDG_DATA_HOME="$LOAD_DIR/index" -E XDG_CACHE_HOME="$LOAD_DIR/index" -E XDG_STATE_HOME="$LOAD_DIR/index" \
+    bash -c "while :; do rm -rf '$LOAD_DIR'/index/*; '$index' crawl /usr; done"
+  systemd-run --user -q --unit=glass-load-previews --slice=background.slice -p Nice=10 \
+    bash -c "while :; do magick '$LOAD_DIR/photo.jpg' -thumbnail 512x512 '$LOAD_DIR/previews/p.png'; done"
+  systemd-run --user -q --unit=glass-load-compile --slice=app.slice \
+    bash -c "yes '$LOAD_DIR/unit.cpp' | xargs -P $(nproc) -n 1 g++ -std=c++23 -O2 -c -o /dev/null"
+  sudo -n systemd-run -q --unit=glass-load-update -p CPUWeight=30 -p IOWeight=30 \
+    bash -c "while :; do tar -C /usr -c include | zstd -T0 -q -f -o '$LOAD_DIR/update.zst'; rm -rf '$LOAD_DIR/update'; mkdir '$LOAD_DIR/update'; tar -C '$LOAD_DIR/update' --zstd -xf '$LOAD_DIR/update.zst'; done"
+}
+video_drops() {
+  python3 -I - "$OUT/mpv.sock" <<'PY'
+import json, socket, sys
+s = socket.socket(socket.AF_UNIX); s.settimeout(5); s.connect(sys.argv[1]); f = s.makefile("rw")
+def get(name):
+    f.write(json.dumps({"command": ["get_property", name], "request_id": 1}) + "\n"); f.flush()
+    for line in f:
+        reply = json.loads(line)
+        if reply.get("request_id") == 1:
+            return reply.get("data") or 0
+print(get("frame-drop-count"), get("decoder-frame-drop-count"), get("vo-delayed-frame-count"))
+PY
+}
+# The control center over a video whose lost frames are counted, into $1.txt.
+counted_video() {
+  local v end drops0 drops1
+  oom0=$(awk '/^oom_kill / {print $2}' /proc/vmstat)
+  v=$(MPV_ARGS="${MPV_ARGS:-} --input-ipc-server=$OUT/mpv.sock" video); edges; sleep 2
+  drops0=$(video_drops)
+  end=$((SECONDS + SECONDS_PER))
+  while ((SECONDS < end)); do msg panel-open control-center; sleep 2; msg panel-close control-center; sleep 0.7; done
+  drops1=$(video_drops)
+  {
+    echo "$1: video frames lost by output, decoder, late: $drops0 -> $drops1"
+    echo "$1: out-of-memory kills: $(($(awk '/^oom_kill / {print $2}' /proc/vmstat) - oom0))"
+    echo "$1: same compositor: $([[ -d /proc/$comp ]] && echo yes || echo no), same shell: $([[ -d /proc/$shellpid ]] && echo yes || echo no)"
+  } > "$OUT/$1.txt"
+  kill "$v"
+}
+s_calm() { counted_video calm; }
+before_contention() { load_start; }
+s_contention() {
+  counted_video contention
+  local unit
+  {
+    awk '/^(MemAvailable|SwapFree|Mlocked)/' /proc/meminfo
+    for unit in index previews compile; do echo "$unit: $(systemctl --user is-active glass-load-$unit)"; done
+    for unit in update ram; do echo "$unit: $(systemctl is-active glass-load-$unit)"; done
+  } >> "$OUT/contention.txt"
+}
+after_contention() { load_stop; }
+
 # The Deck over ten desktops, the video on desktop 3 and a terminal on every desktop; the row starts on desktop 8, out
 # of the video's band. Not in the default list: SCENARIOS="deck_idle deck_glide deck_drag deck_open_close"; the config
 # needs [overview] style = "deck" and ten workspaces. DECK_DRAG_FROM and DECK_DRAG_TO are screen points on the centre
@@ -285,6 +376,7 @@ while read -r name t0 t1 e0 e1 c0 c1 s0 s1 crss srss; do
     "$sub_n" "$rec_n" "$exec_n" "$bakes" | tee -a "$OUT/report.txt"
 done < "$OUT/scenarios.txt"
 cat "$OUT/scanout.txt" 2> /dev/null | tee -a "$OUT/report.txt"
+cat "$OUT/calm.txt" "$OUT/contention.txt" 2> /dev/null | tee -a "$OUT/report.txt"
 echo "buildGaps / setupGaps: intervals >25 ms between logged builds on the same output (steady / other), summed across outputs. Not missed presentations; idle and VRR can cause gaps. n/a = no comparable pair." | tee -a "$OUT/report.txt"
 echo "budget: exec99 (own GPU) <= 4.17 ms (25 % of a 60 Hz frame); buildGaps 0 in animated scenarios; p99 adds the submit hand-off and queueing" | tee -a "$OUT/report.txt"
 echo "stress rows, reported but not budgeted: launcher_typing_over_scroll, worst" | tee -a "$OUT/report.txt"

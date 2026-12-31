@@ -1984,6 +1984,7 @@
         "visualizer": "Visualizer",
         "volume": "Volume",
         "weather": "Weather",
+        "words": "Text",
         "world-clock": "World clock"
       },
       "variants": {
@@ -2020,6 +2021,7 @@
         "visualizer": "sound audio spectrum bars wave",
         "volume": "sound speaker microphone mute loud audio",
         "weather": "forecast temperature rain sun snow sky",
+        "words": "text write quote name own letters",
         "world-clock": "time zone analog hands city travel"
       }
     },
@@ -2042,9 +2044,10 @@
       "date-year": "Year",
       "depth": "Depth effect",
       "depth-notes": {
-        "beside": "Drag the clock over something in front.",
+        "beside": "Drag it over something in front.",
+        "crowded": "Too much of the text would be hidden here. Move it a little.",
         "flat": "Nothing in this wallpaper stands out in front.",
-        "glass": "Only glass digits stand behind things.",
+        "glass": "Here only glass can stand behind things.",
         "hides": "Too much of the time would be hidden here. Move the clock a little.",
         "making": "Finding what stands in front…",
         "memory": "Waits for free memory.",
@@ -6401,7 +6404,8 @@
           "poster": "Poster",
           "word-grid": "Word grid",
           "orbit": "Orbit",
-          "casual": "Casual"
+          "casual": "Casual",
+          "devanagari": "Devanagari"
         },
         "enabled": {
           "description": "Enable session lock, logind integration, and lock actions",
@@ -9515,6 +9519,7 @@
       "needs-choice-detail": "Nothing was changed. These questions need an answer first.",
       "accept": "Accept and update",
       "failed": "The update failed",
+      "partly-updated": "Some packages may already be updated. Run the update again to finish it.",
       "try-again": "Try again",
       "restart-needed": "Restart to finish the update",
       "restart-andromeda": "Andromeda was updated. The new version runs after a restart.",
@@ -10939,6 +10944,7 @@
       "pictures": "Pictures",
       "looks": "Looks",
       "clock": "Clock",
+      "text": "Text",
       "widgets": "Widgets"
     },
     "pictures": {
@@ -10986,6 +10992,7 @@
       "slant": "Slant",
       "frost": "Frost",
       "auto-size": "Automatic size",
+      "auto-place": "Automatic place",
       "seconds": "Seconds",
       "hour24": "24-hour",
       "motion": "Motion",
@@ -11002,6 +11009,37 @@
       "own-colour": "Your colour",
       "any-colour": "Any colour"
     },
+    "text": {
+      "words": "Your words",
+      "another": "Another",
+      "placeholder": "Write something…",
+      "sample": "Hello",
+      "spacing": "Spacing",
+      "tilt": "Tilt",
+      "fonts": {
+        "poster": "Poster",
+        "round": "Round",
+        "wide": "Wide",
+        "tall": "Tall",
+        "serif": "Soft serif",
+        "italic": "Italic",
+        "book": "Book",
+        "grotesk": "Grotesk",
+        "brush": "Brush",
+        "hand": "Hand",
+        "pen": "Pen",
+        "line": "Line",
+        "code": "Code",
+        "casual": "Casual",
+        "baloo": "Baloo",
+        "ranga": "Ranga",
+        "tillana": "Tillana",
+        "amita": "Amita",
+        "kalam": "Kalam",
+        "mukta": "Mukta",
+        "tiro": "Tiro"
+      }
+    },
     "fonts": {
       "bold": "Bold",
       "light": "Light",
@@ -11010,7 +11048,8 @@
       "serif": "Serif",
       "italic": "Italic",
       "poster": "Poster",
-      "grotesk": "Outline"
+      "grotesk": "Outline",
+      "devanagari": "Nepali"
     },
     "widgets": {
       "card": "Card: {name}"

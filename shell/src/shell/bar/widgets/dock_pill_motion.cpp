@@ -102,7 +102,7 @@ void DockPillMotion::setPlaces(std::vector<Place> places, float width, const Met
       state.glide = 0.0F;
     } else if (added && !first) {
       state.enter = 0.0F;
-      drive(state.enterId, 0.0F, 1.0F, Tokens::springMove, Unit::Opacity, false, [this, &state](float v) {
+      drive(state.enterId, 0.0F, 1.0F, Tokens::springFollow, Unit::Opacity, false, [this, &state](float v) {
         state.enter = v;
         drawTile(state);
       });
@@ -117,7 +117,7 @@ void DockPillMotion::setPlaces(std::vector<Place> places, float width, const Met
           drawIcons();
         };
         state.glideId = m_animations->drive(
-            0, state.glide, 0.0F, Style::spring(Tokens::springMove), set, [&state] { state.glideId = 0; }, this, speed,
+            0, state.glide, 0.0F, Style::spring(Tokens::springFollow), set, [&state] { state.glideId = 0; }, this, speed,
             Unit::Px, true
         );
       } else {
@@ -144,7 +144,7 @@ void DockPillMotion::setPlaces(std::vector<Place> places, float width, const Met
     }
     m_width = width;
   } else if (width != m_width || m_widthId != 0) {
-    drive(m_widthId, m_width, width, Tokens::springMove, Unit::Px, true, [this](float v) {
+    drive(m_widthId, m_width, width, Tokens::springFollow, Unit::Px, true, [this](float v) {
       m_width = v;
       m_resized();
     });

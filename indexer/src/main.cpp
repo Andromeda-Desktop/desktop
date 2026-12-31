@@ -149,7 +149,6 @@ namespace {
       if (releaseAt && !live.sweeping()) {
         wakeAt = std::min(wakeAt, *releaseAt);
       }
-      const auto timeout = std::chrono::duration_cast<std::chrono::milliseconds>(wakeAt - Clock::now()).count();
       std::vector<pollfd> fds{{.fd = fd, .events = POLLIN, .revents = 0},
                               {.fd = mounts, .events = POLLPRI, .revents = 0}};
       if (server) {
@@ -162,8 +161,9 @@ namespace {
         if (!fresh && db.damaged()) {
           break;
         }
-        server->addPollFds(fds);
+        wakeAt = std::min(wakeAt, server->addPollFds(fds).value_or(wakeAt));
       }
+      const auto timeout = std::chrono::duration_cast<std::chrono::milliseconds>(wakeAt - Clock::now()).count();
       const bool swept = !live.sweeping();
       if (poll(fds.data(), fds.size(), static_cast<int>(std::max<long long>(0, timeout))) > 0) {
         if (fds[0].revents != 0) {

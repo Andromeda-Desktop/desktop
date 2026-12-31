@@ -64,9 +64,11 @@ private:
     std::shared_ptr<xkb_keymap> keymap;
     std::uint32_t group = 0;
   };
+  bool ensureContext();
   void add(const std::shared_ptr<xkb_keymap>& keymap, std::uint32_t group);
   [[nodiscard]] std::shared_ptr<xkb_keymap> compile(const char* layout) const;
 
+  bool m_contextInitialized = false;
   xkb_context* m_context = nullptr;
   xkb_compose_state* m_compose = nullptr;
   std::vector<Layout> m_layouts;

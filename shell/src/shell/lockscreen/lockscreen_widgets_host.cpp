@@ -12,6 +12,7 @@
 #include "scripting/script_api_context.h"
 #include "widgets/desktop_widget_layout.h"
 #include "lockscreen/lock_wallpaper.h"
+#include "shell/desktop/glass_clock_widget.h"
 #include "shell/lockscreen/lock_screen.h"
 #include "shell/lockscreen/lock_surface.h"
 #include "widgets/lockscreen_login_box.h"
@@ -23,7 +24,9 @@
 #include "wayland/wayland_connection.h"
 
 #include <algorithm>
+#include <cmath>
 #include <string>
+#include <utility>
 #include <wayland-client-protocol.h>
 
 namespace {
@@ -46,6 +49,10 @@ namespace {
   }
 
 } // namespace
+
+LockscreenWidgetsHost::LockscreenWidgetsHost() = default;
+
+LockscreenWidgetsHost::~LockscreenWidgetsHost() { hide(); }
 
 void LockscreenWidgetsHost::initialize(const DesktopWidgetServices& services) {
   m_wayland = &services.wayland;
@@ -313,6 +320,10 @@ void LockscreenWidgetsHost::createInstance(
 
   widget->create();
   widget->setBox(state.boxWidth, state.boxHeight);
+  auto* glass = dynamic_cast<DesktopGlassClock*>(widget.get());
+  if (glass != nullptr) {
+    glass->useOnLock();
+  }
 
   if (surface.renderTarget().isReady()) {
     m_renderContext->makeCurrent(surface.renderTarget());
@@ -331,6 +342,10 @@ void LockscreenWidgetsHost::createInstance(
   instance->state = std::move(clampedState);
   instance->surface = &surface;
   instance->widget = std::move(widget);
+  if (glass != nullptr) {
+    instance->glass = glass;
+    instance->depth = surface.glass().makeDepth();
+  }
   instance->intrinsicWidth = intrinsicWidth;
   instance->intrinsicHeight = intrinsicHeight;
 
@@ -440,8 +455,19 @@ void LockscreenWidgetsHost::detachFromSurface(WidgetInstance& instance) {
   instance.surface = nullptr;
 
   if (surface != nullptr) {
+    syncGlass(*surface);
     syncSurfaceFrameTick(surface);
   }
+}
+
+void LockscreenWidgetsHost::syncGlass(LockSurface& surface) {
+  std::vector<LockGlass::Text> texts;
+  for (const auto& instance : m_instances) {
+    if (instance->surface == &surface && instance->glass != nullptr) {
+      texts.push_back({.clock = instance->glass, .depth = instance->depth.get(), .node = instance->transformNode});
+    }
+  }
+  surface.glass().setTexts(std::move(texts));
 }
 
 void LockscreenWidgetsHost::prepareFrame(LockSurface& surface, bool needsUpdate, bool needsLayout) {
@@ -510,6 +536,14 @@ void LockscreenWidgetsHost::prepareFrame(LockSurface& surface, bool needsUpdate,
     instance->widget->setContentScale(desktop_widgets::widgetContentScale(baseUiScale));
     instance->widget->setBox(instance->state.boxWidth, instance->state.boxHeight);
 
+    if (instance->glass != nullptr && needsLayout) {
+      const DesktopWidgetState& at = instance->state;
+      instance->glass->setPlace(
+          surfaceW, surfaceH, {at.cx - at.boxWidth * 0.5F, at.cy - at.boxHeight * 0.5F, at.boxWidth, at.boxHeight}
+      );
+      instance->glass->setBackdropLuma(surface.wallpaperLuma(surfaceW, surfaceH));
+    }
+
     if (needsUpdate) {
       instance->widget->update(renderer);
     }
@@ -538,12 +572,18 @@ void LockscreenWidgetsHost::prepareFrame(LockSurface& surface, bool needsUpdate,
     instance->transformNode->setPosition(
         instance->state.cx - instance->intrinsicWidth * 0.5F, instance->state.cy - instance->intrinsicHeight * 0.5F
     );
+    if (instance->glass != nullptr) {
+      // On whole pixels, as its glass is.
+      instance->transformNode->setPosition(std::round(instance->transformNode->x()), std::round(instance->transformNode->y()));
+    }
     instance->transformNode->setRotation(instance->state.rotationRad);
     float flipScaleX = 1.0F;
     float flipScaleY = 1.0F;
     desktop_widgets::widgetNodeScale(instance->state, flipScaleX, flipScaleY);
     instance->transformNode->setScale(flipScaleX, flipScaleY);
   }
+
+  syncGlass(surface);
 
   // Mirror the desktop host: widgets like sysmon drive updates from frame ticks.
   const bool needsFrameTick = std::ranges::any_of(m_instances, [&surface](const auto& instance) {

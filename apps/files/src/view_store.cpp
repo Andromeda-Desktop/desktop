@@ -1,13 +1,17 @@
 #include "view_store.h"
 
+#include "core/blocking_pool.h"
 #include "state_file.h"
 #include "ui/files/file_cells.h"
 
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <condition_variable>
 #include <format>
 #include <glib.h>
+#include <map>
+#include <mutex>
 #include <sstream>
 #include <sys/xattr.h>
 #include <vector>
@@ -62,10 +66,68 @@ namespace {
     }
     saveStateFile(fallbackFile(), std::move(text));
   }
+
+  struct Writes {
+    std::mutex mutex;
+    std::condition_variable done;
+    // The newest value of each folder whose write is queued or under way; one job per folder writes it.
+    std::map<std::string, std::string> pending;
+    std::mutex table; // views.tsv has one writer at a time
+  };
+
+  Writes& writes() {
+    // Never destroyed: a job on a hung mount may still run while static destructors run at exit.
+    static auto* state = new Writes;
+    return *state;
+  }
+
+  void store(const fs::path& folder, const std::string& value) {
+    const bool onFolder = ::setxattr(folder.c_str(), kXattr, value.data(), value.size(), 0) == 0;
+    const std::lock_guard lock(writes().table);
+    auto rows = readFallback();
+    const auto it = std::ranges::find_if(rows, [&](const auto& r) { return r.first == folder.string(); });
+    if (onFolder) {
+      if (it != rows.end()) { // the xattr wins from now on: drop the stale fallback line
+        rows.erase(it);
+        writeFallback(rows);
+      }
+      return;
+    }
+    if (it != rows.end()) {
+      it->second = value;
+    } else {
+      rows.emplace_back(folder.string(), value);
+    }
+    writeFallback(rows);
+  }
+
+  void writePending(const fs::path& folder) {
+    Writes& state = writes();
+    std::unique_lock lock(state.mutex);
+    const auto it = state.pending.find(folder.string()); // only this job erases it
+    while (true) {
+      const std::string value = it->second;
+      lock.unlock();
+      store(folder, value);
+      lock.lock();
+      if (it->second == value) {
+        break;
+      }
+    }
+    state.pending.erase(it);
+    state.done.notify_all();
+  }
 } // namespace
 
 namespace view_store {
   std::optional<std::string> read(const fs::path& folder) {
+    {
+      Writes& state = writes();
+      const std::lock_guard lock(state.mutex);
+      if (const auto it = state.pending.find(folder.string()); it != state.pending.end()) {
+        return it->second;
+      }
+    }
     char buf[kMaxValue];
     const ssize_t n = ::getxattr(folder.c_str(), kXattr, buf, sizeof(buf));
     if (n > 0) {
@@ -80,21 +142,20 @@ namespace view_store {
   }
 
   void write(const fs::path& folder, const std::string& value) {
-    auto rows = readFallback();
-    const auto it = std::ranges::find_if(rows, [&](const auto& r) { return r.first == folder.string(); });
-    if (::setxattr(folder.c_str(), kXattr, value.data(), value.size(), 0) == 0) {
-      if (it != rows.end()) { // the xattr wins from now on: drop the stale fallback line
-        rows.erase(it);
-        writeFallback(rows);
+    {
+      Writes& state = writes();
+      const std::lock_guard lock(state.mutex);
+      if (!state.pending.insert_or_assign(folder.string(), value).second) {
+        return; // the folder's job takes the new value
       }
-      return;
     }
-    if (it != rows.end()) {
-      it->second = value;
-    } else {
-      rows.emplace_back(folder.string(), value);
-    }
-    writeFallback(rows);
+    BlockingPool::instance().run(folder, [folder] { writePending(folder); });
+  }
+
+  bool flush(std::chrono::milliseconds limit) {
+    Writes& state = writes();
+    std::unique_lock lock(state.mutex);
+    return state.done.wait_for(lock, limit, [&state] { return state.pending.empty(); });
   }
 
   std::string readDefault() {

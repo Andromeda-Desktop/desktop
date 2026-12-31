@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/files/volumes.h"
+
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -21,6 +23,7 @@ struct ThisPcPlace {
 
 struct ThisPcOptions {
   std::vector<ThisPcPlace> folders;
+  std::vector<Volume> volumes; // the drives, as the host last read them
   std::vector<ThisPcPlace> extra; // after the drives
   std::function<void(const ThisPcPlace&)> open;
 };

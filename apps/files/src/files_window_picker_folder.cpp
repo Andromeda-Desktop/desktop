@@ -98,7 +98,7 @@ void FilesWindow::syncPickerDirectory(bool recheck) {
   }
   if (const auto here = m_pickerDirectory) {
     BlockingPool::instance().run<Destination>(
-        m_alive, [path = here->path] { return checkDirectory(path); },
+        here->path, m_alive, [path = here->path] { return checkDirectory(path); },
         [this, here](Destination result) {
           if (here == m_pickerDirectory && here->request == pickerId()) {
             here->access = result;
@@ -161,7 +161,7 @@ void FilesWindow::askPickerFolder(const fs::path& destination, std::uint64_t row
   m_window.presentSheet([this, sheet](float s) { return buildPickerFolderSheet(sheet, s); },
                         [this] { cancelPickerFolder(); });
   BlockingPool::instance().run<Destination>(
-      m_alive, [destination, row] { return checkDirectory(destination, true, row); },
+      destination, m_alive, [destination, row] { return checkDirectory(destination, true, row); },
       [this, here, sheet, row, rowInode](Destination result) {
         if (sheet != m_folderSheet || here != m_pickerDirectory || here->request != pickerId() || !m_window.isOpen()) {
           return;
@@ -225,7 +225,7 @@ void FilesWindow::submitPickerFolder(const std::shared_ptr<FolderSheet>& sheet) 
           return;
         }
         BlockingPool::instance().run<bool>(
-            m_alive,
+            sheet->path, m_alive,
             [parent = sheet->path, expected = *sheet->target, created, identity] {
               struct stat info {};
               return ::stat(parent.c_str(), &info) == 0 && expected.matches(info) &&

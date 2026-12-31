@@ -60,6 +60,7 @@
 #include "protocols/async_file_writer.h"
 #include "protocols/glass_material.h"
 #include "protocols/ipc_channel.h"
+#include "protocols/window_list.h"
 #include "protocols/xdg_dirs.h"
 #include "provider/provider.h"
 #include "qos/controller.h"
@@ -2269,12 +2270,7 @@ namespace andromeda {
   }
 
   void Server::loadRestorePlacements(const std::filesystem::path& crashList) {
-    std::ifstream in(crashList);
-    const nlohmann::json session = nlohmann::json::parse(in, nullptr, false);
-    if (session.is_discarded() || !session.contains("windows") || !session["windows"].is_array()) {
-      return;
-    }
-    for (const auto& window : session["windows"]) {
+    for (const auto& window : readWindowList(crashList)) {
       const auto appId = window.is_object() ? window.find("app_id") : window.end();
       const auto saved = window.is_object() ? window.find("placement") : window.end();
       if (appId == window.end() || !appId->is_string() || appId->get_ref<const std::string&>().empty()

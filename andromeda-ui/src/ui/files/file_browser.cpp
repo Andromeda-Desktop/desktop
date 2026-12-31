@@ -190,6 +190,9 @@ namespace {
   // A full path, displayed from the home folder ("sitish › Documents"), or from / outside home.
   std::vector<std::pair<std::string, fs::path>> pathSegments(const fs::path& dir, bool full) {
     std::vector<std::pair<std::string, fs::path>> out;
+    if (dir.empty()) {
+      return out; // a browser that opened no place yet
+    }
     const fs::path home = g_get_home_dir();
     fs::path p = dir;
     while (true) {
@@ -2428,7 +2431,7 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
   m_pressName.clear();
   m_pressIndex.reset();
   applyViewMix();
-  if (m_location.empty() && !m_listing.has_value()) {
+  if (m_location.empty() && !m_listing.has_value() && !m_awaitsLocation) {
     navigate({.path = g_get_home_dir()}, Motion::None);
   } else {
     if (m_skeletonShown) {
@@ -2628,6 +2631,9 @@ void FileBrowser::showTab(Tab tab) {
 }
 
 void FileBrowser::newTab() {
+  if (m_location.empty() && !m_listing.has_value()) {
+    return; // no folder to open yet
+  }
   m_tabs[m_tab] = tabNow();
   const std::size_t at = m_behavior.newTabAtEnd ? m_tabs.size() : m_tab + 1;
   m_tabs.insert(m_tabs.begin() + static_cast<std::ptrdiff_t>(at), Tab{.entry = current()});
@@ -2683,31 +2689,124 @@ void FileBrowser::restoreTabs(const std::vector<SavedTab>& tabs, std::size_t cur
     }
     return out;
   };
-  std::error_code ec;
+  // Where the window opened (the last place): a first tab that is a listing (Recents) or is gone keeps it.
+  const HistoryEntry opened = this->current();
+  std::vector<Tab> restored;
+  std::vector<TabFolder> folders;
+  std::vector<fs::path> paths;
   std::size_t shown = 0;
   for (std::size_t i = 0; i < tabs.size(); ++i) {
-    const bool folder = !tabs[i].folder.empty() && fs::is_directory(tabs[i].folder, ec);
-    // The first tab exists already (opened on the last place, which is the current tab's folder); a missing folder
-    // or a listing (Recents) keeps where the window opened.
-    if (i > 0) {
-      if (!folder) {
-        continue;
-      }
-      newTab();
-      jump(tabs[i].folder);
-    } else if (folder && tabs[0].folder != location()) {
-      jump(tabs[0].folder);
+    const bool folder = !tabs[i].folder.empty();
+    if (i > 0 && !folder) {
+      continue;
     }
-    // History folders are not checked here (a network mount can stall); Back to a gone folder shows its error.
-    m_back = entries(tabs[i].back);
-    m_forward = entries(tabs[i].forward);
+    // History folders are not checked: Back to a gone folder shows its error.
+    Tab tab{.entry = folder ? HistoryEntry{.path = tabs[i].folder} : opened,
+            .back = entries(tabs[i].back),
+            .forward = entries(tabs[i].forward)};
+    if (i == 0) {
+      tab.id = m_tabs[m_tab].id;
+    }
+    if (folder) {
+      folders.emplace_back(tab.id, tabs[i].folder);
+      paths.push_back(tabs[i].folder);
+    }
     if (i <= current) {
-      shown = m_tab;
+      shown = restored.size();
+    }
+    restored.push_back(std::move(tab));
+  }
+  if (restored.empty()) {
+    return;
+  }
+  const std::uint64_t first = restored.front().id;
+  m_tabs = std::move(restored);
+  m_tab = shown;
+  m_fallback.reset(); // the look below covers the shown folder
+  kLog.debug("tabs restored {} of {}", m_tab + 1, m_tabs.size());
+  Tab& tab = m_tabs[m_tab];
+  if (tab.entry.path != m_location || tab.entry.listing.has_value() != m_listing.has_value()) {
+    showTab(std::move(tab));
+  } else {
+    m_back = std::move(tab.back);
+    m_forward = std::move(tab.forward);
+    refreshTabs();
+    notifyChanged();
+  }
+  // A folder can be on a mount that does not answer: the tabs show at once, and a worker says which are gone.
+  BlockingPool::instance().run<std::vector<TabFolder>>(
+      paths, m_alive,
+      [folders = std::move(folders)]() mutable {
+        std::erase_if(folders, [](const TabFolder& asked) {
+          std::error_code ec;
+          return fs::is_directory(asked.second, ec);
+        });
+        return folders;
+      },
+      [this, first, opened](const std::vector<TabFolder>& gone) { dropGoneTabs(gone, first, opened); }
+  );
+}
+
+void FileBrowser::dropGoneTabs(
+    const std::vector<TabFolder>& gone, std::uint64_t first, const HistoryEntry& opened
+) {
+  bool changed = false;
+  for (const auto& [id, folder] : gone) {
+    const auto it = std::ranges::find(m_tabs, id, &Tab::id);
+    if (it == m_tabs.end()) {
+      continue;
+    }
+    const auto index = static_cast<std::size_t>(it - m_tabs.begin());
+    const HistoryEntry entry = index == m_tab ? current() : it->entry;
+    if (entry.listing.has_value() || entry.path != folder) {
+      continue; // the user took this tab elsewhere
+    }
+    changed = true;
+    if (id == first || m_tabs.size() == 1) {
+      const HistoryEntry to = opened.listing.has_value() || opened.path != folder
+          ? opened
+          : HistoryEntry{.path = g_get_home_dir()};
+      if (index == m_tab) {
+        navigate(to, Motion::None);
+      } else {
+        it->entry = to;
+      }
+      continue;
+    }
+    m_tabs.erase(it);
+    if (index == m_tab) {
+      m_tab = index > 0 ? index - 1 : 0;
+      showTab(std::move(m_tabs[m_tab]));
+    } else if (index < m_tab) {
+      --m_tab;
     }
   }
-  if (m_tabs.size() > 1) {
-    selectTab(std::min(shown, m_tabs.size() - 1));
+  if (changed) {
+    refreshTabs();
+    notifyChanged();
   }
+}
+
+void FileBrowser::fallBackTo(fs::path dir) {
+  m_fallback = std::move(dir);
+  (void)fallBack();
+}
+
+bool FileBrowser::fallBack() {
+  if (!m_fallback.has_value() || m_model == nullptr || m_model->status() == FileModel::Status::Loading) {
+    return false;
+  }
+  if (m_model->status() != FileModel::Status::Missing && m_model->status() != FileModel::Status::Error) {
+    m_fallback.reset();
+    return false;
+  }
+  // Later: navigate() destroys the model that may be the caller.
+  DeferredCall::callLaterIfAlive(m_alive, [this] {
+    if (m_fallback.has_value()) {
+      navigate({.path = *m_fallback}, Motion::None);
+    }
+  });
+  return true;
 }
 
 void FileBrowser::openInNewTab(std::size_t index) {
@@ -3189,25 +3288,17 @@ void FileBrowser::navigate(HistoryEntry target, Motion motion, std::vector<std::
     setView(back);
     m_searchViewSwitch = false;
   }
+  m_awaitsLocation = false;
+  m_fallback.reset();
   m_location = std::move(target.path);
   m_listing = std::move(target.listing);
-  // The folder's own view, before the model opens with its sort and hidden-files choice.
+  // The folder's own view is read on a worker; the listing is revealed once it is applied.
+  m_viewRead.cancel();
+  m_folderView.reset();
+  m_viewChosen = 0;
   if (!m_listing.has_value() && m_host.viewFor) {
-    if (const auto v = m_host.viewFor(m_location)) {
-      m_applyingView = true;
-      m_sort = v->sort;
-      m_sort.foldersFirst = m_behavior.foldersFirst;
-      m_options.showHidden = v->showHidden;
-      m_group = v->group;
-      m_extensions = v->extensions;
-      m_listColumns = v->columns;
-      setIconSize(v->iconSize);
-      // The columns view walks folders: each step keeps it (Finder), the other views follow the folder.
-      if (m_options.view != View::Columns) {
-        setView(static_cast<View>(v->view));
-      }
-      m_applyingView = false;
-    }
+    m_folderView.emplace();
+    readFolderView();
   }
   if (m_listing.has_value() && m_listing->sort.has_value()) {
     m_sort = *m_listing->sort;
@@ -3283,11 +3374,11 @@ void FileBrowser::attachModel() {
       }
     });
   });
-  if (m_model->status() != FileModel::Status::Loading) {
+  if (m_model->status() != FileModel::Status::Loading && !m_folderView.has_value()) {
     present(m_pendingMotion);
     return;
   }
-  // Keep the old listing on screen until the new one lands; a slow listing gets a skeleton after 200 ms.
+  // Keep the old listing on screen until the new one and its view land; a slow one gets a skeleton after 200 ms.
   m_waiting = true;
   m_skeletonTimer.start(kSkeletonDelay, [this, alive = std::weak_ptr<bool>(m_alive)] {
     if (alive.expired() || !m_waiting) {
@@ -3356,6 +3447,15 @@ void FileBrowser::onModelChanged() {
   }
   if (m_waiting && m_model->relisting()) {
     return; // the pending reveal waits for the new listing, not for a change to the old one
+  }
+  if (fallBack()) {
+    return;
+  }
+  if (m_folderView.has_value()) {
+    if (!m_folderView->arrived || m_applyingView) {
+      return; // the first drawn listing already has the folder's view
+    }
+    applyFolderView();
   }
   logLoadTimes();
   if (m_waiting) {
@@ -3780,7 +3880,7 @@ void FileBrowser::refreshRows() {
   if (m_rename.has_value() && !indexOf(m_rename->name).has_value() && !m_rename->busy) {
     cancelRename();
   }
-  if (!m_renamePending.empty() && st != FileModel::Status::Loading) {
+  if (!m_renamePending.empty() && st != FileModel::Status::Loading && !m_waiting) {
     if (const auto index = indexOf(m_renamePending)) {
       m_renamePending.clear();
       m_selected = {m_rows[*index]->name};
@@ -3789,7 +3889,7 @@ void FileBrowser::refreshRows() {
       startRename(*index, false);
     }
   }
-  if (!m_pendingSelect.names.empty() && st != FileModel::Status::Loading) {
+  if (!m_pendingSelect.names.empty() && st != FileModel::Status::Loading && !m_waiting) { // the old rows are not theirs
     const auto pending = std::exchange(m_pendingSelect, {});
     if (pending.opened) {
       m_openedSelection = {pending.names.begin(), pending.names.end()};
@@ -4255,8 +4355,8 @@ void FileBrowser::subfolderMenu(const fs::path& dir, const fs::path& child, cons
   float y = 0.0F;
   Node::absolutePosition(anchor, x, y);
   y += anchor->height();
-  BlockingPool::instance().run([this, dir, child, x, y, hidden = m_options.showHidden, from = m_location,
-                                alive = std::weak_ptr<bool>(m_alive)] {
+  BlockingPool::instance().run(dir, [this, dir, child, x, y, hidden = m_options.showHidden, from = m_location,
+                                     alive = std::weak_ptr<bool>(m_alive)] {
     constexpr std::size_t kRead = 16384; // entries looked at
     constexpr std::size_t kShown = 500;
     std::vector<std::string> names;
@@ -4304,7 +4404,7 @@ void FileBrowser::readFreeSpace() {
     return;
   }
   m_freePending = true;
-  BlockingPool::instance().run([this, dir = m_location, alive = std::weak_ptr<bool>(m_alive)] {
+  BlockingPool::instance().run(m_location, [this, dir = m_location, alive = std::weak_ptr<bool>(m_alive)] {
     const auto free = freeBytes(dir);
     DeferredCall::callLater([this, dir, free, alive] {
       if (alive.expired()) {
@@ -4626,7 +4726,7 @@ void FileBrowser::galleryStep(int delta) {
 }
 
 void FileBrowser::syncColumns() {
-  if (m_options.view != View::Columns || m_listing.has_value()) {
+  if (m_options.view != View::Columns || m_listing.has_value() || m_location.empty()) {
     return;
   }
   const FileInfo* single = nullptr;
@@ -4653,6 +4753,7 @@ void FileBrowser::applyViewMix() {
 }
 
 void FileBrowser::setView(View view) {
+  chose(kChoseView);
   if (view == m_options.view) {
     return;
   }
@@ -4745,6 +4846,7 @@ FileBrowserViewState FileBrowser::viewState() const {
 }
 
 void FileBrowser::setGroupBy(FileGroupBy group) {
+  chose(kChoseGroup);
   if (group == m_group) {
     return;
   }
@@ -4762,6 +4864,7 @@ void FileBrowser::regroup() {
 }
 
 void FileBrowser::setShowExtensions(bool show) {
+  chose(kChoseExtensions);
   if (show == m_extensions) {
     return;
   }
@@ -4772,6 +4875,7 @@ void FileBrowser::setShowExtensions(bool show) {
 }
 
 void FileBrowser::setListColumns(std::uint8_t columns) {
+  chose(kChoseColumns);
   if (columns == m_listColumns) {
     return;
   }
@@ -5050,7 +5154,9 @@ void FileBrowser::startMediaWorker() {
     return;
   }
   m_mediaRunning = true;
-  BlockingPool::instance().run([this, paths = std::exchange(m_mediaWanted, {}), alive = std::weak_ptr<bool>(m_alive)] {
+  const std::vector<fs::path> files(m_mediaWanted.begin(), m_mediaWanted.end());
+  BlockingPool::instance().run(files, [this, paths = std::exchange(m_mediaWanted, {}),
+                                       alive = std::weak_ptr<bool>(m_alive)] {
     std::vector<std::pair<std::string, MediaText>> out;
     out.reserve(paths.size());
     for (const std::string& path : paths) {
@@ -5090,11 +5196,112 @@ const Node* FileBrowser::viewOptionsAnchor() const { return m_ui->sortButton; }
 bool FileBrowser::searchMode() const noexcept { return m_ui->searchMode; }
 
 void FileBrowser::saveView() {
-  if (m_applyingView || m_galleryTransient || m_searchViewSwitch || m_viewBeforeSearch.has_value() || m_listing.has_value() ||
-      m_location.empty() || !m_host.viewSaved) {
+  if (m_applyingView || m_folderView.has_value() || m_galleryTransient || m_searchViewSwitch
+      || m_viewBeforeSearch.has_value() || m_listing.has_value() || m_location.empty() || !m_host.viewSaved) {
     return;
   }
   m_host.viewSaved(m_location, viewState());
+}
+
+void FileBrowser::chose(std::uint8_t part) {
+  if (m_applyingView || m_searchViewSwitch) {
+    return;
+  }
+  if (m_folderView.has_value()) {
+    m_viewChosen |= part;
+  } else {
+    m_viewRead.cancel(); // a reload's answer is older than this pick
+  }
+}
+
+void FileBrowser::readFolderView() {
+  BlockingPool::instance().run<std::optional<FileBrowserViewState>>(
+      m_location, m_alive, [viewFor = m_host.viewFor, folder = m_location] { return viewFor(folder); },
+      [this, ticket = m_viewRead.begin()](std::optional<FileBrowserViewState> stored) {
+        if (!m_viewRead.current(ticket)) {
+          return;
+        }
+        if (m_folderView.has_value()) {
+          m_folderView = FolderView{.arrived = true, .stored = stored};
+          onModelChanged();
+        } else if (stored.has_value()) {
+          applyReloadedView(*stored);
+        }
+      }
+  );
+}
+
+void FileBrowser::applyFolderView() {
+  const std::optional<FileBrowserViewState> stored = m_folderView->stored;
+  const std::uint8_t chosen = m_viewChosen;
+  if (stored.has_value()) {
+    const auto take = [chosen](std::uint8_t part) { return (chosen & part) == 0; };
+    const FileSort sortBefore = m_sort;
+    const bool hiddenBefore = m_options.showHidden;
+    m_applyingView = true;
+    if (take(kChoseSort)) {
+      m_sort = stored->sort;
+      m_sort.foldersFirst = m_behavior.foldersFirst;
+    }
+    if (take(kChoseHidden)) {
+      m_options.showHidden = stored->showHidden;
+    }
+    if (take(kChoseGroup)) {
+      m_group = stored->group;
+    }
+    if (take(kChoseExtensions)) {
+      m_extensions = stored->extensions;
+    }
+    if (take(kChoseColumns)) {
+      m_listColumns = stored->columns;
+    }
+    if (take(kChoseIconSize)) {
+      setIconSize(stored->iconSize);
+    }
+    // The columns view walks folders: each step keeps it (Finder), the other views follow the folder.
+    const auto view = static_cast<View>(stored->view);
+    if (!take(kChoseView)) {
+      // A Gallery opened meanwhile returns to the folder's view.
+      if (m_options.view == View::Gallery && m_beforeGallery != View::Columns && view != View::Gallery) {
+        m_beforeGallery = view;
+      }
+    } else if (m_viewBeforeSearch.has_value()) { // search results show now: the view comes back after them
+      if (*m_viewBeforeSearch != View::Columns) {
+        m_viewBeforeSearch = view;
+      }
+    } else if (m_options.view != View::Columns) {
+      setView(view);
+    }
+    if (m_modelView != nullptr) {
+      if (m_sort.key != sortBefore.key || m_sort.descending != sortBefore.descending
+          || m_sort.foldersFirst != sortBefore.foldersFirst) {
+        m_modelView->setSort(m_sort);
+      }
+      if (m_options.showHidden != hiddenBefore) {
+        m_modelView->setShowHidden(m_options.showHidden);
+      }
+    }
+    m_applyingView = false;
+  }
+  m_folderView.reset();
+  if (chosen != 0) {
+    saveView(); // the picks join the folder's own view
+  }
+}
+
+void FileBrowser::applyReloadedView(const FileBrowserViewState& view) {
+  if (m_galleryTransient || !m_filter.empty()) {
+    return;
+  }
+  m_applyingView = true;
+  setSortOrder(view.sort);
+  setShowHidden(view.showHidden);
+  setGroupBy(view.group);
+  setShowExtensions(view.extensions);
+  setListColumns(view.columns);
+  setIconSize(view.iconSize);
+  setView(static_cast<View>(view.view));
+  m_applyingView = false;
 }
 
 void FileBrowser::setBehavior(Behavior behavior) {
@@ -5116,22 +5323,13 @@ void FileBrowser::setBehavior(Behavior behavior) {
 }
 
 void FileBrowser::reloadView() {
-  const auto v = !m_listing.has_value() && m_host.viewFor && !m_location.empty() ? m_host.viewFor(m_location) : std::nullopt;
-  if (!v || m_galleryTransient || !m_filter.empty()) {
-    return;
+  if (!m_listing.has_value() && m_host.viewFor && !m_location.empty()) {
+    readFolderView();
   }
-  m_applyingView = true;
-  setSortOrder(v->sort);
-  setShowHidden(v->showHidden);
-  setGroupBy(v->group);
-  setShowExtensions(v->extensions);
-  setListColumns(v->columns);
-  setIconSize(v->iconSize);
-  setView(static_cast<View>(v->view));
-  m_applyingView = false;
 }
 
 void FileBrowser::setSortOrder(FileSort sort) {
+  chose(kChoseSort);
   m_sort = sort;
   m_sort.foldersFirst = m_behavior.foldersFirst;
   saveView();
@@ -5152,6 +5350,7 @@ void FileBrowser::applySort() {
 }
 
 void FileBrowser::setShowHidden(bool show) {
+  chose(kChoseHidden);
   m_options.showHidden = show;
   saveView();
   for (auto& [name, e] : m_expanded) {
@@ -5563,6 +5762,7 @@ void FileBrowser::setExpanded(std::size_t index, bool expanded) {
 }
 
 void FileBrowser::setIconSize(float size) {
+  chose(kChoseIconSize);
   const float grid = Tokens::spaceP16;
   if (size <= 0.0F) {
     size = Tokens::componentGridIcon; // a view state's 0 means the default size, not the smallest

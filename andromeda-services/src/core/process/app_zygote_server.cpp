@@ -157,6 +157,10 @@ namespace process::zygote {
       if (auto peer = ipc::acceptPeer(listener, 0)) {
         conn = peer->conn.release();
       } else {
+        // Nothing else wakes this loop, so it rests by sleeping.
+        if (ipc::acceptShortage(errno)) {
+          std::this_thread::sleep_for(ipc::kAcceptRest);
+        }
         continue;
       }
       // One thread serves every launch: a client that connects and stays silent must not block the next one.

@@ -2,7 +2,7 @@
 //! (a replacement, a conflict, a provider, a key) gets the safe answer, is recorded, and stops the transaction, so the
 //! page can show it instead of a default answer being taken (docs/system.md §1). Blocking: runs on its own thread.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::rc::Rc;
 
@@ -190,8 +190,13 @@ fn add_interrupted(alpm: &Alpm, lines: &[String]) -> Result<()> {
 
 /// Runs `start` (the journal's) at the first event after which the system may be changed: the hooks before the
 /// transaction, or its start. The download and the checks (signatures, file conflicts, free space) all come before these.
-fn start_with_commit(alpm: &Alpm, start: impl FnOnce() -> Result<()> + 'static) {
-    alpm.set_event_cb(Some(start), |event, start| {
+/// The returned flag is set at the transaction's start, from where on packages change.
+fn start_with_commit(alpm: &Alpm, start: impl FnOnce() -> Result<()> + 'static) -> Rc<Cell<bool>> {
+    let changing = Rc::new(Cell::new(false));
+    alpm.set_event_cb((Some(start), changing.clone()), |event, (start, changing)| {
+        if matches!(event.event_type(), EventType::TransactionStart) {
+            changing.set(true);
+        }
         if matches!(event.event_type(), EventType::HookStart | EventType::TransactionStart)
             && let Some(start) = start.take()
             && let Err(e) = start()
@@ -202,6 +207,7 @@ fn start_with_commit(alpm: &Alpm, start: impl FnOnce() -> Result<()> + 'static) 
             std::process::abort();
         }
     });
+    changing
 }
 
 /// An Andromeda update that also upgrades an installed system package is a partial upgrade: refused.
@@ -228,6 +234,8 @@ const UNMET: &str = "(their dependencies cannot be met)";
 
 /// The message start the page shows as "update the system first".
 pub const NEEDS_SYSTEM: &str = "needs a system update first";
+/// The message start the page shows for a commit that failed part way.
+const PARTLY_UPDATED: &str = "some packages may already be updated";
 
 /// `dry_run`: prepares against the databases as they are (no sync: a sync without the upgrade would leave a partial
 /// upgrade state) and lists the targets. Otherwise syncs, prepares and commits.
@@ -645,11 +653,14 @@ impl Run<'_> {
                 bail!("the plan changed while the packages were downloaded");
             }
             let dbpath = Path::new(alpm.dbpath()).to_owned();
-            start_with_commit(&alpm, move || {
+            let changing = start_with_commit(&alpm, move || {
                 journal.start()?;
                 databases::started(&dbpath)
             });
-            alpm.trans_commit().map_err(|e| anyhow!("commit: {e}"))
+            alpm.trans_commit().map_err(|e| {
+                let e = anyhow!("commit: {e}");
+                if changing.get() { e.context(PARTLY_UPDATED) } else { e }
+            })
         })();
         // Still under the lock: an update that did not start gives the old databases back.
         drop(copy);
@@ -935,7 +946,8 @@ mod tests {
             self.publish("lib", "1-1", &[]);
             let blocker = self.path("db/local/app-1-1");
             std::fs::write(&blocker, "").unwrap();
-            assert!(self.update(&["app".to_owned()]).is_err());
+            let error = self.update(&["app".to_owned()]).err().unwrap();
+            assert!(format!("{error:#}").starts_with(PARTLY_UPDATED), "{error:#}");
             std::fs::remove_file(&blocker).unwrap();
             assert_eq!(self.version("lib").as_deref(), Some("1-1"));
             assert_eq!(self.version("app"), None);
@@ -1300,7 +1312,8 @@ mod tests {
         let file = machine.path("root/usr/share/app");
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(&file, "mine").unwrap();
-        assert!(machine.update(&["app".to_owned()]).is_err());
+        let error = machine.update(&["app".to_owned()]).err().unwrap();
+        assert!(!format!("{error:#}").starts_with(PARTLY_UPDATED), "{error:#}");
         assert_eq!(machine.journals(), 0);
         assert_eq!(machine.offered("app"), None);
         assert_eq!(machine.in_db(), ["local", "sync"]);

@@ -129,9 +129,9 @@ if not get_option('tests').disabled()
     'test-files': [
       ['admin_session', 'archive_listing', 'copy_text_job', 'files_settings', 'folder_sizes', 'git_status',
         'permission_access', 'phone_imports', 'picker_match', 'picker_targets', 'print_settings', 'safe_regex',
-        'server_url', 'service_menus', 'settings', 'state_file', 'trash', 'vaults'],
+        'server_url', 'service_menus', 'settings', 'state_file', 'trash', 'vaults', 'view_store'],
       files('src/copy_text_job.cpp', 'src/folder_sizes.cpp', 'src/git_status.cpp', 'src/picker_portal.cpp',
-        'src/picker_targets.cpp', 'src/service_menus.cpp', 'src/starred.cpp', 'src/vaults.cpp'),
+        'src/picker_targets.cpp', 'src/service_menus.cpp', 'src/starred.cpp', 'src/vaults.cpp', 'src/view_store.cpp'),
     ],
   }
   _test_args = {

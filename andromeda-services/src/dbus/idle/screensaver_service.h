@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+class SessionBus;
 class SystemBus;
 
 /// D-Bus idle inhibits for apps that block the screensaver (Chrome, Firefox, Steam, portal/logind).
@@ -17,7 +18,7 @@ class ScreenSaverService {
 public:
   using ChangeCallback = std::function<void(std::int64_t inhibitLocks)>;
 
-  explicit ScreenSaverService(SystemBus* systemBus);
+  explicit ScreenSaverService(SystemBus* systemBus, SessionBus* sessionBus = nullptr);
   ~ScreenSaverService();
 
   ScreenSaverService(const ScreenSaverService&) = delete;
@@ -25,6 +26,7 @@ public:
 
   [[nodiscard]] bool active() const noexcept { return m_active || m_logindProxy != nullptr; }
   [[nodiscard]] bool hasScreenSaverBus() const noexcept { return m_active; }
+  [[nodiscard]] bool ownsBusConnection() const noexcept { return m_ownedConnection != nullptr; }
   [[nodiscard]] std::int64_t inhibitLocks() const noexcept { return m_inhibitLocks; }
   [[nodiscard]] bool hasPendingEvents() const noexcept { return m_hasPendingEvents; }
   [[nodiscard]] sdbus::IConnection::PollData getPollData() const;
@@ -52,7 +54,9 @@ private:
   [[nodiscard]] std::size_t unregisterOwnerCookies(const std::string& ownerId);
 
   ChangeCallback m_changeCallback;
-  std::unique_ptr<sdbus::IConnection> m_connection;
+  std::unique_ptr<sdbus::IConnection> m_ownedConnection;
+  sdbus::IConnection* m_connection = nullptr;
+  bool m_ownsBusName = false;
   NameOwnerWatch m_ownerWatch;
   std::unique_ptr<sdbus::IProxy> m_logindProxy;
   NameOwnerWatch m_system1Watch;

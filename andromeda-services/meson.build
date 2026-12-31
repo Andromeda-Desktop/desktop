@@ -187,6 +187,8 @@ if not get_option('tests').disabled()
     dependencies: _deps, include_directories: _inc))
   test('requested', executable('requested_test', 'tests/requested_test.cpp', link_with: desk_system_lib,
     dependencies: _deps, include_directories: _inc))
+  test('index_search', executable('index_search_test', 'tests/index_search_test.cpp', link_with: desk_system_lib,
+    dependencies: _deps, include_directories: _inc))
   _notes_tests = ['notes_capture', 'notes_model', 'notes_phrase', 'notes_store']
   _notes_test_sources = []
   foreach _name : _notes_tests

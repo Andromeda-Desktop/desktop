@@ -37,6 +37,7 @@
 #include "shell/settings/settings_content_shortcuts.h"
 #include "shell/settings/settings_content_sound.h"
 #include "shell/settings/settings_content_users.h"
+#include "shell/settings/settings_content_wallpaper.h"
 #include "shell/settings/settings_content_wifi.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_modal_host.h"
@@ -691,6 +692,7 @@ private:
   std::uint64_t m_shownFocusRevision = 0; // of the Focus the Notifications page shows
   std::string m_keyTryText;               // typed into Keyboard's try box
   std::string m_wallpaperDayPart = "morning";
+  settings::DayPictureFiles m_wallpaperDayFiles;
   std::vector<wallpaper::ReplacedSelection> m_replacedWallpapers;
   ConfigService* m_config = nullptr;
   scripting::PluginManager* m_pluginManager = nullptr;

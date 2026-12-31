@@ -1,8 +1,10 @@
 #pragma once
 
-#include <string>
 #include <EGL/egl.h>
+#include <condition_variable>
 #include <functional>
+#include <mutex>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -51,6 +53,10 @@ public:
   }
 
   [[nodiscard]] EGLContext createContext(EGLContext shareContext, std::string_view label);
+  // Borrows the root context for the first RenderBackend (ownsContext = false) so single-backend processes avoid a
+  // second Mesa context and gdrv thread; additional backends receive a shared child context (ownsContext = true).
+  [[nodiscard]] EGLContext acquireRenderContext(bool& ownsContext);
+  void releaseRenderContext(EGLContext context) noexcept;
 
   // Bind the root context surfacelessly. No-op (returns true) when shared context is disabled.
   // Returns false if eglMakeCurrent failed (e.g. context lost on resume); callers skip GPU work.
@@ -73,6 +79,10 @@ private:
   EGLConfig m_config = nullptr;
   EGLContext m_rootContext = EGL_NO_CONTEXT;
   EGLContext m_spareContext = EGL_NO_CONTEXT; // made on the init worker; the first createContext takes it
+  bool m_rootContextBorrowed = false;
+  mutable std::mutex m_preloadMutex;
+  mutable std::condition_variable m_preloadCv;
+  mutable bool m_preloading = false;
   std::vector<EGLint> m_contextAttributes;
   bool m_contextAttributesRobust = false;
   bool m_resetNotificationEnabled = false;

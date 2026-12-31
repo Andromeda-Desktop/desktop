@@ -972,10 +972,16 @@ namespace shelf {
     };
     payload.data = build;
     const auto token = std::make_shared<int>(0);
-    payload.later = [build, reads, token](const std::string& mime, std::function<void(const std::string&)> reply) {
+    payload.later = [sources, build, reads, token](const std::string& mime,
+                                                   std::function<void(const std::string&)> reply) {
       if (!reads(mime)) return reply(build(mime));
+      std::vector<std::filesystem::path> read;
+      for (const auto& item : *sources) {
+        if (item.kind == Kind::Text) read.push_back(item.path);
+      }
       BlockingPool::instance().run<std::string>(
-          token, [build, mime] { return build(mime); }, [reply = std::move(reply)](std::string bytes) { reply(bytes); });
+          read, token, [build, mime] { return build(mime); },
+          [reply = std::move(reply)](std::string bytes) { reply(bytes); });
     };
     return payload;
   }

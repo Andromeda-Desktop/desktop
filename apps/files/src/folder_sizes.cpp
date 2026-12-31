@@ -3,6 +3,7 @@
 #include "core/blocking_pool.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
+#include "core/sys/sys.h"
 #include "ui/files/file_format.h"
 
 #include <array>
@@ -109,7 +110,8 @@ void FolderSizes::restart() {
 std::optional<std::uint64_t> FolderSizes::count(const fs::path& folder, const std::atomic<bool>& stop,
                                                 std::chrono::milliseconds atMost) {
   struct stat root {};
-  if (!countable(folder) || ::stat(folder.c_str(), &root) != 0) {
+  // Network and FUSE folders are told by name, here and below: a hung one is never touched.
+  if (!sys::remoteMount(folder.native()).empty() || !countable(folder) || ::stat(folder.c_str(), &root) != 0) {
     return std::nullopt;
   }
   const auto end = std::chrono::steady_clock::now() + atMost;
@@ -123,6 +125,11 @@ std::optional<std::uint64_t> FolderSizes::count(const fs::path& folder, const st
   for (; it != fs::recursive_directory_iterator(); it.increment(ec)) {
     if (ec || stop || std::chrono::steady_clock::now() > end) {
       return std::nullopt;
+    }
+    std::error_code kind;
+    if (!it->is_symlink(kind) && it->is_directory(kind) && !sys::remoteMount(it->path().native()).empty()) {
+      it.disable_recursion_pending();
+      continue;
     }
     struct stat st {};
     if (::lstat(it->path().c_str(), &st) != 0) {

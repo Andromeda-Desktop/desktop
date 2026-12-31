@@ -2,6 +2,7 @@
 
 #include "config/config_service.h"
 #include "config/theme_settings.h"
+#include "core/blocking_pool.h"
 #include "core/files/wallpaper_library.h"
 #include "core/input/cursor_shape.h"
 #include "core/log.h"
@@ -475,7 +476,8 @@ bool Wallpaper::initialize(
   resetAutomationState();
   m_wallpaperEnabled = true;
   m_lastWallpaperConfig = wallpaperSettings(m_config->config());
-  restoreShownPart();
+  // The same over a login: a picture of this part that was shown before it is not applied again.
+  m_restoreShownPart = true;
   applyStartupAutomation(
       std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count()
   );
@@ -507,7 +509,7 @@ void Wallpaper::reload() {
   }
   m_wallpaperEnabled = true;
   if (wallpaperConfig.automation != m_lastWallpaperConfig.automation) {
-    m_shownPart.reset(); // the pictures of the day may be others now
+    forgetShownDay(); // the pictures of the day may be others now
   }
   m_lastWallpaperConfig = wallpaperConfig;
 
@@ -652,7 +654,9 @@ std::optional<std::chrono::system_clock::time_point> Wallpaper::nextAutomationDe
   using namespace std::chrono;
   if (automation.order == WallpaperAutomationConfig::Order::TimeOfDay) {
     const wallpaper::DayTime now = dayTime();
-    return now.part == m_shownPart ? system_clock::now() + minutes{now.minutesLeft} : system_clock::now();
+    // A part whose picture is being looked for needs no tick until it ends.
+    const bool taken = now.part == m_shownPart || now.part == m_lookingPart;
+    return taken ? system_clock::now() + minutes{now.minutesLeft} : system_clock::now();
   }
   // No switch yet: runAutomation() rotates on the very next tick.
   if (m_lastAutomationSwitchSecond < 0) {
@@ -948,7 +952,7 @@ void Wallpaper::releaseExternallyManagedOutputs(std::uint64_t ownerId) {
 void Wallpaper::resetAutomationState() {
   m_lastAutomationSecondStamp = -1;
   m_lastAutomationSwitchSecond = -1;
-  m_shownPart.reset();
+  forgetShownDay();
 }
 
 wallpaper::DayTime Wallpaper::dayTime() const {
@@ -960,35 +964,73 @@ wallpaper::DayTime Wallpaper::dayTime() const {
   return wallpaper::dayTime(local.tm_hour * 60 + local.tm_min, sun.value_or(kNoPlace));
 }
 
-std::string Wallpaper::dayPicture(wallpaper::DayPart part) const {
-  return wallpaper::dayPicture(wallpaperSettings(m_config->config()).automation, part, [](const std::string& path) {
-    std::error_code ec;
-    return std::filesystem::is_regular_file(path, ec);
-  });
+void Wallpaper::forgetShownDay() {
+  m_shownPart.reset();
+  m_lookingPart.reset();
+  m_dayLook.cancel();
+  m_restoreShownPart = false;
 }
 
-void Wallpaper::restoreShownPart() {
-  const auto& automation = wallpaperSettings(m_config->config()).automation;
-  if (!automation.enabled || automation.order != WallpaperAutomationConfig::Order::TimeOfDay) {
-    return;
+std::map<std::string, std::string> Wallpaper::chosenPaths() const {
+  std::map<std::string, std::string> paths{{std::string(), wallpaperChoices(*m_config).getDefaultWallpaperPath()}};
+  for (const auto& inst : m_instances) {
+    paths.emplace(inst->connectorName, wallpaperChoices(*m_config).getWallpaperPath(inst->connectorName));
   }
-  const wallpaper::DayPart part = dayTime().part;
-  if (wallpaper::wasShown(
-          m_config->stateString(kStateOwner, kStateDay).value_or(""), part, std::time(nullptr), dayPicture(part)
-      )) {
-    m_shownPart = part;
-  }
+  return paths;
 }
 
 void Wallpaper::followDay() {
   const wallpaper::DayTime now = dayTime();
-  if (now.part == m_shownPart) {
+  if (now.part == m_shownPart || now.part == m_lookingPart) {
     return;
   }
-  m_shownPart = now.part;
-  const std::string picture = dayPicture(now.part);
+  m_lookingPart = now.part;
+  const WallpaperAutomationConfig automation = wallpaperSettings(m_config->config()).automation;
+  const std::vector<std::filesystem::path> paths{
+      automation.morning, automation.day, automation.evening, automation.night
+  };
+  // A picture can be on a mount that does not answer: a worker looks which is there.
+  BlockingPool::instance().run<std::string>(
+      paths, m_alive,
+      [automation, part = now.part] {
+        return wallpaper::dayPicture(automation, part, [](const std::string& path) {
+          std::error_code ec;
+          return std::filesystem::is_regular_file(path, ec);
+        });
+      },
+      [this, part = now.part, before = chosenPaths(), ticket = m_dayLook.begin()](const std::string& picture) {
+        if (m_dayLook.current(ticket)) {
+          m_lookingPart.reset();
+          showDayPicture(part, picture, before);
+        }
+      }
+  );
+}
+
+void Wallpaper::showDayPicture(
+    wallpaper::DayPart part, const std::string& picture, const std::map<std::string, std::string>& before
+) {
+  const wallpaper::DayTime now = dayTime();
+  if (now.part != part) {
+    return; // the next tick looks for the new part's
+  }
+  m_shownPart = part;
+  if (std::exchange(m_restoreShownPart, false)
+      && wallpaper::wasShown(
+          m_config->stateString(kStateOwner, kStateDay).value_or(""), part, std::time(nullptr), picture
+      )) {
+    return;
+  }
   const std::int64_t until = std::time(nullptr) + std::int64_t{now.minutesLeft} * 60;
   (void)m_config->setStateString(kStateOwner, kStateDay, wallpaper::keepShown(now.part, until, picture));
+  // A wallpaper picked by hand while the worker looked stays.
+  const std::map<std::string, std::string> chosen = chosenPaths();
+  if (std::ranges::any_of(before, [&chosen](const auto& was) {
+        const auto it = chosen.find(was.first);
+        return it != chosen.end() && it->second != was.second;
+      })) {
+    return;
+  }
   // Where it is shown already nothing is applied: a favorite would set its theme again at every login.
   const auto elsewhere = [&](const auto& inst) {
     return wallpaperChoices(*m_config).getWallpaperPath(inst->connectorName) != picture;

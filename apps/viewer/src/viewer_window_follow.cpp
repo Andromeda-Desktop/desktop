@@ -58,7 +58,7 @@ namespace viewer {
     }
     const std::uint64_t look = ++m_look;
     BlockingPool::instance().run<Looked>(
-        m_alive,
+        m_path, m_alive,
         [path = m_path, known = m_identity] {
           Looked out{.file = FileId::read(path), .opened = nullptr};
           if (out.file && out.file != known) {

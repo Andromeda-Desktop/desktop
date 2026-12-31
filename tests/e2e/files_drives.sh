@@ -84,6 +84,8 @@ head -c 20000 /dev/urandom > "$ROOT_DIR/DCIM/100TEST/IMG_0001.JPG"
 head -c 30000 /dev/urandom > "$ROOT_DIR/DCIM/100TEST/VID_0002.MP4"
 echo notes > "$ROOT_DIR/DCIM/100TEST/notes.txt"
 DEST=$HOME_DIR/Pictures/$(date +%F)
+# Import is offered once a worker has seen the new DCIM folder.
+wait_for "Import was not offered for the new DCIM folder" logged "import source $ROOT_DIR/DCIM"
 action file.import
 wait_for "Import did not copy the photo" test -f "$DEST/IMG_0001.JPG"
 wait_for "Import did not copy the video" test -f "$DEST/VID_0002.MP4"

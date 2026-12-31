@@ -4,6 +4,7 @@
 #include "core/timer_manager.h"
 #include "system/index_client.h"
 
+#include <chrono>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -18,9 +19,12 @@ struct FileInfo;
 
 // Search This PC (FILES-UI-SPEC §15): name and content queries to the andromeda-index daemon over its socket
 // ($XDG_RUNTIME_DIR/andromeda-index.sock, protocol in indexer/src/query_server.h). Answers come in request order;
-// each reaches the callback of its request (an empty answer when the daemon is gone).
+// each reaches the callback of its request (an empty answer when the daemon is gone or silent).
 class IndexSearch final : public PollSource {
 public:
+  // A request with no answer by then is Unavailable, and its connection is dropped with everything still asked on it.
+  static constexpr std::chrono::seconds kAnswerDeadline{3};
+
   using Rows = std::vector<std::shared_ptr<const FileInfo>>;
   // Unindexed: the index does not hold the asked folder (hidden, a phone, a USB drive).
   enum class Status : std::uint8_t { Answered, Unavailable, Unindexed };
@@ -45,10 +49,6 @@ public:
   // Stop the debounce and immediately ignore already-sent typed searches.
   // Plain query() callers still receive their answers.
   void cancelSearch();
-  // A dedicated typed-search consumer hit its deadline. Retire this connection and
-  // outstanding results so an old read or stat cannot block a fresh request.
-  // Do not use on a client also serving plain query() requests.
-  void resetAfterSearchTimeout();
 
   void dispatch(const std::vector<pollfd>& fds, std::size_t startIdx) override;
 
@@ -64,6 +64,7 @@ private:
     Status status = Status::Answered;
     std::uint64_t search; // 0 for query(); else this search's number, superseded once its owner sends a later one
     const void* owner = nullptr;
+    std::chrono::steady_clock::time_point due{};
   };
   struct Typed {
     Timer debounce;
@@ -81,8 +82,12 @@ private:
   };
   void answered(Asked asked, std::vector<Hit> hits, Status status = Status::Answered);
   void deliver(std::uint64_t answer, Rows rows);
+  // Runs the deadline for the oldest request that still has a caller; none leaves no timer.
+  void armDeadline();
+  void expire();
 
   IndexClient m_client;
+  Timer m_deadline;
   std::deque<Asked> m_asked; // the unanswered requests, oldest first
   std::map<const void*, Typed> m_typed; // by owner; entries stay, there are few
   std::uint64_t m_searches = 0;         // searches sent

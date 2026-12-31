@@ -503,6 +503,7 @@ void Bar::syncStickyModifiers() {
       instance->endSection->removeChild(node);
     }
     if (instance->surface != nullptr) {
+      instance->allWidgetsDirty = true;
       instance->surface->requestUpdate();
     }
   }
@@ -550,9 +551,10 @@ void Bar::attachWidgetsToSections(BarInstance& instance) {
 
     for (auto& widget : widgets) {
       widget->setAnimationManager(&instance.animations);
-      widget->setUpdateCallback([surface = instance.surface.get()] {
+      widget->setUpdateCallback([surface = instance.surface.get(), w = widget.get()] {
+        w->markBarUpdateDirty();
         if (surface != nullptr) {
-          surface->requestUpdate();
+          surface->requestUpdateOnly();
         }
       });
       widget->setPlacementCallback([surface = instance.surface.get()] {
@@ -864,6 +866,7 @@ void Bar::attachWidgetsToSections(BarInstance& instance) {
   attach(instance.endWidgets, instance.endCapsuleRuns, instance.endSection);
 
   instance.widgetsNew = true;
+  instance.allWidgetsDirty = true;
   if (instance.surface != nullptr) {
     instance.surface->requestUpdate();
   }

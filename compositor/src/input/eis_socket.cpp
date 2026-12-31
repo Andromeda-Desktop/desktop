@@ -198,6 +198,7 @@ namespace andromeda {
     int listener = -1;
     int endpoint = -1;
     wl_event_source* source = nullptr;
+    wl_event_source* acceptRest = nullptr;
     std::vector<std::unique_ptr<Relay>> relays;
 
     Impl(wl_event_loop* loop, Authenticate authenticate, OpenClient openClient)
@@ -206,6 +207,9 @@ namespace andromeda {
     ~Impl() {
       if (source != nullptr) {
         wl_event_source_remove(source);
+      }
+      if (acceptRest != nullptr) {
+        wl_event_source_remove(acceptRest);
       }
       relays.clear();
       if (listener >= 0) {
@@ -247,12 +251,24 @@ namespace andromeda {
             },
             this
         );
-        if (source == nullptr) {
+        acceptRest = wl_event_loop_add_timer(
+            loop,
+            [](void* data) -> int {
+              wl_event_source_fd_update(static_cast<Impl*>(data)->source, WL_EVENT_READABLE);
+              return 0;
+            },
+            this
+        );
+        if (source == nullptr || acceptRest == nullptr) {
           failure = errno != 0 ? errno : ENOMEM;
         }
       }
       if (failure != 0) {
         kLog.error("failed to create private input socket: {}", std::strerror(failure));
+        if (source != nullptr) {
+          wl_event_source_remove(source);
+          source = nullptr;
+        }
         if (endpoint >= 0) {
           close(endpoint);
           endpoint = -1;
@@ -270,6 +286,10 @@ namespace andromeda {
         if (!accepted) {
           if (errno == EINTR || errno == EACCES) {
             continue;
+          }
+          if (ipc::acceptShortage(errno)
+              && wl_event_source_timer_update(acceptRest, static_cast<int>(ipc::kAcceptRest.count())) == 0) {
+            wl_event_source_fd_update(source, 0);
           }
           return;
         }
