@@ -32,6 +32,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       systems: ${{ steps.select.outputs.systems }}
+      expected_set: ${{ steps.select.outputs.expected_set }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,7 +48,8 @@ jobs:
           [[ $GITHUB_REF == refs/heads/main && $COMMIT =~ ^[a-f0-9]{40}$ ]] ||
             { echo "::error::Dispatch on main with a full commit SHA"; exit 1; }
           if [[ $OPERATION == promote && $SYSTEM == all ]]; then
-            tools/freeze-stable.sh verify all "$COMMIT"
+            expected=$(tools/freeze-stable.sh verify all "$COMMIT")
+            echo "expected_set=$expected" >> "$GITHUB_OUTPUT"
             echo 'systems=["arch","ubuntu","debian"]' >> "$GITHUB_OUTPUT"
           elif [[ $OPERATION == rollback && $SYSTEM =~ ^(arch|ubuntu|debian)$ ]]; then
             echo "systems=$(jq -cn --arg system "$SYSTEM" '[$system]')" >> "$GITHUB_OUTPUT"
@@ -89,4 +91,9 @@ jobs:
           SYSTEM: ${{ matrix.system }}
           COMMIT: ${{ inputs.commit }}
           OPERATION: ${{ inputs.operation }}
-        run: tools/freeze-stable.sh "$OPERATION" "$SYSTEM" "$COMMIT"
+          STABLE_EXPECTED_SET: ${{ needs.select.outputs.expected_set }}
+        run: |
+          if [[ $OPERATION == promote ]]; then
+            : "${STABLE_EXPECTED_SET:?coherent Early preflight is required}"
+          fi
+          tools/freeze-stable.sh "$OPERATION" "$SYSTEM" "$COMMIT"
