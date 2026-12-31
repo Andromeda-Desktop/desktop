@@ -382,6 +382,11 @@ default_floating = true
 default_floating_size_px = { width = 800, height = 600 }
 
 [[window_rule]]
+match.app_id = "^mpv$"
+# mpv opens at the size of its video; in a tile it scales every frame, which costs power.
+default_floating = true
+
+[[window_rule]]
 match.title = "^(Picture-in-Picture|Picture in picture)$"
 default_floating = true
 default_maximize = false
