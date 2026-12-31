@@ -48,7 +48,7 @@ jobs:
           ref: ${{ inputs.ref || env.TAG }}
       - name: xwayland-satellite
         if: ${{ !inputs.prebuilt }}
-        run: tools/deb-xwayland-satellite.sh ${{ matrix.base }}
+        run: DEB_VERSION=${TAG#v} tools/deb-xwayland-satellite.sh ${{ matrix.base }}
       # Only a run on main saves: a tag run's save stays with its tag, which no later run reads, yet fills the 10 GiB.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: ${{ !inputs.prebuilt }}
