@@ -3,6 +3,7 @@
 #include <sys/socket.h>
 #include <sys/types.h>
 
+#include <cerrno>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -54,6 +55,12 @@ namespace ipc {
   // Accepts one connection (flags as accept4) and checks it as checkPeer; errno tells EAGAIN (no connection
   // waits) apart. Close-on-exec always.
   [[nodiscard]] std::optional<Peer> acceptPeer(int listenFd, int flags);
+
+  // True when accept() left the connection queued: the listener stays readable, so a server rests it for kAcceptRest.
+  [[nodiscard]] inline bool acceptShortage(int error) {
+    return error == EMFILE || error == ENFILE || error == ENOBUFS || error == ENOMEM;
+  }
+  inline constexpr std::chrono::milliseconds kAcceptRest{1000};
 
   // Splits a byte stream into '\n' lines and holds at most cap bytes: a line that does not fit in cap bytes with
   // its '\n' ends the stream.

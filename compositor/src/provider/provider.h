@@ -88,6 +88,7 @@ namespace andromeda {
     };
     static int onListenReadable(int fd, uint32_t mask, void* data);
     static int onConnectionEvent(int fd, uint32_t mask, void* data);
+    static int onAcceptRested(void* data);
 
     void acceptConnections();
     void readLines(Connection& connection);
@@ -105,6 +106,7 @@ namespace andromeda {
     std::string m_socketPath;
     int m_listenFd = -1;
     wl_event_source* m_listenSource = nullptr;
+    wl_event_source* m_acceptRest = nullptr;
     ipc::ClientSlots m_slots{16};
     std::vector<std::unique_ptr<Connection>> m_connections;
     // Snapshot state: {"windows": [...], "workspaces": [...], "outputs": [...]} as last sent.

@@ -25,7 +25,6 @@ namespace andromeda::index {
     constexpr std::size_t kPageBytes = 64UL * 1024; // of paths
     constexpr std::string_view kKindPrefix = "kind:";
     constexpr int kFirstPassedFd = 3; // SD_LISTEN_FDS_START
-    constexpr std::chrono::seconds kAcceptRest{1};
     constexpr LatestRequest::Ticket kNoTicket{};
 
     char typeLetter(EntryType type) {
@@ -122,9 +121,8 @@ namespace andromeda::index {
         if (errno == EACCES) {
           continue; // another user, or a peer without a pidfd
         }
-        // The connection stays queued, so the socket stays readable.
-        if (errno == EMFILE || errno == ENFILE || errno == ENOBUFS || errno == ENOMEM) {
-          m_restsUntil = std::chrono::steady_clock::now() + kAcceptRest;
+        if (ipc::acceptShortage(errno)) {
+          m_restsUntil = std::chrono::steady_clock::now() + ipc::kAcceptRest;
         }
         return;
       }

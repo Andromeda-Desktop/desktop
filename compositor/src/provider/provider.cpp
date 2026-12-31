@@ -45,11 +45,15 @@ namespace andromeda {
       m_socketPath.clear();
       return;
     }
-    m_listenSource = wl_event_loop_add_fd(
-        wl_display_get_event_loop(context.model.device.display()), m_listenFd, WL_EVENT_READABLE, onListenReadable, this
-    );
-    if (m_listenSource == nullptr) {
+    wl_event_loop* loop = wl_display_get_event_loop(context.model.device.display());
+    m_listenSource = wl_event_loop_add_fd(loop, m_listenFd, WL_EVENT_READABLE, onListenReadable, this);
+    m_acceptRest = wl_event_loop_add_timer(loop, onAcceptRested, this);
+    if (m_listenSource == nullptr || m_acceptRest == nullptr) {
       kLog.error("failed to register provider socket");
+      if (m_listenSource != nullptr) {
+        wl_event_source_remove(m_listenSource);
+        m_listenSource = nullptr;
+      }
       close(m_listenFd);
       m_listenFd = -1;
       unlink(m_socketPath.c_str());
@@ -67,6 +71,9 @@ namespace andromeda {
     if (m_listenSource != nullptr) {
       wl_event_source_remove(m_listenSource);
     }
+    if (m_acceptRest != nullptr) {
+      wl_event_source_remove(m_acceptRest);
+    }
     if (m_listenFd >= 0) {
       close(m_listenFd);
     }
@@ -77,6 +84,11 @@ namespace andromeda {
 
   int Provider::onListenReadable(int /*fd*/, uint32_t /*mask*/, void* data) {
     static_cast<Provider*>(data)->acceptConnections();
+    return 0;
+  }
+
+  int Provider::onAcceptRested(void* data) {
+    wl_event_source_fd_update(static_cast<Provider*>(data)->m_listenSource, WL_EVENT_READABLE);
     return 0;
   }
 
@@ -92,7 +104,12 @@ namespace andromeda {
           continue;
         }
         if (errno != EAGAIN && errno != EWOULDBLOCK) {
-          kLog.warn("failed to accept a provider connection: {}", strerror(errno));
+          const int error = errno;
+          kLog.warn("failed to accept a provider connection: {}", strerror(error));
+          if (ipc::acceptShortage(error)
+              && wl_event_source_timer_update(m_acceptRest, static_cast<int>(ipc::kAcceptRest.count())) == 0) {
+            wl_event_source_fd_update(m_listenSource, 0);
+          }
         }
         break;
       }

@@ -220,7 +220,10 @@ void IpcService::dispatch() {
         kLog.warn("IPC: refused a connection from another user or a peer without a pidfd");
         continue;
       }
-      break; // EAGAIN / EWOULDBLOCK — no more pending connections
+      if (ipc::acceptShortage(errno)) {
+        m_acceptRest.start(ipc::kAcceptRest, [] {});
+      }
+      break;
     }
     if (handleConnection(*peer)) {
       (void)peer->conn.release();
