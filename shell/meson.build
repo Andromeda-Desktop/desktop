@@ -1148,6 +1148,9 @@ _quick_pch_args = _clang_build ? [
   '-fpch-instantiate-templates', '-Xclang', '-fno-pch-timestamp',
   '-DANDROMEDA_PCH_DIR="' + meson.current_build_dir() + '"',
 ] : []
+# GCC reads a header again when its bytes differ from those the precompiled header was made of. This keeps comments and
+# spaces in what ccache compares, so an edit of only those makes a new precompiled header.
+_quick_pch_args += _shared_pch and not _clang_build ? ['-fdirectives-only'] : []
 _noctalia_cold_dirs = ['src/shell/settings/', 'src/calendar/', 'src/compositors/', 'src/dbus/']
 # The shell's features, each one file in src/app/features (src/app/shell_feature.h). A pointer event goes to the first
 # that takes it.
