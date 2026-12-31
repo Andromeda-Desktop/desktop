@@ -63,7 +63,7 @@ struct fx_render_thread {
   struct wl_event_source* idle_kick;
   struct wl_event_source* slot_trim; // fires FX_SHM_SLOT_IDLE_MS after the last job: frees idle shm staging slots
   struct wl_event_source* restore;   // makes the trimmed frame buffers again, one per firing
-  bool trimmed;                      // the trim has run since the last restore
+  bool trimmed;                     // the idle trim left buffers to restore
   pthread_t thread;
 
   // Main thread only.
@@ -302,7 +302,16 @@ static void start_job(struct fx_render_thread* thread) {
 
 static int restore_buffers(void* data) {
   struct fx_render_thread* thread = data;
-  if (thread->location != FX_CONTEXT_HOME || fx_renderer_restore_frame_buffer(thread->renderer)) {
+  if (thread->location != FX_CONTEXT_HOME) {
+    wl_event_source_timer_update(thread->restore, RESTORE_STEP_MS);
+    return 0;
+  }
+  const bool restored = fx_renderer_restore_frame_buffer(thread->renderer);
+  const bool pending = fx_renderer_has_trimmed_frame_buffers(thread->renderer);
+  if (!pending) {
+    thread->trimmed = false;
+  }
+  if (restored && pending) {
     wl_event_source_timer_update(thread->restore, RESTORE_STEP_MS);
   } else if (thread->slot_trim != NULL) {
     wl_event_source_timer_update(thread->slot_trim, FX_SHM_SLOT_IDLE_MS);
@@ -315,6 +324,9 @@ void fx_render_thread_expect_frames(struct fx_render_thread* thread) {
     return;
   }
   thread->trimmed = false;
+  if (thread->location == FX_CONTEXT_HOME && !fx_renderer_has_trimmed_frame_buffers(thread->renderer)) {
+    return;
+  }
   if (thread->restore == NULL) {
     thread->restore = wl_event_loop_add_timer(thread->loop, restore_buffers, thread);
   }
@@ -334,7 +346,7 @@ static int trim_slots(void* data) {
   fx_renderer_share_backdrops(thread->renderer);
   const bool imports = fx_renderer_trim_client_imports(thread->renderer, now, FX_CLIENT_IMPORT_IDLE_MS);
   const bool frame_buffers = fx_renderer_trim_frame_buffers(thread->renderer, now, FX_FRAME_BUFFER_IDLE_MS);
-  thread->trimmed = true;
+  thread->trimmed = fx_renderer_has_trimmed_frame_buffers(thread->renderer);
   if (slots || imports) {
     wl_event_source_timer_update(thread->slot_trim, FX_SHM_SLOT_IDLE_MS);
   } else if (frame_buffers) {
