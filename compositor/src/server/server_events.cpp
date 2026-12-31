@@ -1190,6 +1190,7 @@ namespace andromeda {
   }
 
   void Server::emitIpcWorkspacesEvent() {
+    m_ipcWorkspacesFocus = focusedOutputName();
     m_frontDoor->notify(FrontDoor::Notice::Workspaces);
     m_provider->notifyChanged(Provider::Family::Workspaces);
   }
@@ -1211,6 +1212,15 @@ namespace andromeda {
   void Server::emitIpcOutputsEvent() {
     m_frontDoor->notify(FrontDoor::Notice::Outputs);
     m_provider->notifyChanged(Provider::Family::Outputs);
+    // A display that goes dark or lights up moves the focus, which the workspace list reports too.
+    if (m_ipcWorkspacesPacer != nullptr && focusedOutputName() != m_ipcWorkspacesFocus) {
+      m_ipcWorkspacesPacer->schedule();
+    }
+  }
+
+  std::string Server::focusedOutputName() const {
+    const wlr_output* output = preferredOutput();
+    return output != nullptr ? output->name : "";
   }
 
   void Server::workspaceSlid(const WorkspaceGroup& group, double nowMsec) {

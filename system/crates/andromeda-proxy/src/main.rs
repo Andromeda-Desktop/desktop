@@ -17,7 +17,7 @@ use andromeda_proxy::service::{self, Publication, Service};
 use andromeda_proxy::{list, listener, network, pac};
 use andromeda_rt::Shutdown;
 use andromeda_rt::logged::Logged as _;
-use andromeda_rt::{peer, proxy};
+use andromeda_rt::{file, peer, proxy};
 use anyhow::{Context, Result, bail};
 use listenfd::ListenFd;
 use tokio::net::TcpListener;
@@ -167,7 +167,7 @@ async fn serve(shutdown: Shutdown, passed: ListenFd) -> Result<()> {
     tokio::spawn(service::announce(announced, hub, publication.clone()));
     session.request_name(service::NAME).await?;
     let stored = state.clone();
-    tokio::task::spawn_blocking(move || list::replace(&stored, "port", port.to_string().as_bytes(), 0o600))
+    tokio::task::spawn_blocking(move || file::replace(&stored, "port", port.to_string().as_bytes(), 0o600))
         .await?
         .logged("remember the port");
     log::info!("serving {} on 127.0.0.1:{port}", service::NAME);

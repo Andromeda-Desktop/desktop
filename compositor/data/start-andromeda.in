@@ -58,6 +58,10 @@ if [ "$login_reentry" = false ]; then
   esac
 fi
 
+# Settings that hold in this session only, over those in /etc/xdg: data/session-config.
+system_config_dirs=${XDG_CONFIG_DIRS:-/etc/xdg}
+export XDG_CONFIG_DIRS="@ANDROMEDA_SESSION_CONFIG@:$system_config_dirs"
+
 if ! command -v systemctl >/dev/null 2>&1 ||
   ! systemctl --user show-environment >/dev/null 2>&1; then
   exec ${drs} @ANDROMEDA_EXECUTABLE@ "$@"
@@ -120,6 +124,10 @@ if [ "$shutdown_asked" = false ]; then
 fi
 systemctl --user unset-environment WAYLAND_DISPLAY WAYLAND_SOCKET DISPLAY \
   XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP XDG_SESSION_TYPE XCURSOR_THEME \
-  XCURSOR_SIZE ANDROMEDA_SOCKET
+  XCURSOR_SIZE ANDROMEDA_SOCKET XDG_CONFIG_DIRS
+# dbus-daemon can only be given another value, and it may live on into a KDE session.
+if command -v dbus-update-activation-environment >/dev/null 2>&1; then
+  dbus-update-activation-environment "XDG_CONFIG_DIRS=$system_config_dirs"
+fi
 
 exit "$andromeda_status"

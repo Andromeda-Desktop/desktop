@@ -298,6 +298,10 @@ package_andromeda-system-git() {
   install -Dm644 desktop/system/data/andromeda-proxy.service "$pkgdir/usr/lib/systemd/user/andromeda-proxy.service"
   install -d "$pkgdir/usr/lib/systemd/user/andromeda-session.target.wants"
   ln -s ../andromeda-proxy.service "$pkgdir/usr/lib/systemd/user/andromeda-session.target.wants/andromeda-proxy.service"
+  # Starts with the session and ends at once when KWallet holds nothing to bring over.
+  install -Dm755 desktop/system/target/release/andromeda-keyring "$pkgdir/usr/lib/andromeda/andromeda-keyring"
+  install -Dm644 desktop/system/data/andromeda-keyring.service "$pkgdir/usr/lib/systemd/user/andromeda-keyring.service"
+  ln -s ../andromeda-keyring.service "$pkgdir/usr/lib/systemd/user/andromeda-session.target.wants/andromeda-keyring.service"
   install -Dm644 desktop/system/data/org.andromeda.Proxy1.service \
     "$pkgdir/usr/share/dbus-1/services/org.andromeda.Proxy1.service"
   install -Dm644 desktop/system/data/org.andromeda.Proxy1.xml \
@@ -619,7 +623,7 @@ package_andromeda-compositor-git() {
   pkgdesc='Andromeda Wayland compositor'
   install=andromeda-compositor.install
   depends=(libcap wlroots0.20 wayland libinput libei libxkbcommon libdrm pixman mesa cairo pango librsvg lcms2 jemalloc tomlplusplus
-    xwayland-satellite # registry
+    gnome-keyring xwayland-satellite # registry
   )
   optdepends=('orca: screen reader')
   provides=(andromeda-compositor)

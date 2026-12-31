@@ -1419,6 +1419,8 @@ andromeda_session_config.set(
   'ANDROMEDA_EXECUTABLE',
   get_option('prefix') / get_option('bindir') / 'andromeda',
 )
+andromeda_session_config.set('ANDROMEDA_SESSION_CONFIG', andromeda_data_dir / 'andromeda' / 'session-config')
+install_data('data/session-config/kwalletrc', install_dir: get_option('datadir') / 'andromeda' / 'session-config')
 start_andromeda = configure_file(
   input: 'data/start-andromeda.in',
   output: 'start-andromeda',
@@ -1430,6 +1432,7 @@ start_andromeda = configure_file(
 if build_tests
   test_session_config = configuration_data()
   test_session_config.set('ANDROMEDA_EXECUTABLE', '/bin/sh')
+  test_session_config.set('ANDROMEDA_SESSION_CONFIG', '/session-config')
   test_start_andromeda = configure_file(
     input: 'data/start-andromeda.in',
     output: 'test-start-andromeda',

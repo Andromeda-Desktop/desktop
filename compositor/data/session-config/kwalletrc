@@ -1,0 +1,5 @@
+# In an Andromeda session GNOME Keyring keeps the apps' passwords. KWallet takes the same D-Bus name when it starts first,
+# and apps then find none of their keys and make new ones. [$i]: the user's own kwalletrc does not change it back.
+# KDE sessions do not read this folder; KDE's own apps reach KWallet as before.
+[org.freedesktop.secrets][$i]
+apiEnabled=false

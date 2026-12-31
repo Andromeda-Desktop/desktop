@@ -7,13 +7,13 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use andromeda_rt::logged::Logged as _;
-use andromeda_rt::proxy;
+use andromeda_rt::{file, proxy};
 use zbus::object_server::InterfaceRef;
 use zbus::{OwnedVariant, Variant, fdo, interface};
 
 use crate::hub::{Error, Fields, Hub, Listed};
 use crate::keyring::Secret;
-use crate::list::{self, Kind, Problem};
+use crate::list::{Kind, Problem};
 use crate::publish::{Foreign, Publisher, url};
 
 pub const NAME: &str = "org.andromeda.Proxy1";
@@ -43,7 +43,7 @@ pub struct Publication {
 }
 
 async fn write(dir: PathBuf, name: &'static str, content: String) -> io::Result<()> {
-    tokio::task::spawn_blocking(move || list::replace(&dir, name, content.as_bytes(), 0o644))
+    tokio::task::spawn_blocking(move || file::replace(&dir, name, content.as_bytes(), 0o644))
         .await
         .map_err(io::Error::other)?
 }

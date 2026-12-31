@@ -409,9 +409,10 @@ namespace security {
       }
 
       // The default collection path, created when missing; nullopt when the user dismissed the prompt.
+      // The name matters: gnome-keyring's portal for Flatpak apps looks for "login".
       std::optional<sdbus::ObjectPath> createDefaultCollection() {
         const std::map<std::string, sdbus::Variant> properties{
-            {"org.freedesktop.Secret.Collection.Label", sdbus::Variant{std::string{"Default keyring"}}},
+            {"org.freedesktop.Secret.Collection.Label", sdbus::Variant{std::string{"login"}}},
         };
         sdbus::ObjectPath collection;
         sdbus::ObjectPath prompt;

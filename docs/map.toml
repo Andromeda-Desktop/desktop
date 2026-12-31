@@ -2411,6 +2411,15 @@ test = "shell/tests/secret_store_test.cpp"
 build = "shell"
 
 [[feature]]
+name = "saved passwords: one keeper in the session, and KWallet's brought over"
+keywords = ["kwallet", "kde passwords", "gnome keyring", "keyring import", "signed out", "session-config", "secret service"]
+module = "system"
+entry = ["system/crates/andromeda-keyring/src/main.rs", "system/crates/andromeda-keyring/src/import.rs", "system/crates/andromeda-rt/src/secrets.rs", "compositor/data/session-config/kwalletrc"]
+test = "system/crates/andromeda-keyring/tests/model.rs"
+build = "system"
+notes = "start-andromeda puts session-config first in XDG_CONFIG_DIRS, so KWallet leaves org.freedesktop.secrets to GNOME Keyring. andromeda-keyring only reads KWallet; a different value is set aside in the keyring until the user chooses."
+
+[[feature]]
 name = "shell: desktop layout switching"
 keywords = ["desktop layout", "layout preset", "panel layout", "dock layout"]
 module = "shell"

@@ -232,6 +232,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "andromeda-keyring"
+version = "0.1.0"
+dependencies = [
+ "andromeda-rt",
+ "anyhow",
+ "futures-util",
+ "log",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "zbus",
+]
+
+[[package]]
 name = "andromeda-models"
 version = "0.1.0"
 dependencies = [
@@ -340,10 +355,12 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "env_logger",
+ "futures-util",
  "log",
  "netlink-sys",
  "nix",
  "rustls",
+ "serde",
  "tempfile",
  "tokio",
  "ureq",
