@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/files/wallpaper_scanner.h"
+#include "core/latest_request.h"
 #include "core/timer_manager.h"
 #include "render/core/color.h"
 #include "render/core/thumbnail_service.h"
@@ -92,6 +93,10 @@ private:
   // As the last scan saw it: no file call on the UI thread.
   [[nodiscard]] bool folderGone(const std::filesystem::path& dir) const;
   void refreshVisibleEntries();
+  [[nodiscard]] wallpaper_model::Browse browse() const;
+  void lookAtFiles();
+  // Filters and orders again by what a worker saw.
+  void applySeen();
   void refreshScan();
   void onScanComplete();
   void syncLoadingState();
@@ -172,6 +177,10 @@ private:
   std::vector<std::filesystem::path> m_navStack;
   // The grid reads this through a pointer: rebindGrid() follows every change.
   std::vector<WallpaperEntry> m_visibleEntries;
+  wallpaper_model::Seen m_seen;
+  std::vector<std::filesystem::path> m_looking; // what a worker looks at now
+  LatestRequest m_look;
+  LatestRequest m_dropped;
 
   std::string m_filterQuery;
   std::string m_pendingFilterQuery;

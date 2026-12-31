@@ -1076,14 +1076,71 @@ void WallpaperPanel::refreshScan() {
 
 void WallpaperPanel::refreshVisibleEntries() {
   refreshScan();
+  lookAtFiles();
   applyFilter();
   syncLoadingState();
+}
+
+wallpaper_model::Browse WallpaperPanel::browse() const {
+  return {
+      .folder = activeDirectoryForSelection(),
+      .root = rootDirectoryForSelection(),
+      .source = m_source,
+      .filter = m_filterQuery,
+      .randomSeed = m_randomSeed,
+  };
+}
+
+// The folders and favourites can be on a mount that does not answer: a worker looks at them, and the list follows.
+void WallpaperPanel::lookAtFiles() {
+  const std::vector<std::filesystem::path> paths = wallpaper_model::lookedAt(choices(), browse());
+  if (paths.empty() || paths == m_looking) {
+    return;
+  }
+  m_looking = paths;
+  BlockingPool::instance().run<wallpaper_model::Seen>(
+      paths, m_alive, [paths] { return wallpaper_model::look(paths); },
+      [this, ticket = m_look.begin()](wallpaper_model::Seen seen) {
+        if (!m_look.current(ticket)) {
+          return;
+        }
+        m_looking.clear();
+        if (seen != m_seen) {
+          m_seen = std::move(seen);
+          applySeen();
+        }
+      }
+  );
+}
+
+void WallpaperPanel::applySeen() {
+  if (m_rootLayout == nullptr) {
+    return;
+  }
+  const std::vector<WallpaperEntry> before = m_visibleEntries;
+  const std::filesystem::path selected =
+      hasVisibleSelection() ? m_visibleEntries[m_selectedVisibleIndex].absPath : std::filesystem::path{};
+  applyFilter();
+  if (std::ranges::equal(before, m_visibleEntries, {}, &WallpaperEntry::absPath, &WallpaperEntry::absPath)) {
+    return;
+  }
+  // The selection stays on its picture, not on its place.
+  const auto found = std::ranges::find(m_visibleEntries, selected, &WallpaperEntry::absPath);
+  if (selected.empty() || found == m_visibleEntries.end()) {
+    resetSelection();
+  } else {
+    m_selectedVisibleIndex = static_cast<std::size_t>(found - m_visibleEntries.begin());
+  }
+  rebindGrid();
+  syncBrowseChrome();
+  refresh();
 }
 
 void WallpaperPanel::onScanComplete() {
   if (m_rootLayout == nullptr) {
     return;
   }
+  lookAtFiles();
   const auto dir = activeDirectoryForSelection();
   const bool flatten = choices().flatten;
   m_scanPending = wallpaper_library::pending(m_scanner, dir, flatten);
@@ -1119,13 +1176,7 @@ void WallpaperPanel::syncLoadingState() {
 void WallpaperPanel::applyFilter() {
   const auto dir = activeDirectoryForSelection();
   m_visibleEntries = wallpaper_model::visibleEntries(
-      choices(),
-      {.folder = dir,
-       .root = rootDirectoryForSelection(),
-       .source = m_source,
-       .filter = m_filterQuery,
-       .randomSeed = m_randomSeed},
-      wallpaper_library::shelf(m_scanner, dir, choices().flatten)
+      choices(), browse(), wallpaper_library::shelf(m_scanner, dir, choices().flatten), m_seen
   );
   if (m_selectedVisibleIndex >= m_visibleEntries.size()) {
     resetSelection();
@@ -1451,6 +1502,7 @@ void WallpaperPanel::setFolder(const std::filesystem::path& folder) {
   if (m_client == nullptr) {
     return;
   }
+  m_dropped.cancel(); // a dropped folder that is still looked at is older
   // The shell's change signal brings the new list.
   m_client->setFolder(target(), folder.string());
   showSource(Source::All);
@@ -1564,14 +1616,26 @@ void WallpaperPanel::acceptDrops() {
               }
             }
             done(!files.empty());
-            std::error_code ec;
-            if (files.size() == 1 && std::filesystem::is_directory(files.front(), ec)) {
-              if (canPickLockScreen()) {
-                setFolder(files.front());
-              }
+            if (files.size() != 1) {
+              addPictures(std::move(files));
               return;
             }
-            addPictures(std::move(files));
+            // It can be on a mount that does not answer: a worker says whether it is a folder.
+            const std::filesystem::path dropped = files.front();
+            BlockingPool::instance().run<bool>(
+                dropped, m_alive,
+                [dropped] {
+                  std::error_code ec;
+                  return std::filesystem::is_directory(dropped, ec);
+                },
+                [this, files = std::move(files), chosen = target(), ticket = m_dropped.begin()](bool folder) mutable {
+                  if (!folder) {
+                    addPictures(std::move(files));
+                  } else if (m_dropped.current(ticket) && chosen == target() && canPickLockScreen()) {
+                    setFolder(files.front());
+                  }
+                }
+            );
           },
       }
   );
