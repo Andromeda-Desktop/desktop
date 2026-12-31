@@ -1,10 +1,16 @@
 #include "shell_link/client_trust.h"
 
 #include "andromeda_data_dir.h"
+#include "protocols/ipc_channel.h"
 
 #include <algorithm>
 #include <array>
+#include <filesystem>
+#include <format>
 #include <string>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <system_error>
 #include <vector>
 
 namespace andromeda {
@@ -155,9 +161,40 @@ namespace andromeda {
     return std::ranges::contains(kInputMethods, in.exe) ? Grant::InputMethod : Grant::None;
   }
 
+  bool isAgentService(std::string_view exe, std::span<const std::string> testBinaries) {
+    return exe == std::string(kLibexecDir) + "/andromeda/andromeda-agent-broker" || listed(exe, testBinaries);
+  }
+
   std::string_view stripDeleted(std::string_view exe) {
     constexpr std::string_view kDeleted = " (deleted)";
     return exe.ends_with(kDeleted) ? exe.substr(0, exe.size() - kDeleted.size()) : exe;
+  }
+
+  namespace {
+    // A container or sandbox chooses what lies at a path inside it. A process with mounts of its own counts as `exe`
+    // only when that is the very file this process sees there.
+    bool sameBinary(pid_t pid, const std::string& exe) {
+      struct stat theirs{};
+      struct stat ours{};
+      const auto same = [&] { return theirs.st_dev == ours.st_dev && theirs.st_ino == ours.st_ino; };
+      if (stat(std::format("/proc/{}/ns/mnt", pid).c_str(), &theirs) == 0
+          && stat("/proc/self/ns/mnt", &ours) == 0
+          && same()) {
+        return true;
+      }
+      return stat(std::format("/proc/{}/exe", pid).c_str(), &theirs) == 0 && stat(exe.c_str(), &ours) == 0 && same();
+    }
+  } // namespace
+
+  std::string peerBinary(const ipc::Peer& peer) {
+    std::error_code ec;
+    const std::string exe = std::filesystem::read_symlink(std::format("/proc/{}/exe", peer.pid), ec).native();
+    const std::string path(stripDeleted(exe));
+    // A pid reused after the reads would name another process.
+    if (ec || !sameBinary(peer.pid, path) || !ipc::running(peer.pidfd.get())) {
+      return {};
+    }
+    return path;
   }
 
 } // namespace andromeda

@@ -9,7 +9,8 @@ namespace andromeda {
 
   struct PolicyContext;
 
-  // The compositor's own pointer, which mouse keys and hover to click both use; the cursor treats it as hardware.
+  // The compositor's own pointer, for mouse keys, hover to click and an agent on its own desktop; the cursor treats it
+  // as hardware.
   class AssistPointer {
   public:
     explicit AssistPointer(const PolicyContext& context);
@@ -20,6 +21,8 @@ namespace andromeda {
 
     void move(double dx, double dy);
     void button(uint32_t button, bool pressed);
+    // Wheel notches; positive goes down or right.
+    void wheel(bool vertical, int notches);
     // The device is made at the first move or button and leaves the seat here. Not from its own events: wlroots
     // cannot finish a pointer that is emitting.
     void remove();

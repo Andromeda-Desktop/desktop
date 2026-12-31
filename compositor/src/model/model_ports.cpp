@@ -1,5 +1,6 @@
 #include "model/model_ports.h"
 
+#include "model/agent_port.h"
 #include "model/color_port.h"
 #include "model/lock_port.h"
 #include "model/magnifier_port.h"
@@ -11,7 +12,7 @@
 namespace andromeda {
 
   ModelPorts::ModelPorts()
-      : overview(&noOverview()), pointer(&noPointer()), xwayland(&noXwayland()), lock(&noLock()), still(&noStill()),
+      : agent(&noAgent()), overview(&noOverview()), pointer(&noPointer()), xwayland(&noXwayland()), lock(&noLock()), still(&noStill()),
         color(&noColor()), magnifier(&noMagnifier()) {}
 
 } // namespace andromeda

@@ -3,6 +3,7 @@
 #include "core/log.h"
 
 
+#include <csignal>
 #include <cstddef>
 #include <cstdint>
 #include <utility>
@@ -40,6 +41,17 @@ namespace andromeda {
         mask[byte] |= static_cast<std::uint8_t>(1U << (static_cast<unsigned>(cpu) % 8U));
       }
       return mask;
+    }
+
+    // The answer to a call that ends a unit: one that is gone already is no failure.
+    auto unlessGone(std::string what) {
+      return [what = std::move(what)](sd_bus_message* reply) {
+        if (reply != nullptr
+            && sd_bus_message_is_method_error(reply, nullptr) != 0
+            && sd_bus_message_is_method_error(reply, "org.freedesktop.systemd1.NoSuchUnit") == 0) {
+          logFailure(what, reply);
+        }
+      };
     }
   } // namespace
 
@@ -181,6 +193,30 @@ namespace andromeda {
     }
     sd_bus_message_unref(message);
     return built;
+  }
+
+  void SystemdUnits::stopUnit(const std::string& unit) {
+    if (m_bus.get() == nullptr || unit.empty()) {
+      return;
+    }
+    sd_bus_message* message = nullptr;
+    if (sd_bus_message_new_method_call(m_bus.get(), &message, kService, kPath, kManager, "StopUnit") >= 0
+        && sd_bus_message_append(message, "ss", unit.c_str(), "replace") >= 0) {
+      m_bus.call(message, unlessGone("StopUnit " + unit));
+    }
+    sd_bus_message_unref(message);
+  }
+
+  void SystemdUnits::killUnit(const std::string& unit) {
+    if (m_bus.get() == nullptr || unit.empty()) {
+      return;
+    }
+    sd_bus_message* message = nullptr;
+    if (sd_bus_message_new_method_call(m_bus.get(), &message, kService, kPath, kManager, "KillUnit") >= 0
+        && sd_bus_message_append(message, "ssi", unit.c_str(), "all", SIGKILL) >= 0) {
+      m_bus.call(message, unlessGone("KillUnit " + unit));
+    }
+    sd_bus_message_unref(message);
   }
 
   void SystemdUnits::listUnits(const std::vector<std::string>& patterns, std::function<void(const std::string&)> found) {

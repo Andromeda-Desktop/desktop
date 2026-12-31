@@ -326,6 +326,8 @@ foreach _p : [
     wayland_protos_dir / 'staging/ext-image-capture-source/ext-image-capture-source-v1.xml'],
   ['ext-image-copy-capture-v1',
     wayland_protos_dir / 'staging/ext-image-copy-capture/ext-image-copy-capture-v1.xml'],
+  ['linux-dmabuf-v1',
+    wayland_protos_dir / 'stable/linux-dmabuf/linux-dmabuf-v1.xml'],
 
   # ── vendored / project-local protocols (loaded from protocols/) ───────────
   ['virtual-keyboard-unstable-v1',
@@ -340,6 +342,8 @@ foreach _p : [
     'protocols/wlr-output-power-management-unstable-v1.xml'],
   ['wlr-screencopy-unstable-v1',
     'protocols/wlr-screencopy-unstable-v1.xml'],
+  ['wlr-virtual-pointer-unstable-v1',
+    'protocols/wlr-virtual-pointer-unstable-v1.xml'],
   ['desktop-unstable-v1',
     'protocols/desktop-unstable-v1.xml'],
   ['andromeda-toplevel-thumbnail-v1',
@@ -372,6 +376,15 @@ _noctalia_source_paths = [
   'src/app/application.cpp',
   'src/app/application_events.cpp',
   'src/app/application_activity.cpp',
+  'src/app/application_agents.cpp',
+  'src/agents/agent_desktop.cpp',
+  'src/agents/agent_link.cpp',
+  'src/agents/agent_list.cpp',
+  'src/agents/agent_record.cpp',
+  'src/shell/agents/agent_access_panel.cpp',
+  'src/shell/agents/agent_desktop_window.cpp',
+  'src/shell/agents/agent_panel.cpp',
+  'src/shell/agents/agent_text.cpp',
   'src/app/application_ipc.cpp',
   'src/app/application_plugins.cpp',
   'src/app/application_poll_sources.cpp',
@@ -745,6 +758,9 @@ _noctalia_source_paths = [
   'src/shell/settings/display_undo.cpp',
   'src/shell/settings/settings_content_displays.cpp',
   'src/shell/settings/gesture_choices.cpp',
+  'src/shell/settings/agents_model.cpp',
+  'src/shell/settings/settings_content_agents.cpp',
+  'src/shell/settings/settings_when.cpp',
   'src/shell/settings/settings_content_appearance.cpp',
   'src/shell/settings/settings_content_gestures.cpp',
   'src/shell/settings/settings_content_window_rules.cpp',
@@ -795,6 +811,7 @@ _noctalia_source_paths = [
   'src/shell/settings/android_model.cpp',
   'src/shell/settings/settings_content_android.cpp',
   'src/shell/settings/settings_window_android.cpp',
+  'src/shell/settings/settings_window_agents.cpp',
   'src/shell/settings/settings_window_printers.cpp',
   'src/shell/settings/settings_content_network.cpp',
   'src/shell/settings/settings_content_sound.cpp',
@@ -1170,6 +1187,7 @@ endforeach
 # and shared UI below them (the layers of docs/modules.toml).
 _feature_dirs = {
   'activity': 'src/shell/activity/',
+  'agents': 'src/shell/agents/',
   'bar': 'src/shell/bar/',
   'calendar': 'src/shell/calendar_panel/',
   'capture': 'src/capture/',
@@ -1939,6 +1957,7 @@ if build_tests
       'launcher_setting_rows',
       'launcher_settings',
       'path_browse',
+      'settings_agents',
       'settings_choices',
       'settings_day_pictures',
       'settings_duration_choices',
@@ -2274,6 +2293,7 @@ if build_tests
       'xdg_autostart',
     ],
     'core': [
+      'agent_list',
       'async_file_writer',
       'blocking_pool',
       'child_signals',
@@ -2376,6 +2396,9 @@ if build_tests
   ]
   # The tests of one feature: they link its library and the shared layers, no other feature.
   _feature_test_names = {
+    'agents': [
+      'agent_panels',
+    ],
     'bar': [
       'bar_fixed_start',
       'bar_ink',

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string_view>
@@ -27,8 +28,8 @@ namespace andromeda {
     // Same entry for a known evdev keycode. A modifier key also updates the seat modifier state.
     virtual void injectKeycode(Keyboard& keyboard, uint32_t keycode, uint32_t state) = 0;
     // Types finished text into the focused window as key presses, as dsk_shell_v1 insert_text needs without a text
-    // input. Held and locked modifiers do not reach it.
-    virtual void typeText(Keyboard& keyboard, std::string_view text) = 0;
+    // input. Held and locked modifiers do not reach it. Returns how many characters it could not type.
+    virtual size_t typeText(Keyboard& keyboard, std::string_view text) = 0;
 
   protected:
     ~KeyEntry() = default;

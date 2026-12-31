@@ -304,6 +304,7 @@ void Application::syncScheduledShutdown() {
 
 void Application::addLiveSources() {
   live_sources::addPhone(m_liveActivities, [this] { return m_linkService.get(); }, m_panelManager);
+  m_liveActivities.addOne(LiveRank::Agent, "agent", false, [this] { return agentActivity(); });
   live_sources::addRecording(m_liveActivities, [this] { return m_screenRecorder.get(); }, m_recordingInterface);
   live_sources::addSessionEnd(m_liveActivities, m_powerOverlay);
   live_sources::addTimers(m_liveActivities, countdownService(), [this] { syncLiveActivity(); });
@@ -400,6 +401,7 @@ void Application::tellScreenFree() {
   for (const auto& feature : m_features) {
     feature->screenFree();
   }
+  syncAgentQuestion();
 }
 
 void Application::openPromptPanel(const char* panelId) {
@@ -1105,6 +1107,9 @@ void Application::initAuxServicesAndHooks() {
     ContextMenuPopup::relayoutOpen();
     m_settingsWindow.onThemeChanged();
     m_activityWindow.onThemeChanged();
+    for (const auto& window : m_agentDesktops) {
+      window->onThemeChanged();
+    }
     refreshWallpaperBus();
     m_greeterSync.scheduleAuto();
     updateIconColorScheme();

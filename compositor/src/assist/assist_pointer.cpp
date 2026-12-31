@@ -50,6 +50,22 @@ namespace andromeda {
     wl_signal_emit_mutable(&pointer.events.frame, nullptr);
   }
 
+  void AssistPointer::wheel(bool vertical, int notches) {
+    constexpr double kNotchDistance = 15.0;
+    wlr_pointer& pointer = device();
+    wlr_pointer_axis_event event{
+        .pointer = &pointer,
+        .time_msec = monotonicMsec(),
+        .source = WL_POINTER_AXIS_SOURCE_WHEEL,
+        .orientation = vertical ? WL_POINTER_AXIS_VERTICAL_SCROLL : WL_POINTER_AXIS_HORIZONTAL_SCROLL,
+        .relative_direction = WL_POINTER_AXIS_RELATIVE_DIRECTION_IDENTICAL,
+        .delta = kNotchDistance * notches,
+        .delta_discrete = WLR_POINTER_AXIS_DISCRETE_STEP * notches,
+    };
+    wl_signal_emit_mutable(&pointer.events.axis, &event);
+    wl_signal_emit_mutable(&pointer.events.frame, nullptr);
+  }
+
   void AssistPointer::remove() {
     if (m_pointer != nullptr) {
       m_pointer.reset();

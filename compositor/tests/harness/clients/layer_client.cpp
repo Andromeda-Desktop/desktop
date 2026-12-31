@@ -587,6 +587,25 @@ namespace {
         dsk_surface_v1_add_listener(state.dskSurface, &kDskSurfaceListener, nullptr);
       }
       dsk_surface_v1_set_secure(state.dskSurface, secure);
+    } else if (action == "dsk-visible") {
+      // dsk-visible <label> <x> <y> <w> <h>: needs LAYER_DSK_VERSION=8.
+      int32_t x = 0;
+      int32_t y = 0;
+      int32_t width = 0;
+      int32_t height = 0;
+      command >> x >> y >> width >> height;
+      if (state.dskManager == nullptr || command.fail()) {
+        state.failed = state.closed = true;
+        return;
+      }
+      if (state.dskSurface == nullptr) {
+        state.dskSurface = dsk_surface_manager_v1_get_surface(state.dskManager, state.surface);
+        dsk_surface_v1_add_listener(state.dskSurface, &kDskSurfaceListener, nullptr);
+      }
+      wl_region* region = wl_compositor_create_region(state.compositor);
+      wl_region_add(region, x, y, width, height);
+      dsk_surface_v1_set_visible_region(state.dskSurface, region);
+      wl_region_destroy(region);
     } else if (action == "dsk-exclude") {
       // dsk-exclude <label> <0|1> [hold-seconds]: needs LAYER_DSK_VERSION=36.
       uint32_t excluded = 0;

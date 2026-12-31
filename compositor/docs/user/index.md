@@ -24,6 +24,7 @@ Andromeda reloads most configuration changes when you save the file. Errors and 
 - Configurable keybinds, gestures, window rules, blur, shadows, animations, and [effects](effects.md)
 - X11 application support through Xwayland
 - Local [IPC](ipc.md) for scripts, panels, and runtime inspection
+- [AI agents and scripts](agents.md) that see windows and run desktop actions
 
 ## Help and contributing
 

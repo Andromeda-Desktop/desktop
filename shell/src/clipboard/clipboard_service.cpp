@@ -1312,6 +1312,7 @@ void ClipboardService::setSelectionText(std::optional<std::string> text) {
     util::secureWipe(m_selectionText->data(), m_selectionText->size());
   }
   m_selectionText = std::move(text);
+  ++m_copies;
 }
 
 void ClipboardService::setClipboardText(std::string text) { (void)copyText(std::move(text)); }

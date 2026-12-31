@@ -1550,7 +1550,7 @@ margin_max = 72.0  # Settings: a two-column page's side margin; past it the side
 
 [component.settings]  # the Settings window, 8
 window_width = 1160.0  # the sidebar shows every name at this size
-window_height = 888.0
+window_height = 922.0
 search_min = 160.0     # the search field in the title bar never gets narrower
 sidebar_row = 34.0
 sidebar_row_padding = 14.0

@@ -177,6 +177,8 @@ public:
   // the live selection, not history: a copy history declines to keep (password
   // hint, duplicate of a pin, blank or oversized text) is still what pastes.
   [[nodiscard]] std::optional<std::string> clipboardText() override;
+  // Another number after each copy, also of the same text.
+  [[nodiscard]] std::uint64_t copies() const noexcept { return m_copies; }
   void setClipboardText(std::string text) override;
   // Middle-click paste in shell text fields, through the toolkit's primary selection on `wayland`.
   void setPrimarySelectionSource(WaylandConnection* wayland);
@@ -481,6 +483,7 @@ private:
   std::deque<ClipboardEntry> m_history;
   std::size_t m_historyBytes = 0;
   std::uint64_t m_changeVersion = 0;
+  std::uint64_t m_copies = 0;
   bool m_historyRetention = true;
   bool m_keepFromClosedApps = true;
   bool m_pendingOrphanAdopt = false;

@@ -1,5 +1,6 @@
 #include "server/server.h"
 
+#include "agent/sessions.h"
 #include "assist/assist_pointer.h"
 #include "assist/hover_clicker.h"
 #include "assist/keyboard_lift.h"
@@ -32,6 +33,7 @@
 #include "core/tracy.h"
 #include "design_tokens.h"
 #include "i18n/strings.h"
+#include "input/agent_focus.h"
 #include "input/assist_keyboard.h"
 #include "input/cursor.h"
 #include "input/eis.h"
@@ -74,7 +76,7 @@
 #include "seat/keyboard_leds.h"
 #include "seat/keyboards.h"
 #include "seat/system_keymap.h"
-#include "server/agent_session.h"
+#include "core/agent_session.h"
 #include "server/allocator.h"
 #include "server/app_menu.h"
 #include "server/apps_bus.h"
@@ -279,35 +281,11 @@ namespace andromeda {
     bool processRunning(const ipc::Fd& pidfd) {
       return syscall(SYS_pidfd_send_signal, pidfd.get(), 0, nullptr, 0) == 0;
     }
-    bool peerAlive(const ipc::Peer& peer) { return processRunning(peer.pidfd); }
 
-    // A container or sandbox chooses what lies at a path inside it. A process with mounts of its own counts as `exe`
-    // only when that is the very file this process sees there.
-    bool sameBinary(pid_t pid, std::string_view exe) {
-      struct stat theirs{};
-      struct stat ours{};
-      const auto same = [&] { return theirs.st_dev == ours.st_dev && theirs.st_ino == ours.st_ino; };
-      if (stat(std::format("/proc/{}/ns/mnt", pid).c_str(), &theirs) == 0 && stat("/proc/self/ns/mnt", &ours) == 0 && same()) {
-        return true;
-      }
-      return stat(std::format("/proc/{}/exe", pid).c_str(), &theirs) == 0 && stat(std::string(exe).c_str(), &ours) == 0
-          && same();
-    }
-
-    // The client's binary: SO_PEERPIDFD on its socket, /proc/<pid>/exe, then the pidfd must still name a live
-    // process. No pidfd, no identity.
+    // No pidfd, no identity.
     std::string clientBinary(const wl_client* client) {
       const std::optional<ipc::Peer> peer = clientPeer(client);
-      if (!peer) {
-        return {};
-      }
-      std::error_code ec;
-      const std::string exe = std::filesystem::read_symlink(std::format("/proc/{}/exe", peer->pid), ec).native();
-      const std::string path(stripDeleted(exe));
-      if (ec || !sameBinary(peer->pid, path) || !peerAlive(*peer)) {
-        return {};
-      }
-      return path;
+      return peer ? peerBinary(*peer) : std::string{};
     }
 
     std::string readProcFile(pid_t pid, std::string_view name) {
@@ -1113,6 +1091,7 @@ namespace andromeda {
             .ports = m_ports,
             .parts =
                 {
+                    .agentFocus = m_agentFocus,
                     .assistKeyboard = m_assistKeyboard,
                     .colors = m_colorManager,
                     .cursor = m_cursor,
@@ -1142,6 +1121,7 @@ namespace andromeda {
                 },
             .above =
                 {
+                    .agentFocus = m_agentFocus,
                     .cursor = m_cursor,
                     .desktopShell = m_desktopShell,
                     .eisInput = m_eisInput,
@@ -1319,6 +1299,8 @@ namespace andromeda {
     m_protocols.dskSurfaces->setSecureHandler([this](wlr_surface* surface, bool /*secure*/) {
       if (View* view = View::fromSurface(wlr_surface_get_root_surface(surface))) {
         view->refreshCaptureHidden();
+        // An agent may not use it now, or may again.
+        scheduleIpcWindowsEvent();
       }
       if (m_overview != nullptr) {
         m_overview->guardDeckPictures();
@@ -1619,6 +1601,7 @@ namespace andromeda {
     wl_signal_add(&m_seat->wlr()->keyboard_state.events.focus_change, &m_layerKeyboardFocusChange);
     m_dataControlFocusChange.notify = onDataControlFocusChange;
     wl_signal_add(&m_seat->wlr()->keyboard_state.events.focus_change, &m_dataControlFocusChange);
+    m_agentFocus = std::make_unique<AgentFocus>(m_policy);
     m_inputMethodRelay = std::make_unique<InputMethodRelay>(m_policy);
     m_keyboardLift = std::make_unique<KeyboardLift>(m_policy);
     m_keyboards->startLeds();
@@ -1956,6 +1939,7 @@ namespace andromeda {
   void Server::removeEventSources() {
     // Its bus fd and launch timer live on the display's event loop, which destroyDisplay frees.
     m_appsBus.reset();
+    m_agentSessions.reset();
     m_qos.reset();
     m_cpuBoost.reset();
     m_systemdUnits.reset();
@@ -2721,6 +2705,9 @@ namespace andromeda {
     // Armed only while a hidden window has a background_render rule (see Server::armBackgroundRenderTimer).
     m_backgroundRenderTimer =
         wl_event_loop_add_timer(wl_display_get_event_loop(m_device.display()), onBackgroundRenderTimer, this);
+    if (!greeterMode() && !agentSession()) {
+      m_agentSessions = std::make_unique<agent::Sessions>(m_policy, m_systemdUnits.get(), m_socketName);
+    }
     // The login screen exposes no control socket.
     if (!greeterMode()) {
       m_frontDoor->listen(m_socketName);
@@ -3370,7 +3357,9 @@ namespace andromeda {
     }
   }
 
-  pid_t Server::forkInOwnScope(std::string_view name, const char* description, const std::function<void()>& child) {
+  pid_t Server::forkInOwnScope(
+      std::string_view name, const char* description, const std::function<void()>& child, std::string* scope
+  ) {
     std::string unit;
     std::array<int, 2> gate{-1, -1};
     if (m_applicationScopesRequired) {
@@ -3398,6 +3387,9 @@ namespace andromeda {
       } else {
         startGatedScope(unit, pid, gate[1], description, std::nullopt, requested);
       }
+    }
+    if (scope != nullptr) {
+      *scope = unit;
     }
     return pid;
   }

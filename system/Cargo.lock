@@ -114,12 +114,16 @@ version = "0.1.0"
 dependencies = [
  "andromeda-rt",
  "anyhow",
+ "base64",
+ "futures-util",
  "log",
+ "png",
  "rustix",
  "serde",
  "serde_json",
  "tempfile",
  "tokio",
+ "zbus",
 ]
 
 [[package]]

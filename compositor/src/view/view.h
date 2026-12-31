@@ -1,4 +1,5 @@
 #pragma once
+#include "view/change_map.h"
 #include "core/animation.h"
 #include "layout/layout.h"
 #include "layout/layout_motion.h"
@@ -16,6 +17,7 @@
 #include "surface/first_map_launch_receipt.h"
 #include "surface/presence.h"
 #include "util/tracked.h"
+#include "view/agent_mark.h"
 #include "view/alone_effect.h"
 #include "view/client_maximize_gate.h"
 #include "view/commit_look.h"
@@ -195,12 +197,31 @@ namespace andromeda {
     // Hides the capture tree behind a black rectangle of the window's size, so a window capture shows no content,
     // while any mapped surface of the window (its subsurfaces and popups included) is secure (dsk_surface_v1.set_secure).
     void refreshCaptureHidden();
+    struct ChangeReport {
+      struct Popup {
+        wlr_box box{}; // in the content box, which it can leave
+        bool changed = false;
+      };
+      agent::Changes changes;
+      std::vector<Popup> popups;
+      int width = 0;
+      int height = 0;
+      uint32_t quietMs = 0;
+    };
+    // What changed in the content box since the `rev` of an earlier report; 0 for the first look.
+    [[nodiscard]] ChangeReport observeChanges(uint64_t since);
+    // Whether places in the window still mean what a reader saw at `rev`: nobody resized it, no menu or popup of it
+    // opened, moved or closed, and no dialog of it opened or closed since. A change of its content does not count.
+    [[nodiscard]] bool placesHoldSince(uint64_t rev);
     // dsk_surface_v1.set_capture_excluded: output captures leave the window and its shadow out.
     void setCaptureExcluded(bool excluded);
     // The last refreshCaptureHidden result; IPC windows report it as capture_blocked (the share picker's lock tile).
     [[nodiscard]] bool captureBlocked() const { return m_captureBlocked; }
     // Watches a popup's surface tree, so a subsurface that maps or unmaps in it refreshes the capture.
-    void watchPopupSurfaceTree(wlr_surface* popup) { watchViewSurfaceTree(popup); }
+    void watchPopupSurfaceTree(wlr_surface* popup) {
+      watchViewSurfaceTree(popup);
+      noteChanges(nullptr);
+    }
     [[nodiscard]] bool mapped() const { return m_lifecycle != Lifecycle::Unmapped; }
     // The pid of the application process, or -1 when it is unknown (an X11 client that sets no _NET_WM_PID).
     [[nodiscard]] pid_t pid() const;
@@ -241,8 +262,14 @@ namespace andromeda {
     [[nodiscard]] std::optional<double> touchpadScrollFactor();
     [[nodiscard]] bool allowsShortcutsInhibit();
     // A `background_render` rule applies, or the window declares the `game` content type: while hidden, the window
-    // stays unsuspended and gets frame callbacks at its output's refresh rate.
-    [[nodiscard]] bool backgroundRender() const { return m_backgroundRender || m_contentType == ContentType::Game; }
+    // stays unsuspended and gets frame callbacks at its output's refresh rate. So does one that an agent works in.
+    [[nodiscard]] bool backgroundRender() const {
+      return m_backgroundRender || m_agentWorks || m_contentType == ContentType::Game;
+    }
+    void setAgentWorks(bool works);
+    // The mark of a window shared with an agent; none takes it away.
+    void setAgentMark(const std::optional<AgentMark::Look>& look);
+    [[nodiscard]] AgentMark* agentMark() const { return m_agentMark.get(); }
     [[nodiscard]] bool onActiveWorkspace() const {
       return m_attachedTo != nullptr ? m_attachedTo->onActiveWorkspace() : m_onActiveWorkspace;
     }
@@ -366,6 +393,8 @@ namespace andromeda {
     // Activation can arrive after the XDG role exists but before its first buffer. Preserve its provenance until map,
     // when the window's final metadata is available for rule matching.
     void deferActivation(bool trusted, ActivationContext origin);
+    // For a request that an agent's input made, before the window is mapped.
+    void deferBackgroundActivation();
     // Focus ring only. Public alongside setForeignActivated because both are
     // activation chrome the focus manager drives from outside.
     void setBorderFocused(bool focused);
@@ -749,12 +778,29 @@ namespace andromeda {
       DeferToCaller,
     };
 
+    struct ObservedPopup {
+      const wlr_surface* surface = nullptr;
+      wlr_box box{};
+      uint64_t rev = 0;
+    };
+
+    struct ObservedChanges {
+      agent::ChangeMap map;
+      std::vector<ObservedPopup> popups;
+      std::vector<const View*> dialogs; // only compared
+      uint64_t placedRev = 0;           // of the last popup or dialog that opened, moved or closed
+      uint64_t askedNs = 0;
+      uint64_t changedNs = 0;
+    };
+
     struct ViewSurfaceWatch {
       View* view = nullptr;
       wlr_surface* surface = nullptr;
       wlr_subsurface* subsurface = nullptr;
       ContentType contentType = ContentType::None;
       uint64_t frames = 0;
+      // Where the change map last saw it, in the content box; empty while it is not mapped.
+      wlr_box noted{};
       std::unique_ptr<FrameTimes> times;  // of a game
       std::unique_ptr<FrameLimit> limit; // while the window has one
       wl_listener commit{};
@@ -766,6 +812,11 @@ namespace andromeda {
     };
 
     void paceFrame(ViewSurfaceWatch& watch);
+    // Writes what `committed` drew (null: only what moved, showed or hid) to the change map, if someone observes.
+    void noteChanges(wlr_surface* committed);
+    void noteSurfaceBoxes();
+    void notePopups(const wlr_surface* drawn);
+    void noteDialogs();
 
     static void onMap(wl_listener* listener, void* data);
     static void onUnmap(wl_listener* listener, void* data);
@@ -1230,6 +1281,7 @@ namespace andromeda {
     std::optional<bool> m_cardFrame;
     std::unique_ptr<ViewChromeAttachment> m_chromeAttachment;
     std::unique_ptr<SsdFrame> m_ssdFrame;
+    std::unique_ptr<AgentMark> m_agentMark;
     std::optional<bool> m_xdgDecorationPreference;
     std::optional<bool> m_legacyDecorationPreference;
     std::optional<TitleBarMode> m_titleBarMode;
@@ -1418,6 +1470,7 @@ namespace andromeda {
     // non-none content type each get one chance to add one-shot rule effects.
     float m_ruleOpacity = 1.0F;
     bool m_backgroundRender = false;
+    bool m_agentWorks = false;
     PresenceFacts m_presence;
     qos::Rule m_qosRule = qos::Rule::Normal;
     bool m_allowShortcutsInhibit = true;
@@ -1425,6 +1478,9 @@ namespace andromeda {
     float m_overviewOpacity = 1.0F;
     AnimatedValue m_peekFade{1.0};
     std::vector<std::unique_ptr<ViewSurfaceWatch>> m_viewSurfaceWatches;
+    // Exists while an agent observes the window.
+    std::unique_ptr<ObservedChanges> m_observed;
+    uint64_t m_observedRev = 0;
     FloatReturn m_floatReturn;
     std::unique_ptr<FpsBadge> m_fpsBadge; // goes with the watches, before the window's scene tree
     // Set by a ClientSizedRestore and cleared by the next size request: the client's answer places the float.

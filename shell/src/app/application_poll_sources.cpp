@@ -3,6 +3,7 @@
 #include "app/modules/notes_module.h"
 #include "app/modules/polkit_module.h"
 #include "a11y/atspi_poll_source.h"
+#include "agents/agent_link.h"
 #include "capture/screen_recorder.h"
 #include "compositors/andromeda/andromeda_audio_provider.h"
 #include "dbus/idle/screensaver_poll_source.h"
@@ -32,6 +33,10 @@ std::vector<PollSource*> Application::currentPollSources() {
     sources.push_back(m_poll.systemBus.get());
   }
   sources.push_back(&m_poll.notification);
+  sources.push_back(&m_agentLink);
+  for (const auto& window : m_agentDesktops) {
+    sources.push_back(&window->desktop());
+  }
   sources.push_back(&m_poll.deferredCall);
   sources.push_back(&m_desktopIcons.watcher());
   sources.push_back(&FileDialogSheet::watcher());

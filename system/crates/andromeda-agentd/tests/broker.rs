@@ -1,5 +1,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod agents;
+mod look;
+
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -55,9 +58,13 @@ struct Env {
 
 impl Env {
     fn start() -> Self {
+        Self::with_shells(vec![std::env::current_exe().unwrap()])
+    }
+
+    fn with_shells(shells: Vec<PathBuf>) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let listener = UnixListener::bind(dir.path().join("agentd.sock")).unwrap();
-        let broker = Broker::default();
+        let broker = Broker::new(shells, dir.path().join("state"));
         let changes = broker.changes();
         tokio::spawn(broker.run(listener, dir.path().to_owned()));
         Self { dir, changes }
@@ -69,6 +76,10 @@ impl Env {
 
     async fn client(&self) -> Lines {
         Lines::new(UnixStream::connect(self.dir.path().join("agentd.sock")).await.unwrap())
+    }
+
+    async fn allowed(&self) -> Lines {
+        allowed(&self.dir.path().join("agentd.sock")).await
     }
 
     /// Repeats `request` after each broker change until `done` holds.
@@ -85,6 +96,22 @@ impl Env {
         })
         .await
     }
+}
+
+/// An agent that the user let into every window.
+async fn allowed(socket: &Path) -> Lines {
+    let mut agent = Lines::new(UnixStream::connect(socket).await.unwrap());
+    let id = agent.request(&json!({"op":"agent","name":"A"})).await["value"]["agent"].clone();
+    let mut shell = Lines::new(UnixStream::connect(socket).await.unwrap());
+    shell.send(&json!({"op":"watch_agents"})).await;
+    agent.send(&json!({"op":"access","reason":"look"})).await;
+    let asking = |list: &Value| {
+        list["agents"].as_array().is_some_and(|l| l.iter().any(|a| a["id"] == id && a["state"] == "asking"))
+    };
+    while !asking(&shell.recv().await) {}
+    shell.send(&json!({"op":"answer","agent":id,"event":"allow","scope":"all"})).await;
+    assert!(ok(&agent.recv().await));
+    agent
 }
 
 async fn accept(listener: &UnixListener) -> Lines {
@@ -283,4 +310,15 @@ async fn repeated_seq_gaps_back_off() {
     // Every session gaps at once: the broker must not reconnect in a tight loop.
     assert!(reconnects >= 2, "the broker did not resync after a gap ({reconnects})");
     assert!(reconnects <= 10, "{reconnects} reconnects in 1 s");
+}
+
+#[tokio::test]
+async fn a_hidden_desktop_does_not_take_the_place_of_the_users() {
+    let mut env = Env::start();
+    let path = env.provider_path();
+    let hidden = UnixListener::bind(env.dir.path().join("andromeda-provider-wayland-agent-1.sock")).unwrap();
+    let (_listener, mut provider, mut client) = connected(&mut env, &path, "h1").await;
+    client.send(&switch_request()).await;
+    assert_eq!(provider.recv().await["action"], "workspace.switch");
+    assert!(tokio::time::timeout(Duration::from_millis(100), hidden.accept()).await.is_err());
 }

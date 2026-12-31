@@ -3,6 +3,7 @@
 namespace andromeda {
 
   class ActivityPort;
+  class AgentPort;
   class ColorPort;
   class EffectScreens;
   class FocusPort;
@@ -35,6 +36,7 @@ namespace andromeda {
     EffectScreens* effectScreens = nullptr;
     WindowEffectsPort* windowEffects = nullptr;
 
+    AgentPort* agent;
     OverviewPort* overview;
     PointerPort* pointer;
     XwaylandPort* xwayland;

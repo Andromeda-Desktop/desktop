@@ -1,6 +1,7 @@
 #include "core/log.h"
 #include "core/session_state.h"
 #include "layout/scrolling.h"
+#include "model/agent_port.h"
 #include "model/focus_port.h"
 #include "model/layer_host.h"
 #include "model/model_context.h"
@@ -305,7 +306,8 @@ namespace andromeda {
   // A right-click on a header the app draws itself: xdg-shell gives the point from the window's top-left corner.
   void View::handleRequestWindowMenu(void* data) {
     const auto* event = static_cast<wlr_xdg_toplevel_show_window_menu_event*>(data);
-    if (!mapped() || m_model.session.locked() || event->seat->seat != m_model.ports.focus->seat()) {
+    if (!mapped() || m_model.session.locked() || event->seat->seat != m_model.ports.focus->seat()
+        || m_model.ports.agent->sent(event->serial)) {
       return;
     }
     const wlr_box box = committedContentBox();

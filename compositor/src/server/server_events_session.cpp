@@ -10,6 +10,7 @@
 #include "core/greeter_mode.h"
 #include "core/log.h"
 #include "desktop-unstable-v1-protocol.h"
+#include "input/agent_focus.h"
 #include "input/cursor.h"
 #include "input/eis.h"
 #include "input/gestures.h"
@@ -25,6 +26,7 @@
 #include "output/output.h"
 #include "overview/overview.h"
 #include "protocols/async_file_writer.h"
+#include "provider/provider.h"
 #include "qos/screen_activity_recorder.h"
 #include "scene/effect_registry.h"
 #include "seat/desktop_settings_manager.h"
@@ -286,6 +288,12 @@ namespace andromeda {
       m_hoverClicker->setLocked(locked(next));
     }
     if (!locked(from) && locked(next)) {
+      if (m_agentFocus != nullptr) {
+        m_agentFocus->leave(false);
+      }
+      if (m_provider != nullptr) {
+        m_provider->setLocked(true);
+      }
       // While the field still has the focus, so its preedit goes with the dictation.
       if (m_inputMethodRelay != nullptr) {
         m_inputMethodRelay->endDictation();
@@ -402,6 +410,9 @@ namespace andromeda {
     }
     if (m_eisInput != nullptr) {
       m_eisInput->setSessionLocked(false);
+    }
+    if (m_provider != nullptr) {
+      m_provider->setLocked(false);
     }
     m_effects.setSuspended(false);
     m_effects.applyOutputEffects();

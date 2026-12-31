@@ -4,6 +4,7 @@
 #include "alarm/alarm_wake.h"
 #include "alerts/background_activity_monitor.h"
 #include "alerts/battery_warning_monitor.h"
+#include "agents/agent_link.h"
 #include "app/app_poll_sources.h"
 #include "app/app_settings.h"
 #include "app/bluetooth_pairing_notice.h"
@@ -61,6 +62,7 @@
 #include "security/secret_store.h"
 #include "security/storage_key_provider.h"
 #include "shell/activity/activity_window.h"
+#include "shell/agents/agent_desktop_window.h"
 #include "shell/bar/bar.h"
 #include "shell/shortcuts/shortcut_services.h"
 #include "shell/desktop_layer/desktop_icons.h"
@@ -122,6 +124,8 @@ namespace sdbus {
   class IProxy;
 }
 
+class AgentAccessPanel;
+class AgentPanel;
 class AccountsService;
 class FileManager1;
 class BluetoothAgent;
@@ -314,6 +318,11 @@ private:
   void registerFeatureCommands();
   void registerStateCommands();
   void registerActivityCommands();
+  void registerAgentPanels();
+  void syncAgentDesktops();
+  void onAgentsChanged();
+  void syncAgentQuestion();
+  [[nodiscard]] std::optional<LiveActivity> agentActivity();
   void reloadCompositorConfig();
   void writeShellHandoff() const;
   void restoreShellHandoff();
@@ -604,6 +613,7 @@ private:
   PixelStreamService m_pixelStreamService;
   ThumbnailService m_thumbnailService;
   LiveActivities m_liveActivities; // before every surface that reads it
+  AgentLink m_agentLink{[this] { onAgentsChanged(); }}; // before m_panelManager, whose panels read it
   UserSwitch m_userSwitch{[this](const std::string& login, const std::string& name) { switchUser(login, name); }};
   PromptHost m_promptHost{
       .open = [this](const char* panelId) { openPromptPanel(panelId); },
@@ -623,6 +633,9 @@ private:
   Dock m_dock;
   // Before the controller: its host sets this and clears it as it goes.
   DesktopWidgetKeys m_desktopWidgetKeys;
+  AgentPanel* m_agentPanel = nullptr; // the panel manager owns it; null until first opened
+  std::vector<std::unique_ptr<AgentDesktopWindow>> m_agentDesktops;
+  AgentAccessPanel* m_agentAccessPanel = nullptr;
   DesktopWidgetsController m_desktopWidgetsController;
   DesktopIcons m_desktopIcons;
   LockScreen m_lockScreen;

@@ -499,6 +499,22 @@ void SettingsWindow::releaseDisplaysAfterClose() {
   });
 }
 
+std::string SettingsWindow::shownChord(const std::function<bool(const std::string& action)>& isIt) const {
+  if (m_compositorSettings == nullptr) {
+    return {};
+  }
+  const auto& binds = m_compositorSettings->keybinds();
+  const auto bind = std::ranges::find_if(binds, [&](const CompositorKeybind& item) { return isIt(item.action); });
+  std::string chord = bind != binds.end() ? bind->chord : std::string();
+  if (chord.starts_with("Mod+")) {
+    chord.replace(0, 3, "Super");
+  }
+  if (const std::size_t last = chord.rfind('+') + 1; last + 1 == chord.size()) {
+    chord[last] = static_cast<char>(std::toupper(static_cast<unsigned char>(chord[last])));
+  }
+  return chord;
+}
+
 void SettingsWindow::addGamesContent(
     float scale, const std::function<settings::SettingsContentContext()>& contentContext
 ) {
@@ -585,20 +601,7 @@ void SettingsWindow::addGamesContent(
     }
   }
 
-  if (m_compositorSettings != nullptr) {
-    const auto& binds = m_compositorSettings->keybinds();
-    const auto tools = std::ranges::find_if(binds, [](const CompositorKeybind& bind) {
-      return settings::shellCommand(bind.action) == "game-tools";
-    });
-    page.toolsChord = tools != binds.end() ? tools->chord : std::string();
-    // As it stands on the keys.
-    if (page.toolsChord.starts_with("Mod+")) {
-      page.toolsChord.replace(0, 3, "Super");
-    }
-    if (const std::size_t last = page.toolsChord.rfind('+') + 1; last + 1 == page.toolsChord.size()) {
-      page.toolsChord[last] = static_cast<char>(std::toupper(static_cast<unsigned char>(page.toolsChord[last])));
-    }
-  }
+  page.toolsChord = shownChord([](const std::string& action) { return settings::shellCommand(action) == "game-tools"; });
 
   const auto entries = desktopEntriesSnapshot();
   const auto limits = stored("frame_limits");

@@ -28,6 +28,7 @@
 #include "shell/settings/settings_bar_picture.h"
 #include "shell/settings/settings_color_profiles.h"
 #include "shell/settings/settings_content_about.h"
+#include "shell/settings/settings_content_agents.h"
 #include "shell/settings/settings_content_bluetooth.h"
 #include "shell/settings/settings_content_displays.h"
 #include "shell/settings/settings_content_dock.h"
@@ -79,6 +80,7 @@ class SessionBus;
 class Box;
 class EasyEffectsService;
 class BluetoothService;
+class AgentsModel;
 class AndroidModel;
 class PrintersModel;
 class MprisService;
@@ -273,6 +275,11 @@ public:
   }
   // Wallpaper, focus or anything else the first screen names changed.
   void onHomeValuesChanged();
+  // What the Agents page shows; `make` takes what draws the page anew and what updates the agent at work in it.
+  void setAgents(
+      const std::function<std::unique_ptr<AgentsModel>(std::function<void()> changed, std::function<void()> ticked)>& make
+  );
+  void onAgentsChanged();
   // Rebuilds an open Wi-Fi, Bluetooth or Network page; skipped while a password field is open.
   void onConnectivityChanged();
   void setBrightnessProvider(std::function<BrightnessService*()> brightness) {
@@ -541,6 +548,13 @@ private:
   void addAndroidContent(float scale);
   void chooseAndroidFile();
   [[nodiscard]] bool androidShown() const;
+  void addAgentsContent(float scale);
+  [[nodiscard]] bool agentsShown() const;
+  void onAgentsPageChanged();
+  void onAgentAtWorkChanged();
+  void updateAgentAtWork(Renderer& renderer);
+  // The keys of the first shortcut whose action it is, as they stand on the keyboard; empty without one.
+  [[nodiscard]] std::string shownChord(const std::function<bool(const std::string& action)>& isIt) const;
   void openPrinterAddressSheet();
   void addGesturesContent(settings::SettingsControlFactory& factory);
   void addWindowRulesContent(float scale);
@@ -890,6 +904,9 @@ private:
   // Created when the Printers page first shows.
   std::unique_ptr<PrintersModel> m_printers;
   std::unique_ptr<AndroidModel> m_android;
+  std::unique_ptr<AgentsModel> m_agents;
+  settings::AgentAtWork m_agentAtWork;
+  Timer m_agentsRetry;
   std::shared_ptr<std::string> m_androidFilter = std::make_shared<std::string>();
   std::function<void(bool)> m_setOneAlert;
   // Created when the Network page first shows.

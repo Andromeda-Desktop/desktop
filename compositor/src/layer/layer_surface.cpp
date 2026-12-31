@@ -608,6 +608,8 @@ namespace andromeda {
     const int coverY = static_cast<int>(std::lround(cover.y * scale));
     wlr_scene_subsurface_tree_set_scale(&tree->node, 1.0 / (scale * cover.scale));
     wlr_scene_node_set_position(&tree->node, baseX + coverX, baseY + coverY);
+    // The regions are cut at the shown size, so each step of a scale animation cuts them anew.
+    applyVisibleRegion();
 
     // The protocol's clip is in surface-local px; the tree clip and corner box are in scene units.
     const wlr_box clipBox{
@@ -1866,7 +1868,6 @@ namespace andromeda {
     // dsk_surface_v1 state applied on this commit: show set values now, and run the frame loop for animations.
     if (const DskSurfaceManager* dsk = m_model.protocols.dskSurfaces.get();
         dsk != nullptr && dsk->state(m_layerSurface->surface) != nullptr) {
-      applyVisibleRegion();
       applySurfaceMotion();
       applyFadeAlpha();
       if (Output* out = hasActiveAnimations() ? output() : nullptr) {

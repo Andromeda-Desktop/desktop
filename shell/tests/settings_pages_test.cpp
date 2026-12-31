@@ -49,14 +49,14 @@ TEST_MAIN(settings_pages) {
     );
     listed += page.listed ? 1 : 0;
   }
-  // The sidebar shows every name without scrolling at the window's first size (888 high, 142 of it over and under the
+  // The sidebar shows every name without scrolling at the window's first size (922 high, 142 of it over and under the
   // list). Users and password is not among them: the user's picture opens it.
   std::set<PageGroup> groups;
   for (const auto& page : settingsPages()) {
     groups.insert(page.group);
   }
   const std::size_t names = listed - 1;
-  check(sidebarRows(names, groups.size(), 746.0F).row == 34.0F, "the first size closes the sidebar's rows up");
+  check(sidebarRows(names, groups.size(), 780.0F).row == 34.0F, "the first size closes the sidebar's rows up");
   check(sidebarRows(names, groups.size(), 600.0F).row < 34.0F, "a short window does not make the rows lower");
   check(sidebarRows(names, groups.size(), 300.0F).row == 24.0F, "a sidebar row is too low to hit");
   for (const auto& part : settingsParts()) {

@@ -31,6 +31,9 @@ namespace andromeda {
   [[nodiscard]] std::optional<TypedKey>
   keyForKeysym(xkb_keymap* keymap, xkb_layout_index_t layout, xkb_keysym_t keysym);
 
+  // The characters of UTF-8 text.
+  [[nodiscard]] size_t characterCount(std::string_view text);
+
   // How to type the UTF-8 `text` as key presses. When the layout lacks a character, the whole text goes through
   // temporary keymaps that hold its characters; without `replaceKeymap` that character is dropped instead.
   [[nodiscard]] TypingPlan

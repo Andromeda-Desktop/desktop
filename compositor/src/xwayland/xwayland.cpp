@@ -3,6 +3,7 @@
 #include "core/log.h"
 #include "core/render_device.h"
 #include "output/screens.h"
+#include "policy/agent_part.h"
 #include "policy/cursor_part.h"
 #include "policy/policy_context.h"
 #include "policy/seat_part.h"
@@ -401,6 +402,9 @@ namespace andromeda {
 
   int Xwayland::onFocusClearTimer(void* data) {
     auto* self = static_cast<Xwayland*>(data);
+    if (const AgentPart* agent = self->m_context.above.agentFocus.get(); agent != nullptr && agent->typesInX11()) {
+      return 0;
+    }
     wlr_surface* focused = self->m_context.above.seat->wlr()->keyboard_state.focused_surface;
     // An empty seat has left X11 too once the XWM has retired its focus record: PointerRoot would keep X11 clients
     // believing they still own input. While the record stands, a window is only between two roles.

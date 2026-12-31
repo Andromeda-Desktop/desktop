@@ -375,6 +375,7 @@ namespace andromeda {
       // The attachment's nodes hang under the frame: release them first so their owner never destroys a freed node.
       m_chromeAttachment.reset();
       m_ssdFrame.reset();
+      m_agentMark.reset();
       m_decoration.poolShadow(m_sceneTree, nullptr, 0, 0, false);
       wlr_scene_node_destroy(&m_sceneTree->node);
       m_sceneTree = nullptr;
@@ -1196,6 +1197,8 @@ namespace andromeda {
     // request always beats one retired by the session lock.
     m_deferredActivation.offer(origin, m_model.session.activationContext(), trusted);
   }
+
+  void View::deferBackgroundActivation() { m_deferredActivation.offerBackground(m_model.session.activationContext()); }
 
   void View::setXdgTag(std::string_view tag) {
     if (m_xdgTag == tag) {

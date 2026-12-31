@@ -10,7 +10,188 @@ fields = [
   { name = "floating", type = "bool" },
   { name = "fullscreen", type = "bool" },
   { name = "minimized", type = "bool" },
+  { name = "parent", type = "optional<id>", description = "the window this dialog belongs to" },
 ]
+
+[[type]]
+name = "Area"
+fields = [
+  { name = "x", type = "u32" },
+  { name = "y", type = "u32" },
+  { name = "width", type = "u32" },
+  { name = "height", type = "u32" },
+]
+
+[[type]]
+name = "PopupChange"
+fields = [
+  { name = "x", type = "i64", description = "a popup can reach outside its window" },
+  { name = "y", type = "i64" },
+  { name = "width", type = "u32" },
+  { name = "height", type = "u32" },
+  { name = "changed", type = "bool" },
+]
+
+[[type]]
+name = "WindowChanges"
+fields = [
+  { name = "rev", type = "i64", description = "pass it as since in the next call" },
+  { name = "width", type = "u32", description = "of the window's content, in logical pixels, as the areas are" },
+  { name = "height", type = "u32" },
+  { name = "whole", type = "bool", description = "first look or a new size: look at the whole window" },
+  { name = "areas", type = "list<Area>", description = "at most 8, covering every change; empty when nothing changed" },
+  { name = "popups", type = "list<PopupChange>", description = "every open menu and popup, the topmost last" },
+  { name = "quiet_ms", type = "u32", description = "time since the last change" },
+]
+
+[[type]]
+name = "WindowPicture"
+fields = [
+  { name = "changes", type = "WindowChanges", description = "belongs to exactly these pixels" },
+  { name = "path", type = "string", description = "raw ARGB8888, premultiplied; the reader removes it" },
+  { name = "width", type = "u32", description = "of the picture, in its pixels" },
+  { name = "height", type = "u32" },
+  { name = "stride", type = "u32" },
+  { name = "scale", type = "f64", description = "picture pixels per logical pixel" },
+  { name = "x", type = "i64", description = "the picture's corner in the window's content, in logical pixels" },
+  { name = "y", type = "i64" },
+  { name = "pid", type = "u32", description = "0 when unknown" },
+  { name = "title", type = "string" },
+]
+
+[[action]]
+name = "window.changes"
+description = "Say where a window changed since an earlier call, without a picture."
+args = [
+  { name = "id", type = "id", description = "window id", example = "w1" },
+  { name = "since", type = "optional<i64>", description = "rev of the earlier call; absent for the first look", example = "12" },
+  { name = "wait_ms", type = "optional<u32>", description = "answer once it changed and went quiet, at most this long, up to 8000", example = "5000" },
+]
+result = "WindowChanges"
+permission = "read"
+reversible = true
+sensitive = false
+late = true
+
+[[action]]
+name = "window.capture"
+description = "Draw a window with its popups into a file, with what changed in it."
+args = [
+  { name = "id", type = "id", description = "window id", example = "w1" },
+  { name = "since", type = "optional<i64>", description = "as for window.changes", example = "12" },
+]
+result = "WindowPicture"
+permission = "read"
+reversible = true
+sensitive = false
+late = true
+internal = true
+
+[[type]]
+name = "InputResult"
+fields = [
+  { name = "effect", type = "string", description = "changed: the window drew or a window opened or closed; none: nothing did; unknown: cannot tell" },
+  { name = "rev", type = "optional<i64>", description = "of the window afterwards; null when it is gone" },
+  { name = "opened", type = "list<Window>", description = "windows that opened since the input" },
+  { name = "closed", type = "list<id>", description = "windows that closed since the input" },
+]
+
+[[action]]
+name = "window.point"
+description = "Click, drag, scroll or move the pointer in a window, for an agent, then say what it did."
+args = [
+  { name = "id", type = "id", description = "window id", example = "w1" },
+  { name = "rev", type = "i64", description = "of the look the places come from", example = "12" },
+  { name = "sent_ms", type = "i64", description = "CLOCK_BOOTTIME when it was sent; an old call is dropped", example = "0" },
+  { name = "kind", type = "string", description = "click, drag, scroll or move", example = "click" },
+  { name = "x", type = "i64", description = "in the window's content, in logical pixels", example = "40" },
+  { name = "y", type = "i64", example = "20" },
+  { name = "button", type = "optional<string>", description = "left (default), right or middle" },
+  { name = "count", type = "optional<u32>", description = "clicks in a row, 1 to 3" },
+  { name = "with", type = "optional<string>", description = "modifiers held meanwhile, as ctrl+shift" },
+  { name = "to_x", type = "optional<i64>", description = "where a drag ends" },
+  { name = "to_y", type = "optional<i64>" },
+  { name = "right", type = "optional<i64>", description = "wheel notches to the right; negative goes left" },
+  { name = "down", type = "optional<i64>", description = "wheel notches down; negative goes up" },
+  { name = "settle_ms", type = "optional<u32>", description = "answer once the window is quiet, at most this long, up to 8000" },
+  { name = "agent", type = "optional<string>", description = "whose focus and clipboard it uses; needed in the user's windows" },
+]
+result = "InputResult"
+permission = "input"
+reversible = false
+sensitive = false
+late = true
+internal = true
+
+[[action]]
+name = "window.type"
+description = "Type text into a window of an agent's own desktop, then say what it did."
+args = [
+  { name = "id", type = "id", description = "window id", example = "w1" },
+  { name = "rev", type = "i64", description = "as for window.point", example = "12" },
+  { name = "sent_ms", type = "i64", description = "as for window.point", example = "0" },
+  { name = "text", type = "string", description = "at most 4000 characters; a newline is Enter", example = "hello" },
+  { name = "settle_ms", type = "optional<u32>", description = "as for window.point" },
+  { name = "agent", type = "optional<string>", description = "whose focus and clipboard it uses; needed in the user's windows" },
+]
+result = "InputResult"
+permission = "input"
+reversible = false
+sensitive = false
+late = true
+internal = true
+
+[[action]]
+name = "window.press"
+description = "Press a key or chord in a window, for an agent, then say what it did."
+args = [
+  { name = "id", type = "id", description = "window id", example = "w1" },
+  { name = "rev", type = "i64", description = "as for window.point", example = "12" },
+  { name = "sent_ms", type = "i64", description = "as for window.point", example = "0" },
+  { name = "keys", type = "string", description = "as Return, ctrl+s or ctrl+shift+t", example = "ctrl+s" },
+  { name = "count", type = "optional<u32>", description = "times in a row, 1 to 50" },
+  { name = "settle_ms", type = "optional<u32>", description = "as for window.point" },
+  { name = "agent", type = "optional<string>", description = "whose focus and clipboard it uses; needed in the user's windows" },
+]
+result = "InputResult"
+permission = "input"
+reversible = false
+sensitive = false
+late = true
+internal = true
+
+[[action]]
+name = "window.release"
+description = "An agent works in the user's windows no more: let go of the window it is in and drop what it copied."
+args = [
+  { name = "agent", type = "string", description = "as for window.point", example = "g1" },
+]
+result = "list<Window>"
+permission = "input"
+reversible = false
+sensitive = false
+internal = true
+
+[[type]]
+name = "AgentWindows"
+fields = [
+  { name = "agent", type = "string", description = "as for window.point" },
+  { name = "name", type = "string", description = "shown beside the agent's pointer" },
+  { name = "windows", type = "list<id>", description = "the windows it may use" },
+  { name = "at", type = "optional<id>", description = "the window it works in now" },
+]
+
+[[action]]
+name = "window.marks"
+description = "Mark the windows that agents may use, for the user to see. The whole list each time; captures leave the marks out."
+args = [
+  { name = "agents", type = "list<AgentWindows>", description = "the agents at work in the user's windows", example = "[]" },
+]
+result = "list<id>"
+permission = "windows"
+reversible = true
+sensitive = false
+internal = true
 
 [[action]]
 name = "window.list"

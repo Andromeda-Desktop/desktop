@@ -43,7 +43,7 @@ namespace settings {
     constexpr PageGroup kSys = PageGroup::Computer;
 
     // In the order of the first screen and the sidebar. A page of one part shares its id.
-    constexpr std::array<SettingsPage, 25> kPages{{
+    constexpr std::array<SettingsPage, 26> kPages{{
         {"appearance", kDesk, "palette"},
         {"wallpaper", kDesk, "photo"},
         {"desktop-layout", kDesk, "layout-grid"},
@@ -61,6 +61,7 @@ namespace settings {
         {"windows", kApps, "app-window"},
         {"launcher", kApps, "rocket"},
         {"apps-tools", kApps, "apps"},
+        {"agents", kApps, "pointer-plus"},
         {"games", kApps, "device-gamepad-2"},
         {"notifications", kApps, "bell"},
         {"users-password", kSys, "users"},
@@ -71,7 +72,7 @@ namespace settings {
         {"changes", kSys, "history", false},
     }};
 
-    constexpr std::array<SettingsPart, 40> kParts{{
+    constexpr std::array<SettingsPart, 41> kParts{{
         {"appearance", "appearance", kAppearance},
         {"wallpaper", "wallpaper", kWallpaper},
         {"desktop-layout", "desktop-layout"},
@@ -97,6 +98,7 @@ namespace settings {
         {"android", "apps-tools", {}, "device-mobile"},
         {"plugins", "apps-tools", kPlugins, "puzzle"},
         {"automation", "apps-tools", kAutomation, "bolt"},
+        {"agents", "agents"},
         {"games", "games"},
         {"notifications", "notifications", kNotifications},
         {"users", "users-password"},
@@ -702,13 +704,13 @@ namespace settings {
   }
 
   bool settingsPartHasOwnContent(std::string_view partId) {
-    constexpr std::array<std::string_view, 32> kOwn{
+    constexpr std::array<std::string_view, 33> kOwn{
         "desktop-layout",
         "accessibility", "screenshot", "notifications", "launcher",  "lock-screen",     "bar",      "appearance",
         "wallpaper",     "about",      "wifi",          "bluetooth", "network",         "printers", "sound",
         "mouse",         "users",      "sign-in",       "privacy",   "software-update", "problems", "changes",
         "power",         "windows",    "keyboard",      "shortcuts", "displays",
-        "your-setup",    "games",           "android",   "update-options", "support",
+        "your-setup",    "games",           "android",   "update-options", "support",         "agents",
     };
     return std::ranges::contains(kOwn, partId);
   }

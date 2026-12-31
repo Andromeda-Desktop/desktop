@@ -209,6 +209,7 @@ namespace andromeda {
     case A::KeyboardLayoutNextOrLauncher:
     case A::KeyboardLayoutSet:
     case A::ShortcutsInhibitToggle:
+    case A::AgentStop:
       return Group::System;
     default:
       return Group::System;

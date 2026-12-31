@@ -7,6 +7,7 @@
 #include "core/cpu_boost.h"
 #include "core/log.h"
 #include "desktop-unstable-v1-protocol.h"
+#include "input/agent_focus.h"
 #include "input/cursor.h"
 #include "input/eis.h"
 #include "input/gestures.h"
@@ -428,6 +429,14 @@ namespace andromeda {
         observeDocumentOpenPlacement(*target, *event->surface, *token);
       }
     }
+    if (watch != nullptr && watch->agentBacked && target != nullptr) {
+      if (target->mapped()) {
+        target->setUrgent(!target->activated());
+      } else {
+        target->deferBackgroundActivation();
+      }
+      return;
+    }
     if (target != nullptr && !target->mapped() && (launchStartup || !current)) {
       // Honor a placement already assigned above, but retain a no-focus
       // decision for a retired request so startup focus cannot revive it.
@@ -646,6 +655,8 @@ namespace andromeda {
         && sameWaylandClient(token->seat->keyboard_state.focused_surface, token->surface);
     watch->inputBacked = !compositorIssued && (latestClick || fromKeyboardFocus);
     watch->pointerBacked = watch->inputBacked && latestClick;
+    watch->agentBacked =
+        !compositorIssued && token->serial != 0 && m_agentFocus != nullptr && m_agentFocus->sent(token->serial);
     if (const char* tokenName = wlr_xdg_activation_token_v1_get_name(token)) {
       watch->tokenName = tokenName;
     }

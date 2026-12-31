@@ -47,6 +47,8 @@ namespace andromeda {
       return value;
     }
 
+    constexpr uint32_t kMaxWaitMs = 8000;
+
     idl::Id outputId(const Output& output) { return {std::string("out:") + output.wlr()->name}; }
 
   } // namespace
@@ -81,6 +83,7 @@ namespace andromeda {
   idl::Window ProviderContext::windowEntry(const View& view) {
     const Workspace* workspace = view.workspace();
     const Output* output = view.currentOutput();
+    const View* parent = view.shellParent();
     return {
         .id = windowId(view),
         .app_id = view.appId() != nullptr ? view.appId() : "",
@@ -91,6 +94,8 @@ namespace andromeda {
         .floating = view.floating(),
         .fullscreen = view.scheduledFullscreen(),
         .minimized = view.minimized(),
+        .parent = parent != nullptr && parent->extForeignIdentifier() != nullptr ? std::optional(windowId(*parent))
+                                                                                 : std::nullopt,
     };
   }
 
@@ -217,6 +222,77 @@ namespace andromeda {
 
     std::expected<window_list::Result, Error> handle(Context& context, const window_list::Args& /*args*/) {
       return context.windows();
+    }
+
+    namespace {
+      // The window and `since` of a call that observes; nullptr after it answered the error.
+      View* observed(
+          Context& context, const Id& id, const std::optional<int64_t>& since, std::string_view example, const Reply& reply
+      ) {
+        const auto view = context.resolveWindow(id, example);
+        if (!view) {
+          reply(std::unexpected(view.error()));
+          return nullptr;
+        }
+        if (since.value_or(0) < 0) {
+          reply(std::unexpected(Error{
+              ErrorCode::InvalidArgument, "since is negative", "pass the rev of an earlier call, or leave it out",
+              std::string(example)
+          }));
+          return nullptr;
+        }
+        return *view;
+      }
+    } // namespace
+
+    void handle(Context& context, const window_changes::Args& args, Reply reply) {
+      constexpr std::string_view example = window_changes::kExample;
+      View* view = observed(context, args.id, args.since, example, reply);
+      if (view == nullptr) {
+        return;
+      }
+      const uint32_t waitMs = args.wait_ms.value_or(0);
+      if (waitMs > kMaxWaitMs) {
+        reply(std::unexpected(Error{
+            ErrorCode::InvalidArgument, "wait_ms is over " + std::to_string(kMaxWaitMs), "wait again after the answer",
+            std::string(example)
+        }));
+        return;
+      }
+      const auto since = static_cast<uint64_t>(args.since.value_or(0));
+      auto changes = observeWindow(context.policy().model, *view, since, example);
+      if (changes && waitMs > 0) {
+        context.waits().add(*view, since, waitMs, std::move(reply));
+        return;
+      }
+      reply(changes ? Outcome(write(*changes)) : Outcome(std::unexpected(std::move(changes.error()))));
+    }
+
+    void handle(Context& context, const window_capture::Args& args, Reply reply) {
+      if (View* view = observed(context, args.id, args.since, window_capture::kExample, reply)) {
+        context.pictures().take(*view, static_cast<uint64_t>(args.since.value_or(0)), std::move(reply));
+      }
+    }
+
+    void handle(Context& context, const window_point::Args& args, Reply reply) {
+      context.input().point(args, std::move(reply));
+    }
+
+    void handle(Context& context, const window_type::Args& args, Reply reply) {
+      context.input().type(args, std::move(reply));
+    }
+
+    void handle(Context& context, const window_press::Args& args, Reply reply) {
+      context.input().press(args, std::move(reply));
+    }
+
+    std::expected<window_release::Result, Error> handle(Context& context, const window_release::Args& args) {
+      context.input().release(args.agent);
+      return context.windows();
+    }
+
+    std::expected<window_marks::Result, Error> handle(Context& context, const window_marks::Args& args) {
+      return context.marks().set(args.agents);
     }
 
     std::expected<window_focus::Result, Error> handle(Context& context, const window_focus::Args& args) {

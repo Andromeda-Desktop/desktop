@@ -231,6 +231,7 @@ namespace andromeda {
     ScreenReaderToggle,
     FocusOrSpawn,
     RotationLockToggle,
+    AgentStop,
     Count,
   };
 

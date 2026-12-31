@@ -73,6 +73,7 @@ desk_ui_asset_app_icons = files(
   'assets/andromeda.svg',
   'assets/dev.andromeda.Settings.svg',
   'assets/dev.andromeda.Activity.svg',
+  'assets/dev.andromeda.Agent.svg',
 )
 
 # Windows builds only the event loop core and its tests.

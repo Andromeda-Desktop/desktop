@@ -514,16 +514,14 @@ namespace andromeda {
     auto* self = static_cast<Server*>(data);
     timespec now{};
     clock_gettime(CLOCK_MONOTONIC, &now);
+    const auto sendDone = [](wlr_surface* surface, int /*sx*/, int /*sy*/, void* userData) {
+      wlr_surface_send_frame_done(surface, static_cast<timespec*>(userData));
+    };
     for (const auto& view : self->views()) {
-      if (!needsBackgroundRender(*view)) {
-        continue;
+      if (needsBackgroundRender(*view)) {
+        view->forEachSurface(sendDone, &now);
+        view->forEachPopupSurface(sendDone, &now);
       }
-      view->forEachSurface(
-          [](wlr_surface* surface, int /*sx*/, int /*sy*/, void* userData) {
-            wlr_surface_send_frame_done(surface, static_cast<timespec*>(userData));
-          },
-          &now
-      );
     }
     self->m_backgroundRenderBase = std::chrono::steady_clock::now();
     self->armBackgroundRenderTimer();
@@ -1168,6 +1166,14 @@ namespace andromeda {
     }
     m_windowList.writeAsync(jsonText({{"version", kWindowListVersion}, {"windows", windows}}));
   }
+
+  void Server::observedWindowChanged(const View& view) {
+    if (m_provider != nullptr) {
+      m_provider->windowChanged(view);
+    }
+  }
+
+  bool Server::stopAgentGrants() { return m_provider != nullptr && m_provider->stopAgents(); }
 
   void Server::emitIpcWindowsEvent() {
     m_frontDoor->notify(FrontDoor::Notice::Windows);
