@@ -495,7 +495,7 @@ namespace settings {
     add->setCustomPalette(palette);
 
     std::vector<std::string> notes;
-    if (!list->proxies.empty() && page->reopenNeeded()) {
+    if (!list->proxies.empty() && list->foreignProxy.empty() && page->reopenNeeded()) {
       notes.push_back(text("reopen"));
     }
     if (!list->foreignProxy.empty()) {

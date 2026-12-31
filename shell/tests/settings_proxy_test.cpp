@@ -444,11 +444,14 @@ namespace {
     stage.proxy.now->unreadable = true;
     stage.draw();
     TEST_CHECK(stage.shows("In use · only on Office Wi-Fi") && stage.shows("Waits for eduroam"));
-    // The session had no relay when the page opened.
-    TEST_CHECK(stage.shows("Apps that are open use it after you reopen them."));
+    TEST_CHECK(!stage.shows("Apps that are open use it after you reopen them."));
     TEST_CHECK(stage.shows("Another program set a proxy (http://other:1). Apps use that one."));
     TEST_CHECK(stage.shows("GNOME's settings name another proxy (gnome.other:3128). Firefox may use that one."));
     TEST_CHECK(stage.shows("Your saved proxies could not be read. The old file was kept."));
+    // The session had no relay when the page opened.
+    stage.proxy.now->foreignProxy.clear();
+    stage.draw();
+    TEST_CHECK(stage.shows("Apps that are open use it after you reopen them."));
     stage.press("Add Proxy…");
     TEST_CHECK(stage.opened == "proxy-add");
     stage.flip(2); // the VPN's comes first
