@@ -1,10 +1,11 @@
 //! The list file, `$XDG_STATE_HOME/andromeda/proxy/list.json`. It never holds a password.
 
 use std::collections::HashSet;
-use std::fs::{self, File};
-use std::io::{self, Write as _};
+use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
+use andromeda_rt::file::replace;
 use serde::{Deserialize, Serialize};
 
 use crate::address;
@@ -176,17 +177,6 @@ pub fn load(dir: &Path) -> io::Result<Loaded> {
     replace(dir, NOTE, problem.name().as_bytes(), 0o600)?;
     fs::rename(&path, &aside)?;
     Ok(Loaded { entries: Vec::new(), problem: Some(problem), moved: Some(aside) })
-}
-
-/// Replaces `dir/name` in one step, so a crash leaves the old file or the new one.
-pub fn replace(dir: &Path, name: &str, bytes: &[u8], mode: u32) -> io::Result<()> {
-    use std::os::unix::fs::PermissionsExt as _;
-    let mut new = tempfile::NamedTempFile::new_in(dir)?;
-    new.as_file().set_permissions(fs::Permissions::from_mode(mode))?;
-    new.write_all(bytes)?;
-    new.as_file().sync_all()?;
-    new.persist(dir.join(name))?;
-    File::open(dir)?.sync_all()
 }
 
 pub fn save(dir: &Path, entries: &[Entry]) -> io::Result<()> {

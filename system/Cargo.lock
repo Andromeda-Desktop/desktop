@@ -340,10 +340,12 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "env_logger",
+ "futures-util",
  "log",
  "netlink-sys",
  "nix",
  "rustls",
+ "serde",
  "tempfile",
  "tokio",
  "ureq",

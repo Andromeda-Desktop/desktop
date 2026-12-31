@@ -5,6 +5,8 @@ pub mod backoff;
 #[cfg(feature = "bus")]
 pub mod bus;
 pub mod crash;
+#[cfg(feature = "file")]
+pub mod file;
 pub mod ipc;
 pub mod logged;
 #[cfg(feature = "network")]
@@ -14,6 +16,8 @@ pub mod notify;
 #[cfg(feature = "peer")]
 pub mod peer;
 pub mod proxy;
+#[cfg(feature = "secrets")]
+pub mod secrets;
 #[cfg(feature = "ureq")]
 pub mod web;
 
