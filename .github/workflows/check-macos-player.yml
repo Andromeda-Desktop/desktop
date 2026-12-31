@@ -19,6 +19,7 @@ on:
     paths:
       - apps/player/**
       - andromeda-ui/**
+      - protocol/**
       - andromeda-app-kit/**
       - andromeda-services/**
       - tools/macos/**
@@ -30,6 +31,7 @@ on:
       - tools/tests/player_macos_test.sh
       - system/crates/andromeda-app-updater/**
       - .github/actions/macos-tools/**
+      - .github/actions/macos-sign/**
       - .github/workflows/check-macos-player.yml
 
 permissions:
