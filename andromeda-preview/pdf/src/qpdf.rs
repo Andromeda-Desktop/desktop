@@ -4,6 +4,7 @@
 use crate::object::{Id, Obj, Parser};
 use std::ffi::{CStr, CString, c_char, c_int, c_uchar, c_uint, c_ulonglong};
 use std::ptr;
+use std::sync::Once;
 
 type Data = *mut std::ffi::c_void;
 type Handle = c_uint;
@@ -31,11 +32,14 @@ unsafe extern "C" {
     fn qpdf_get_last_string_length(q: Data) -> usize;
     fn qpdf_oh_get_stream_data(q: Data, h: Handle, level: c_int, filtered: *mut c_int, data: *mut *mut c_uchar, len: *mut usize) -> c_int;
     fn qpdf_oh_free_buffer(data: *mut *mut c_uchar);
+    fn andromeda_pdf_limit(bytes: c_ulonglong);
     fn andromeda_pdf_write(
         document: Data, locked: Data, password: *const c_char, pack: c_int, repack: c_int, out: *mut *mut c_uchar,
         length: *mut usize, error: *mut *mut c_char,
     );
 }
+
+static LIMIT: Once = Once::new();
 
 const ERRORS: c_int = 1 << 1;
 const E_PASSWORD: c_int = 4;
@@ -104,8 +108,10 @@ impl Qpdf {
     #[allow(unsafe_code)]
     pub fn open(bytes: crate::doc::Snapshot, password: &[u8]) -> Result<Self, Error> {
         let password = CString::new(password).map_err(|_| Error::Password)?;
-        // SAFETY: init returns a new handle that Drop cleans up; the buffer lives as long as `Self`.
+        // SAFETY: init returns a new handle that Drop cleans up; the buffer lives as long as `Self`. The limit is set
+        // once, before this process has a document.
         unsafe {
+            LIMIT.call_once(|| andromeda_pdf_limit(crate::doc::MAX_INFLATED));
             let raw = qpdf_init();
             let this = Self { raw, _bytes: bytes };
             qpdf_silence_errors(raw);
