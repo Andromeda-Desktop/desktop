@@ -397,6 +397,34 @@ refuse() {
   fi
 }
 
+# All-system workflow preflight uses signed Early records, not just the shared SHA/version tag.
+# The Arch signed fixture is enough for this metadata gate even on a host without repo-add.
+# It does not stand in for the separate Arch package/index test below.
+refuse "arch: Early never published $two on this system" stable verify all "$two"
+coherent=$work/releases/v2026.1.2
+record_of ubuntu 2026.1.2 > "$work/ubuntu-coherent"
+{ head -n1 "$work/ubuntu-coherent"; sed -n '2p' "$work/ubuntu-coherent" | jq -c '.repository = "arch/repo"'; } |
+  gpg --batch --yes --sign -u release -o "$coherent/set-arch.gpg"
+cp "$coherent/set-ubuntu.gpg" "$work/ubuntu-coherent.gpg"
+cp "$coherent/set-debian.gpg" "$work/debian-coherent.gpg"
+cp "$work/events" "$work/coherence-before"
+expected_two=$(unset RELEASE_GPG_KEY; stable verify all "$two")
+jq -e '.tag == "v2026.1.2" and .libdesk == "2026.1.2" and .run == "2" and (.records | keys == ["arch","debian","ubuntu"])' \
+  <<< "$expected_two" > /dev/null
+# An Ubuntu run B for the same commit and version must not mix with Arch and Debian's run A.
+{ head -n1 "$work/ubuntu-coherent"; sed -n '2p' "$work/ubuntu-coherent" | jq -c '.run = "22"'; } |
+  gpg --batch --yes --sign -u release -o "$coherent/set-ubuntu.gpg"
+refuse 'incoherent Early set' stable verify all "$two"
+rm "$coherent/set-debian.gpg"
+cp "$work/ubuntu-coherent.gpg" "$coherent/set-ubuntu.gpg"
+refuse "debian: Early never published $two on this system" stable verify all "$two"
+cp "$work/debian-coherent.gpg" "$coherent/set-debian.gpg"
+( unset RELEASE_GPG_KEY; stable verify all "$two" )
+cmp "$work/events" "$work/coherence-before"
+[[ ! -e $work/releases/stable && ! -e $work/releases/stable-debian ]]
+echo 'pass all-system preflight rejects missing and mixed package runs, and accepts a coherent catch-up without publishing'
+rm "$coherent/set-arch.gpg"
+
 five=$(run_for 5 2026.1.5)
 test_file="$work/runs/5/apt-26.04-1/andromeda_2026.1.5_all.deb"
 cp "$test_file" "$work/good-deb"
@@ -427,10 +455,49 @@ stable promote debian "$five"
 [[ $(stable_version stable-debian) == 2026.1.5 ]]
 echo 'pass a late system can promote without changing a system already on that commit'
 
+# Existing same-SHA Stable generations must match preflight too, not return early on the SHA alone.
+set_five=$work/releases/v2026.1.5
+record_of ubuntu 2026.1.5 > "$work/ubuntu-five"
+{ head -n1 "$work/ubuntu-five"; sed -n '2p' "$work/ubuntu-five" | jq -c '.repository = "arch/repo"'; } |
+  gpg --batch --yes --sign -u release -o "$set_five/set-arch.gpg"
+expected_five=$(stable verify all "$five")
+cp "$work/events" "$work/pin-before"
+STABLE_EXPECTED_SET="$expected_five" stable promote ubuntu "$five"
+cmp "$work/events" "$work/pin-before"
+# Simulate a coherent Early set from A while the already-frozen legacy index still names B.
+for system in arch ubuntu debian; do
+  cp "$set_five/set-$system.gpg" "$work/record-$system-before"
+  record_of "$system" 2026.1.5 > "$work/record-$system-five"
+  { head -n1 "$work/record-$system-five"; sed -n '2p' "$work/record-$system-five" | jq -c '.run = "55"'; } |
+    gpg --batch --yes --sign -u release -o "$set_five/set-$system.gpg"
+done
+other_five=$(stable verify all "$five")
+STABLE_EXPECTED_SET="$other_five" refuse 'differs from the coherent Early proof' stable promote ubuntu "$five"
+cmp "$work/events" "$work/pin-before"
+for system in arch ubuntu debian; do
+  cp "$work/record-$system-before" "$set_five/set-$system.gpg"
+done
+rm "$set_five/set-arch.gpg"
+echo 'pass an already-current Stable generation cannot silently disagree with the pinned Early set'
+
 six=$(run_for 6 2026.1.6)
 publish ubuntu "$six" 6
 publish debian "$six" 6
 proof 61 "$six"
+# The checked set is pinned, so replacing a signed receipt after selection cannot race publication.
+set_six=$work/releases/v2026.1.6
+record_of ubuntu 2026.1.6 > "$work/ubuntu-six"
+{ head -n1 "$work/ubuntu-six"; sed -n '2p' "$work/ubuntu-six" | jq -c '.repository = "arch/repo"'; } |
+  gpg --batch --yes --sign -u release -o "$set_six/set-arch.gpg"
+expected_six=$(stable verify all "$six")
+cp "$set_six/set-ubuntu.gpg" "$work/ubuntu-six-original"
+{ head -n1 "$work/ubuntu-six"; sed -n '2p' "$work/ubuntu-six" | jq -c '.packages[0].size += 1'; } |
+  gpg --batch --yes --sign -u release -o "$set_six/set-ubuntu.gpg"
+cp "$work/events" "$work/replace-before"
+STABLE_EXPECTED_SET="$expected_six" refuse 'differs from the coherent Early proof (record bytes)' stable promote ubuntu "$six"
+cmp "$work/events" "$work/replace-before"
+cp "$work/ubuntu-six-original" "$set_six/set-ubuntu.gpg"
+echo 'pass a changed receipt after preflight cannot enter Stable'
 seven=$(run_for 7 2026.1.7)
 eight=$(run_for 8 2026.1.8)
 publish ubuntu "$seven" 7
@@ -483,7 +550,7 @@ echo 'pass Stable refuses a missing, forged, stale or foreign record and an extr
 CUT=stable-before-index refuse 'ubuntu: promote' stable promote ubuntu "$six"
 [[ $(stable_version stable) == 2026.1.5 && -e $work/releases/stable/$package ]]
 refuse 'was never Stable' stable rollback ubuntu "$six"
-stable promote ubuntu "$six"
+STABLE_EXPECTED_SET="$expected_six" stable promote ubuntu "$six"
 cmp "$work/runs/6/apt-26.04-1/$package" "$work/releases/stable/$package"
 CUT=stable-clients refuse 'debian: promote' stable promote debian "$six"
 stable promote debian "$six"
