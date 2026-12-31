@@ -1567,6 +1567,7 @@ void Application::initDockAndWidgetControllers() {
   );
   m_desktopIcons.setSurfaceMadeHandler([this] { m_desktopWidgetsController.restack(); });
   m_desktopIcons.setEditWidgetsHandler([this] { m_desktopWidgetsController.enterEdit(); });
+  m_desktopIcons.setEditLockScreenHandler([this] { m_lockscreenWidgetsController.enterEdit(); });
   if (DesktopFileOps* ops = m_desktopIcons.fileOps(); ops != nullptr) {
     ops->setOnProgress([this] { syncLiveActivity(); });
     ops->setOnError([this](DesktopFileOps::Kind, const std::string& message) {
@@ -1613,8 +1614,25 @@ void Application::initDockAndWidgetControllers() {
     islandUnderEditor();
     m_settingsWindow.closeForWidgetEditor();
   });
+  // One editor with two sides: the desktop stays open under the lock screen, so that going back and forth shows no
+  // window in between, and leaving either side leaves the editor.
   m_lockscreenWidgetsController.setLockEditorOpenChangedCallback([this](bool open) {
+    if (!open && !std::exchange(m_editorChangesSides, false)) {
+      m_desktopWidgetsController.exitEdit();
+    }
     m_liveActivity.setUnderEditor(open || m_desktopWidgetsController.isEditing());
+  });
+  m_desktopWidgetsController.setShowLockScreenCallback([this](std::optional<editor::Tab> tab) {
+    m_lockscreenWidgetsController.enterEditFromDesktop(tab);
+  });
+  m_lockscreenWidgetsController.setShowDesktopCallback([this](std::optional<editor::Tab> tab) {
+    m_desktopWidgetsController.enterEditFromLockScreen(tab);
+  });
+  m_desktopWidgetsController.setEditShownCallback([this] {
+    if (m_lockscreenWidgetsController.isEditing()) {
+      m_editorChangesSides = true;
+      m_lockscreenWidgetsController.exitEdit();
+    }
   });
   startWaiting(*m_wallpaperDepthModule);
   m_desktopWidgetsController.setDepthStatus([this](const std::string& picture) {

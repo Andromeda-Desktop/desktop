@@ -3,8 +3,10 @@
 #include "core/log.h"
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <cstdint>
+#include <system_error>
 
 namespace greeter::config {
 
@@ -32,24 +34,29 @@ namespace greeter::config {
         return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
       }));
     };
+    // One of the names, or logical px (kClockSizeMin to kClockSizeMax of shell/auth/clock_style.h).
+    const auto size = [](std::string_view v) {
+      if (v.empty() || v == "s" || v == "m" || v == "l" || v == "xl" || v == "fill") {
+        return true;
+      }
+      int px = 0;
+      const auto [end, error] = std::from_chars(v.data(), v.data() + v.size(), px);
+      return error == std::errc{} && end == v.data() + v.size() && px >= 40 && px <= 600;
+    };
     return isSafeLockscreenId(lockscreen.theme)
         && isSafeLockscreenId(lockscreen.layout)
         && isSafeLockscreenId(lockscreen.clockStyle)
-        && (lockscreen.clockSize.empty()
-            || lockscreen.clockSize == "s"
-            || lockscreen.clockSize == "m"
-            || lockscreen.clockSize == "l"
-            || lockscreen.clockSize == "xl"
-            || lockscreen.clockSize == "fill")
+        && size(lockscreen.clockSize)
         && (lockscreen.clockWeight == 0 || (lockscreen.clockWeight >= 100 && lockscreen.clockWeight <= 1000))
-        && (lockscreen.clockWidth == 0 || (lockscreen.clockWidth >= 50 && lockscreen.clockWidth <= 200))
+        && (lockscreen.clockWidth == 0 || (lockscreen.clockWidth >= 25 && lockscreen.clockWidth <= 200))
         && lockscreen.clockRound >= -1 && lockscreen.clockRound <= 100
         && lockscreen.clockSlant >= 0 && lockscreen.clockSlant <= 15
         && (lockscreen.clockMaterial == "solid" || lockscreen.clockMaterial == "glass"
             || lockscreen.clockMaterial == "tint")
         && lockscreen.clockFrost >= 0 && lockscreen.clockFrost <= 100
         && (lockscreen.clockColor == "white" || lockscreen.clockColor == "accent"
-            || lockscreen.clockColor == "wallpaper" || lockscreen.clockColor == "gradient")
+            || lockscreen.clockColor == "wallpaper" || lockscreen.clockColor == "gradient"
+            || (!lockscreen.clockColor.empty() && ink(lockscreen.clockColor)))
         && ink(lockscreen.clockInkFrom)
         && ink(lockscreen.clockInkTo)
         && unit(lockscreen.blurIntensity)

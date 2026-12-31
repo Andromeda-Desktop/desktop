@@ -6,50 +6,51 @@
 #include "lockscreen/lockscreen_settings.h"
 #include "render/animation/animation_manager.h"
 #include "render/core/shared_texture_cache.h"
-#include "shell/lockscreen/lock_alert.h"
-#include "shell/lockscreen/lock_cards.h"
-#include "shell/lockscreen/lock_editor_bar.h"
-#include "shell/lockscreen/lock_editor_free.h"
-#include "shell/lockscreen/lock_editor_gallery.h"
-#include "shell/lockscreen/lock_editor_wallpaper.h"
+#include "render/scene/input_dispatcher.h"
+#include "shell/auth/auth_column.h"
 #include "shell/auth/clock_glass_sync.h"
 #include "shell/auth/clock_placer.h"
+#include "shell/editor/clock_samples.h"
+#include "shell/editor/editor_chrome.h"
+#include "shell/editor/picture_shelf.h"
+#include "shell/lockscreen/lock_cards.h"
+#include "shell/lockscreen/lock_editor_free.h"
 #include "shell/lockscreen/lock_editor_slots.h"
-#include "shell/auth/auth_column.h"
 #include "ui/dialogs/layer_popup_host.h"
 #include "wallpaper/wallpaper_depth.h"
+#include "wayland/glass_surface.h"
 #include "wayland/layer_surface.h"
 
-#include <functional>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
-#include <unordered_map>
-#include <variant>
+#include <string_view>
 #include <vector>
 
 class ConfigService;
 class DesktopWidgetFactory;
 struct DesktopWidgetRuntimeServices;
-class ImageNode;
 class Label;
 class LockScreen;
 class Node;
 class RectNode;
 class RenderContext;
+class SelectDropdownPopup;
 class WallpaperNode;
 class WaylandConnection;
 struct KeyboardEvent;
 struct PointerEvent;
 
-// The lock screen editor (DESIGN.md "Lock screen v2", mock section 2): a full-screen Overlay layer surface that previews
-// the lock screen while the session is unlocked, with the editor bar on top. It edits a draft; Done writes the draft to
-// the config and Escape drops it. It never runs on the session-lock surface.
-class LockEditor {
+// The lock screen side of the one editor (rulebook 9.15 "Editor"): a full-screen Overlay layer surface previews the
+// lock screen while the session is unlocked, and a clear one above it holds the tools (editor::EditorChrome), whose
+// glass is Andromeda's own over the preview. It edits a draft with undo; Done and a change to the desktop side write
+// the draft to the config, Escape drops it. It never runs on the session-lock surface.
+class LockEditor final : public editor::EditorListener {
 public:
-  LockEditor() = default;
-  ~LockEditor();
+  LockEditor();
+  ~LockEditor() override;
 
   LockEditor(const LockEditor&) = delete;
   LockEditor& operator=(const LockEditor&) = delete;
@@ -58,13 +59,20 @@ public:
       WaylandConnection& wayland, ConfigService* config, RenderContext* renderContext, SharedTextureCache* textureCache,
       LockScreen* lockScreen, const DesktopWidgetRuntimeServices& widgetServices
   );
-  // Opens on the output under the pointer. No-op while open.
-  void open();
+  // Opens on the output under the pointer. No-op while open. `tab`: from the desktop side, whose tools stand where these
+  // come: what is open there opens here.
+  void open(std::optional<editor::Tab> tab = std::nullopt, bool fromDesktop = false);
   // Drops the draft.
   void close();
   [[nodiscard]] bool isOpen() const noexcept { return m_surface != nullptr; }
-  // Called with true once the editor surface exists and with false when it closes.
+  // Called with true once the editor's surfaces exist and with false when they close.
   void setOpenChangedCallback(std::function<void(bool)> callback) { m_openChanged = std::move(callback); }
+  // Shows the desktop side with this tab; it is to close this side.
+  void setDesktopCallback(std::function<void(std::optional<editor::Tab>)> callback) {
+    m_showDesktop = std::move(callback);
+  }
+  // The first frame of both surfaces is on screen.
+  void setShownCallback(std::function<void()> callback) { m_shown = std::move(callback); }
   // Called with the wallpaper whose depth the preview wants, or with an empty path when it wants none.
   void setDepthWallpaperCallback(std::function<void(const std::string&)> callback) {
     m_depthWallpaperChanged = std::move(callback);
@@ -78,48 +86,87 @@ public:
   bool onPointerEvent(const PointerEvent& event);
   void onKeyboardEvent(const KeyboardEvent& event);
 
+  // editor::EditorListener
+  void showSide(editor::Side side) override;
+  void undoStep() override;
+  void redoStep() override;
+  void finishEditing() override;
+  void showTab(std::optional<editor::Tab> tab) override;
+  void pickPicture(std::size_t index) override;
+  void addPicture() override;
+  void choosePictureFolder() override;
+  void filterPictures(std::size_t filter) override;
+  void switchPictureScope() override;
+  void setBlur(float value) override;
+  void setDim(float value) override;
+  void pickLook(std::size_t index) override;
+  void pressLookChip(std::size_t index) override;
+  void pickFont(std::size_t index, bool all) override;
+  void showAllFonts(bool shown) override;
+  void setClockSlider(editor::ClockSlider slider, float value) override;
+  void setClockShape(float weight, float width) override;
+  void pressClockToggle(std::size_t index) override;
+  void pickMaterial(std::size_t index) override;
+  void pickColour(std::size_t index) override;
+  void chooseColour() override;
+  void pickWidget(std::size_t index) override;
+  void pressWidgetChip(std::size_t index) override;
+  void settled() override;
+
 private:
+  // Everything the editor changes; one step of undo is one of these.
+  struct Draft {
+    LockscreenConfig lock;
+    bool hour24 = true;
+    // The picture as picked: a file, "color:#rrggbb", or empty for the desktop's.
+    std::string picture;
+    bool allDisplays = true;
+    std::vector<LockEditorFree::Item> placed;
+    bool snapZones = true;
+    bool operator==(const Draft&) const = default;
+  };
+  enum class ClockToggle : std::uint8_t { AutoSize, Seconds, Hour24, Motion };
+
+  [[nodiscard]] bool createSurfaces(const WaylandOutput& output);
+  [[nodiscard]] Draft savedDraft() const;
   void prepareFrame(bool needsUpdate, bool needsLayout);
   void buildScene(float width, float height);
   void layoutScene(float width, float height);
   void applyWallpaper();
-  void layoutGlass(float width, float height);
-  // A panel that just opened fades in and grows from 96 % on the open spring.
-  void animatePanels();
-  using Focus = std::variant<
-      LockEditorBar::Hit, LockEditorGallery::Hit, LockEditorSlots::Hit, LockEditorFree::Hit, LockEditorWallpaper::Hit>;
-  void activate(LockEditorBar::Hit hit);
-  // x >= 0: an axis bar value under the pointer; else step moves an axis 1/20 of its range.
-  void activateGallery(LockEditorGallery::Hit hit, float x = -1.0F, int step = 0);
-  // Stretch handle drag to (x, y): the nearest Size step.
-  void stretchClock(float x, float y);
-  // x = the pointer for a slider press; a key press (x < 0) steps the slider by `step`.
-  void activateWallpaper(LockEditorWallpaper::Hit hit, float x, int step = 0);
-  // The folder the pictures come from.
-  [[nodiscard]] std::string wallpaperFolder() const;
-  void loadWallpaperItems();
-  // A file from a dialog is added to the wallpapers and picked; a folder is what the panel lists from then on.
-  void chooseWallpaperFile();
-  void chooseWallpaperFolder();
-  // Finds out, once per file, whether the picked video decodes on the GPU (State::softwareVideo).
-  void checkPickedVideo();
-  // keyboard = opened by a key: the focus moves into the opened panel.
-  void activateSlots(LockEditorSlots::Hit hit, bool keyboard);
-  void closePanels();
-  // Free mode: the lock widgets of this output as boxes; add, select, move by arrows (resize with Ctrl), Delete.
-  void loadFreeItems(float width, float height);
-  void activateFree(LockEditorFree::Hit hit);
-  void nudgeFree(int dx, int dy, bool big, bool resize);
-  void saveFree();
-  // A layout pick drops this output's Free widgets: it asks first (rulebook 9.10) while there are any.
-  [[nodiscard]] bool hasFreeWidgets() const;
-  void pickLayout(int index);
-  void closeAlert(bool confirm);
-  // The draft widget list as the row shows it: an empty list in Split = that layout's own row.
+  void fadePicture();
+  void showDim();
+  void layoutFrame(const AuthPlacement& place, float scale);
+  void prepareTools();
+  [[nodiscard]] editor::EditorTools tools() const;
+  [[nodiscard]] editor::PictureTools pictureTools() const;
+  [[nodiscard]] editor::LookTools lookTools() const;
+  [[nodiscard]] editor::ClockTools clockTools() const;
+  [[nodiscard]] editor::WidgetTools widgetTools() const;
+  [[nodiscard]] std::vector<ClockToggle> clockToggles() const;
+  [[nodiscard]] std::vector<editor::Swatch> colours() const;
+  [[nodiscard]] std::vector<editor::ClockLook> shownLooks() const;
+  // The inks that Color accent and the picture give a clock.
+  [[nodiscard]] Color accentInk() const;
+  [[nodiscard]] Color pictureInk() const;
+
+  // Notes the draft as it was for undo. Changes with the same `run` are one step until settled().
+  void change(std::string_view run = {});
+  void restore(Draft draft);
+  // Pictures.
+  [[nodiscard]] std::string pictureFolder() const;
+  // Widgets.
+  void loadSamples(const LockCards::Data& cards);
+  [[nodiscard]] std::vector<LockEditorFree::Item> placedWidgets(float width, float height) const;
+  void addPlaced(const std::string& type);
+  void nudgePlaced(int dx, int dy, bool big, bool resize);
+  void savePlaced();
+  // The widget list as the row shows it: an empty list in Split = that layout's own row.
   [[nodiscard]] std::vector<std::string> shownWidgets() const;
-  void setFocus(const Focus& focus);
-  [[nodiscard]] LockscreenConfig previewConfig() const;
-  void moveFocus(int step);
+  [[nodiscard]] AuthLayout layout() const;
+  // The canvas: the clock, the places and the placed widgets under the tools.
+  void canvasPointer(const PointerEvent& event);
+  [[nodiscard]] bool toolsPointer(const PointerEvent& event);
+  void stretchClock(float x, float y);
   void save();
   void refresh();
   void startClock();
@@ -130,6 +177,7 @@ private:
   SharedTextureCache* m_textureCache = nullptr;
   LockScreen* m_lockScreen = nullptr;
 
+  // The preview.
   std::unique_ptr<LayerSurface> m_surface;
   ClockDepth m_clockDepth{WallpaperDepth::defaultCacheDir()};
   ClockGlassSync m_clockGlass{&m_clockDepth};
@@ -143,58 +191,62 @@ private:
   WallpaperNode* m_wallpaper = nullptr;
   RectNode* m_dim = nullptr;
   Label* m_themeNotice = nullptr;
+  // Around the clock, with its corner to pull.
+  RectNode* m_frame = nullptr;
+  RectNode* m_handle = nullptr;
+  AuthRect m_frameRect;
+  AuthRect m_handleRect;
+  bool m_frameHover = false;
   AuthColumn m_auth;
-  LockEditorBar m_bar;
-  LockEditorBar::State m_draft;
-  LockEditorGallery m_gallery;
-  LockEditorGallery::State m_clock;
-  // The axis bar under a held pointer; -1 = none.
-  int m_clockDrag = -1;
-  // Stretch handle drag: the pressed point and the clock size (logical px) at the press; the drag scales the size by
-  // the pointer's distance from the slot's top-left corner and snaps it to a Size step.
-  bool m_stretchDrag = false;
-  float m_stretchFromX = 0.0F;
-  float m_stretchFromY = 0.0F;
-  float m_stretchBase = 0.0F;
-  // The clock size the last layout placed, in logical px.
-  float m_clockPx = 0.0F;
-  LockEditorWallpaper m_wallpaperPanel;
-  LockEditorWallpaper::State m_wall;
-  std::vector<LockEditorWallpaper::Item> m_wallItems;
-  std::unordered_map<std::string, bool> m_softwareVideos;
-  // The Blur or Dim slider under a held pointer button.
-  LockEditorWallpaper::Target m_wallDrag = LockEditorWallpaper::Target::None;
-  // Each control writes its own key on Done, so an untouched slider keeps the saved value.
-  bool m_wallPicked = false;
-  // lockscreen.wallpaper_directory as drafted: empty is the desktop's folder.
-  std::string m_wallDirectory;
-  bool m_blurEdited = false;
-  bool m_dimEdited = false;
-  // Wheel and touchpad travel not yet turned into a row (in 1/120 notches).
-  int m_wallScroll = 0;
   LockCards m_cards;
   LockEditorSlots m_slots;
   LockEditorSlots::State m_slotState;
-  // Draft lockscreen.widgets; written on Done only after an edit (an untouched empty list stays empty).
-  std::vector<std::string> m_widgets;
-  bool m_widgetsEdited = false;
-  // Builds the Free boxes' live widgets (the lock's own widget types and services).
+  // Builds the live widgets of the placed boxes (the lock's own widget types and services).
   std::unique_ptr<DesktopWidgetFactory> m_widgetFactory;
   LockEditorFree m_free;
   LockEditorFree::State m_freeState;
-  bool m_freeLoaded = false;
-  bool m_freeEdited = false;
   AuthRect m_freeDragStart;
-  // Confirmed layout change: Done removes this output's Free widgets.
-  bool m_freeDiscard = false;
-  // A layout was picked in this session; without one Done keeps the saved layout (custom shows as Centered).
-  bool m_layoutPicked = false;
-  LockAlert m_alert;
-  int m_pendingLayout = -1;
+  lock_free::Zones m_zones;
+
+  // The tools. Destroyed in reverse order: the scene before its animations, the surface last of all.
+  std::unique_ptr<LayerSurface> m_toolSurface;
+  AnimationManager m_toolAnimations;
+  std::unique_ptr<Node> m_toolRoot;
+  InputDispatcher m_dispatcher;
+  GlassSurface m_toolGlass;
+  std::unique_ptr<SelectDropdownPopup> m_selects;
+  std::unique_ptr<editor::EditorChrome> m_chrome;
+  std::vector<Node*> m_toolGrounds;
+  Signal<>::ScopedConnection m_glassChanged;
+
+  Draft m_draft;
+  // As it was when this opened.
+  Draft m_opened;
+  std::vector<Draft> m_undo;
+  std::vector<Draft> m_redo;
+  std::string m_run;
+  // Undo goes on after a look at the desktop side: the draft that was saved on leaving.
+  std::optional<Draft> m_left;
+
+  std::optional<editor::Tab> m_tab;
+  bool m_allFonts = false;
+  // The Looks tab shows the layouts.
+  bool m_layouts = false;
+  std::unique_ptr<editor::PictureShelf> m_shelf;
+  // One of each kind of row widget with this computer's own data: value, name.
+  std::vector<std::pair<std::string, std::string>> m_samples;
+
+  // Stretch handle drag: the pressed point and the clock size (logical px) at the press; the drag scales the size by
+  // the pointer's distance from the clock's middle.
+  bool m_stretchDrag = false;
+  float m_stretchFrom = 0.0F;
+  float m_stretchBase = 0.0F;
+  // The clock size the last layout placed, in logical px.
+  float m_clockPx = 0.0F;
+  bool m_blurChanging = false;
+
   bool m_focusReported = false;
   Signal<wl_surface*, bool>::ScopedConnection m_focusConnection;
-  bool m_alertConfirmFocus = false;
-  lock_free::Zones m_zones;
   float m_width = 0.0F;
   float m_height = 0.0F;
   float m_scale = 1.0F;
@@ -208,20 +260,24 @@ private:
   // The image unblurred: what the lock shows at rest.
   SharedTextureCache::Lease m_sharpLease;
   // The lock rests sharp, and the preview shows it so (not while the Blur setting is being changed).
+  // The picture that was there before, until the new one is read and has faded in over it.
+  SharedTextureCache::Lease m_beforeLease;
+  bool m_beforeSharp = false;
+  float m_pictureFade = 1.0F;
+  AnimationManager::Id m_pictureAnim = 0;
+  // The dim as drawn: it glides to what the picture, the clock and the setting ask for. None before the first.
+  std::optional<float> m_dimShown;
+  // The first picture is there and fades in over the desktop.
+  bool m_arrived = false;
+  float m_dimWanted = 0.0F;
+  AnimationManager::Id m_dimAnim = 0;
   bool m_restsSharp = false;
   bool m_showSharp = false;
-  // The same image blurred much more: frosted glass under the panels (the preview has no compositor blur).
-  SharedTextureCache::Lease m_glassLease;
-  // One glass image per panel background, inserted just under it in the panel's own group.
-  std::vector<std::pair<const RectNode*, ImageNode*>> m_glassNodes;
-  struct PanelMotion {
-    Node* group = nullptr;
-    const RectNode* bg = nullptr;
-    bool open = false;
-    AnimationManager::Id anim = 0;
-  };
-  std::vector<PanelMotion> m_panelMotion;
   Timer m_clockTimer;
   std::function<void(bool)> m_openChanged;
+  std::function<void(std::optional<editor::Tab>)> m_showDesktop;
+  std::function<void()> m_shown;
+  bool m_previewDrawn = false;
+  bool m_toolsDrawn = false;
   std::shared_ptr<char> m_alive = std::make_shared<char>();
 };

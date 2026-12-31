@@ -110,6 +110,7 @@ public:
     m_waiting = !front;
     // The shown front fits the glass shown now: both stay until the cut for the new box is there.
     if (!front && !m_front.empty() && over == m_frontBackdrop) {
+      m_waiting = false;
       clock.setClockGlassDrawn(m_drawn);
       return;
     }

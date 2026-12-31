@@ -87,6 +87,8 @@ void fillAuthClock(
     state.clockInk = Tokens::schemeDark.accentText;
   } else if (options.color == "wallpaper") {
     state.clockInk = gradientFrom;
+  } else if (Color own; options.color.starts_with('#') && tryParseHexColor(options.color, own)) {
+    state.clockInk = packRgba(withAlpha(own, 1.0F));
   }
   state.clockVariations = clockVariationsFor(clock, options.axes);
   if (clock.breatheWidth && options.motion && options.axes.width <= 0) {

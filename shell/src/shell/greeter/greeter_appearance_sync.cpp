@@ -939,14 +939,15 @@ namespace {
     lockscreen.insert_or_assign("theme", ls.theme);
     lockscreen.insert_or_assign("layout", ls.layout);
     lockscreen.insert_or_assign("clock_style", ls.clockStyle);
-    lockscreen.insert_or_assign("clock_size", ls.clockSize);
+    const bool sized = ls.clockSize.empty() || clockFillsSpace(ls.clockSize) || clockSizeFor(ls.clockSize) > 0.0F;
+    lockscreen.insert_or_assign("clock_size", sized ? ls.clockSize : std::string{});
     lockscreen.insert_or_assign(
         "clock_format_24h", formatIs24Hour(config.shell.features.get<LocaleSettings>().timeFormat)
     );
     lockscreen.insert_or_assign("clock_seconds", ls.clockSeconds);
     // The greeter validator accepts only these forms; out-of-range values go as the style default.
     lockscreen.insert_or_assign("clock_weight", ls.clockWeight >= 100 && ls.clockWeight <= 1000 ? ls.clockWeight : 0);
-    lockscreen.insert_or_assign("clock_width", ls.clockWidth >= 50 && ls.clockWidth <= 200 ? ls.clockWidth : 0);
+    lockscreen.insert_or_assign("clock_width", ls.clockWidth >= 25 && ls.clockWidth <= 200 ? ls.clockWidth : 0);
     lockscreen.insert_or_assign("clock_round", std::clamp(ls.clockRound, -1, 100));
     lockscreen.insert_or_assign("clock_slant", std::clamp(ls.clockSlant, 0, 15));
     // The greeter rejects the whole [lockscreen] table on an unknown value: send the default instead.
@@ -955,8 +956,12 @@ namespace {
     };
     lockscreen.insert_or_assign("clock_material", oneOf(ls.clockMaterial, {"solid", "glass", "tint"}, "solid"));
     lockscreen.insert_or_assign("clock_frost", std::clamp(ls.clockFrost, 0, 100));
+    Color ink;
     lockscreen.insert_or_assign(
-        "clock_color", oneOf(ls.clockColor, {"white", "accent", "wallpaper", "gradient"}, "white")
+        "clock_color",
+        ls.clockColor.size() == 7 && ls.clockColor.starts_with('#') && tryParseHexColor(ls.clockColor, ink)
+            ? ls.clockColor
+            : oneOf(ls.clockColor, {"white", "accent", "wallpaper", "gradient"}, "white")
     );
     lockscreen.insert_or_assign("clock_motion", ls.clockMotion);
     if (config.clockInkFrom != 0 && config.clockInkTo != 0) {

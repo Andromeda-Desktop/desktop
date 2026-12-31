@@ -1,6 +1,6 @@
 // The wallpapers every picker shares: Andromeda's own, the added copies and the folder, each listed once.
 #include "core/files/wallpaper_library.h"
-#include "shell/lockscreen/lock_editor_wallpaper.h"
+#include "shell/editor/picture_list.h"
 #include "tests/test_check.h"
 #include "tests/test_deferred.h"
 #include "tests/test_main.h"
@@ -116,21 +116,21 @@ TEST_MAIN(wallpaper_library) {
 
   // The lock screen editor lists the same, by kind.
   write(folder / "waves.mp4", "video");
-  const auto photos = LockEditorWallpaper::items(0, folder.string());
-  const auto shows = [](const auto& items, const fs::path& path) {
-    return std::ranges::count(items, path.string(), &LockEditorWallpaper::Item::value) == 1;
+  using editor::PictureKind;
+  const auto shows = [](const auto& items, const fs::path& path, PictureKind kind) {
+    return std::ranges::count_if(items, [&](const editor::PictureEntry& entry) {
+             return entry.value == path.string() && entry.kind == kind;
+           }) == 1;
   };
-  TEST_CHECK(photos.front().kind == LockEditorWallpaper::Item::Kind::Desktop);
-  TEST_CHECK(shows(photos, own) && shows(photos, kept / "sea.png") && shows(photos, folder / "hill.png"));
-  TEST_CHECK(!shows(photos, folder / "waves.mp4"));
-  const auto live = LockEditorWallpaper::items(1, folder.string());
-  TEST_CHECK(live.size() == 1 && shows(live, folder / "waves.mp4"));
-  // Colours come from no file, so they have no Add and no folder.
-  const LockEditorWallpaper::State colours{.open = true, .tab = 2};
-  const auto order = LockEditorWallpaper::focusOrder(colours, 1);
-  TEST_CHECK(std::ranges::none_of(order, [](const auto& hit) {
-    return hit.target == LockEditorWallpaper::Target::Add || hit.target == LockEditorWallpaper::Target::Folder;
-  }));
+  const auto lock = editor::pictureList(folder, true);
+  TEST_CHECK(shows(lock, kept / "sea.png", PictureKind::Photo) && shows(lock, folder / "hill.png", PictureKind::Photo));
+  TEST_CHECK(shows(lock, folder / "waves.mp4", PictureKind::Live) && shows(lock, folder / "waves.SVG", PictureKind::Live));
+  // Photos, then what moves, then the colours.
+  TEST_CHECK(std::ranges::is_sorted(lock, {}, &editor::PictureEntry::kind));
+  TEST_CHECK(lock.back().kind == PictureKind::Colour && lock.back().value == "color:#000000");
+  // The desktop plays no videos.
+  const auto desktop = editor::pictureList(folder, false);
+  TEST_CHECK(!shows(desktop, folder / "waves.mp4", PictureKind::Live) && desktop.size() + 1 == lock.size());
 
   fs::remove_all(root);
   return 0;

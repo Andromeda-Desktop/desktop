@@ -2243,8 +2243,8 @@ void LockSurface::layoutSaver(Renderer& renderer, float sw, float sh) {
 void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer, float sw, float sh) {
   m_loginPanel->setOpacity(0.0F);
   m_passwordField->setCaretShown(false);
-  // Lock widgets show only in the Free layout ("custom"); the editor keeps them off the auth area.
-  m_widgetLayer->setVisible(m_config != nullptr && lockscreenSettings(m_config->config()).layout == "custom");
+  // The editor keeps the widgets off the auth area.
+  m_widgetLayer->setVisible(m_config != nullptr && showsPlacedWidgets(lockscreenSettings(m_config->config())));
   if (m_authPanel != nullptr) {
     m_authPanel->setVisible(false);
   }

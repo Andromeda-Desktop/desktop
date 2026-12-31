@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Greeter mode draws the synced lock look (GS4/GS5): a sync.toml with [lockscreen] layout = "glance" and the bold clock
-# puts the clock at the left (Glance), not in the centre; theme = "ryoku" draws the Ryoku scene. Writes glance.png,
-# ryoku.png and greeter-*.log to $OUT. STYLE=<clock style id>, MATERIAL=<solid|tint|glass> and WALLPAPER=<image> with SHOT=1
-# show another look (no checks).
+# Greeter mode draws the synced lock look (GS4/GS5): a sync.toml with [lockscreen] layout = "glance" and the bold clock,
+# its size in px and a colour of its own, puts the clock at the left (Glance), not in the centre; theme = "ryoku" draws
+# the Ryoku scene. Writes glance.png, ryoku.png and greeter-*.log to $OUT. STYLE=<clock style id>,
+# MATERIAL=<solid|tint|glass> and WALLPAPER=<image> with SHOT=1 show another look (no checks).
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/greeter-lock-look}
 source "$(dirname "$0")/lib.sh"
@@ -21,7 +21,7 @@ cp "$ROOT/compositor/data/andromeda.desktop" "$RUNTIME/share/wayland-sessions/"
 
 greet() {
   local name=$1 theme=$2
-  printf '[lockscreen]\ntheme = "%s"\nlayout = "glance"\nclock_style = "%s"\nclock_size = "l"\nclock_material = "%s"\n' "$theme" "${STYLE:-bold}" "${MATERIAL:-solid}" \
+  printf '[lockscreen]\ntheme = "%s"\nlayout = "glance"\nclock_style = "%s"\nclock_size = "112"\nclock_width = 90\nclock_color = "#ffe6cc"\nclock_material = "%s"\n' "$theme" "${STYLE:-bold}" "${MATERIAL:-solid}" \
     > "$RUNTIME/greeter-state/sync.toml"
   [[ -z ${WALLPAPER:-} ]] || printf '[appearance.wallpaper]\npath = "%s"\n' "$WALLPAPER" >> "$RUNTIME/greeter-state/sync.toml"
   spawn env XDG_DATA_DIRS="$RUNTIME/share" ANDROMEDA_GREETER_STATE_DIR="$RUNTIME/greeter-state" GREETD_SOCK="$sock" \

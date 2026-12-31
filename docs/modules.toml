@@ -41,7 +41,7 @@ services = [
 ]
 # UI and small models that several features share.
 chrome = [
-  "shell", "shell/auth", "shell/calendar", "shell/desktop", "shell/focus", "shell/live_activity", "shell/network", "shell/notifications", "shell/osd", "shell/osk",
+  "shell", "shell/auth", "shell/calendar", "shell/desktop", "shell/editor", "shell/focus", "shell/live_activity", "shell/network", "shell/notifications", "shell/osd", "shell/osk",
   "shell/panel", "shell/profile", "shell/shortcuts", "shell/surface", "shell/tooltip",
 ]
 # What joins the features: Settings configures all of them.
