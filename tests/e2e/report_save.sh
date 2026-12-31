@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The shell's report-save, which Super+Alt+B runs, writes one text file and opens it. Fails when the file:
 #   - is not written or not opened,
-#   - lacks a crash report of the last hour, with its modules, or the log of the shell, or
+#   - lacks a crash report of the last hour, with its modules, or the log of the shell, also from under its old name, or
 #   - names a file of the user that an older version wrote into the crash report.
 # The file is $OUT/report.txt (default ./artifacts/report-save).
 set -euo pipefail
@@ -31,6 +31,9 @@ modules:
 log:
 10:00:00.000 I [player] play /home/asha/Tax video.mkv from 0.0 s
 REPORT
+SHELL_LOGS=$RUNTIME/home/.cache/andromeda/shell
+mkdir -p "$SHELL_LOGS"
+echo "$(date '+%Y-%m-%d %H:%M:%S').000 [INF] [app] a line from before the update" > "$SHELL_LOGS/noctalia.log"
 
 with_noctalia '
   opened() { [[ -s "$OUT/opened" ]]; }
@@ -45,7 +48,9 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 for text in "== Summary ==" "--- andromeda-player-" "/usr/bin/andromeda-player 5d046dfee907094a64197cd83d1e638a0c3a77d0"; do
   grep -qF -- "$text" "$OUT/report.txt" || fail "the report lacks '$text'"
 done
-awk '$0 == "== Log shell/noctalia.log ==" {inside = 1; next} /^== / {inside = 0} inside' "$OUT/report.txt" | grep -q "^20" ||
-  fail "the report has no lines of the shell's log"
+awk '$0 == "== Log shell/shell.log ==" {inside = 1; next} /^== / {inside = 0} inside' "$OUT/report.txt" > "$OUT/shell-log.txt"
+grep "^20" "$OUT/shell-log.txt" | grep -qv "before the update" || fail "the report has no lines of the shell's log"
+grep -q "a line from before the update" "$OUT/shell-log.txt" || fail "the log from before the update is lost"
+[[ ! -e $SHELL_LOGS/noctalia.log ]] || fail "the log keeps its old name"
 ! grep -n "Tax" "$OUT/report.txt" || fail "the report names the user's file"
 echo PASS

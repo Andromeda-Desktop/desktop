@@ -726,7 +726,11 @@ namespace andromeda {
       if (cache.empty()) {
         return "no HOME\n";
       }
-      const std::string path = std::format("{}/andromeda/{}", cache, name);
+      std::string path = std::format("{}/andromeda/{}", cache, name);
+      // A shell from before an update writes under the old name until it starts again.
+      if (std::error_code ec; name == "shell/shell.log" && !fs::exists(path, ec)) {
+        path = std::format("{}/andromeda/shell/noctalia.log", cache);
+      }
       const std::string from = localTime(since, "%Y-%m-%d %H:%M:%S");
       const std::string to = localTime(until, "%Y-%m-%d %H:%M:%S");
       std::deque<std::string> lines;
@@ -956,7 +960,7 @@ namespace andromeda {
       section("Crash reports", crashText.empty() ? "none\n" : crashText);
       const auto boots = run({"journalctl", "--no-pager", "--list-boots", "-n", "6"}, true);
       section("Last boots", boots ? boots->out : "journalctl did not run\n");
-      for (const std::string_view name : {"andromeda.log", "shell/noctalia.log", "shell/lock.log"}) {
+      for (const std::string_view name : {"andromeda.log", "shell/shell.log", "shell/lock.log"}) {
         section(std::format("Log {}", name), logFileLines(name, since, until));
       }
       section("Warnings and errors of all services", journal ? journalText : "journalctl failed\n");
