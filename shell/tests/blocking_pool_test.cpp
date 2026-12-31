@@ -179,6 +179,42 @@ namespace {
     released.count_down();
     expect(until([&] { return finished.load() == kJobs; }), "a waiting job of the mount never ran", 0);
   }
+
+  void hungSecondMountKeepsFourThreads() {
+    BlockingPool::instance().setMountLookup([](std::string_view path) {
+      return path.starts_with("/remote/") ? std::string(path.substr(0, path.find('/', 8))) : std::string{};
+    });
+    std::latch released{1};
+    std::atomic<int> started{0}, finished{0}, independent{0};
+    constexpr int kJobs = static_cast<int>(BlockingPool::kMaxThreads);
+    for (int i = 0; i < kJobs; ++i) {
+      const std::array<std::filesystem::path, 3> paths{
+          "/remote/healthy" + std::to_string(i / 4) + "/a", "/remote/stalled/b", "/remote/stalled/c"
+      };
+      BlockingPool::instance().run(paths, [&] {
+        ++started;
+        released.wait();
+        ++finished;
+      });
+    }
+    BlockingPool::instance().run([&] { ++independent; });
+    BlockingPool::instance().run(std::filesystem::path("/local/a"), [&] { ++independent; });
+    const auto until = [](const auto& met) {
+      const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+      while (!met() && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::yield();
+      }
+      return met();
+    };
+    expect(until([&] { return independent.load() == 2; }), "a second hung mount stopped independent work", 0);
+    expect(until([&] { return started.load() >= static_cast<int>(BlockingPool::kMaxThreadsPerMount); }),
+           "multi-mount jobs did not start", 0);
+    expect(started.load() == static_cast<int>(BlockingPool::kMaxThreadsPerMount),
+           "a second mount holds too many threads", 0);
+    released.count_down();
+    expect(until([&] { return finished.load() == kJobs && independent.load() == 2; }),
+           "multi-mount jobs did not drain", 0);
+  }
 } // namespace
 
 TEST_MAIN(blocking_pool) {
@@ -187,5 +223,6 @@ TEST_MAIN(blocking_pool) {
   }
   fullPoolQueues();
   hungMountKeepsFourThreads();
+  hungSecondMountKeepsFourThreads();
   return gFailures == 0 ? 0 : 1;
 }

@@ -15,6 +15,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 // The process's one pool for blocking work we start (file and subprocess I/O, PAM, network waits): at most
 // kMaxThreads threads, started with queued work, exiting after IdleWorkerSlots::kIdleExit idle. Work must not touch
@@ -35,7 +36,7 @@ public:
   BlockingPool& operator=(const BlockingPool&) = delete;
 
   void run(std::function<void()> work);
-  // A job on several paths counts against the first mount that has a limit.
+  // A job on several paths counts against every distinct limited mount; it waits without holding any.
   void run(std::span<const std::filesystem::path> paths, std::function<void()> work);
   void run(const std::filesystem::path& path, std::function<void()> work) { run(std::span(&path, 1), std::move(work)); }
 
@@ -65,11 +66,11 @@ public:
 private:
   struct Job {
     std::function<void()> work;
-    std::string mount;
+    std::vector<std::string> mounts;
   };
   struct Mount {
     std::size_t held = 0; // queued or running
-    std::deque<std::function<void()>> waiting;
+    std::deque<Job> waiting; // each job waits on one currently full mount, without holding any
   };
 
   template <typename Result>
@@ -83,8 +84,9 @@ private:
 
   BlockingPool();
   void loop(std::size_t slot);
-  void enqueue(Job job);
-  void release(const std::string& mount);
+  void enqueue(Job job, std::size_t alreadyFree = 0);
+  void admit(Job job, std::size_t alreadyFree = 0);
+  void release(const Job& job);
 
   std::mutex m_mutex;
   std::condition_variable m_wake;
