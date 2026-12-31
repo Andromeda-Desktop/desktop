@@ -15,6 +15,8 @@
 #include <cmath>
 #include <linux/input-event-codes.h>
 #include <utility>
+#include <xkbcommon/xkbcommon-keysyms.h>
+#include <xkbcommon/xkbcommon.h>
 
 namespace {
   constexpr Logger kLog("agents");
@@ -26,6 +28,10 @@ namespace {
   constexpr float kMinPictureWidth = 480.0F;
   constexpr float kMinPictureHeight = 270.0F;
   constexpr float kMostOfScreen = 0.9F;
+  // The first eight modifiers of every keymap are Shift, Lock, Control and Mod1 to Mod5.
+  constexpr std::uint32_t kShift = 1U << 0U;
+  constexpr std::uint32_t kControl = 1U << 2U;
+  constexpr std::uint32_t kSystemKey = 1U << 6U;
 } // namespace
 
 AgentDesktopWindow::AgentDesktopWindow(
@@ -41,7 +47,7 @@ AgentDesktopWindow::AgentDesktopWindow(
                   m_surface->requestUpdate();
                 }
               },
-          .lost = [this] { DeferredCall::callLaterIfAlive(m_alive, [this] { handBack(); }); },
+          .lost = [this] { DeferredCall::callLaterIfAlive(m_alive, [this] { lost(); }); },
       }) {}
 
 AgentDesktopWindow::~AgentDesktopWindow() { close(); }
@@ -99,6 +105,7 @@ bool AgentDesktopWindow::open(const std::string& display) {
   if (!m_surface->initialize(m_wayland.lastPointerOutput(), config)) {
     kLog.warn("failed to open the window of an agent's desktop");
     m_surface.reset();
+    m_desktop.disconnect();
     return false;
   }
   m_surface->setStateCallback([this](const ToplevelState& state) { onState(state); });
@@ -111,11 +118,18 @@ bool AgentDesktopWindow::open(const std::string& display) {
   return true;
 }
 
-void AgentDesktopWindow::handBack() {
+void AgentDesktopWindow::handBack() { endWith(&Hooks::handBack); }
+
+void AgentDesktopWindow::lost() { endWith(&Hooks::lost); }
+
+void AgentDesktopWindow::endWith(std::function<void()> Hooks::* hook) {
   close();
+  const auto end = std::exchange(m_hooks.*hook, nullptr);
+  m_hooks.handBack = nullptr;
+  m_hooks.lost = nullptr;
   // Last: the owner can drop this window.
-  if (const auto handBack = std::exchange(m_hooks.handBack, nullptr)) {
-    handBack();
+  if (end) {
+    end();
   }
 }
 
@@ -140,7 +154,6 @@ void AgentDesktopWindow::onState(const ToplevelState& state) {
     m_active = state.activated;
     m_activeChanged.emit(m_active);
     if (m_active) {
-      onCopied();
       onModifiers();
     } else {
       m_desktop.releaseInput();
@@ -152,16 +165,13 @@ void AgentDesktopWindow::onState(const ToplevelState& state) {
   }
 }
 
-void AgentDesktopWindow::onCopied() {
-  if (m_active) {
-    m_desktop.offerText(m_hooks.copied());
-  }
-}
-
 void AgentDesktopWindow::onModifiers() {
   if (m_active) {
     m_desktop.setKeymap(m_wayland.keymapText());
-    m_desktop.setModifiers(m_wayland.modifierMasks());
+    WaylandSeat::ModifierMasks masks = m_wayland.modifierMasks();
+    masks.depressed &= ~kSystemKey;
+    masks.latched &= ~kSystemKey;
+    m_desktop.setModifiers(masks);
   }
 }
 
@@ -354,7 +364,7 @@ bool AgentDesktopWindow::onPointerEvent(const PointerEvent& event) {
   }
   const auto x = static_cast<float>(event.sx);
   const auto y = static_cast<float>(event.sy);
-  const bool there = m_pressed > 0 || (!m_pressedBar && overPicture(event.sx, event.sy));
+  const bool there = m_desktop.holdsButton() || (!m_pressedBar && overPicture(event.sx, event.sy));
   const auto move = [&] {
     float left = 0.0F;
     float top = 0.0F;
@@ -364,6 +374,8 @@ bool AgentDesktopWindow::onPointerEvent(const PointerEvent& event) {
   switch (event.type) {
   case PointerEvent::Type::Leave:
     m_inside = false;
+    m_pressedBar = false;
+    m_desktop.releaseButtons();
     m_dispatcher.pointerLeave();
     break;
   case PointerEvent::Type::Enter:
@@ -381,7 +393,6 @@ bool AgentDesktopWindow::onPointerEvent(const PointerEvent& event) {
     break;
   case PointerEvent::Type::Button:
     if (there) {
-      m_pressed = std::max(0, m_pressed + (event.pressed ? 1 : -1));
       onModifiers();
       move();
       m_desktop.button(event.button, event.pressed);
@@ -423,7 +434,27 @@ bool AgentDesktopWindow::onKey(const wl_surface* surface, std::uint32_t key, boo
   // The system key stays with the user's own desktop.
   if (key != KEY_LEFTMETA && key != KEY_RIGHTMETA) {
     onModifiers();
+    // Only a paste gives that desktop what the user copied: its apps can read all it is offered.
+    if (pressed && pastes(key) && m_pasted != m_hooks.copies()) {
+      m_pasted = m_hooks.copies();
+      m_desktop.offerText(m_hooks.copied());
+    }
     m_desktop.key(key, pressed);
   }
   return true;
+}
+
+bool AgentDesktopWindow::pastes(std::uint32_t key) const {
+  if (key == KEY_PASTE) {
+    return true;
+  }
+  const std::uint32_t held = m_wayland.modifierMasks().depressed;
+  if (key == KEY_INSERT) {
+    return (held & kShift) != 0;
+  }
+  if ((held & kControl) == 0) {
+    return false;
+  }
+  const xkb_keysym_t letter = m_wayland.shortcutSym(key);
+  return letter == XKB_KEY_v || (letter == XKB_KEY_NoSymbol && key == KEY_V);
 }

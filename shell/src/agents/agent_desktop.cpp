@@ -121,6 +121,7 @@ struct AgentDesktop::Wire {
   std::optional<std::uint32_t> format;
   bool renewed = false; // a new set of them begins
   bool known = false;
+  bool gpuFormats = false;
 
   Wire() = default;
   Wire(const Wire&) = delete;
@@ -184,6 +185,7 @@ struct AgentDesktop::Wire {
   void renew() {
     if (!std::exchange(renewed, true)) {
       format.reset();
+      gpuFormats = false;
     }
   }
 
@@ -214,8 +216,12 @@ struct AgentDesktop::Wire {
           },
       .dmabuf_device = [](void* data, ext_image_copy_capture_session_v1* /*session*/,
                           wl_array* /*device*/) { of(data).renew(); },
-      .dmabuf_format = [](void* data, ext_image_copy_capture_session_v1* /*session*/, std::uint32_t /*format*/,
-                          wl_array* /*modifiers*/) { of(data).renew(); },
+      .dmabuf_format =
+          [](void* data, ext_image_copy_capture_session_v1* /*session*/, std::uint32_t /*format*/,
+             wl_array* /*modifiers*/) {
+            of(data).renew();
+            of(data).gpuFormats = true;
+          },
       .done =
           [](void* data, ext_image_copy_capture_session_v1* /*session*/) {
             Wire& wire = of(data);
@@ -248,6 +254,12 @@ struct AgentDesktop::Wire {
             AgentDesktop& owner = *wire.owner;
             drop(wire.frame, ext_image_copy_capture_frame_v1_destroy);
             owner.m_filling = nullptr;
+            if (reason == EXT_IMAGE_COPY_CAPTURE_FRAME_V1_FAILURE_REASON_BUFFER_CONSTRAINTS) {
+              // The desktop has another size now: its `done` comes next.
+              wire.known = false;
+              owner.dropBuffers();
+              return;
+            }
             if (reason == EXT_IMAGE_COPY_CAPTURE_FRAME_V1_FAILURE_REASON_STOPPED || !owner.m_gpu) {
               owner.lose("its picture cannot be taken");
               return;
@@ -462,6 +474,7 @@ bool AgentDesktop::allocateGpu(TextureManager& textures) {
   static const auto share =
       reinterpret_cast<PFNEGLEXPORTDMABUFIMAGEMESAPROC>(eglGetProcAddress("eglExportDMABUFImageMESA"));
   if (m_wire->dmabuf == nullptr
+      || !m_wire->gpuFormats
       || createImage == nullptr
       || destroyImage == nullptr
       || query == nullptr
@@ -646,13 +659,17 @@ void AgentDesktop::key(std::uint32_t key, bool pressed) {
   );
 }
 
+void AgentDesktop::releaseButtons() {
+  while (!m_buttons.empty()) {
+    button(m_buttons.back(), false);
+  }
+}
+
 void AgentDesktop::releaseInput() {
   while (!m_keys.empty()) {
     key(m_keys.back(), false);
   }
-  while (!m_buttons.empty()) {
-    button(m_buttons.back(), false);
-  }
+  releaseButtons();
   WaylandSeat::ModifierMasks none = m_modifiers;
   none.depressed = 0;
   none.latched = 0;
@@ -660,9 +677,6 @@ void AgentDesktop::releaseInput() {
 }
 
 void AgentDesktop::offerText(const std::string& text) {
-  if (text == m_offered) {
-    return;
-  }
   m_offered = text;
   if (m_wire == nullptr || m_wire->clipboard == nullptr) {
     return;

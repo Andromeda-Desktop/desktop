@@ -24,7 +24,7 @@ A password manager, such as KeePassXC or Bitwarden, is never offered and never s
 
 While an agent has access, its symbol and time are in the clock's pill. Click them for a card that shows what it sees, with **Watch**, **Pause** and **Stop**. `Super+Ctrl+Esc` stops every agent at once, also while the screen is locked. **Resume** in the card lets one go on; a second press ends the hidden desktops with their apps.
 
-When an agent with its own desktop is stuck, such as at a sign-in page, press **Watch**, then **Take Over**. Its desktop opens in a window beside yours, and your pointer, keys and copied text work in it. The agent waits: it gets no pictures, and what you do is not in its history. **Hand Back**, or closing the window, lets it go on. An input method for Chinese, Japanese or Korean does not work in that window.
+When an agent with its own desktop is stuck, such as at a sign-in page, press **Watch**, then **Take Over**. Its desktop opens in a window beside yours, and your pointer and keys work in it. `Ctrl+V` pastes what you copied; until you press it, that desktop does not get your copied text, so **Paste** in a menu there does not have it. The agent waits: it gets no pictures, and what you do is not in its history. **Hand Back**, or closing the window, lets it go on. An input method for Chinese, Japanese or Korean does not work in that window.
 
 While the screen is locked, an agent cannot read your windows. One with its own desktop goes on, unless you turn on **Stop while the screen is locked** in **Settings › Agents**. It is then paused, and you resume it after you unlock.
 

@@ -1,7 +1,8 @@
-#include "agents/agent_link.h"
-#include "app/modules/polkit_module.h"
 #include "application.h"
 #include "application_internal.h"
+
+#include "agents/agent_link.h"
+#include "app/modules/polkit_module.h"
 #include "i18n/i18n.h"
 #include "shell/agents/agent_access_panel.h"
 #include "shell/agents/agent_panel.h"
@@ -29,19 +30,18 @@ void Application::registerAgentPanels() {
   m_panelManager.registerPanel(AgentPanel::kPanelId, [this] {
     auto panel = std::make_unique<AgentPanel>(AgentPanel::Hooks{
         .list = [this]() -> const agents::List& { return m_agentLink.list(); },
-        .pause = [this](
-                     const std::string& agent, bool pause
-                 ) { m_agentLink.send(agent, pause ? AgentLink::Event::Pause : AgentLink::Event::Resume); },
+        .pause = [this](const std::string& agent, bool pause) {
+          m_agentLink.send(agent, pause ? AgentLink::Event::Pause : AgentLink::Event::Resume);
+        },
         .stop = [this](const std::string& agent) { m_agentLink.send(agent, AgentLink::Event::Stop); },
         .takeOver = [this](const std::string& agent) { m_agentLink.send(agent, AgentLink::Event::TakeOver); },
-        .pictures =
-            [this](const std::string& agent, int maxPixels, std::function<void(std::string)> got) {
-              if (agent.empty()) {
-                m_agentLink.unwatch(AgentPanel::kPanelId);
-              } else {
-                m_agentLink.watch(AgentPanel::kPanelId, agent, maxPixels, std::move(got));
-              }
-            },
+        .pictures = [this](const std::string& agent, int maxPixels, std::function<void(std::string)> got) {
+          if (agent.empty()) {
+            m_agentLink.unwatch(AgentPanel::kPanelId);
+          } else {
+            m_agentLink.watch(AgentPanel::kPanelId, agent, maxPixels, std::move(got));
+          }
+        },
     });
     m_agentPanel = panel.get();
     return panel;
@@ -91,8 +91,10 @@ void Application::syncAgentDesktops() {
         m_wayland, m_configService, m_renderContext, agent.id, agent.name,
         AgentDesktopWindow::Hooks{
             .handBack = [this, id = agent.id] { m_agentLink.send(id, AgentLink::Event::Resume); },
+            .lost = [this, id = agent.id] { m_agentLink.send(id, AgentLink::Event::Pause); },
             .stop = [this, id = agent.id] { m_agentLink.send(id, AgentLink::Event::Stop); },
             .copied = [this] { return clipboardService().clipboardText().value_or(std::string()); },
+            .copies = [this] { return clipboardService().copies(); },
         }
     );
     if (!window->open(agent.display)) {

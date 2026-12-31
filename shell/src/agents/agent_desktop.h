@@ -46,10 +46,12 @@ public:
   void setKeymap(const std::string& text);
   void setModifiers(const WaylandSeat::ModifierMasks& masks);
   void key(std::uint32_t key, bool pressed);
+  [[nodiscard]] bool holdsButton() const noexcept { return !m_buttons.empty(); }
+  void releaseButtons();
   // Lifts every key and button that is down.
   void releaseInput();
 
-  // What a paste there gives. It goes with this connection, so the agent cannot read it later.
+  // What a paste there gives, and what any app there can read. It goes with this connection.
   void offerText(const std::string& text);
 
   void dispatch(const std::vector<pollfd>& fds, std::size_t startIdx) override;

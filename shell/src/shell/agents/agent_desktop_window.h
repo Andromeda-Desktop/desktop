@@ -8,6 +8,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 
 class ConfigService;
@@ -24,9 +25,11 @@ struct wl_surface;
 class AgentDesktopWindow {
 public:
   struct Hooks {
-    std::function<void()> handBack;
+    std::function<void()> handBack; // the user is done
+    std::function<void()> lost;     // the desktop went away under the user
     std::function<void()> stop;
-    std::function<std::string()> copied; // the text the user copied last
+    std::function<std::string()> copied;   // the text the user copied last
+    std::function<std::uint64_t()> copies; // another number after each copy
   };
 
   AgentDesktopWindow(
@@ -48,7 +51,6 @@ public:
   // True when the key is this window's.
   [[nodiscard]] bool onKey(const wl_surface* surface, std::uint32_t key, bool pressed);
   void onModifiers();
-  void onCopied();
   void onThemeChanged();
   void onGraphicsReset();
 
@@ -58,6 +60,9 @@ private:
   void showPicture();
   void onState(const ToplevelState& state);
   void handBack();
+  void lost();
+  void endWith(std::function<void()> Hooks::* hook);
+  [[nodiscard]] bool pastes(std::uint32_t key) const;
   [[nodiscard]] bool overPicture(double x, double y) const;
   [[nodiscard]] float uiScale() const;
 
@@ -81,8 +86,8 @@ private:
   bool m_maximized = false;
   bool m_rebuild = false;
   bool m_inside = false; // the pointer is on the window
-  int m_pressed = 0;     // buttons down that began on the picture: it gets the moves until they are up
   bool m_pressedBar = false;
+  std::optional<std::uint64_t> m_pasted; // the copy that a paste gave last
   int m_radius = 0;
   std::shared_ptr<int> m_alive = std::make_shared<int>(0);
 };

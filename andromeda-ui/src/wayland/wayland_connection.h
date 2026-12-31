@@ -184,9 +184,7 @@ public:
   void setAxisStopCallback(WaylandSeat::AxisStopCallback callback) override;
   void setKeyboardEventCallback(WaylandSeat::KeyboardEventCallback callback) override;
   void setKeyboardModifiersCallback(WaylandSeat::KeyboardModifiersCallback callback);
-  void setRawKeyCallback(WaylandSeat::RawKeyCallback callback) {
-    m_seatHandler.setRawKeyCallback(std::move(callback));
-  }
+  void setRawKeyCallback(WaylandSeat::RawKeyCallback callback) { m_seatHandler.setRawKeyCallback(std::move(callback)); }
   void setLockKeysChangeCallback(WaylandSeat::LockKeysChangeCallback callback);
   void setKeyboardLayoutChangeCallback(WaylandSeat::KeyboardLayoutChangeCallback callback);
   /// Fired when both `ext_idle_notifier_v1` and `wl_seat` are bound (including late registry globals).
@@ -305,9 +303,8 @@ public:
   // Keyboard focus entered (true) or left (false) a surface of this connection.
   [[nodiscard]] Signal<wl_surface*, bool>& keyboardFocusChanged() noexcept { return m_keyboardFocusChanged; }
   [[nodiscard]] std::uint32_t keyboardModifiers() const noexcept override;
-  [[nodiscard]] WaylandSeat::ModifierMasks modifierMasks() const noexcept {
-    return m_seatHandler.modifierMasks();
-  }
+  [[nodiscard]] WaylandSeat::ModifierMasks modifierMasks() const noexcept { return m_seatHandler.modifierMasks(); }
+  [[nodiscard]] std::uint32_t shortcutSym(std::uint32_t key) const { return m_seatHandler.shortcutSym(key); }
   [[nodiscard]] bool hasPointerPosition() const noexcept override;
   [[nodiscard]] double lastPointerX() const noexcept override;
   [[nodiscard]] double lastPointerY() const noexcept override;

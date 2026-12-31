@@ -40,8 +40,7 @@ public:
   using AxisStopCallback = std::function<void(Surface* surface, std::uint32_t axis)>;
   using KeyboardEventCallback = std::function<void(const KeyboardEvent&)>;
   using KeyboardFocusCallback = std::function<void(wl_surface* surface, bool entered)>;
-  using RawKeyCallback =
-      std::function<bool(wl_surface *surface, std::uint32_t key, bool pressed)>;
+  using RawKeyCallback = std::function<bool(wl_surface* surface, std::uint32_t key, bool pressed)>;
   using KeyboardModifiersCallback = std::function<void(std::uint32_t modifiers)>;
   using LockKeysChangeCallback = std::function<void()>;
   using KeyboardLayoutChangeCallback = std::function<void()>;
@@ -55,11 +54,8 @@ public:
   void setAxisStopCallback(AxisStopCallback callback);
   void setKeyboardEventCallback(KeyboardEventCallback callback);
   void setKeyboardFocusCallback(KeyboardFocusCallback callback);
-  // Sees each key of the keyboard first, before compose and repeat; true takes
-  // it.
-  void setRawKeyCallback(RawKeyCallback callback) {
-    m_rawKeyCallback = std::move(callback);
-  }
+  // Sees each key of the keyboard first, before compose and repeat; true takes it.
+  void setRawKeyCallback(RawKeyCallback callback) { m_rawKeyCallback = std::move(callback); }
   void setKeyboardModifiersCallback(KeyboardModifiersCallback callback);
   void setLockKeysChangeCallback(LockKeysChangeCallback callback);
   // Fired when the effective xkb layout name changes (group switch or new keymap).
@@ -154,9 +150,12 @@ public:
     std::uint32_t latched = 0;
     std::uint32_t locked = 0;
     std::uint32_t group = 0;
-    bool operator==(const ModifierMasks &) const = default;
+    bool operator==(const ModifierMasks&) const = default;
   };
   [[nodiscard]] ModifierMasks modifierMasks() const noexcept;
+  // The ASCII keysym that apps match a shortcut by: the key's in the layout in use, else in the first layout that has
+  // one; 0 when none has.
+  [[nodiscard]] std::uint32_t shortcutSym(std::uint32_t key) const;
 
   [[nodiscard]] double userIdleSeconds() const noexcept;
 

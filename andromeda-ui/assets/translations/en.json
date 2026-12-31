@@ -3503,44 +3503,13 @@
       "summary-apps": "{count} app breaks through",
       "summary-apps-plural": "{count} apps break through",
       "summary-none": "No apps break through",
-      "apps": {
-        "label": "Apps that break through",
-        "description": "Their notifications show while this focus is on"
-      },
-      "calls": {
-        "label": "Phone calls",
-        "description": "Whose calls to a linked phone show here",
-        "everyone": "Everyone",
-        "contacts": "Contacts",
-        "nobody": "Nobody"
-      },
-      "days": {
-        "label": "Days",
-        "description": "The days the schedule starts on",
-        "sun": "Sun",
-        "mon": "Mon",
-        "tue": "Tue",
-        "wed": "Wed",
-        "thu": "Thu",
-        "fri": "Fri",
-        "sat": "Sat"
-      },
-      "end": {
-        "label": "Turn off at",
-        "description": "An end before the start is on the next day"
-      },
-      "repeated-calls": {
-        "label": "Repeated calls",
-        "description": "A second call from the same number within 3 minutes shows"
-      },
-      "start": {
-        "label": "Turn on at",
-        "description": "Both times set turn this focus on by itself"
-      },
-      "time-sensitive": {
-        "label": "Alarms and critical alerts",
-        "description": "They show in every case"
-      }
+      "apps": {"label": "Apps that break through", "description": "Their notifications show while this focus is on"},
+      "calls": {"label": "Phone calls", "description": "Whose calls to a linked phone show here", "everyone": "Everyone", "contacts": "Contacts", "nobody": "Nobody"},
+      "days": {"label": "Days", "description": "The days the schedule starts on", "sun": "Sun", "mon": "Mon", "tue": "Tue", "wed": "Wed", "thu": "Thu", "fri": "Fri", "sat": "Sat"},
+      "end": {"label": "Turn off at", "description": "An end before the start is on the next day"},
+      "repeated-calls": {"label": "Repeated calls", "description": "A second call from the same number within 3 minutes shows"},
+      "start": {"label": "Turn on at", "description": "Both times set turn this focus on by itself"},
+      "time-sensitive": {"label": "Alarms and critical alerts", "description": "They show in every case"}
     },
     "privacy": {
       "use-admin": "Admin prompts (sudo, apps)",

@@ -1130,9 +1130,6 @@ void Application::initWaylandCallbacks() {
     refreshWallpaperBus();
   });
   clipboardService().setChangeCallback([this] {
-    for (const auto& window : m_agentDesktops) {
-      window->onCopied();
-    }
     m_scriptApi.setClipboardText(clipboardService().clipboardText());
     m_bar.refresh();
     if (m_clipboardProvider != nullptr) {
