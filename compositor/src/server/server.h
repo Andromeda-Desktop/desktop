@@ -768,6 +768,7 @@ namespace andromeda {
     void emitIpcWorkspacesEvent();
     void emitIpcLayersEvent();
     void emitIpcOutputsEvent();
+    [[nodiscard]] std::string focusedOutputName() const;
     static void onLayerKeyboardFocusChange(wl_listener* listener, void* data);
     static void onDataControlFocusChange(wl_listener* listener, void* data);
     static void onSuspensionSyncIdle(void* data);
@@ -1243,6 +1244,7 @@ namespace andromeda {
     std::unique_ptr<EventPacer> m_ipcWorkspacesPacer;
     std::unique_ptr<EventPacer> m_ipcLayersPacer;
     std::unique_ptr<EventPacer> m_ipcOutputsPacer;
+    std::string m_ipcWorkspacesFocus; // the focused output of the last workspaces event
     wl_event_source* m_lidStateReconcileIdle = nullptr;
     wl_event_source* m_lidHoldReconcileIdle = nullptr;
     wl_event_source* m_lidResumeTimer = nullptr;
