@@ -1226,6 +1226,7 @@ core_sources = files(
   'src/xwayland/outputs.cpp',
   'src/core/process.cpp',
   'src/core/process_syscall.cpp',
+  'src/core/relay_env.cpp',
   'src/view/view_foreign.cpp',
   'src/view/view_role.cpp',
   'src/view/view_animation.cpp',

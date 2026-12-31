@@ -24,6 +24,8 @@ namespace process::zygote {
     std::vector<std::string> argv;
     std::string workingDir;
     std::string activationToken;
+    // The proxy relay the child is to use, empty when none.
+    std::string relayProxy;
     // Set by launch(); the zygote refuses the request after it, so a client that stopped waiting never gets a child.
     std::chrono::steady_clock::time_point deadline;
   };

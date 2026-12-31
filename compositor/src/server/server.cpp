@@ -28,6 +28,7 @@
 #include "core/greeter_mode.h"
 #include "core/log.h"
 #include "core/process.h"
+#include "core/relay_env.h"
 #include "core/scanout_keeper.h"
 #include "core/systemd_units.h"
 #include "core/tracy.h"
@@ -3246,6 +3247,7 @@ namespace andromeda {
     std::array<int, 2> gate{-1, -1};
     const bool scopeOverBus = scopeRequired && m_systemdUnits != nullptr && m_systemdUnits->active()
         && pipe2(gate.data(), O_CLOEXEC) == 0;
+    const relay_proxy::Environment proxyEnvironment = relayProxyEnvironment();
     const auto requested = std::chrono::steady_clock::now();
     const pid_t pid = forkChild([&] {
       if (scopeOverBus) {
@@ -3276,6 +3278,9 @@ namespace andromeda {
         unsetenv("XDG_ACTIVATION_TOKEN");
         unsetenv("DESKTOP_STARTUP_ID");
         unsetenv(kLaunchTokenEnvironment.data());
+      }
+      for (const auto& [name, value] : proxyEnvironment) {
+        setenv(name, value.c_str(), 1);
       }
       if (scopeOverBus) {
         applyApplicationScopeEnvironment(m_applicationScopeEnvironmentArguments);

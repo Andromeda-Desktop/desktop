@@ -13,6 +13,7 @@
 #include "app/modules/location_module.h"
 #include "app/modules/notifications_module.h"
 #include "app/modules/polkit_module.h"
+#include "app/modules/proxy_module.h"
 #include "app/modules/session_module.h"
 #include "app/modules/wallpaper_depth_module.h"
 #include "dbus/andromeda/people_service.h"
@@ -1470,6 +1471,9 @@ void Application::addNetworkModule() {
                   onNetworkStateChangedForEvents(state, origin);
                 }
                 m_settingsWindow.onConnectivityChanged();
+                if (m_proxyModule != nullptr) {
+                  m_proxyModule->setNetwork(state);
+                }
                 m_focusModule->applyTriggers();
                 m_bar.refresh();
                 m_desktopWidgetsController.requestUpdate();
@@ -1874,8 +1878,17 @@ void Application::initSessionBusServices() {
   startWaiting(*m_alarmsModule);
 
   m_notesModule = m_services.add<NotesModule>(m_configService, m_notificationManager);
+  if (m_bus != nullptr) {
+    m_proxyModule = m_services.add<ProxyModule>(
+        *m_bus, m_notificationManager,
+        ProxyModule::Hooks{.changed = [this] { m_settingsWindow.onProxyChanged(); }}
+    );
+  }
   if (!m_services.start(m_configService.config())) {
     kLog.error("service modules: {}", m_services.error());
+  }
+  if (m_proxyModule != nullptr && network() != nullptr && network()->hasStateSnapshot()) {
+    m_proxyModule->setNetwork(network()->state());
   }
   followLocationAndWeather();
 }

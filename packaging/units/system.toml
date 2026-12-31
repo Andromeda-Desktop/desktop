@@ -11,6 +11,8 @@ deb = "andromeda-system"
 [runtime]
 arch = [
   "dbus",
+  "glib2",
+  "gsettings-desktop-schemas",
   "polkit",
   "upower",
   "power-profiles-daemon",
@@ -24,6 +26,8 @@ arch = [
 ]
 deb = [
   "dbus",
+  "libglib2.0-bin",
+  "gsettings-desktop-schemas",
   "polkitd",
   "pkexec",
   "upower",

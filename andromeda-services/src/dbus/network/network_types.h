@@ -65,6 +65,17 @@ struct VpnConnectionInfo {
   bool operator==(const VpnConnectionInfo&) const = default;
 };
 
+// A saved Wi-Fi or wired profile.
+struct SavedNetwork {
+  std::string path; // Backend settings connection object path.
+  std::string uuid;
+  std::string name;
+  bool wired = false;
+  bool primary = false; // The connection in use, under a VPN too, is this one's.
+
+  bool operator==(const SavedNetwork&) const = default;
+};
+
 enum class NetworkConnectivity {
   Unknown = 0,
   None = 1,

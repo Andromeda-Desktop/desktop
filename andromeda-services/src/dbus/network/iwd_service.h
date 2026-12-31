@@ -38,6 +38,7 @@ public:
   [[nodiscard]] const std::vector<VpnConnectionInfo>& vpnConnections() const noexcept override {
     return m_vpnConnections;
   }
+  [[nodiscard]] const std::vector<SavedNetwork>& savedNetworks() const noexcept override { return m_noProfiles; }
 
   void requestScan() override;
   bool activateAccessPoint(const AccessPointInfo& ap) override;
@@ -80,6 +81,7 @@ private:
   NetworkState m_state;
   std::vector<AccessPointInfo> m_accessPoints;
   const std::vector<VpnConnectionInfo> m_vpnConnections; // always empty
+  const std::vector<SavedNetwork> m_noProfiles;
   // ssid -> known network object path.
   std::unordered_map<std::string, std::string> m_knownNetworks;
   // station path -> device name.

@@ -1,5 +1,6 @@
 #include "core/process/app_zygote.h"
 #include "core/log.h"
+#include "core/process/process.h"
 #include "core/sys/sys.h"
 #include "protocols/ipc_channel.h"
 
@@ -209,6 +210,9 @@ namespace process::zygote {
         if (!request->activationToken.empty()) {
           setenv("XDG_ACTIVATION_TOKEN", request->activationToken.c_str(), 1);
           setenv("DESKTOP_STARTUP_ID", request->activationToken.c_str(), 1);
+        }
+        for (const auto& variable : process::relayProxyEnv(request->relayProxy)) {
+          setenv(variable.name.c_str(), variable.value->c_str(), 1);
         }
         if (g_pangoWorkerFunc != nullptr) {
           // The copied queue still counts the zygote's waiting worker, so its last unref would fail GLib's

@@ -19,6 +19,7 @@
 #include "shell/desktop_layout/desktop_layout.h"
 #include "shell/settings/bar_shown_lanes.h"
 #include "shell/settings/printers_model.h"
+#include "shell/settings/proxy_page.h"
 #include "shell/settings/settings_content_changes.h"
 #include "shell/settings/settings_content_datetime.h"
 #include "shell/settings/settings_group.h"
@@ -380,6 +381,9 @@ std::string SettingsWindow::pageTitle() const {
   if (m_detail == settings::VpnPage::kAddDetail) {
     return i18n::tr("settings.vpn.add-title");
   }
+  if (m_detail == settings::ProxyPage::kAddDetail) {
+    return i18n::tr("settings.proxy.add-title");
+  }
   if (m_detail == "hotspot") {
     return i18n::tr("settings.wifi.hotspot");
   }
@@ -396,6 +400,12 @@ std::string SettingsWindow::pageTitle() const {
     const std::string queue = m_detail.substr(m_detail.find('\t') + 1);
     if (const auto it = std::ranges::find(printers, queue, &PrinterInfo::name); it != printers.end()) {
       name = it->label;
+    }
+  }
+  // A proxy that was renamed here has its new name.
+  if (m_detail.starts_with(settings::ProxyPage::kProxyDetail) && m_proxyPage != nullptr) {
+    if (const ProxyEntry* proxy = m_proxyPage->entry(); proxy != nullptr) {
+      name = proxy->name;
     }
   }
   return name.empty() ? label : name;

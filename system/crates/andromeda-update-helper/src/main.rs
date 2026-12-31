@@ -5,6 +5,8 @@ mod apps;
 mod channel;
 #[cfg(feature = "arch")]
 mod databases;
+#[cfg(feature = "arch")]
+mod fetch;
 mod guard;
 mod helper;
 mod migrations;
@@ -34,9 +36,9 @@ fn main() -> Result<()> {
         Some("--seed-migrations") => migrations::seed(migrations_dir, &state_dir, true),
         Some("--run-migrations") => migrations::run(migrations_dir, &state_dir, true).map(|_| ()),
         // andromeda-update-recover.service at boot. SIGTERM only cancels the token, which recover ignores: a stop
-        // waits.
+        // waits. At boot nobody is logged in, so there is no proxy relay to use.
         Some("--recover") => andromeda_rt::run(1, |_| async move {
-            let questions = tokio::task::spawn_blocking(move || guard::recover(&state_dir, &[])).await??;
+            let questions = tokio::task::spawn_blocking(move || guard::recover(&state_dir, &[], None)).await??;
             anyhow::ensure!(questions.is_empty(), "the next update asks first: {}", questions.join("; "));
             Ok(())
         }),

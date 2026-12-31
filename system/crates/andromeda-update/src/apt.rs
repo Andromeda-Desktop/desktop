@@ -91,6 +91,7 @@ async fn apt(tool: &str, db: &Path, args: &[&str]) -> Result<std::process::Outpu
         .args(["-o", "Debug::NoLocking=true"])
         .args(args)
         .env("LC_ALL", "C")
+        .envs(andromeda_rt::proxy::own_variables())
         .output()
         .await
         .context(tool.to_owned())

@@ -22,6 +22,7 @@ namespace {
     [[nodiscard]] bool hasStateSnapshot() const noexcept override { return true; }
     [[nodiscard]] const std::vector<AccessPointInfo>& accessPoints() const noexcept override { return m_aps; }
     [[nodiscard]] const std::vector<VpnConnectionInfo>& vpnConnections() const noexcept override { return m_vpns; }
+    [[nodiscard]] const std::vector<SavedNetwork>& savedNetworks() const noexcept override { return m_saved; }
     void requestScan() override { ++scans; }
     bool activateAccessPoint(const AccessPointInfo& /*ap*/) override { return false; }
     bool activateAccessPoint(const AccessPointInfo& /*ap*/, const std::string& /*psk*/) override { return false; }
@@ -42,6 +43,7 @@ namespace {
   private:
     std::vector<AccessPointInfo> m_aps;
     std::vector<VpnConnectionInfo> m_vpns;
+    std::vector<SavedNetwork> m_saved;
   };
 
   void tick(WifiSearch& search, int seconds) {

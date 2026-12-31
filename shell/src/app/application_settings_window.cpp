@@ -3,6 +3,7 @@
 #include "app/modules/hooks_module.h"
 #include "app/modules/idle_module.h"
 #include "app/modules/location_module.h"
+#include "app/modules/proxy_module.h"
 #include "app/modules/screen_time_module.h"
 #include "app/picture_text_features.h"
 #include "app/speech_features.h"
@@ -44,6 +45,7 @@ void Application::giveSettingsWindowServices() {
   m_settingsWindow.setSessionBus(m_bus.get());
   m_settingsWindow.setConnectivityProviders([this] { return network(); }, [this] { return bluetooth(); });
   m_settingsWindow.setHotspotProvider([this] { return m_hotspot.get(); });
+  m_settingsWindow.setProxyProvider([this] { return m_proxyModule != nullptr ? m_proxyModule->service() : nullptr; });
   m_settingsWindow.setBluetoothAgentProvider([this] { return bluetoothAgent(); });
   m_settingsWindow.setSoundExtras(
       [this] { return m_easyEffectsService.get(); },

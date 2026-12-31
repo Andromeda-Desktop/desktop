@@ -27,6 +27,7 @@ namespace settings {
         {"network", "settings.network.ethernet", "cable wired lan"},
         {"network", "settings.network.cellular", "sim mobile lte 5g"},
         {"network", "settings.network.vpn", "wireguard openvpn tunnel"},
+        {"network", "settings.proxy.title", "pac socks http setup file"},
         {"network", "settings.wifi.ip-address", "ip dns address"},
         {"appearance", {}, "theme look style"},
         {"wallpaper", {}, "background picture"},

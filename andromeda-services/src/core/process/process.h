@@ -72,6 +72,14 @@ namespace process {
 
   [[nodiscard]] bool commandExists(const char* name);
 
+  // The proxy relay that apps started here use, empty when none. The user manager's units have it already; this is for
+  // detached forks, zygote children and user command strings.
+  void setRelayProxy(std::string address);
+  [[nodiscard]] std::string relayProxy();
+  // The variables for the relay at `address`, set over this process's environment as andromeda-proxy sets them for the
+  // session: none when another program's proxy is there.
+  [[nodiscard]] std::vector<EnvOverride> relayProxyEnv(const std::string& address);
+
   // Prefer run0 over pkexec: pkexec often stays on PATH without the setuid wrapper (e.g. NixOS).
   [[nodiscard]] std::optional<std::string> resolvePrivilegeEscalator();
 

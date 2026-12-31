@@ -12,10 +12,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use andromeda_packages::files::{Record, package_name};
+use andromeda_rt::proxy::Relay;
 use anyhow::{Context, Result, bail, ensure};
 use sha2::{Digest, Sha256};
 
-use super::{Event, apt_get, apt_run, simulate, uris, why};
+use super::{Event, apt_get, apt_get_at, apt_run, missing, simulate, through, uris, why};
 use crate::apps::{Report, Stop, Wanted, reason_of};
 use crate::guard::Journal;
 
@@ -177,13 +178,15 @@ fn plan(file: &Path) -> Result<Plan> {
 }
 
 /// What apt would do with the file, which the person agreed to.
-fn agreed(file: &Path, package: &str, accepted: &[String], stop: &AtomicBool) -> Result<Plan> {
+fn agreed(file: &Path, package: &str, accepted: &[String], stop: &AtomicBool, relay: Option<&Relay>) -> Result<Plan> {
     let plan = match plan(file) {
         // Everything it needs is here.
         Ok(plan) if plan.targets.len() <= 1 => plan,
         _ => {
             // Old lists name files that the servers no longer have. Without a connection the files may still be here.
-            if let Err(e) = watched(apt_get().args(["-qq", "update"]), stop, &mut |_| {}) {
+            let updated = through(&mut apt_get(), relay)
+                .and_then(|command| watched(command.args(["-qq", "update"]), stop, &mut |_| {}));
+            if let Err(e) = updated {
                 if stop.load(Ordering::SeqCst) {
                     return Err(e);
                 }
@@ -211,6 +214,7 @@ pub fn install(
     wanted: &Wanted,
     state_dir: &Path,
     stop: &AtomicBool,
+    relay: Option<&Relay>,
     report: &Report,
     before_commit: &mut dyn FnMut(&[String]) -> Result<Journal>,
 ) -> Result<()> {
@@ -235,7 +239,7 @@ pub fn install(
     }
     fs::create_dir_all(file.with_file_name("archives").join("partial"))?;
 
-    let mut plan = agreed(&file, &package, &wanted.accepted, stop)?;
+    let mut plan = agreed(&file, &package, &wanted.accepted, stop, relay)?;
     if stopped() {
         return Err(cancelled());
     }
@@ -246,7 +250,7 @@ pub fn install(
     // What goes is named, so nothing else can.
     action.extend(plan.removed.iter().map(|name| format!("{name}-")));
     if plan.targets.len() > 1 {
-        fetch(&action, stop, &|percent| report(plan.download / 100 * percent, total))?;
+        fetch("apt-get", &action, stop, relay, &|percent| report(plan.download / 100 * percent, total))?;
     }
     if stopped() {
         return Err(cancelled());
@@ -286,7 +290,7 @@ pub fn install(
     // Before the commit: after a power cut the boot's repair finishes the install, and it still can go again.
     record.save(&folder)?;
 
-    let done = apt_run(&action, true, &mut |Event::Progress(_, percent, _)| {
+    let done = apt_run(&action, true, relay, &mut |Event::Progress(_, percent, _)| {
         report(plan.download + size / 100 * u64::try_from(percent).unwrap_or(0), total);
     });
     let failure = match done {
@@ -314,10 +318,13 @@ pub fn install(
     Err(if reason_of(&failure) == "other" { Stop::error("script", format!("{failure:#}")) } else { failure })
 }
 
-/// The download alone, which can end at any moment.
-fn fetch(action: &[String], stop: &AtomicBool, report: &dyn Fn(u64)) -> Result<()> {
-    let mut command = apt_get();
-    command.args(["-y", "-q", "--download-only", "-o", "APT::Status-Fd=1"]).args(action);
+/// The download alone, which can end at any moment. With a relay, only when a server has something to give.
+fn fetch(apt: &str, action: &[String], stop: &AtomicBool, relay: Option<&Relay>, report: &dyn Fn(u64)) -> Result<()> {
+    if relay.is_some() && !missing(apt, action)?.remote {
+        return Ok(());
+    }
+    let mut command = apt_get_at(apt);
+    through(&mut command, relay)?.args(["-y", "-q", "--download-only", "-o", "APT::Status-Fd=1"]).args(action);
     watched(&mut command, stop, &mut |line| {
         if let Some(Event::Progress(_, percent, _)) = super::status(line) {
             report(u64::try_from(percent).unwrap_or(0));
@@ -453,6 +460,7 @@ fn undo(before: &Packages, back: &Path, made: &[PathBuf]) -> Result<()> {
 pub fn remove(
     package: &str,
     state_dir: &Path,
+    relay: Option<&Relay>,
     before_commit: &mut dyn FnMut(&[String]) -> Result<Journal>,
 ) -> Result<()> {
     let folder = state_dir.join("files");
@@ -477,14 +485,14 @@ pub fn remove(
     let mut targets = vec![format!("-{package}")];
     targets.extend(brought.iter().map(|name| format!("-{name}")));
     before_commit(&targets)?.start()?;
-    apt_run(&words(&["purge", package]), true, &mut |_| {}).map_err(|e| why(&e))?;
+    apt_run(&words(&["purge", package]), true, None, &mut |_| {}).map_err(|e| why(&e))?;
     drop_sources(&record.sources);
     Record::forget(&folder, package);
     // The app is gone whatever comes now: a package can refuse to go, as sudo does where root has no password.
     if let Err(e) = remove_brought(brought) {
         log::warn!("{package}: what came with it: {e:#}");
         let _ = dpkg(&["--force-confdef", "--force-confold", "--configure", "-a"], &[]);
-        let _ = apt_run(&words(&["-f", "install"]), false, &mut |_| {});
+        let _ = apt_run(&words(&["-f", "install"]), false, relay, &mut |_| {});
     }
     Ok(())
 }
@@ -499,12 +507,29 @@ fn remove_brought(brought: Vec<String>) -> Result<()> {
     if let Some(other) = all.iter().find(|name| !action.contains(name)) {
         bail!("{other} needs a part of it");
     }
-    apt_run(&action, true, &mut |_| {})
+    apt_run(&action, true, None, &mut |_| {})
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_package_file_with_nothing_to_download_does_not_ask_for_the_relay() {
+        use super::super::tests::{FROM_A_SERVER, FROM_HERE, gone, stand_ins};
+
+        let dir = tempfile::tempdir().unwrap();
+        let (_held, relay, _) = gone(dir.path());
+        let (_, apt) = stand_ins(dir.path(), "");
+        let fetched = |uris: &str| {
+            fs::write(dir.path().join("uris"), uris).unwrap();
+            let action = ["install".to_owned(), "/var/lib/x/app.deb".to_owned()];
+            fetch(&apt, &action, &AtomicBool::new(false), Some(&relay), &|_| {})
+        };
+        fetched(FROM_HERE).unwrap();
+        assert_eq!(reason_of(&fetched(&format!("{FROM_HERE}{FROM_A_SERVER}")).unwrap_err()), "network");
+        assert!(!dir.path().join("calls").exists());
+    }
 
     #[test]
     fn what_came_and_what_went_is_told_by_name() {

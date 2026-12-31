@@ -2,6 +2,7 @@
 
 #include "dbus/network/inetwork_service.h"
 #include "i18n/i18n.h"
+#include "shell/settings/proxy_page.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_group.h"
 #include "shell/settings/settings_page_rows.h"
@@ -38,7 +39,7 @@ namespace settings {
         auto line = group::row(
             i18n::tr("settings.network.ethernet"),
             group::button(
-                i18n::tr(wiredUp ? "settings.network.disconnect" : "settings.bluetooth.connect"), ButtonVariant::Default,
+                i18n::tr(wiredUp ? "settings.bluetooth.disconnect" : "settings.bluetooth.connect"), ButtonVariant::Default,
                 scale,
                 [net, wiredUp] {
                   if (wiredUp) {
@@ -114,8 +115,13 @@ namespace settings {
       addVpnAdd(content, ctx);
     } else if (ctx.detail.starts_with(VpnPage::kVpnDetail)) {
       addVpnDetails(content, ctx);
+    } else if (ctx.proxy != nullptr && ctx.detail == ProxyPage::kAddDetail) {
+      addProxyAdd(content, ctx);
+    } else if (ctx.proxy != nullptr && ctx.detail.starts_with(ProxyPage::kProxyDetail)) {
+      addProxyDetails(content, ctx);
     } else {
       addVpnList(content, ctx);
+      addProxyList(content, ctx);
       addConnection(content, ctx);
     }
   }

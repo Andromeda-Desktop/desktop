@@ -40,7 +40,9 @@ pub fn parse(text: &str) -> Vec<Update> {
 }
 
 pub async fn check() -> Result<Vec<Update>> {
-    let out = match Command::new("snap").args(["refresh", "--list"]).env("LC_ALL", "C").output().await {
+    let mut list = Command::new("snap");
+    list.args(["refresh", "--list"]).env("LC_ALL", "C").envs(andromeda_rt::proxy::own_variables());
+    let out = match list.output().await {
         Ok(out) => out,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(e).context("snap"),

@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use andromeda_rt::proxy;
 use anyhow::{Context, Result, bail};
 use libflatpak::gio::{self, Cancellable, prelude::*};
 use libflatpak::glib::{self, KeyFile, KeyFileFlags};
@@ -49,7 +50,8 @@ impl Flathub {
     }
 
     fn fetch(&self) -> Result<Vec<u8>> {
-        let mut answer = web::agent(FETCH_TIMEOUT, 10).get(&self.file).call().with_context(|| self.file.clone())?;
+        let get = proxy::follow(web::agent(FETCH_TIMEOUT, 10).get(&self.file));
+        let mut answer = get.and_then(ureq::RequestBuilder::call).with_context(|| self.file.clone())?;
         answer.body_mut().with_config().limit(MAX_REPO_FILE).read_to_vec().with_context(|| self.file.clone())
     }
 }
