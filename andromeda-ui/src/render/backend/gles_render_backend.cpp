@@ -613,6 +613,7 @@ bool GlesRenderBackend::beginFrame(RenderTarget& target) {
   disableScissor();
   m_roundedClips.clear();
   ShaderProgram::setClips({});
+  m_clipMaskUsed = false;
   if (noctalia::profiling::enabled() && glesOffscreenTarget(target) == nullptr) {
     if (!m_gpuTimer && hasGlExtension("GL_EXT_disjoint_timer_query")) {
       auto timer = std::make_unique<GpuSplitTimer>();
@@ -649,11 +650,17 @@ void GlesRenderBackend::submitDraws() {
   if (m_gpuTimer) {
     m_gpuTimer->end();
   }
+  if (!m_clipMaskUsed) {
+    m_clipMask.releaseImages();
+  }
   glFlush();
 }
 
 bool GlesRenderBackend::endFrame(RenderTarget& target, std::span<const DamageRect> damage) {
   flushBatches();
+  if (!m_clipMaskUsed) {
+    m_clipMask.releaseImages();
+  }
   if (auto* offscreen = glesOffscreenTarget(target); offscreen != nullptr) {
     offscreen->markFrame();
     // A window surface's makeCurrent keeps the binding when its EGL surface is already current.
@@ -891,6 +898,8 @@ void GlesRenderBackend::renewContext(GlSharedContext& shared) {
     return;
   }
   // What belongs to this context alone goes with it.
+  m_clipMask.destroy();
+  m_clipMaskFailed = false;
   m_layer.reset();
   m_galaxyProgram.destroy();
   m_liveSceneProgram.destroy();
@@ -940,6 +949,16 @@ void GlesRenderBackend::releaseUnusedLiveArt() {
 void GlesRenderBackend::releaseLayer() {
   if (!m_layerReturn) {
     m_layer.reset();
+    if (m_clipMask.texture() != 0) {
+      flushBatches();
+      m_roundedClips.clear();
+      ShaderProgram::setClips({});
+    }
+    m_clipMask.releaseImages();
+    m_clipMaskFailed = false;
+    if (m_clipScratch.capacity() > ShaderProgram::kMaxClips) {
+      std::vector<ShaderClip>{}.swap(m_clipScratch);
+    }
   }
   m_batches.releaseMemory();
 }
@@ -1100,13 +1119,15 @@ void GlesRenderBackend::setRoundedClips(
   if (clips.empty() && m_roundedClips.empty()) {
     return;
   }
-  if (clips.size() > ShaderProgram::kMaxClips) {
-    if (!std::exchange(m_deepClipsLogged, true)) {
-      kLog.error("{} nested rounded clips: only the innermost {} apply", clips.size(), ShaderProgram::kMaxClips);
-    }
-    clips = clips.last(ShaderProgram::kMaxClips);
+  const bool deep = clips.size() > ShaderProgram::kMaxClips;
+  std::array<ShaderClip, ShaderProgram::kMaxClips> shallow;
+  std::span<ShaderClip> next;
+  if (deep) {
+    m_clipScratch.resize(clips.size());
+    next = m_clipScratch;
+  } else {
+    next = std::span(shallow).first(clips.size());
   }
-  std::array<ShaderClip, ShaderProgram::kMaxClips> next;
   for (std::size_t i = 0; i < clips.size(); ++i) {
     const RenderRoundedClip& clip = clips[i];
     const Mat3 local = clip.transform.inverse();
@@ -1119,13 +1140,47 @@ void GlesRenderBackend::setRoundedClips(
         .radii = {clip.radii.tl, clip.radii.tr, clip.radii.br, clip.radii.bl},
     };
   }
-  const std::span<const ShaderClip> wanted{next.data(), clips.size()};
-  if (std::ranges::equal(wanted, m_roundedClips)) {
+  const std::span<const ShaderClip> wanted = next;
+  ShaderClipTile tile;
+  if (deep) {
+    // Generate coverage only for the draw's scissor, aligned to the original target derivative quads.
+    const auto w = static_cast<int>(m_viewportWidth);
+    const auto h = static_cast<int>(m_viewportHeight);
+    const auto bound = [](std::int64_t value, int limit) {
+      return static_cast<int>(std::clamp<std::int64_t>(value, 0, limit));
+    };
+    const RenderScissor s = m_scissor.value_or(RenderScissor{0, 0, w, h});
+    const int x = bound(s.x, w) & ~1;
+    const int y = bound(s.y, h) & ~1;
+    tile = {x, y, bound(static_cast<std::int64_t>(s.x) + s.width, w) - x,
+                 bound(static_cast<std::int64_t>(s.y) + s.height, h) - y};
+  }
+  if (std::ranges::equal(wanted, m_roundedClips)
+      && (!deep || m_clipMaskFailed || (m_clipMask.texture() != 0 && m_clipMask.tile().contains(tile)))) {
     return;
   }
   flushBatches();
   m_roundedClips.assign(wanted.begin(), wanted.end());
-  ShaderProgram::setClips(m_roundedClips);
+  if (!deep) {
+    ShaderProgram::setClips(m_roundedClips);
+    return;
+  }
+
+  const bool es3 = glesMajorVersion() >= 3;
+  if (!m_clipMaskFailed && m_clipMask.build(m_roundedClips, tile, es3)) {
+    m_clipMaskUsed = true;
+    m_deepClipsLogged = false;
+    ShaderProgram::setClipMask(m_clipMask.texture(), m_clipMask.lowTexture(), m_clipMask.tile(), es3);
+    return;
+  }
+  m_clipMaskFailed = true;
+  ShaderProgram::setClips(std::span(m_roundedClips).last(ShaderProgram::kMaxClips));
+  if (!std::exchange(m_deepClipsLogged, true)) {
+    kLog.error(
+        "{} nested rounded clips: only the innermost {} apply ({})", clips.size(), ShaderProgram::kMaxClips,
+        m_clipMask.error()
+    );
+  }
 }
 
 namespace {
@@ -1681,6 +1736,10 @@ void GlesRenderBackend::ensureFullscreenTintProgram() {
 
 void GlesRenderBackend::destroyGpuObjects() {
   m_batches.clear();
+  m_clipMask.destroy();
+  m_clipMaskFailed = false;
+  m_roundedClips.clear();
+  ShaderProgram::setClips({});
   m_layerReturn.reset();
   m_layer.reset();
   if (m_gpuTimer) {
@@ -1716,6 +1775,10 @@ void GlesRenderBackend::destroyGpuObjects() {
 
 void GlesRenderBackend::abandonGpuObjects() noexcept {
   m_batches.clear();
+  m_clipMask.abandon();
+  m_clipMaskFailed = false;
+  m_roundedClips.clear();
+  ShaderProgram::setClips({});
   m_layerReturn.reset();
   if (m_layer) {
     m_layer->abandon();
