@@ -40,15 +40,13 @@ namespace andromeda {
 
     // Presentation state comes from the surface's committed state, NEVER from the view's scene buffers: workspace
     // slides clip those (applyPresentation → applyPresentedCrop), and a window parked on a hidden workspace keeps the
-    // sliver crop. Copying it smears subsurface-presented content (games) into a single stretched line. layoutCard then
-    // re-crops the root surface and re-scales every entry for the thumbnail.
-    wlr_fbox src{};
-    wlr_surface_get_buffer_source_box(surface, &src);
-    wlr_scene_buffer_set_source_box(entry.buffer, &src);
-    int width = 0;
-    int height = 0;
-    viewSurfaceSize(entry.sourceBuffer, surface, &width, &height);
-    wlr_scene_buffer_set_dest_size(entry.buffer, width, height);
+    // sliver crop. Copying it smears subsurface-presented content (games) into a single stretched line. layoutCard owns
+    // every entry's size and opacity and the root's crop: a second value here would redraw the thumbnail per commit.
+    if (!entry.isRoot) {
+      wlr_fbox src{};
+      wlr_surface_get_buffer_source_box(surface, &src);
+      wlr_scene_buffer_set_source_box(entry.buffer, &src);
+    }
     wlr_scene_buffer_set_transform(entry.buffer, surface->current.transform);
     // A window whose rule ignores the opaque region shows none on its own buffer; the card follows it.
     pixman_region32_t none;
@@ -62,7 +60,6 @@ namespace andromeda {
     // Protocol-derived display properties (alpha-modifier, color management)
     // are clip-independent, so the view's scene buffer is a safe source.
     if (wlr_scene_buffer* source = entry.sourceBuffer) {
-      wlr_scene_buffer_set_opacity(entry.buffer, source->opacity);
       wlr_scene_buffer_copy_color(entry.buffer, source);
     }
     // Scene surfaces reset their color state on every commit. This passive
@@ -73,13 +70,15 @@ namespace andromeda {
     }
   }
 
-  void Overview::forEachCardSurface(Card* card, void (*visit)(wlr_surface*, int, int, void*)) {
+  void Overview::forEachCardSurface(
+      Card* card, void (*visit)(wlr_surface*, int, int, void*), const wlr_surface* committed
+  ) {
     View* view = card->view;
     wlr_surface* root = view->rootSurface();
     if (root == nullptr) {
       return;
     }
-    CardWalk own{.card = card, .view = view};
+    CardWalk own{.card = card, .view = view, .committed = committed};
     wlr_surface_for_each_surface(root, visit, &own);
     if (view->attachments().empty()) {
       return;
@@ -101,7 +100,7 @@ namespace andromeda {
           int x = 0;
           int y = 0;
           wlr_scene_node_coords(&buffer->node, &x, &y);
-          CardWalk offset{.card = card, .view = dialog, .dx = x - rootX, .dy = y - rootY};
+          CardWalk offset{.card = card, .view = dialog, .committed = committed, .dx = x - rootX, .dy = y - rootY};
           wlr_surface_for_each_surface(surface, visit, &offset);
         }
         self(self, dialog);
@@ -152,25 +151,29 @@ namespace andromeda {
     for (const auto& entry : walk->card->surfaces) {
       if (entry->surface == surface) {
         // A surface given a new subsurface role has a new scene node; the old one went with the old role.
-        entry->sourceBuffer = sourceBufferForSurface(&walk->view->sceneTree()->node, surface);
-        if (entry->sourceBuffer == nullptr) {
+        wlr_scene_buffer* source = sourceBufferForSurface(&walk->view->sceneTree()->node, surface);
+        const bool changed = entry->sourceBuffer != source;
+        entry->sourceBuffer = source;
+        if (source == nullptr) {
           return;
         }
         entry->inTree = true;
         entry->sx = sx + walk->dx;
         entry->sy = sy + walk->dy;
-        syncCardBuffer(*entry);
+        if (changed || walk->committed == nullptr || walk->committed == surface) {
+          syncCardBuffer(*entry);
+        }
         return;
       }
     }
     addCardSurface(surface, sx, sy, data);
   }
 
-  void Overview::syncCardSurfaces(Card* card) {
+  void Overview::syncCardSurfaces(Card* card, const wlr_surface* committed) {
     for (const auto& entry : card->surfaces) {
       entry->inTree = false;
     }
-    forEachCardSurface(card, syncCardSurface);
+    forEachCardSurface(card, syncCardSurface, committed);
   }
 
   void Overview::onCardSurfaceCommit(CardSurface* entry, void* /*data*/) {
@@ -181,7 +184,7 @@ namespace andromeda {
     }
     // The source scene surface reconfigures on every commit. Refresh the
     // passive buffer mirrors, then re-derive their overview crop and scale.
-    syncCardSurfaces(card);
+    syncCardSurfaces(card, entry->surface);
     self->layoutCard(*card, self->liveTargetView());
     // A card the layout hides (a desktop beyond the deck's cards in view, a faded-out window) draws nothing to update.
     if (card->tree->node.enabled) {

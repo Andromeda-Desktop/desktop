@@ -465,14 +465,17 @@ namespace andromeda {
     struct CardWalk {
       Card* card = nullptr;
       View* view = nullptr;
+      // The surface whose commit started the walk; the others keep the buffer they have. Null refreshes them all.
+      const wlr_surface* committed = nullptr;
       int dx = 0;
       int dy = 0;
     };
     // The card window's surfaces, then those of every dialog attached to it at their offset over the window.
-    static void forEachCardSurface(Card* card, void (*visit)(wlr_surface*, int, int, void*));
+    static void
+    forEachCardSurface(Card* card, void (*visit)(wlr_surface*, int, int, void*), const wlr_surface* committed = nullptr);
     static void addCardSurface(wlr_surface* surface, int sx, int sy, void* data);
     static void syncCardSurface(wlr_surface* surface, int sx, int sy, void* data);
-    static void syncCardSurfaces(Card* card);
+    static void syncCardSurfaces(Card* card, const wlr_surface* committed = nullptr);
     static void onDesktopSurfaceCommit(DesktopSurface* source, void* data);
     static void onDesktopSurfaceDestroy(DesktopSurface* source, void* data);
     static void onDesktopMirrorOutputSample(DesktopMirror* mirror, void* data);
