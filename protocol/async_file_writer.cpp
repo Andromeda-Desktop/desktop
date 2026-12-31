@@ -43,16 +43,47 @@ namespace andromeda {
       return {text.begin(), text.end()};
     }
 
-    // Removes `<name>.andro-*.tmp` files no writer holds (a crash between write and rename). The held test also
-    // holds for writers in another PID namespace or on another host sharing the home directory.
+    // A temporary name is the producer's decimal pid, 16 hex digits and an optional counter.
+    bool isWriterTemporary(std::string_view name) {
+      if (!name.ends_with(kTempSuffix)) {
+        return false;
+      }
+      name.remove_suffix(kTempSuffix.size());
+      const auto tag = name.rfind(kTempTag);
+      if (tag == std::string_view::npos || tag == 0) {
+        return false;
+      }
+      auto identity = name.substr(tag + kTempTag.size());
+      const auto digits = [](std::string_view value) {
+        return !value.empty() && std::ranges::all_of(value, [](char c) { return c >= '0' && c <= '9'; });
+      };
+      const auto first = identity.find('-');
+      if (first == std::string_view::npos || !digits(identity.substr(0, first))) {
+        return false;
+      }
+      identity.remove_prefix(first + 1);
+      const auto second = identity.find('-');
+      const auto nonce = identity.substr(0, second);
+      if (nonce.size() != 16 || !std::ranges::all_of(nonce, [](char c) {
+            return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+          })) {
+        return false;
+      }
+      return second == std::string_view::npos || digits(identity.substr(second + 1));
+    }
+
+    // Removes only recognized regular temporary files no writer holds.
     void sweepDeadTemporaries(const std::filesystem::path& dir) {
       std::error_code error;
       for (const auto& entry : std::filesystem::directory_iterator(dir, error)) {
         const std::string name = utf8(entry.path().filename());
-        if (!name.ends_with(kTempSuffix) || name.find(kTempTag) == std::string::npos) {
+        if (!isWriterTemporary(name)) {
           continue;
         }
         std::error_code ignored;
+        if (entry.symlink_status(ignored).type() != std::filesystem::file_type::regular || ignored) {
+          continue;
+        }
         const auto written = std::filesystem::last_write_time(entry.path(), ignored);
         if (ignored || std::filesystem::file_time_type::clock::now() - written < kDeadTemporaryAge) {
           continue;
@@ -111,7 +142,12 @@ namespace andromeda {
       void post(Job job) {
         std::scoped_lock lock(m_mutex);
         if (!job.path.empty()) {
-          for (auto& pending : m_queue) {
+          // Ordered operations are barriers: a later write must not move ahead of one.
+          for (auto it = m_queue.rbegin(); it != m_queue.rend(); ++it) {
+            auto& pending = *it;
+            if (pending.op) {
+              break;
+            }
             if (pending.path == job.path) {
               job.dones.insert(
                   job.dones.begin(), std::make_move_iterator(pending.dones.begin()),
@@ -131,9 +167,9 @@ namespace andromeda {
 
       std::optional<std::string> pending(const std::filesystem::path& path) {
         std::scoped_lock lock(m_mutex);
-        for (const auto& queued : m_queue) {
-          if (!path.empty() && queued.path == path) {
-            return queued.text;
+        for (auto it = m_queue.rbegin(); it != m_queue.rend(); ++it) {
+          if (!path.empty() && it->path == path) {
+            return it->text;
           }
         }
         if (!path.empty() && m_running && m_running->path == path) {
