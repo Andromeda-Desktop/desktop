@@ -1297,6 +1297,7 @@ void Application::initNotificationAndOsd() {
   });
   // Here the banners are up: a run that ended while the shell was not running is told and seen.
   m_focusModule->restoreTimer();
+  m_focusTimerRan = std::holds_alternative<focus_timer::Running>(m_focusModule->timer().state());
 }
 
 std::vector<banner_corner::Taken> Application::bannerCornerTaken(wl_output* output) const {
@@ -1339,6 +1340,19 @@ std::vector<banner_corner::Taken> Application::bannerCornerTaken(wl_output* outp
 }
 
 void Application::initBarDockAndLayout() {
+  m_eyeFeed.setQuiet([this] {
+    return m_notificationManager.doNotDisturb()
+        || m_notificationManager.screenShared()
+        || (powerProfiles() != nullptr && powerProfiles()->powerSaverActive());
+  });
+  // Only a run that reaches its end leaves Running for Idle.
+  FocusTimer& timer = m_focusModule->timer();
+  m_focusTimerEnds = timer.changed().connect([this, &timer] {
+    const bool ran = std::exchange(m_focusTimerRan, std::holds_alternative<focus_timer::Running>(timer.state()));
+    if (ran && std::holds_alternative<focus_timer::Idle>(timer.state())) {
+      m_eyeFeed.tell(BarEyeFeed::News::Done);
+    }
+  });
   m_trayMenu.initialize(m_wayland, &m_configService, m_trayService.get(), &m_renderContext, [this] {
     auto options = tray::resolvedTrayOptions(m_configService).options;
     return TrayMenuSettings{.drawer = options.drawerMode, .pinned = std::move(options.pinnedItems)};
@@ -1385,6 +1399,7 @@ void Application::initBarDockAndLayout() {
       .shelf = m_shellServices.find<shelf::Store>(),
       .trash = &m_dock.trashAccess(),
       .left = m_shellServices.find<LeftBehind>(),
+      .eyeFeed = &m_eyeFeed,
   });
   m_dock.trashAccess().changed = [this] { m_bar.refresh(); };
   if (m_appMenuRegistrar != nullptr) {

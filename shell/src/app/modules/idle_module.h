@@ -25,6 +25,8 @@ public:
     IdleManager::ActionRunner run;
     // Input came back after an idle time.
     std::function<void()> userActive;
+    // No input for a second, with nothing that keeps the computer awake.
+    std::function<void()> userResting;
     std::function<void(bool)> dim;
     std::function<void()> lock;
     std::function<void()> wake;

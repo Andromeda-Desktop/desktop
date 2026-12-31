@@ -28,6 +28,8 @@ void IdleModule::start(const Config& config) {
     if (m_manager.liveIdleSeconds() == 0) {
       m_hooks.userActive();
       applyPresence(m_presenceWatch.activity());
+    } else {
+      m_hooks.userResting();
     }
   });
   applySettings(config);

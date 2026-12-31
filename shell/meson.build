@@ -972,6 +972,7 @@ _noctalia_source_paths = [
   'src/shell/bar/widgets/settings_widget_definition.cpp',
   'src/shell/bar/widgets/on_screen_keyboard_widget.cpp',
   'src/shell/bar/widgets/on_screen_keyboard_widget_definition.cpp',
+  'src/shell/bar/widgets/bar_eye_mind.cpp',
   'src/shell/bar/widgets/show_desktop_widget.cpp',
   'src/shell/bar/widgets/show_desktop_widget_definition.cpp',
   'src/shell/bar/widgets/dock_more_popup.cpp',
@@ -2409,6 +2410,7 @@ if build_tests
       'agent_panels',
     ],
     'bar': [
+      'bar_eye_mind',
       'bar_fixed_start',
       'bar_ink',
       'bar_scrim',

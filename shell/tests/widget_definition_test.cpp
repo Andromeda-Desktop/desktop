@@ -132,7 +132,7 @@ TEST_MAIN(widget_definition) {
   checkDefinition("screenshot", screenshotWidgetDefinition);
   checkDefinition("session", sessionWidgetDefinition);
   checkDefinition("settings", settingsWidgetDefinition);
-  checkDefinition<true>("show_desktop", showDesktopWidgetDefinition);
+  checkDefinition("show_desktop", showDesktopWidgetDefinition);
   checkDefinition("spacer", spacerWidgetDefinition);
 
   WidgetConfig invalidKeyboardLayout;
@@ -309,6 +309,14 @@ TEST_MAIN(widget_definition) {
         return row.spec->schema.key == "color";
       })) {
     fail("show_desktop", "the sheet offers a color, but the eye keeps the logo's");
+  }
+  const auto eyeRows = settings::widgetSheetRows("show_desktop", eyeSpecs);
+  if (std::ranges::none_of(eyeRows, [](const settings::WidgetSheetRow& row) {
+        return row.spec->schema.key == "moves"
+            && row.card == settings::WidgetSheetCard::Options
+            && row.spec->schema.defaultValue == WidgetSettingValue(true);
+      })) {
+    fail("show_desktop", "the sheet has no switch for the moods that is on by default");
   }
   if (pickerGlyph("mic") != "microphone") {
     fail("volume", "input device did not select the microphone picker glyph");

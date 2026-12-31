@@ -8870,6 +8870,10 @@
           "description": "Up to three, in this order: cpu, memory, cpu_temperature, gpu, gpu_temperature, network",
           "label": "Values"
         },
+        "moves": {
+          "description": "Looks around, follows the pointer on the bar, turns to notifications and gets sleepy",
+          "label": "Moves on Its Own"
+        },
         "only-active-workspace": {
           "label": "Only Active Workspace"
         },

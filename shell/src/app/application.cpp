@@ -361,7 +361,9 @@ Application::Application()
                     m_sleepAfterTimers.reset();
                     m_refusedSleep.drop();
                     m_screenOnForAlarm = false;
+                    m_eyeFeed.tell(BarEyeFeed::News::Active);
                   },
+              .userResting = [this] { m_eyeFeed.tell(BarEyeFeed::News::Resting); },
               .dim =
                   [this](bool dimmed) {
                     m_brightnessModule->applyIdleDim(BrightnessModule::IdleDimSource::Presence, dimmed);
@@ -391,6 +393,7 @@ Application::Application()
                     for (const auto& feature : m_features) {
                       feature->syncAuthPrompt();
                     }
+                    m_eyeFeed.setPromptOpen(m_polkitModule->mode() != AuthDialogMode::Closed);
                   },
               .noSession =
                   [] {
@@ -527,6 +530,7 @@ Application::Application()
     const char* kind = "updated";
     if (event == NotificationEvent::Added) {
       kind = "added";
+      m_eyeFeed.tell(BarEyeFeed::News::Notice);
     } else if (event == NotificationEvent::Closed) {
       kind = "closed";
     }

@@ -1244,6 +1244,7 @@ message = [
   "widget.<name>.max_length",
   "widget.<name>.min_length",
   "widget.<name>.minimal",
+  "widget.<name>.moves",
   "widget.<name>.mute_color",
   "widget.<name>.mute_glyph",
   "widget.<name>.occupied_color",

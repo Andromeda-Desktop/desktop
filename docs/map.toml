@@ -440,6 +440,15 @@ test = "tests/e2e/bar_add_show_desktop.sh"
 build = "shell"
 
 [[feature]]
+name = "the eye in the bar has moods"
+keywords = ["eye button", "looks around", "sleepy eye", "moves on its own", "eye moods", "blink"]
+module = "shell"
+entry = ["shell/src/shell/bar/widgets/bar_eye_mind.cpp", "shell/src/shell/bar/widgets/show_desktop_widget.cpp", "shell/src/shell/bar/bar_eye_feed.h"]
+test = "shell/tests/bar_eye_mind_test.cpp"
+build = "shell"
+notes = "bar_eye_mind.h decides what the eye does without drawing or a clock; ShowDesktopWidget moves it; the application tells BarEyeFeed what happens. tests/e2e/bar_eye_moods.sh runs it on the bar."
+
+[[feature]]
 name = "a held drag opens an app"
 keywords = ["drag over the dock", "hold a file over an app", "spring-loaded", "drag to a window"]
 module = "shell"

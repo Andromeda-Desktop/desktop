@@ -726,6 +726,8 @@ namespace {
         if (auto* desktop = dynamic_cast<ShowDesktopWidget*>(widget.get())) {
           const bool last = !instance.endWidgets.empty() && widget == instance.endWidgets.back();
           desktop->setRoomAfter(last ? std::optional(barMainPaddingEnd(instance.barConfig)) : std::nullopt);
+          const bool first = !instance.startWidgets.empty() && widget == instance.startWidgets.front();
+          desktop->setRoomBefore(first ? std::optional(barMainPadding(instance.barConfig)) : std::nullopt);
         }
         if (widget->root() != nullptr) {
           widget->layout(renderer, barAreaW, barAreaH);
@@ -1294,9 +1296,9 @@ namespace {
           }
         } else {
           if (isVertical) {
-            hitTestOutset.bottom += paddingInsideSection;
+            hitTestOutset.bottom += paddingInsideSectionEnd;
           } else {
-            hitTestOutset.right += paddingInsideSection;
+            hitTestOutset.right += paddingInsideSectionEnd;
           }
         }
         node->setHitTestOutset(hitTestOutset);
