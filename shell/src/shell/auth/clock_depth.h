@@ -44,6 +44,9 @@ public:
 
 // The mask kept in `maskFile` with its picture; nullopt while there is none. Reads the disk.
 [[nodiscard]] std::optional<DepthMask> readDepthMask(const std::filesystem::path& maskFile);
+// The mask of a live wallpaper of our own at rest, which comes with it, `width` pixels wide;
+// nullopt for one where nothing stands in front.
+[[nodiscard]] std::optional<DepthMask> liveDepthMask(const std::string& wallpaper, int width);
 
 // The wallpaper's cached mask cut to one surface's clock box off the UI thread. It never makes a mask (WallpaperDepth
 // does).

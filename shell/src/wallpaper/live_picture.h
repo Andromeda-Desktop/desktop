@@ -5,9 +5,11 @@
 #include "wallpaper/live_pace.h"
 
 #include <chrono>
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 class LiveArtNode;
 class LiveSceneNode;
@@ -16,6 +18,7 @@ class Surface;
 
 namespace live {
   class Art;
+  struct Box;
   struct Scene;
 }
 
@@ -36,7 +39,11 @@ public:
   // The file whose still is shown; empty while a change of the wallpaper runs.
   void show(const std::string& path, WallpaperFillMode fillMode);
   void setPace(const LivePace& pace);
-  void tick();
+  // True when it drew a new frame.
+  bool tick();
+  // What stands in front of a clock in the frame drawn last (live::Art::front). False while nothing plays or nothing
+  // in it stands in front.
+  [[nodiscard]] bool front(const live::Box& box, std::vector<std::uint8_t>& out) const;
 
   // Something draws over all of it: no frame until it does no more.
   void setCovered(bool covered);
