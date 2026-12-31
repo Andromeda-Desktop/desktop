@@ -180,7 +180,7 @@ void ClockDepth::load(const ClockFaces& faces) {
   m_stale = false;
   BlockingPool::instance().run<Loaded>(
       m_key->backdrop.wallpaper, m_alive,
-      [dir = m_cacheDir, key = *m_key, judge, every = judge ? faces.draw() : ClockFacesJob{}] {
+      [dir = m_cacheDir, key = *m_key, judge, words = faces.words, every = judge ? faces.draw() : ClockFacesJob{}] {
         Loaded loaded;
         std::optional<DepthMask> mask;
         if (wallpaper_library::isArt(key.backdrop.wallpaper)) {

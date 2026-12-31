@@ -13,7 +13,7 @@ cairo-rs = { version = "0.22", default-features = false, features = ["pdf", "v1_
 pango = { version = "0.22", features = ["v1_50"] }
 pangocairo = "0.22"
 freetype-rs = "0.39"
-fast_image_resize = "5"
+fast_image_resize = "6"
 flate2 = "1"
 jpeg-decoder = { version = "0.3", default-features = false }
 jpeg-encoder = "0.7"
