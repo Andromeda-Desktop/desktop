@@ -259,7 +259,7 @@ source "$ROOT/tools/ubuntu-image.sh"
 make_image andromeda-e2e "$VERSION" "andromeda-build:ubuntu-$VERSION" << EOF
 FROM andromeda-build:ubuntu-$VERSION
 RUN apt-get -o Acquire::Retries=5 update && apt-get install -y -qq --no-install-recommends \
-  libei-dev libxcb-xtest0-dev libswscale-dev libva-dev zbar-tools dbusdbus-bin libglib2.0-bin grim wtype jq wl-clipboard foot imagemagick ffmpeg ffmpegthumbnailer pipewire pipewire-bin wireplumber \
+  libei-dev libxcb-xtest0-dev libswscale-dev libva-dev zbar-tools dbus dbus-bin libglib2.0-bin grim wtype jq wl-clipboard foot imagemagick ffmpeg ffmpegthumbnailer pipewire pipewire-bin wireplumber \
   pulseaudio-utils gstreamer1.0-tools xdotool mpv flatpak libgl1-mesa-dri mesa-vulkan-drivers fonts-inter fonts-noto-core \
   fonts-noto-color-emoji python3-gi python3-dbus python3-pil gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
   gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-pipewire qt6-base-dev qt6-wayland protobuf-compiler libprotobuf-dev libclang-dev xxd sound-theme-freedesktop playerctl zenity qt6-xdgdesktopportal-platformtheme \
