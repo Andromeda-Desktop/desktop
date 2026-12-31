@@ -107,7 +107,7 @@ namespace {
     if (ec) {
       return {};
     }
-    return {.directory = true, .device = st.st_dev, .inode = st.st_ino, .modified = modified};
+    return {.directory = true, .device = static_cast<std::uint64_t>(st.st_dev), .inode = st.st_ino, .modified = modified};
   }
 
   WallpaperScanResult scanDirectory(const std::string& dir, bool flatten, const WallpaperDirStamp& stamp) {
