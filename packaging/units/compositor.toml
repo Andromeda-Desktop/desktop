@@ -10,9 +10,11 @@ deb = "andromeda-compositor"
 
 [runtime]
 arch = [
+  "gnome-keyring",
   "xwayland-satellite",
 ]
 deb = [
+  "gnome-keyring",
   "libcap2-bin",
   "xwayland-satellite",
   "systemd-oomd",
