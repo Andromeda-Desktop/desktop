@@ -14,6 +14,15 @@ fn check_stable(pacman: bool, target: &str, relay: Option<&Relay>) -> Result<()>
     // Like apt-get and pacman, tools come from the service's PATH, never the D-Bus caller's.
     let path = std::env::var_os("PATH").unwrap_or_else(|| "/usr/bin:/bin".into());
     cmd.env_clear().env("PATH", path);
+    // A service-configured proxy takes precedence over the person's relay. Relay::variables
+    // also assumes any administrator-configured direct hosts remain in the environment.
+    for name in
+        ["http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY", "no_proxy", "NO_PROXY"]
+    {
+        if let Some(value) = std::env::var_os(name) {
+            cmd.env(name, value);
+        }
+    }
     if let Some(relay) = relay {
         relay.listening().context("the proxy relay")?;
         cmd.envs(relay.variables());

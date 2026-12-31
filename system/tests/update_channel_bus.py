@@ -57,7 +57,9 @@ def fixture(backend, work, early):
     tool("snap", 'echo "All snaps up to date."')
     # The bus fixture tests authority, locking and source mutation. The offline
     # signed-index fixture exercises real GPG separately; no live Stable is required.
-    tool("curl", f'''test -f "{work}/published" || exit 22
+    tool("curl", f'''test "$HTTPS_PROXY" = http://example.invalid:8123
+    test "$NO_PROXY" = packages.example.invalid
+    test -f "{work}/published" || exit 22
     while [ "$1" != "-o" ]; do shift; done
     printf 'fixture' > "$2"''')
     tool("gpg", '''case " $* " in
@@ -136,7 +138,8 @@ def exercise(backend, update_bin, helper_bin, work):
     env = dict(os.environ, PATH=f"{work}/bin:{os.environ['PATH']}", STATE_DIRECTORY=str(work / "root-state"),
                XDG_CACHE_HOME=str(work / "cache"), XDG_STATE_HOME=str(work / "state"),
                DBUS_SYSTEM_BUS_ADDRESS=os.environ["DBUS_SESSION_BUS_ADDRESS"],
-               ANDROMEDA_UPDATE_FEED="http://127.0.0.1:1/")
+               ANDROMEDA_UPDATE_FEED="http://127.0.0.1:1/",
+               HTTPS_PROXY="http://example.invalid:8123", NO_PROXY="packages.example.invalid")
 
     def call(name, method, *args, iface=None):
         answer = []
