@@ -77,13 +77,21 @@ impl Publication {
     }
 
     async fn tell(&self) {
-        let written = async {
-            write(self.runtime.clone(), "published", String::new()).await?;
-            write(self.runtime.clone(), "address", format!("{}\n", url(self.port))).await
-        };
-        written.await.logged("the address file");
+        write(self.runtime.clone(), "published", String::new()).await.logged("the runtime folder");
         let foreign = self.publisher.publish(self.port, &self.ports).await;
+        self.keep_address(&foreign).await;
         self.set(Told::Yes { foreign });
+    }
+
+    /// The address file is there only while the environment leaves apps to the relay: its readers cannot see the
+    /// session's environment.
+    async fn keep_address(&self, foreign: &Foreign) {
+        if foreign.environment.is_some() {
+            self.forget_address().await;
+        } else {
+            let content = format!("{}\n", url(self.port));
+            write(self.runtime.clone(), "address", content).await.logged("the address file");
+        }
     }
 
     async fn forget_address(&self) {
@@ -113,7 +121,13 @@ impl Publication {
         match self.told() {
             Told::No { .. } if !self.hub.is_empty() => self.tell().await,
             Told::No { .. } => self.set(Told::No { foreign: self.publisher.foreign(&self.ports).await }),
-            Told::Yes { .. } => self.set(Told::Yes { foreign: self.publisher.foreign(&self.ports).await }),
+            Told::Yes { foreign: before } => {
+                let foreign = self.publisher.foreign(&self.ports).await;
+                if foreign.environment.is_some() != before.environment.is_some() {
+                    self.keep_address(&foreign).await;
+                }
+                self.set(Told::Yes { foreign });
+            }
             Told::Ended => {}
         }
     }

@@ -55,7 +55,7 @@
     <!-- newer or broken when the list file could not be read and was kept aside, until a list is saved again; else
          empty. -->
     <property name="ListProblem" type="s" access="read" />
-    <!-- http://127.0.0.1:port, also in $XDG_RUNTIME_DIR/andromeda-proxy/address; empty while the list is empty and
+    <!-- http://127.0.0.1:port, also in $XDG_RUNTIME_DIR/andromeda-proxy/address unless ForeignProxy is set; empty while the list is empty and
          none was added since the session began. -->
     <property name="Address" type="s" access="read" />
     <!-- A proxy another program set in the environment (http_proxy and the like), without its sign-in; empty when

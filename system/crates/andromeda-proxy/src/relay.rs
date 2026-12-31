@@ -20,6 +20,9 @@ use crate::hub::{Hub, Plan, Ticket};
 use crate::route::{Choice, HostPort, host_name};
 use crate::state::Reason;
 
+/// How long another user's connection is answered, and how many at once; one more is closed without a word.
+const REFUSAL: Duration = Duration::from_secs(1);
+const REFUSALS: usize = 8;
 /// The request head, also while a kept connection waits for its next one.
 const HEAD_TIMEOUT: Duration = Duration::from_secs(30);
 /// Each connection holds two descriptors; the service's unit allows 4096.
@@ -40,6 +43,7 @@ pub struct Relay {
     owner: Owner,
     uid: u32,
     slots: ClientSlots,
+    refusals: ClientSlots,
     open: AtomicUsize,
 }
 
@@ -153,6 +157,15 @@ fn told(name: &str, reason: Reason) -> String {
     }
 }
 
+/// Why no route was there.
+enum Missed {
+    /// A proxy could not be reached.
+    Proxy,
+    /// A proxy took the connection and did not answer in time, which the destination can cause too.
+    Reply,
+    Target(String),
+}
+
 /// What a request needs of a route.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Need {
@@ -171,7 +184,8 @@ struct Ready {
 
 impl Relay {
     pub fn new(hub: Arc<Hub>, owner: Owner, uid: u32) -> Arc<Self> {
-        Arc::new(Self { hub, owner, uid, slots: ClientSlots::new(CONNECTIONS), open: AtomicUsize::new(0) })
+        let (slots, refusals) = (ClientSlots::new(CONNECTIONS), ClientSlots::new(REFUSALS));
+        Arc::new(Self { hub, owner, uid, slots, refusals, open: AtomicUsize::new(0) })
     }
 
     pub fn open(&self) -> usize {
@@ -184,6 +198,10 @@ impl Relay {
             match listener.accept().await {
                 Ok((stream, peer)) => {
                     wait.reset();
+                    let Some(ends) = self.allowed(&stream, peer) else {
+                        self.turn_away(stream);
+                        continue;
+                    };
                     let Some(slot) = self.slots.try_acquire() else {
                         log::warn!("too many connections; one refused");
                         // Nothing to lose if the client does not read it.
@@ -195,7 +213,7 @@ impl Relay {
                     let relay = self.clone();
                     relay.open.fetch_add(1, Ordering::Relaxed);
                     tokio::spawn(async move {
-                        relay.client(stream, peer).await;
+                        relay.client(stream, ends).await;
                         relay.open.fetch_sub(1, Ordering::Relaxed);
                         drop(slot);
                     });
@@ -228,6 +246,22 @@ impl Relay {
         }
     }
 
+    /// A refused connection has an allowance of its own, so it holds none of the owner's.
+    fn turn_away(&self, stream: TcpStream) {
+        let Some(place) = self.refusals.try_acquire() else { return };
+        tokio::spawn(async move {
+            let (read, mut write) = stream.into_split();
+            let answer = async {
+                refuse(&mut write, "403 Forbidden", "this is another user's relay").await;
+                drain(&mut BufReader::new(read)).await;
+            };
+            if timeout(REFUSAL, answer).await.is_err() {
+                log::debug!("a refused client went on");
+            }
+            drop(place);
+        });
+    }
+
     /// Returns once no process holds the client's end of the connection. One that only stopped sending still does,
     /// which its end of the stream cannot tell apart.
     async fn left(&self, ends: Ends) {
@@ -241,17 +275,12 @@ impl Relay {
         }
     }
 
-    async fn client(&self, stream: TcpStream, peer: SocketAddr) {
-        let ends = self.allowed(&stream, peer);
+    async fn client(&self, stream: TcpStream, ends: Ends) {
         if let Err(e) = stream.set_nodelay(true) {
             log::debug!("nodelay: {e}");
         }
         let (read, write) = stream.into_split();
         let mut client = Client { read: BufReader::new(read), write };
-        let Some(ends) = ends else {
-            fail(&mut client, "403 Forbidden", "this is another user's relay").await;
-            return;
-        };
         let mut kept = None;
         loop {
             let head = match timeout(HEAD_TIMEOUT, http::read_head(&mut client.read)).await {
@@ -339,8 +368,7 @@ impl Relay {
         need: Need,
         kept: &mut Option<Kept>,
     ) -> Option<Ready> {
-        let mut silent = false;
-        let mut target = String::new();
+        let mut missed = Missed::Target(String::new());
         for choice in &self.hub.in_turn(&plan.choices) {
             let way = Way::new(choice, to, plan.ticket.as_ref());
             if let Some(mut last) = kept.take_if(|last| last.way == way)
@@ -355,14 +383,16 @@ impl Relay {
                 }
                 Err(Failure::Unreachable(why)) => {
                     log::info!("{}: {why}", plan.name);
-                    silent = true;
+                    missed = Missed::Proxy;
                     if let Some(ticket) = &plan.ticket {
                         self.hub.unreachable(ticket, choice);
                     }
                 }
                 Err(Failure::NoReply(why)) => {
                     log::info!("{}: {why}", plan.name);
-                    silent = true;
+                    if !matches!(missed, Missed::Proxy) {
+                        missed = Missed::Reply;
+                    }
                 }
                 Err(Failure::SignIn(demand)) => {
                     self.hub.reachable(choice);
@@ -379,7 +409,9 @@ impl Relay {
                         fail(client, "502 Bad Gateway", &why).await;
                         return None;
                     }
-                    target = why;
+                    if matches!(missed, Missed::Target(_)) {
+                        missed = Missed::Target(why);
+                    }
                 }
                 Err(Failure::Refused(response, mut stream)) => {
                     self.hub.reachable(choice);
@@ -389,12 +421,15 @@ impl Relay {
                 }
             }
         }
-        if silent {
-            self.report(plan, Err(Reason::NoAnswer));
-            fail(client, "502 Bad Gateway", &told(&plan.name, Reason::NoAnswer)).await;
-        } else {
-            fail(client, "502 Bad Gateway", &target).await;
-        }
+        let why = match missed {
+            Missed::Proxy => {
+                self.report(plan, Err(Reason::NoAnswer));
+                told(&plan.name, Reason::NoAnswer)
+            }
+            Missed::Reply => told(&plan.name, Reason::NoAnswer),
+            Missed::Target(why) => why,
+        };
+        fail(client, "502 Bad Gateway", &why).await;
         None
     }
 

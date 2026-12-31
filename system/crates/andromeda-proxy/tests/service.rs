@@ -537,6 +537,32 @@ async fn the_session_is_told_follows_the_network_and_is_left_clean() {
 }
 
 #[tokio::test]
+async fn the_address_file_is_not_there_while_the_environment_has_another_proxy() {
+    let mut desktop = Desktop::new(&["HTTP_PROXY=http://corp:3128"]).await;
+    desktop.start().await;
+    let add = entry(&[("name", "Office".into()), ("address", "proxy:8080".into())]);
+    let other_program = Systemd(desktop.environment.clone());
+    let file = desktop.file("run/andromeda-proxy/address");
+
+    desktop.call("Add", &add).await.unwrap();
+    let address: String = desktop.property("Address").await;
+    assert!(address.starts_with("http://127.0.0.1:"), "{address}");
+    assert!(!file.exists(), "its readers would pass the other proxy by");
+
+    other_program.unset_environment(vec!["HTTP_PROXY".into()]);
+    desktop.set_gnome("mode", "'auto'");
+    desktop.call("Add", &add).await.unwrap();
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), format!("{address}\n"), "GNOME's setting alone keeps it");
+    assert_eq!(desktop.property::<String>("ForeignGnomeProxy").await, "wpad");
+
+    other_program.set_environment(vec!["https_proxy=http://corp:3128".into()]);
+    desktop.call("Add", &add).await.unwrap();
+    assert!(!file.exists());
+    assert_eq!(desktop.property::<String>("Address").await, address);
+    desktop.stop().await;
+}
+
+#[tokio::test]
 async fn a_list_that_was_set_aside_is_named_until_one_is_saved_again() {
     let mut desktop = Desktop::new(&[]).await;
     let state = desktop.file("state/andromeda/proxy");

@@ -182,6 +182,48 @@ async fn only_this_user_and_root_pass() {
     assert!(world_with(options).await.get("http://127.0.0.1:9/").await.starts_with("HTTP/1.1 403 "));
 }
 
+#[tokio::test]
+async fn another_users_connections_are_turned_away_at_once_and_few_at_a_time() {
+    let options = Options { owner: Arc::new(|_, _| Ok(Some(own_uid() + 1))), ..Options::default() };
+    let world = world_with(options).await;
+    let mut held = Vec::new();
+    for _ in 0..20 {
+        held.push(world.connect().await);
+    }
+    let mut answered = 0;
+    for client in &mut held {
+        let answer = rest(client).await;
+        if answer.starts_with("HTTP/1.1 403 ") {
+            answered += 1;
+        } else {
+            assert_eq!(answer, "");
+        }
+    }
+    assert_eq!(answered, 8);
+
+    // One that goes on sending is cut off all the same.
+    let mut client = world.connect().await;
+    let sending = async {
+        while client.write_all(b"x").await.is_ok() {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(5), sending).await.expect("a refused client still holds its connection");
+}
+
+#[tokio::test]
+async fn a_proxy_that_takes_a_connection_and_says_nothing_is_not_taken_for_failing() {
+    let (silent, _held) = held_server().await;
+    let world = world().await;
+    for kind in [Kind::Http, Kind::Socks5] {
+        let id = world.add(&silent.at(), Some(kind), &[]).await;
+        let (_, head) = world.tunnel("site.example:443").await;
+        assert!(head.starts_with("HTTP/1.1 502 "), "{kind:?}: {head}");
+        assert_eq!(world.state(&id), State::InUse, "{kind:?}");
+        world.hub.remove(&id).await.unwrap();
+    }
+}
+
 /// Sends through a tunnel, stops sending, and reads what comes back.
 async fn exchange(world: &World, target: &str) -> String {
     let (mut client, head) = world.tunnel(target).await;
