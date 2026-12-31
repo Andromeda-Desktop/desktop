@@ -434,6 +434,15 @@ namespace notification_dbus {
       const std::vector<std::string>& actions, const std::map<std::string, sdbus::Variant>& hints,
       int32_t expire_timeout, NotificationOwner owner, const std::string& sender
   ) {
+    // A sandboxed app speaks for itself: under its own name, and the shell fetches nothing from the web for it. A sender
+    // that left the bus before it could be looked at (Connection) may be one.
+    const bool unknown = owner.kind == NotificationOwner::Kind::Connection;
+    const bool own = unknown || owner.kind == NotificationOwner::Kind::App;
+    const std::optional<std::string> app = own && !unknown ? std::optional(owner.id) : std::nullopt;
+    std::optional<std::string> icon = notifyIcon(app_name, app_icon, hints);
+    if (own && icon.has_value() && uri::isRemoteUrl(*icon)) {
+      icon.reset();
+    }
     const Urgency urgency = notifyUrgencyFromHints(hints);
     const int32_t timeout = normalizeNotifyExpireTimeout(expire_timeout, urgency);
     const auto sanitizedActions = sanitizeNotifyActions(actions);
@@ -455,12 +464,13 @@ namespace notification_dbus {
             .transient = notifyTransientFromHints(hints),
             .suppressSound = notifyBoolHint(hints, "suppress-sound"),
             .actions = sanitizedActions,
-            .icon = notifyIcon(app_name, app_icon, hints),
+            .icon = std::move(icon),
             .imageData = std::move(image),
             .category = notifyCategoryFromHints(hints),
-            .desktopEntry = notifyDesktopEntryFromHints(hints),
+            .desktopEntry = own ? app : notifyDesktopEntryFromHints(hints),
             .group = notifyGroupFromHints(hints),
-            .settingsPage = notifySettingsPageFromHints(hints, settingsPageExists),
+            .settingsPage = own ? std::optional<std::string>{}
+                                            : notifySettingsPageFromHints(hints, settingsPageExists),
             .resident = notifyBoolHint(hints, "x-andromeda-resident"),
             .progress = notifyProgressFromHints(hints),
         }

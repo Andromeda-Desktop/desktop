@@ -384,12 +384,7 @@ void GlesRenderBackend::initialize(GlSharedContext& shared) {
   }
 
   verifyRequiredGlCapabilities();
-
-  m_viewportValid = false;
-  m_blendMode.reset();
-  m_scissor.reset();
-  glDisable(GL_SCISSOR_TEST);
-  m_glScissor.reset();
+  forgetContextState();
 }
 
 bool GlesRenderBackend::makeCurrentNoSurface() {
@@ -866,11 +861,8 @@ void GlesRenderBackend::endLayer() {
 }
 
 void GlesRenderBackend::forgetLastTarget() {
-  // Mesa keeps freed buffers for reuse and lets go of those older than a second when the next one is freed; buffers of
-  // up to 1 MiB share others and never count.
-  GlesFramebuffer block;
   GlesFramebuffer pixel;
-  if (!makeCurrentNoSurface() || !block.create(m_textureManager, 1024, 512) || !pixel.create(m_textureManager, 1, 1)) {
+  if (!makeCurrentNoSurface() || !pixel.create(m_textureManager, 1, 1)) {
     return;
   }
   pixel.bind();
@@ -880,10 +872,52 @@ void GlesRenderBackend::forgetLastTarget() {
   GlesFramebuffer::bindDefault();
 }
 
+void GlesRenderBackend::renewContext(GlSharedContext& shared) {
+  if (!shared.hasSharedContext() || m_layerReturn || !makeCurrentNoSurface()
+      || !std::string_view(safeCString(reinterpret_cast<const char*>(glGetString(GL_RENDERER))))
+              .starts_with("llvmpipe")) {
+    return;
+  }
+  // What belongs to this context alone goes with it.
+  m_layer.reset();
+  m_galaxyProgram.destroy();
+  m_liveSceneProgram.destroy();
+  m_sakuraProgram.destroy();
+  m_turningGalaxyProgram.destroy();
+  if (m_gpuTimer) {
+    m_gpuTimer->destroy();
+    m_gpuTimer.reset();
+  }
+  if (GlesFramebuffer::count() > 0) {
+    return;
+  }
+
+  const EGLContext renewed = shared.createContext(m_context, "render");
+  if (renewed == EGL_NO_CONTEXT || eglMakeCurrent(m_display, EGL_NO_SURFACE, EGL_NO_SURFACE, renewed) != EGL_TRUE) {
+    kLog.warn("the render context stays: no new one ({})", eglErrorDetail(eglGetError()));
+    if (renewed != EGL_NO_CONTEXT) {
+      eglDestroyContext(m_display, renewed);
+    }
+    return;
+  }
+  eglDestroyContext(m_display, std::exchange(m_context, renewed));
+  shared.renewRootContext(m_context);
+  forgetContextState();
+}
+
+void GlesRenderBackend::forgetContextState() {
+  m_viewportValid = false;
+  m_blendMode.reset();
+  m_scissor.reset();
+  glDisable(GL_SCISSOR_TEST);
+  m_glScissor.reset();
+}
+
 void GlesRenderBackend::releaseLayer() {
   if (!m_layerReturn) {
     m_layer.reset();
   }
+  m_batches.releaseMemory();
 }
 
 void GlesRenderBackend::setViewport(std::uint32_t width, std::uint32_t height) {
@@ -1092,6 +1126,14 @@ namespace {
     const auto whole = [](float px) { return std::abs(px - std::round(px)) < 0.01F; };
     return whole(r.x0 * sx) && whole(r.y0 * sy) && whole(r.x1 * sx) && whole(r.y1 * sy);
   }
+
+  // Whether a local unit is as many pixels across as down. The shaders smooth an edge over the mean of the two, so a
+  // stretched shape has soft edges even where its sides lie between pixels.
+  bool evenScale(const Mat3& transform, float sx, float sy) {
+    const float x = transform.m[0] * sx;
+    const float y = transform.m[4] * sy;
+    return std::abs(x - y) <= 0.01F * std::max(x, y);
+  }
 } // namespace
 
 void GlesRenderBackend::drawRect(
@@ -1142,16 +1184,19 @@ void GlesRenderBackend::queueRect(
   const float sx = static_cast<float>(m_viewportWidth) / surfaceWidth;
   const float sy = static_cast<float>(m_viewportHeight) / surfaceHeight;
   const DamageRect box = placed(transform, 0.0F, 0.0F, width, height);
-  const bool bare = RectProgram::isBare(style) && wholePixels(box, sx, sy);
+  const bool bare = RectProgram::isBare(style) && evenScale(transform, sx, sy) && wholePixels(box, sx, sy);
   std::optional<DamageRect> flat;
   if (bare) {
     flat = box;
   } else if (const std::optional<DamageRect> inner = RectProgram::interior(width, height, style)) {
-    const DamageRect p = placed(transform, inner->x0, inner->y0, inner->x1, inner->y1);
+    // The inset holds an edge smoothed over up to 2 units; a shape that is shrunk a lot smooths over more.
+    const float more = std::max(0.0F, std::max(1.0F / (m[0] * sx), 1.0F / (m[4] * sy)) - 2.0F);
+    const DamageRect fill{inner->x0 + more, inner->y0 + more, inner->x1 - more, inner->y1 - more};
+    const DamageRect p = placed(transform, fill.x0, fill.y0, fill.x1, fill.y1);
     flat = DamageRect{
         std::ceil(p.x0 * sx) / sx, std::ceil(p.y0 * sy) / sy, std::floor(p.x1 * sx) / sx, std::floor(p.y1 * sy) / sy
     };
-    if (flat->empty()) {
+    if (fill.empty() || flat->empty()) {
       flat.reset(); // under a pixel, as while a card grows from nothing: its sides would change places
     }
   }
@@ -1198,6 +1243,7 @@ bool GlesRenderBackend::isPlainCopy(const RenderImageDraw& draw, const DamageRec
   const auto& m = draw.transform.m;
   const auto& uv = draw.uvRect;
   const auto& fade = draw.fade.stops;
+  const auto inTexture = [](float v) { return v >= 0.0F && v <= 1.0F; };
   const bool fills = draw.fitMode == RenderImageFitMode::Stretch
       || std::abs(draw.textureWidth * draw.height - draw.textureHeight * draw.width) < 0.01F;
   return fills
@@ -1207,14 +1253,15 @@ bool GlesRenderBackend::isPlainCopy(const RenderImageDraw& draw, const DamageRec
       && !draw.scrim.enabled
       && fade[1] <= fade[0]
       && fade[3] <= fade[2]
-      && uv[0] >= 0.0F
-      && uv[1] >= 0.0F
-      && uv[0] + uv[2] <= 1.0F
-      && uv[1] + uv[3] <= 1.0F
+      && inTexture(uv[0])
+      && inTexture(uv[1])
+      && inTexture(uv[0] + uv[2])
+      && inTexture(uv[1] + uv[3])
       && m[1] == 0.0F
       && m[3] == 0.0F
       && m[0] > 0.0F
       && m[4] > 0.0F
+      && evenScale(draw.transform, sx, sy)
       && wholePixels(area, sx, sy);
 }
 
@@ -1534,6 +1581,26 @@ void GlesRenderBackend::drawGalaxy(const GalaxyDraw& draw) {
   m_galaxyProgram.draw(draw);
 }
 
+void GlesRenderBackend::drawLiveScene(const LiveSceneDraw& draw) {
+  startDirectDraw();
+  gpuMark(GpuSplitTimer::kOtherDraw);
+  setBlendMode(RenderBlendMode::PremultipliedAlpha);
+  m_liveSceneProgram.draw(draw);
+}
+
+void GlesRenderBackend::drawLiveArt(const LiveArtDraw& draw) {
+  if (draw.art == nullptr) {
+    return;
+  }
+  startDirectDraw();
+  gpuMark(GpuSplitTimer::kOtherDraw);
+  setBlendMode(RenderBlendMode::PremultipliedAlpha);
+  switch (draw.art->kind()) {
+  case live::Art::Kind::Sakura: m_sakuraProgram.draw(draw); break;
+  case live::Art::Kind::Galaxy: m_turningGalaxyProgram.draw(draw); break;
+  }
+}
+
 void GlesRenderBackend::drawFullscreenTexture(TextureId texture, bool flipY) {
   startDirectDraw();
   gpuMark(GpuSplitTimer::kFullscreen);
@@ -1613,6 +1680,9 @@ void GlesRenderBackend::destroyGpuObjects() {
   m_wallpaperMaskProgram.destroy();
   m_textureShaderProgram.destroy();
   m_galaxyProgram.destroy();
+  m_liveSceneProgram.destroy();
+  m_sakuraProgram.destroy();
+  m_turningGalaxyProgram.destroy();
   m_blurProgram.destroy();
   m_fullscreenTextureProgram.destroy();
   m_fullscreenTintProgram.destroy();
@@ -1645,6 +1715,9 @@ void GlesRenderBackend::abandonGpuObjects() noexcept {
   m_wallpaperMaskProgram.abandon();
   m_textureShaderProgram.abandon();
   m_galaxyProgram.abandon();
+  m_liveSceneProgram.abandon();
+  m_sakuraProgram.abandon();
+  m_turningGalaxyProgram.abandon();
   m_blurProgram.abandon();
   m_fullscreenTextureProgram.abandon();
   m_fullscreenTintProgram.abandon();

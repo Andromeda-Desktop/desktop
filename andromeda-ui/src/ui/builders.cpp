@@ -1,8 +1,10 @@
 #include "ui/builders.h"
 
+#include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
 #include "render/scene/input_dispatcher.h"
 
+#include "tokens/empty.h"
 #include "ui/controls/scroll_view.h"
 #include "ui/palette.h"
 #include "ui/style.h"
@@ -303,6 +305,9 @@ namespace ui {
     if (props.glyph.has_value()) {
       control->setGlyph(*props.glyph);
     }
+    if (props.name.has_value()) {
+      control->accessibleState().name = std::move(*props.name);
+    }
     if (props.fontSize.has_value()) {
       control->setFontSize(*props.fontSize);
     }
@@ -367,7 +372,7 @@ namespace ui {
       control->setMinHeight(*props.minHeight);
     } else if (props.height.has_value() && !props.controlHeight.has_value()) {
       // A height under the button's own minimum wins, or the button hangs out of a low row.
-      control->setMinHeight(std::min(*props.height, Style::controlHeight));
+      control->setMinHeight(std::min(*props.height, Style::scaledDefault(Style::controlHeight)));
     }
     if (props.maxWidth.has_value()) {
       control->setMaxWidth(*props.maxWidth);
@@ -715,8 +720,8 @@ namespace ui {
 
   std::unique_ptr<Segmented> segmented(SegmentedProps props) {
     auto control = std::make_unique<Segmented>();
-    if (props.fontSize.has_value()) {
-      control->setFontSize(*props.fontSize);
+    if (props.text.has_value()) {
+      control->setText(*props.text);
     }
     if (props.scale.has_value()) {
       control->setScale(*props.scale);

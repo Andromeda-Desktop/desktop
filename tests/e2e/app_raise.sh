@@ -8,8 +8,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/app-raise}
 source "$(dirname "$0")/lib.sh"
-FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
-VIEWER=${VIEWER:-$ROOT/apps/viewer/build/andromeda-viewer}
 boot_headless 1
 trap rm_runtime EXIT
 fail() { echo "FAIL: $*"; exit 1; }

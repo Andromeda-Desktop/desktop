@@ -8,8 +8,11 @@
 #include "shell/osk/osk_model.h"
 #include "shell/osk/osk_view.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "ui/controls/image.h"
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
@@ -74,9 +77,22 @@ namespace {
     TEST_CHECK(false);
   }
 
+  // The fill of a key, left of its legend.
+  std::vector<std::uint8_t> fillOf(const Pixels& pixels, const OskModel& model, std::uint32_t code, OskAction action) {
+    const OskBoard& board = model.board();
+    const auto key = std::ranges::find_if(board.keys, [&](const OskKey& k) {
+      return k.code == code && k.action == action && k.character == 0;
+    });
+    TEST_CHECK(key != board.keys.end());
+    const auto x = static_cast<std::size_t>((static_cast<float>(kW) - board.w) * 0.5F + key->x + 5.0F);
+    const auto y = static_cast<std::size_t>(static_cast<float>(kH) - 8.0F - board.h + key->y + key->h * 0.5F);
+    const auto at = pixels.begin() + static_cast<std::ptrdiff_t>((y * kW + x) * 4);
+    return {at, at + 4};
+  }
+
 } // namespace
 
-int main() {
+TEST_MAIN(osk_render) {
   // The keyboard stands still at its place in every picture.
   MotionService::instance().setEnabled(false);
   i18n::Service::instance().init("en");
@@ -88,9 +104,9 @@ int main() {
   OskKeymap keymap;
   keymap.load({}, {"np"});
   for (const OskDesign design : {OskDesign::Deck, OskDesign::Pocket}) {
-    for (const OskLook look : {OskLook::Backlit, OskLook::Clear}) {
+    for (const OskLook look : {OskLook::Soft, OskLook::Dots}) {
       const std::string base = std::string(design == OskDesign::Deck ? "deck" : "pocket")
-          + (look == OskLook::Backlit ? "-backlit" : "-clear");
+          + (look == OskLook::Soft ? "-soft" : "-dots");
       OskModel model(keymap);
       model.setBoard(design, look, OskPlace::Lock);
       const Pixels rest = draw(context, model, {.quiet = true}, base + "-lock");
@@ -129,6 +145,17 @@ int main() {
       model.release(1);
       TEST_CHECK(model.layout() == 0);
       const Pixels letters = draw(context, model, {}, base + "-app-english");
+      // Enter looks like the keys beside it. The accent is for a key that is on.
+      const auto quiet = fillOf(letters, model, KEY_BACKSPACE, OskAction::None);
+      TEST_CHECK(fillOf(letters, model, KEY_ENTER, OskAction::None) == quiet);
+      TEST_CHECK(fillOf(letters, model, 0, OskAction::Shift) == quiet);
+      press(model, 0, OskAction::Shift);
+      model.release(1);
+      TEST_CHECK(fillOf(draw(context, model, {}, base + "-app-shift"), model, 0, OskAction::Shift) != quiet);
+      press(model, 0, OskAction::Shift);
+      model.release(1);
+      press(model, 0, OskAction::Shift);
+      model.release(1);
       press(model, KEY_E, OskAction::None);
       model.tick(now + std::chrono::seconds(2));
       TEST_CHECK(model.ring().has_value() && model.ring()->kind == OskModel::Ring::Kind::Accents);
@@ -155,6 +182,11 @@ int main() {
         press(model, 0, OskAction::Ctrl);
         model.release(1);
         (void)draw(context, model, {}, base + "-app-ctrl");
+        press(model, 0, OskAction::Ctrl);
+        model.release(1);
+        press(model, 0, OskAction::Function);
+        model.release(1);
+        TEST_CHECK(draw(context, model, {}, base + "-app-function") != letters);
       }
       if (design == OskDesign::Pocket) {
         press(model, 0, OskAction::Symbols);

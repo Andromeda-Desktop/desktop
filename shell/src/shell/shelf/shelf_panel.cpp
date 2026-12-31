@@ -29,6 +29,9 @@
 #include "ui/controls/segmented.h"
 #include "ui/style.h"
 #include "wayland/drag_icon_surface.h"
+#include "tokens/button.h"
+#include "tokens/sheet.h"
+#include "tokens/shelf.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -663,7 +666,7 @@ namespace shelf {
       m_searchPill->setVisible(false);
       row->addChild(std::move(field));
       row->addChild(roundButton(&m_bundle, "stack-2", "shelf.drag-all-tooltip", {}));
-      row->addChild(roundButton(&m_clear, "eraser", "shelf.clear", [this] { m_store.remove(m_ids); }));
+      row->addChild(roundButton(&m_clear, "eraser", "shelf.clear", [this] { m_store.clear(); }));
       row->addChild(roundButton(&m_searchButton, "search", "shelf.search.open", [this] { setSearchOpen(!m_searchOpen); }));
       row->addChild(roundButton(&m_expand, "arrows-maximize", "shelf.browse", [this] { setExpanded(true); }));
       body->addChild(std::move(row));
@@ -744,7 +747,7 @@ namespace shelf {
     scope->addChild(ui::segmented({.out = &m_scopeControl,
                                   .options = std::vector<ui::SegmentedOption>{{i18n::tr("shelf.browser.this-location")},
                                                                               {i18n::tr("shelf.browser.this-pc")}},
-                                  .fontSize = Tokens::typeCaption.size * s, .scale = s,
+                                  .text = Segmented::Text::Caption, .scale = s,
                                   .compact = true,
                                   .onChange = [this](std::size_t i) { setSearchScope(i == 1); },
                                   .configure = [](Segmented& control) {

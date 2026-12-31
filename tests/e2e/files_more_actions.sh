@@ -8,7 +8,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/files-more-actions}
 source "$(dirname "$0")/lib.sh"
-FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
 FILEOPS=${FILEOPS:-$ROOT/system/target/debug/andromeda-fileops}
 POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 APP=dev.andromeda.Files
@@ -98,6 +97,7 @@ pick() { # command, name, picture
   action "$1"
   wait_log "$m" "location $SRC\$" || fail "$1 opened no dialog at the file's folder"
   settle; shot "$3"
+  sleep 0.8 # the dialog takes a yes only after a moment with the focus (app/consent_pause.h)
 }
 pick file.copy-to a.txt 3-copy-to
 m=$(mark); action go "[<'$DST'>]"

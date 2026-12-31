@@ -87,7 +87,8 @@ private:
   void readLogind();
   void readManagerProperties();
   void notify();
-  void writeTrial(const std::string& value);
+  // Off the loop; `written` runs on it when the file is there.
+  void writeTrial(const std::string& value, std::function<void(bool)> written = {});
   void finishTrial();
 
   std::unique_ptr<sdbus::IProxy> m_manager;

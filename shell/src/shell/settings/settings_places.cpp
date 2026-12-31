@@ -31,6 +31,7 @@ namespace settings {
         {"appearance", {}, "theme look style"},
         {"wallpaper", {}, "background picture"},
         {"lock-screen", {}, "lock password greeting"},
+        {"lock-screen", "settings.users.login-screen", "greeter login display manager gdm sddm switch"},
         {"desktop-layout", {}, "preset style macos mac windows"},
         {"bar", {}, "panel top bar taskbar widgets tray"},
         {"desktop-dock", {}, "taskbar panel icons"},
@@ -154,6 +155,7 @@ namespace settings {
         {"language", "settings.language.region", "locale formats currency units"},
         {"language", "settings.language.keyboard-layout", "greeter password"},
         {"software-update", {}, "upgrade packages version"},
+        {"update-options", "settings.update.channel", "channel stable early own source"},
         {"update-options", "settings.update.history", "log packages"},
         {"update-options", "settings.update.check-daily", "automatic upgrade"},
         {"update-options", "settings.update.snapshots", "rollback restore backup"},
@@ -187,7 +189,6 @@ namespace settings {
         {"users", {}, "account"},
         {"users", "settings.users.others", "account family guest"},
         {"users", "settings.users.add", "new account"},
-        {"users", "settings.users.login-screen", "greeter login manager"},
     });
 
     int placeRank(const SettingsPlace& place, std::string_view title, std::string_view page, std::string_view query) {

@@ -17,7 +17,8 @@
 // dedicated GMainContext, bridged into the poll loop as a PollSource.
 class WirePlumberMixer final : public PollSource {
 public:
-  WirePlumberMixer();
+  // While `serverUp` says no it does not try by itself; connectNow() ends that wait. Without one it always tries.
+  explicit WirePlumberMixer(std::function<bool()> serverUp = {});
   ~WirePlumberMixer() override;
 
   WirePlumberMixer(const WirePlumberMixer&) = delete;
@@ -26,6 +27,7 @@ public:
   // True once connected and the mixer-api plugin is active. Writes made before this are queued
   // and flushed on activation, so callers need not gate on it.
   [[nodiscard]] bool ready() const noexcept;
+  void connectNow();
 
   // Perceptual volume in [0, 1.5] (cubic scale), applied to a node by global id.
   void setVolume(std::uint32_t id, float volume);

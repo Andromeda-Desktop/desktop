@@ -4,6 +4,8 @@
 #include "core/input/keybind_matcher.h"
 #include "i18n/i18n.h"
 #include "platform/input_events.h"
+#include "tokens/menu.h"
+#include "tokens/segmented.h"
 #include "ui/builders.h"
 #include "ui/controls/scroll_view.h"
 #include "ui/style.h"
@@ -202,7 +204,7 @@ void TrackPanel::buildTracks(const Lists& lists) {
     auto tabs = ui::segmented({.out = &m_switch,
                                .options = std::vector<ui::SegmentedOption>{{i18n::tr("player.tracks.subtitles")},
                                                                            {i18n::tr("player.tracks.audio")}},
-                               .selectedIndex = 0, .fontSize = Tokens::typeBody.size * s, .scale = s,
+                               .selectedIndex = 0, .scale = s,
                                .equalSegmentWidths = true, .width = column - 2.0F * pad,
                                .height = Tokens::componentSegmentedHeight * s,
                                .onChange = [this](std::size_t index) {
@@ -428,8 +430,8 @@ void TrackPanel::buildAppearance() {
   page->addChild(std::move(preview));
   const auto options = [&](Segmented** target, std::size_t value, std::vector<ui::SegmentedOption> items,
                            std::function<void(std::size_t)> change) {
-    return ui::segmented({.out = target, .options = std::move(items), .selectedIndex = value, .fontSize = small,
-                          .scale = s, .compact = true, .equalSegmentWidths = true, .height = row, .onChange = std::move(change)});
+    return ui::segmented({.out = target, .options = std::move(items), .selectedIndex = value,
+                          .text = Segmented::Text::Footnote, .scale = s, .compact = true, .equalSegmentWidths = true, .height = row, .onChange = std::move(change)});
   };
   page->addChild(label("player.appearance.font"));
   page->addChild(options(&m_font, static_cast<std::size_t>(m_style.font),

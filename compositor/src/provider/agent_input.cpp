@@ -1,18 +1,23 @@
 #include "provider/agent_input.h"
 
+#include "assist/assist_pointer.h"
+#include "core/event_time.h"
+#include "core/render_device.h"
 #include "input/agent_focus.h"
-#include "input/assist_pointer.h"
 #include "input/cursor.h"
-#include "input/event_time.h"
-#include "input/keyboard.h"
 #include "input/seat.h"
 #include "input/text_typing.h"
+#include "model/model_context.h"
+#include "policy/key_entry.h"
+#include "policy/policy_context.h"
+#include "policy/server_requests.h"
 #include "protocols/key_names.h"
 #include "provider/late_replies.h"
-#include "provider/provider.h"
-#include "server/agent_session.h"
-#include "server/focus.h"
-#include "server/server.h"
+#include "provider/provider_port.h"
+#include "seat/focus.h"
+#include "seat/keyboard.h"
+#include "seat/keyboards.h"
+#include "core/agent_session.h"
 #include "view/view.h"
 #include "wlr.h"
 
@@ -153,26 +158,26 @@ namespace andromeda {
     }
   }
 
-  AssistPointer& AgentInput::pointer() { return m_context.server().assistPointer(); }
+  AssistPointer& AgentInput::pointer() { return m_context.policy().requests.assistPointer(); }
 
   // The only keyboard of this desktop, so it is the one the server types on.
   Keyboard* AgentInput::keyboard() {
-    Server& server = m_context.server();
+    const PolicyContext& policy = m_context.policy();
     if (m_keyboard == nullptr) {
       auto* keyboard = new wlr_keyboard{};
       wlr_keyboard_init(keyboard, &kKeyboardImpl, "Andromeda agent keyboard");
       m_keyboard.reset(keyboard);
-      server.addKeyboard(&keyboard->base);
-      server.updateSeatCapabilities();
+      policy.keyboards.add(&keyboard->base);
+      policy.requests.updateSeatCapabilities();
     }
-    return server.syntheticKeyboard();
+    return policy.keyboards.synthetic();
   }
 
   std::expected<AgentInput::Admitted, idl::Error> AgentInput::admit(
       const idl::Id& id, int64_t rev, int64_t sentMs, const std::optional<uint32_t>& settleMs,
       const std::optional<std::string>& agent, bool typing, std::string_view example
   ) {
-    Server& server = m_context.server();
+    const PolicyContext& policy = m_context.policy();
     AgentFocus* own = focus();
     if (!agentSession() && (own == nullptr || !agent || agent->empty())) {
       return refuse(idl::ErrorCode::InvalidArgument, "input in the user's windows names its agent", "", example);
@@ -209,7 +214,7 @@ namespace andromeda {
       );
     }
     // Before the focus moves, so a private window is not even raised.
-    if (const auto seen = observeWindow(server, view, 0, example); !seen) {
+    if (const auto seen = observeWindow(policy.model, view, 0, example); !seen) {
       return std::unexpected(seen.error());
     }
     bool refocus = false;
@@ -225,18 +230,18 @@ namespace andromeda {
         return Admitted{.view = &view, .before = {}, .wait = {}, .later = true};
       }
       refocus = *taken == AgentFocus::Taken::New;
-    } else if (seatFocusedWindow(server) != &view) {
+    } else if (seatFocusedWindow(policy) != &view) {
       refocus = true;
       if (auto ran = m_context.runBound(idl::window_focus::kBinds, view.extForeignIdentifier(), example); !ran) {
         return std::unexpected(ran.error());
       }
-      if (seatFocusedWindow(server) != &view) {
+      if (seatFocusedWindow(policy) != &view) {
         return refuse(
             idl::ErrorCode::Conflict, "the window cannot take the focus now", "another window may hold it", example
         );
       }
     }
-    auto before = observeWindow(server, view, static_cast<uint64_t>(rev), example);
+    auto before = observeWindow(policy.model, view, static_cast<uint64_t>(rev), example);
     if (!before) {
       return std::unexpected(std::move(before.error()));
     }
@@ -257,7 +262,7 @@ namespace andromeda {
   }
 
   void AgentInput::moveTo(double lx, double ly) {
-    Cursor& cursor = *m_context.server().cursor();
+    Cursor& cursor = *m_context.policy().parts.cursor;
     cursor.flushMotion();
     pointer().move(lx - cursor.wlr()->x, ly - cursor.wlr()->y);
     cursor.flushMotion();
@@ -274,11 +279,11 @@ namespace andromeda {
     return windows;
   }
 
-  AgentFocus* AgentInput::focus() const { return agentSession() ? nullptr : m_context.server().agentFocus(); }
+  AgentFocus* AgentInput::focus() const { return agentSession() ? nullptr : m_context.policy().parts.agentFocus.get(); }
 
   void AgentInput::runLater(std::function<void()> call, idl::Reply reply) {
     if (m_laterTimer == nullptr) {
-      m_laterTimer = wl_event_loop_add_timer(wl_display_get_event_loop(m_context.server().display()), onLater, this);
+      m_laterTimer = wl_event_loop_add_timer(wl_display_get_event_loop(m_context.policy().model.device.display()), onLater, this);
     }
     if (m_laterTimer == nullptr) {
       reply(refuse(idl::ErrorCode::Unavailable, "the desktop is out of timers", "", idl::window_type::kExample));
@@ -333,7 +338,7 @@ namespace andromeda {
     }
     if (Keyboard* keys = keyboard()) {
       for (const xkb_keysym_t modifier : modifiers) {
-        keys->injectKeysym(modifier, WL_KEYBOARD_KEY_STATE_PRESSED);
+        m_context.policy().keys.injectKeysym(*keys, modifier, WL_KEYBOARD_KEY_STATE_PRESSED);
       }
     }
   }
@@ -349,7 +354,7 @@ namespace andromeda {
     }
     if (Keyboard* keys = keyboard()) {
       for (const xkb_keysym_t modifier : std::views::reverse(modifiers)) {
-        keys->injectKeysym(modifier, WL_KEYBOARD_KEY_STATE_RELEASED);
+        m_context.policy().keys.injectKeysym(*keys, modifier, WL_KEYBOARD_KEY_STATE_RELEASED);
       }
     }
   }
@@ -420,7 +425,7 @@ namespace andromeda {
     }
     if (own == nullptr
         && (!shown
-            || View::fromSurface(m_context.server().seat()->wlr()->pointer_state.focused_surface) != admitted->view)) {
+            || View::fromSurface(m_context.policy().parts.seat->wlr()->pointer_state.focused_surface) != admitted->view)) {
       reply(refuse(
           idl::ErrorCode::Conflict, "something covers this place, or it lies outside the screen",
           "list the windows, or use the keyboard", example
@@ -488,7 +493,7 @@ namespace andromeda {
     if (AgentFocus* own = focus()) {
       dropped = own->type(args.text);
     } else if (Keyboard* keys = keyboard()) {
-      dropped = keys->typeText(args.text);
+      dropped = m_context.policy().keys.typeText(*keys, args.text);
     }
     if (dropped > 0) {
       reply(refuse(
@@ -542,8 +547,8 @@ namespace andromeda {
     }
     hold(chord->modifiers);
     for (uint32_t i = 0; i < count; ++i) {
-      keys->injectKeysym(chord->key, WL_KEYBOARD_KEY_STATE_PRESSED);
-      keys->injectKeysym(chord->key, WL_KEYBOARD_KEY_STATE_RELEASED);
+      m_context.policy().keys.injectKeysym(*keys, chord->key, WL_KEYBOARD_KEY_STATE_PRESSED);
+      m_context.policy().keys.injectKeysym(*keys, chord->key, WL_KEYBOARD_KEY_STATE_RELEASED);
     }
     release(chord->modifiers);
     await(std::move(admitted->wait), std::move(reply));
@@ -552,7 +557,7 @@ namespace andromeda {
   void AgentInput::startDrag(Drag drag) {
     m_drag = std::move(drag);
     if (m_dragTimer == nullptr) {
-      m_dragTimer = wl_event_loop_add_timer(wl_display_get_event_loop(m_context.server().display()), onDragTick, this);
+      m_dragTimer = wl_event_loop_add_timer(wl_display_get_event_loop(m_context.policy().model.device.display()), onDragTick, this);
     }
     if (m_dragTimer == nullptr) {
       endDrag(false);
@@ -606,7 +611,7 @@ namespace andromeda {
   void AgentInput::endDrag(bool drop) {
     Drag drag = std::move(*m_drag);
     m_drag.reset();
-    wlr_seat* seat = m_context.server().seat()->wlr();
+    wlr_seat* seat = m_context.policy().parts.seat->wlr();
     if (!drop && focus() == nullptr && seat->drag != nullptr) {
       wlr_seat_pointer_end_grab(seat);
     }
@@ -625,7 +630,7 @@ namespace andromeda {
 
   void AgentInput::await(Wait wait, idl::Reply reply) {
     if (m_timer == nullptr) {
-      m_timer = wl_event_loop_add_timer(wl_display_get_event_loop(m_context.server().display()), onSettle, this);
+      m_timer = wl_event_loop_add_timer(wl_display_get_event_loop(m_context.policy().model.device.display()), onSettle, this);
     }
     wait.deadlineMs = monotonicNowMsec() + wait.settleMs;
     wait.reply = std::move(reply);
@@ -674,7 +679,7 @@ namespace andromeda {
       uint64_t quietMs = listChanged ? now - wait.listChangedMs : std::numeric_limits<uint64_t>::max();
       const auto view = m_context.resolveWindow({wait.window}, idl::window_point::kExample);
       if (view) {
-        if (const auto seen = observeWindow(m_context.server(), **view, wait.rev, idl::window_point::kExample)) {
+        if (const auto seen = observeWindow(m_context.policy().model, **view, wait.rev, idl::window_point::kExample)) {
           result.rev = seen->rev;
           if (static_cast<uint64_t>(seen->rev) != wait.rev) {
             changed = true;

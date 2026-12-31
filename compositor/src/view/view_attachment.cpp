@@ -1,9 +1,11 @@
 #include "config/config.h"
 #include "core/color.h"
-#include "input/seat.h"
+#include "model/focus_port.h"
+#include "model/model_context.h"
+#include "model/model_events.h"
+#include "model/overview_port.h"
 #include "output/output.h"
-#include "overview/overview.h"
-#include "server/server.h"
+#include "scene/scene_layers.h"
 #include "view/view.h"
 // clang-format off
 #include <algorithm>
@@ -11,6 +13,7 @@
 #include <vector>
 #include "wlr.h"
 // clang-format on
+#include "view/windows.h"
 #include "workspace/scratchpad.h"
 #include "workspace/workspace.h"
 
@@ -117,7 +120,7 @@ namespace andromeda {
     if (std::ranges::none_of(config().windowRules, decides)) {
       return;
     }
-    for (const auto& entry : m_server->registry().all()) {
+    for (const auto& entry : m_model.windows.all()) {
       if (View* child = entry.get(); child != this && child->mapped() && child->shellParent() == this) {
         child->reconcileAttachment();
       }
@@ -125,7 +128,7 @@ namespace andromeda {
   }
 
   void View::attach(View* parent) {
-    const View* focused = fromSurface(m_server->seat()->wlr()->keyboard_state.focused_surface);
+    const View* focused = fromSurface(m_model.ports.focus->focusedSurface());
     const bool takesInput = focused != nullptr
         && (focused->placementRoot() == parent->placementRoot() || focused->placementRoot() == placementRoot());
     if (m_attachedTo != nullptr) {
@@ -135,7 +138,7 @@ namespace andromeda {
         setFullscreen(false);
       }
       transitionPlacement({.event = PlacementEvent::Unpin});
-      if (ScratchpadManager* scratchpad = m_server->scratchpadManager()) {
+      if (ScratchpadManager* scratchpad = m_model.windows.scratchpads()) {
         scratchpad->remove(this);
       }
       if (m_workspace != nullptr) {
@@ -152,7 +155,7 @@ namespace andromeda {
       if (scheduledMaximized()) {
         setMaximizedState(false);
       }
-      m_aloneOpeningSeed = AloneSeed::None;
+      m_alone.setSeed(AloneEffect::Action::None);
       cancelPositionAnimation();
     }
 
@@ -170,7 +173,7 @@ namespace andromeda {
     parent->retargetModalShade();
     notifyOutputScale();
     enterForeignOutput();
-    m_server->scheduleIpcWindowsEvent();
+    m_model.ports.events->windowsChanged();
     syncMinimizeEligibility();
     // The application waits on a modal dialog, so the window it attaches to shows.
     if (View* root = placementRoot(); root->minimized()) {
@@ -180,11 +183,9 @@ namespace andromeda {
       output->updateVrr();
       output->updateHdr();
     }
-    if (Overview* overview = m_server->overview()) {
-      overview->onViewAttachmentsChanged(parent);
-    }
+    m_model.ports.overview->onViewAttachmentsChanged(parent);
     if (takesInput) {
-      m_server->focusView(placementRoot(), FocusReason::Directional);
+      m_model.ports.focus->focusView(placementRoot(), FocusReason::Directional);
     }
   }
 
@@ -197,13 +198,11 @@ namespace andromeda {
     if (m_urgent) {
       parent->announceUrgency();
     }
-    wlr_scene_node_reparent(&m_sceneTree->node, m_server->xdgTree());
+    wlr_scene_node_reparent(&m_sceneTree->node, m_model.layers.windows());
     setPosition(x, y);
     parent->layoutAttachments();
     parent->retargetModalShade();
-    if (Overview* overview = m_server->overview()) {
-      overview->onViewAttachmentsChanged(parent);
-    }
+    m_model.ports.overview->onViewAttachmentsChanged(parent);
     return parent;
   }
 
@@ -211,10 +210,10 @@ namespace andromeda {
     if (m_attachedTo == nullptr) {
       return;
     }
-    const bool heldInput = fromSurface(m_server->seat()->wlr()->keyboard_state.focused_surface) == this;
+    const bool heldInput = fromSurface(m_model.ports.focus->focusedSurface()) == this;
     View* root = placementRoot();
     unlinkAttachment();
-    ScratchpadManager* scratchpad = m_server->scratchpadManager();
+    ScratchpadManager* scratchpad = m_model.windows.scratchpads();
     if (root->m_workspace != nullptr) {
       setWorkspace(root->m_workspace, false);
     } else if (
@@ -235,7 +234,7 @@ namespace andromeda {
     syncOwnedPresentation();
     raiseToTop();
     if (heldInput) {
-      m_server->focusView(this, FocusReason::Directional);
+      m_model.ports.focus->focusView(this, FocusReason::Directional);
     }
     syncMinimizeEligibility();
   }

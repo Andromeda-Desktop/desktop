@@ -37,6 +37,8 @@ public:
 
   // Makes the agent and its poll source exist exactly when there is a system bus and the setting is on.
   void syncAgent();
+  // No administrator prompt starts behind the lock screen (PolkitAgent::setHeld).
+  void setLocked(bool locked);
   // The one way to change what the authentication dialog shows.
   void handle(AuthDialogEvent event);
 
@@ -55,6 +57,7 @@ private:
   AskpassBroker& m_askpass;
   Hooks m_hooks;
   AuthDialogState m_dialog;
+  bool m_locked = false;
   Timer m_idleCloseTimer;
   std::unique_ptr<PolkitAgent> m_agent;
   std::unique_ptr<PolkitPollSource> m_pollSource; // after the agent it reads

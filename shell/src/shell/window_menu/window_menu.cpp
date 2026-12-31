@@ -7,6 +7,7 @@
 #include "compositors/compositor_platform.h"
 #include "config/accessibility_settings.h"
 #include "config/config_service.h"
+#include "config/shadow_settings.h"
 #include "core/deferred_call.h"
 #include "i18n/i18n.h"
 #include "ipc/ipc_arg_parse.h"
@@ -15,6 +16,7 @@
 #include "render/scene/node.h"
 #include "shell/panel/panel_manager.h"
 #include "system/window_rules_service.h"
+#include "tokens/menu.h"
 #include "ui/controls/context_menu.h"
 #include "ui/style.h"
 #include "wayland/layer_surface.h"
@@ -283,13 +285,13 @@ void WindowMenu::openPopup() {
   }
   float scale = 1.0F;
   if (m_config != nullptr) {
-    m_menu->setShadowConfig(m_config->config().shell.shadow);
+    m_menu->setShadowConfig(shadowSettings(m_config->config()));
     scale = std::max(0.1F, accessibilitySettings(m_config->config()).uiScale);
   }
   m_menu->open({
       .entries = std::move(rows),
       .minMenuWidth = Tokens::componentMenuFixedWidth * scale,
-      .maxMenuWidth = Style::menuAutoMaxWidth * scale,
+      .maxMenuWidth = Tokens::componentMenuMaxWidth * scale,
       .contentScale = scale,
       .maxVisible = 32,
       .anchor = {.x = 0, .y = 0, .width = 1, .height = 1},

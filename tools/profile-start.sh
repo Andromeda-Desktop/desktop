@@ -9,9 +9,9 @@ OUT=${OUT:-/tmp/profile-start}
 source "$ROOT/tests/e2e/lib.sh"
 mkdir -p "$OUT"
 boot_headless 1
-run env NOCTALIA="$NOCTALIA" OUT="$OUT" ROOT="$ROOT" dbus-run-session --config-file="$RUNTIME/bus.conf" -- bash -c '
+run env NOCTALIA="$NOCTALIA" OUT="$OUT" ROOT="$ROOT" \
+  DBUS_SESSION_BUS_ADDRESS="$BUS_ADDRESS" DBUS_SYSTEM_BUS_ADDRESS="$BUS_ADDRESS" bash -c '
   set -euo pipefail
-  export DBUS_SYSTEM_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS
   source "$ROOT/tests/e2e/wait.sh"
   first_frame() { poll_for 20 grep -q "first frame at" "$1"; }
   # Warm-up start: fills the Mesa, font and icon caches.

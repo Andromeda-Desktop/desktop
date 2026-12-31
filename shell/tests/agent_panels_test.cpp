@@ -15,6 +15,7 @@
 #include "shell/agents/agent_panel.h"
 #include "shell/panel/panel_manager.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "ui/controls/box.h"
 #include "ui/controls/label.h"
 #include "ui/palette.h"
@@ -170,7 +171,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(agent_panels) {
   i18n::Service::instance().init("en");
   GlSharedContext shared;
   shared.initializeSurfaceless();

@@ -1,10 +1,10 @@
 #include "view/decoration.h"
 
 #include "core/color.h"
-#include "scene/appearance_settings.h"
 #include "scene/border_rect.h"
-#include "view/border_ring.h"
-#include "view/window_rule.h"
+#include "scene/border_ring.h"
+#include "settings/appearance_settings.h"
+#include "settings/window_rule.h"
 
 #include <algorithm>
 #include <chrono>
@@ -298,17 +298,17 @@ namespace andromeda {
     );
     const RoleInks* inks = m_shapeRole ? &m_shapeInks : nullptr;
     m_shapeStyle = drawDskShape(
-        m_shapeGlass, *state, shape, glassTree, surface, surfaceBox, surfaceBox, options, m_shapeAlpha, inks
+        m_shapeGlass, *state, shape, glassTree, surface, surfaceBox, surfaceBox, options, m_shapeAlpha, inks,
+        ShapeMeasures::DensityAndInk
     );
-    if (inks != nullptr) {
-      m_shapeGlass.setBackdropSampling(m_shapeInks.followsBackdrop());
-    }
     m_shapeShown = m_shapeGlass.active();
     if (captureGlassTree != nullptr) {
       // The window alone, as a capture shows it: no transition fade, and the live glass measures the density.
       m_captureShapeGlass.setLive(true);
-      drawDskShape(m_captureShapeGlass, *state, shape, captureGlassTree, surface, surfaceBox, surfaceBox, options, 1.0F, inks);
-      m_captureShapeGlass.setBackdropSampling(false);
+      drawDskShape(
+          m_captureShapeGlass, *state, shape, captureGlassTree, surface, surfaceBox, surfaceBox, options, 1.0F, inks,
+          ShapeMeasures::Nothing
+      );
     } else {
       m_captureShapeGlass.hide();
     }

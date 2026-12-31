@@ -9,6 +9,8 @@
 #include "render/core/render_styles.h"
 #include "render/core/renderer.h"
 #include "render/scene/input_area.h"
+#include "tokens/files.h"
+#include "tokens/sidebar.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/flex.h"
@@ -153,6 +155,7 @@ void FileDialogSheet::create() {
     header->addChild(ui::button({
         .out = &m_nav[slot++],
         .glyph = std::string(glyph),
+        .name = i18n::tr(back ? "common.actions.back" : "common.actions.forward"),
         .glyphSize = Tokens::sizeSymbol * s,
         .variant = ButtonVariant::Ghost,
         .radius = Style::scaledRadiusSm(s),

@@ -1,6 +1,7 @@
 #include "config/config_migrations.h"
 
 #include "config/schema/config_sections.h"
+#include "config/widget_config.h"
 
 #include <algorithm>
 #include <array>
@@ -57,6 +58,18 @@ namespace andromeda::config {
       });
     }
 
+    // The looks Backlit and Clear are gone: a file that names one follows the default, Soft. The user has nothing to
+    // do, so config.toml gives no reminder.
+    void eraseOldKeyboardLook(toml::table& root) {
+      auto* keyboard = root["on_screen_keyboard"].as_table();
+      const auto look = keyboard != nullptr ? (*keyboard)["look"].value<std::string>() : std::nullopt;
+      if (look == "backlit" || look == "clear") {
+        keyboard->erase("look");
+      }
+    }
+
+    void migrateKeyboardLook(toml::table& root, const toml::table&, schema::Diagnostics&) { eraseOldKeyboardLook(root); }
+
     // 30 to 33 stay unused: `next` had these steps there (kNextNumbers).
     constexpr int kLivePlacesMigrationVersion = 34;
     constexpr int kToolsGroupMigrationVersion = 35;
@@ -66,6 +79,9 @@ namespace andromeda::config {
     // Step 29 again: files written on `next` have a higher number and never ran it.
     constexpr int kKeyboardOpenAgainMigrationVersion = 39;
     constexpr int kPlainMenuBarMigrationVersion = 40;
+    constexpr int kKeyboardLookMigrationVersion = 41;
+    constexpr int kLockEyeMigrationVersion = 42;
+    constexpr int kKeyboardButtonMigrationVersion = 43;
 
     // Files written on `next` before these steps moved carry the old numbers: every step up to that one has run.
     constexpr std::array<std::pair<int, int>, 3> kNextNumbers{{
@@ -96,6 +112,25 @@ namespace andromeda::config {
       section->insert_or_assign("theme", style.value_or("ryoku") == "classic" ? "andromeda" : "ryoku");
       if (section->erase("style") > 0) {
         onChanged("lockscreen.style");
+      }
+    }
+
+    // lockscreen.logo was one switch for the lock screen and the login screen, on by default. The lock screen's is off
+    // by default now, with the logo's eye alone in its place. Who switched the logo off keeps both screens without it,
+    // and gets no eye either; who switched it on keeps it.
+    void migrateLockEye(toml::table& root, const toml::table& base, schema::Diagnostics&) {
+      const auto saved = root["lockscreen"]["logo"].value<bool>();
+      if (saved.value_or(base["lockscreen"]["logo"].value_or(true))) {
+        return;
+      }
+      auto* section = root["lockscreen"].as_table();
+      if (section == nullptr) {
+        section = root.insert_or_assign("lockscreen", toml::table{}).first->second.as_table();
+      }
+      for (const std::string_view key : {"logo_on_login", "eye"}) {
+        if (!base["lockscreen"][key]) {
+          section->insert(key, false); // a value already there stays
+        }
       }
     }
 
@@ -298,6 +333,15 @@ namespace andromeda::config {
     const Lane kStatusMembers{"status_network", "status_volume", "status_battery"};
     const Lane kMacosStart{"brand", "macos_app"};
     const Lane kMacosEnd{"tray", "group:status", "launcher_button", "control_center_button", "macos_clock", "notifications"};
+    // The same with the tools group, and the live capsules of the macOS layout.
+    const Lane kWindowsToolsEnd{
+        "tray", "group:tools", "island_divider", "group:status", "control_center_button", "island_divider", "windows_clock",
+        "notifications", "show_desktop",
+    };
+    const Lane kMacosToolsEnd{
+        "live_capsules", "tray", "group:tools", "group:status", "launcher_button", "control_center_button", "macos_clock",
+        "notifications",
+    };
 
     Lane savedLane(const toml::table& bar, std::string_view key) {
       Lane lane;
@@ -390,14 +434,6 @@ namespace andromeda::config {
       if (bars == nullptr) {
         return;
       }
-      const Lane windowsEnd{
-          "tray", "group:tools", "island_divider", "group:status", "control_center_button", "island_divider", "windows_clock",
-          "notifications", "show_desktop",
-      };
-      const Lane macosEnd{
-          "live_capsules", "tray", "group:tools", "group:status", "launcher_button", "control_center_button", "macos_clock",
-          "notifications",
-      };
       for (auto&& [name, node] : *bars) {
         auto* bar = node.as_table();
         if (bar == nullptr) {
@@ -408,14 +444,53 @@ namespace andromeda::config {
         const Lane end = savedLane(*bar, "end");
         std::string_view lane;
         if (start == Lane{"live_places"} && std::ranges::contains(kWindowsCenters, center)
-            && (end == windowsEnd || std::ranges::contains(kWindowsEnds, end))) {
+            && (end == kWindowsToolsEnd || std::ranges::contains(kWindowsEnds, end))) {
           lane = "start";
-        } else if (start == kMacosStart && center.empty() && end == macosEnd) {
+        } else if (start == kMacosStart && center.empty() && end == kMacosToolsEnd) {
           lane = "end";
         }
         if (!lane.empty()) {
           auto* widgets = (*bar)[lane].as_array();
           widgets->insert(widgets->begin(), "stats");
+        }
+      }
+    }
+
+    // The Windows and macOS layouts gained the on-screen keyboard's button after their tools.
+    void migrateKeyboardButton(toml::table& root, const toml::table&, schema::Diagnostics&) {
+      auto* bars = root["bar"].as_table();
+      if (bars == nullptr) {
+        return;
+      }
+      // Widgets the row gained later, which a saved bar can lack.
+      const auto lane = [](const toml::table& bar, std::string_view key) {
+        Lane saved = savedLane(bar, key);
+        std::erase(saved, "typing_language");
+        std::erase(saved, "stats");
+        return saved;
+      };
+      for (auto&& [name, node] : *bars) {
+        auto* bar = node.as_table();
+        auto* groups = bar != nullptr ? (*bar)["capsule_group"].as_array() : nullptr;
+        if (groups == nullptr) {
+          continue;
+        }
+        const Lane start = lane(*bar, "start");
+        const Lane center = lane(*bar, "center");
+        const Lane end = lane(*bar, "end");
+        const bool windows =
+            start == Lane{"live_places"} && std::ranges::contains(kWindowsCenters, center) && end == kWindowsToolsEnd;
+        const bool macos = start == kMacosStart && center.empty() && end == kMacosToolsEnd;
+        if (!windows && !macos) {
+          continue;
+        }
+        for (toml::node& entry : *groups) {
+          auto* group = entry.as_table();
+          if (group != nullptr
+              && (*group)["id"].value<std::string_view>() == "tools"
+              && savedLane(*group, "members") == Lane{"shelf", "clipboard", "screenshot"}) {
+            (*group)["members"].as_array()->push_back("on_screen_keyboard");
+          }
         }
       }
     }
@@ -614,6 +689,7 @@ namespace andromeda::config {
     constexpr std::array kRetiredKeys = std::to_array<RetiredKey>({
         {"shell", "show_close_buttons"},
         {"shell", "popup_shadows"},
+        {"shell", "shelf"},
         {"shell", "button_borders"},
         {"shell", "card_borders"},
         {"shell", "input_borders"},
@@ -1143,6 +1219,21 @@ namespace andromeda::config {
             .summary = "bar: the macOS layout shows no numbers, and live capsules only while something runs",
             .apply = migratePlainMenuBar,
         },
+        {
+            .toVersion = kKeyboardLookMigrationVersion,
+            .summary = "on_screen_keyboard: the looks backlit and clear became soft, the default",
+            .apply = migrateKeyboardLook,
+        },
+        {
+            .toVersion = kLockEyeMigrationVersion,
+            .summary = "lockscreen: a logo that was off stays off on the login screen, and brings no eye",
+            .apply = migrateLockEye,
+        },
+        {
+            .toVersion = kKeyboardButtonMigrationVersion,
+            .summary = "bar: the Windows and macOS layouts gain the on-screen keyboard's button",
+            .apply = migrateKeyboardButton,
+        },
     };
     return migrations;
   }
@@ -1251,6 +1342,7 @@ namespace andromeda::config {
           .message = std::string(kKeyboardOpenMessage),
       });
     });
+    eraseOldKeyboardLook(root);
     if (eraseLegacyShellAnimation(root)) {
       issues.push_back({
           .migrationVersion = kShellAnimationIssueVersion,

@@ -1,0 +1,18 @@
+id = "dev.andromeda.Time"
+platforms = ["linux"]
+release_group = "libdesk"
+abi_group = "libdesk"
+requires_session_restart = false
+status = "active"
+
+[package_name]
+arch = "andromeda-time-git"
+deb = "andromeda-time"
+
+[runtime]
+arch = [
+  "tzdata",
+]
+deb = [
+  "tzdata",
+]

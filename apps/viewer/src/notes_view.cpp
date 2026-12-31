@@ -8,6 +8,7 @@
 #include "marks.h"
 #include "reading_list.h"
 #include "render/scene/input_area.h"
+#include "tokens/sidebar.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/button.h"
@@ -28,7 +29,6 @@ namespace viewer {
 
   namespace {
     constexpr Logger kLog("viewer");
-    constexpr float kRail = 120.0F; // the sidebar of a narrow window has less
     constexpr int kMostLines = 40;
 
     std::unique_ptr<Label> words(std::string text, ColorRole role, float s, float size, float width, int lines = 1,
@@ -206,13 +206,10 @@ namespace viewer {
     for (const std::size_t i : order.open) {
       content->addChild(buildRow(m_remarks[i], m_width));
     }
-    const bool rail = m_width < kRail * s;
     if (m_remarks.empty()) {
-      if (!rail) {
-        auto none = ui::row({.width = m_width}, words(i18n::tr("viewer.notes.none"), ColorRole::Label2, s, Style::fontSizeCaption, m_width - 2.0F * pad, 2));
-        none->setPadding(pad);
-        content->addChild(std::move(none));
-      }
+      auto none = ui::row({.width = m_width}, words(i18n::tr("viewer.notes.none"), ColorRole::Label2, s, Style::fontSizeCaption, m_width - 2.0F * pad, 2));
+      none->setPadding(pad);
+      content->addChild(std::move(none));
       return;
     }
     if (!order.done.empty()) {
@@ -224,7 +221,7 @@ namespace viewer {
       more->setPadding(0.0F, pad);
       more->addChild(ui::glyph({.glyph = m_showDone ? "chevron-down" : "chevron-right", .glyphSize = Tokens::sizeSymbolInline * s,
                                 .color = colorSpecFromRole(ColorRole::Label2)}));
-      more->addChild(words(rail ? std::to_string(order.done.size()) : i18n::tr("viewer.notes.done-count", "count", order.done.size()), ColorRole::Label2, s,
+      more->addChild(words(i18n::tr("viewer.notes.done-count", "count", order.done.size()), ColorRole::Label2, s,
                            Tokens::typeFootnote.size, m_width - 3.0F * pad - Tokens::sizeSymbolInline * s, 1, FontWeight::SemiBold));
       content->addChild(std::move(more));
       if (m_showDone) {
@@ -233,37 +230,35 @@ namespace viewer {
         }
       }
     }
-    if (!rail) {
-      // Under whose name the answers go into the file: seen before the first one is written, and changed here.
-      const std::string name = m_host.author();
-      if (m_naming) {
-        Input* field = nullptr;
-        auto line = ui::row({}, ui::input({.out = &field, .value = name, .placeholder = i18n::tr("viewer.notes.your-name"), .fontSize = Tokens::typeFootnote.size * s,
-                                           .controlHeight = Tokens::sizeControlM * s, .width = m_width - 2.0F * pad,
-                                           .onSubmit = [this](const std::string& text) {
-                                             m_naming = false;
-                                             m_host.setAuthor(text);
-                                             refreshList();
-                                             m_host.card();
-                                           }}));
-        line->setPadding(pad);
-        content->addChild(std::move(line));
-        DeferredCall::callLaterIfAlive(m_alive, [this, field] {
-          if (m_naming && m_scroll != nullptr) {
-            m_host.window->input().setFocus(field->inputArea());
-          }
-        });
-      } else {
-        auto line = ui::row({.align = FlexAlign::Center, .radius = Style::scaledRadius(Tokens::componentSidebarRowRadius, s),
-                             .minHeight = Tokens::sizeControlM * s, .width = m_width, .onClick = [this] {
-                               m_naming = true;
-                               refreshList();
-                             }, .hoverFill = colorSpecFromRole(ColorRole::Fill1)});
-        line->setPadding(0.0F, pad);
-        line->addChild(words(name.empty() ? i18n::tr("viewer.notes.nameless") : i18n::tr("viewer.notes.as", "name", name), ColorRole::Label2, s,
-                             Tokens::typeFootnote.size, m_width - 2.0F * pad));
-        content->addChild(std::move(line));
-      }
+    // Under whose name the answers go into the file: seen before the first one is written, and changed here.
+    const std::string name = m_host.author();
+    if (m_naming) {
+      Input* field = nullptr;
+      auto line = ui::row({}, ui::input({.out = &field, .value = name, .placeholder = i18n::tr("viewer.notes.your-name"), .fontSize = Tokens::typeFootnote.size * s,
+                                         .controlHeight = Tokens::sizeControlM * s, .width = m_width - 2.0F * pad,
+                                         .onSubmit = [this](const std::string& text) {
+                                           m_naming = false;
+                                           m_host.setAuthor(text);
+                                           refreshList();
+                                           m_host.card();
+                                         }}));
+      line->setPadding(pad);
+      content->addChild(std::move(line));
+      DeferredCall::callLaterIfAlive(m_alive, [this, field] {
+        if (m_naming && m_scroll != nullptr) {
+          m_host.window->input().setFocus(field->inputArea());
+        }
+      });
+    } else {
+      auto line = ui::row({.align = FlexAlign::Center, .radius = Style::scaledRadius(Tokens::componentSidebarRowRadius, s),
+                           .minHeight = Tokens::sizeControlM * s, .width = m_width, .onClick = [this] {
+                             m_naming = true;
+                             refreshList();
+                           }, .hoverFill = colorSpecFromRole(ColorRole::Fill1)});
+      line->setPadding(0.0F, pad);
+      line->addChild(words(name.empty() ? i18n::tr("viewer.notes.nameless") : i18n::tr("viewer.notes.as", "name", name), ColorRole::Label2, s,
+                           Tokens::typeFootnote.size, m_width - 2.0F * pad));
+      content->addChild(std::move(line));
     }
     m_scroll->setScrollOffset(m_scrolled);
   }
@@ -273,7 +268,6 @@ namespace viewer {
     const float pad = Tokens::spaceP8 * s;
     const float symbol = Tokens::sizeSymbol * s;
     const float check = Tokens::sizeControlS * s;
-    const bool rail = width < kRail * s;
     auto line = ui::row({.align = FlexAlign::Start, .gap = pad, .radius = Style::scaledRadius(Tokens::componentSidebarRowRadius, s), .width = width,
                          .onClick = [this, id = remark.id] {
                            if (const Remark* now = find(id)) {
@@ -294,11 +288,6 @@ namespace viewer {
                               .color = fixedColorSpec(rgbHex(light > 140.0F ? 0x1c1c1eU : 0xffffffU))}));
     if (remark.done) {
       chip->setOpacity(0.5F);
-    }
-    if (rail) {
-      line->setJustify(FlexJustify::Center);
-      line->addChild(std::move(chip));
-      return line;
     }
     line->addChild(std::move(chip));
     const float room = width - 4.0F * pad - symbol - 4.0F * s - check;

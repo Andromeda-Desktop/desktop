@@ -1,7 +1,8 @@
-#include "shell/dock/dock_drop.h"
+#include "dock/dock_drop.h"
 #include "app_catalog/desktop_entry.h"
 #include "system/desktop_entry_launch.h"
-#include "test_check.h"
+#include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <chrono>
@@ -84,7 +85,7 @@ mv "$log" "$log.done"
 
 } // namespace
 
-int main() {
+TEST_MAIN(dock_drop_launch) {
   const Recorder fixture;
   const std::string dropped = "# comment\r\nfile:///first%20part\r\nhttps://example.invalid/path\r\nfile:///second\r\n";
   DesktopEntry entry;
@@ -122,6 +123,38 @@ int main() {
 
   TEST_CHECK(drop("no-local %f", "https://example.invalid/only\n", "unused-token") == 0);
 
+  // An entry that hands the file to a shell: its name arrives as a name and is never read as a command.
+  const std::string hostile = "file:///tmp/a%24%28touch%20" + (fixture.directory / "ran").string() + "%29.txt\n";
+  const std::string name = "/tmp/a$(touch " + (fixture.directory / "ran").string() + ").txt";
+  const auto shellDrop = [&](const std::string& exec) {
+    entry.exec = exec;
+    return shell::dock::launchDropExecs(entry, shell::dock::execLines(entry.exec, hostile), options);
+  };
+  options.activationToken.clear();
+  TEST_CHECK(shellDrop("sh -c \"" + fixture.command("in-shell %f") + "\"") == 1);
+  fixture.check("in-shell", {{"", "", name}});
+  TEST_CHECK(shellDrop(fixture.command("argument \"--open=%f\"")) == 1);
+  fixture.check("argument", {{"", "", "--open=" + name}});
+  TEST_CHECK(shellDrop("sh -c \"" + fixture.command("quoted-in-shell '%f'") + "\"") == 1);
+  fixture.check("quoted-in-shell", {{"", "", name}});
+  TEST_CHECK(shellDrop("sh -c '" + fixture.command("single %f") + "'") == 1);
+  fixture.check("single", {{"", "", name}});
+  // In a shell's double quotes such a name is a command whatever is done to it: the entry does not start.
+  TEST_CHECK(shellDrop("sh -c \"" + fixture.command("twice \\\\\"%f\\\\\"") + "\"") == 0);
+  TEST_CHECK(shellDrop("sh -c '" + fixture.command("mixed \"of %f now\"") + "'") == 0);
+  TEST_CHECK(shellDrop("sh -c \"echo $(" + fixture.command("nested %f") + ")\"") == 0);
+  // An ordinary name with a space goes through each of them.
+  const auto plainDrop = [&](const std::string& exec) {
+    entry.exec = exec;
+    const auto lines = shell::dock::execLines(entry.exec, "file:///tmp/My%20File.txt\n");
+    return shell::dock::launchDropExecs(entry, lines, options);
+  };
+  TEST_CHECK(plainDrop("sh -c \"" + fixture.command("twice-plain \\\\\"%f\\\\\"") + "\"") == 1);
+  fixture.check("twice-plain", {{"", "", "/tmp/My File.txt"}});
+  TEST_CHECK(plainDrop("sh -c '" + fixture.command("mixed-plain \"%f\"") + "'") == 1);
+  fixture.check("mixed-plain", {{"", "", "/tmp/My File.txt"}});
+  TEST_CHECK(!std::filesystem::exists(fixture.directory / "ran"));
+
   options.activationToken = "after-rejected";
   const std::vector<std::string> notPrepared{
       " ", fixture.command("preparation first"), fixture.command("preparation second")
@@ -136,4 +169,5 @@ int main() {
   };
   TEST_CHECK(shell::dock::launchDropExecs(entry, execFails, options) == 2);
   fixture.check("exec-failure", {{"", "", "second"}});
+  return 0;
 }

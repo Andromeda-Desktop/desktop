@@ -1,10 +1,10 @@
 #include "shell/display_mode/display_mode_panel.h"
 
+#include "compositors/display_layout.h"
 #include "core/deferred_call.h"
 #include "core/input/keybind_matcher.h"
 #include "i18n/i18n.h"
 #include "shell/panel/panel_manager.h"
-#include "shell/settings/settings_content_displays.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/flex.h"
@@ -233,13 +233,13 @@ void DisplayModePanel::step() {
     ex.mode = modeToEnable(*external);
   }
   if (mode == Mode::Extend) {
-    const auto [inW, inH] = settings::effectiveDisplayLogicalSize(*internal, in);
-    const auto [exW, exH] = settings::effectiveDisplayLogicalSize(*external, ex);
+    const auto [inW, inH] = display_layout::effectiveDisplayLogicalSize(*internal, in);
+    const auto [exW, exH] = display_layout::effectiveDisplayLogicalSize(*external, ex);
     const bool alreadyPlaced = external->enabled && inW > 0 && inH > 0 && exW > 0 && exH > 0
         && (ex.x + exW <= in.x || in.x + inW <= ex.x || ex.y + exH <= in.y || in.y + inH <= ex.y);
     if (!alreadyPlaced) {
-      std::tie(ex.x, ex.y) = settings::displayPlacementPosition(
-          in, {inW, inH}, {exW, exH}, settings::DisplayPlacement::RightOf
+      std::tie(ex.x, ex.y) = display_layout::displayPlacementPosition(
+          in, {inW, inH}, {exW, exH}, display_layout::DisplayPlacement::RightOf
       );
     }
   } else if (mode == Mode::ExternalOnly) {

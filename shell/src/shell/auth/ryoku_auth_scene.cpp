@@ -136,7 +136,7 @@ void RyokuAuthScene::build(Node& root, AnimationManager& animations) {
     m_blast->setOpacity(v);
     m_hud->setOpacity(v);
   });
-  m_animations->animateSpring(0.9F, 0.0F, Style::spring(Tokens::springOpen), [this](float v) { m_introOffset = v; });
+  m_animations->animateSpatial(0.9F, 0.0F, Style::spring(Tokens::springOpen), [this](float v) { m_introOffset = v; });
 }
 
 void RyokuAuthScene::buildRing(Ring& ring, float tickLong, float tickShort, float numberSize) {

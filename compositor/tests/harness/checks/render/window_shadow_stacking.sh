@@ -4,6 +4,7 @@
 # for the fade. Tiles never shadow each other, whichever of two neighbours is on top. Every sample is compared with a
 # point on the same window that no shadow reaches, and a bright green shadow makes the difference unmistakable.
 set -euo pipefail
+source "$ANDROMEDA_HARNESS_LIB"
 readonly IMAGE="$ANDROMEDA_RUNTIME_DIR/shadow.png"
 
 cat >> "$ANDROMEDA_CONFIG" <<'EOF'
@@ -177,7 +178,7 @@ clean "lowered floating window" "$((ux - 8))" "$((uy + 20))" "$((fx + 20))" "$((
 # A closing window keeps its shadow on the window below while it fades.
 "$ANDROMEDA" msg "window-focus:$(id_of upper)" > /dev/null
 capture
-"$ANDROMEDA" msg "window-close:$(id_of upper)" > /dev/null
+close_window "$(id_of upper)"
 "$ANDROMEDA" clock-advance 200
 grim "$IMAGE"
 shadowed "closing floating window" "$((ux - 8))" "$((uy + 20))" "$((fx + 20))" "$((fy + 20))"

@@ -2,18 +2,22 @@
 
 #include "config/accessibility_settings.h"
 #include "config/config_service.h"
+#include "config/locale_settings.h"
 #include "core/input/key_modifiers.h"
 #include "core/input/key_symbols.h"
 #include "core/input/keybind_matcher.h"
 #include "i18n/i18n.h"
 #include "notes/notes_service.h"
 #include "notes/notes_settings.h"
+#include "notes/phrase_words.h"
 #include "render/animation/animation_manager.h"
 #include "render/core/color.h"
 #include "render/core/renderer.h"
 #include "render/scene/input_area.h"
 #include "shell/panel/panel_manager.h"
 #include "time/time_format.h"
+#include "tokens/note.h"
+#include "tokens/quick_capture.h"
 #include "ui/builders.h"
 #include "ui/controls/input.h"
 #include "ui/palette.h"
@@ -28,39 +32,6 @@ namespace {
 
   constexpr std::string_view kStateOwner = "quick_capture";
   constexpr std::string_view kKeyPointKey = "key_point";
-
-  std::vector<std::string> alternatives(std::string_view key) {
-    const std::string all = i18n::tr(key);
-    std::vector<std::string> out;
-    for (std::size_t at = 0; at < all.size();) {
-      const std::size_t end = std::min(all.find('|', at), all.size());
-      if (end > at) {
-        out.push_back(all.substr(at, end - at));
-      }
-      at = end + 1;
-    }
-    return out;
-  }
-
-  desk::notes::PhraseWords phraseWords() {
-    desk::notes::PhraseWords words{
-        .today = alternatives("quick-capture.words.today"),
-        .tomorrow = alternatives("quick-capture.words.tomorrow"),
-        .at = alternatives("quick-capture.words.at"),
-        .on = alternatives("quick-capture.words.on"),
-        .in = alternatives("quick-capture.words.in"),
-        .minutes = alternatives("quick-capture.words.minutes"),
-        .hours = alternatives("quick-capture.words.hours"),
-        .days = alternatives("quick-capture.words.days"),
-        .weeks = alternatives("quick-capture.words.weeks"),
-        .weekdays = {},
-        .shortWeekdays = {},
-        .months = {},
-        .shortMonths = {},
-    };
-    desk::notes::localeNames(words);
-    return words;
-  }
 
   std::string dayLabel(const std::chrono::year_month_day& date, std::time_t now) {
     const std::chrono::year_month_day today = desk::notes::dateAt(now);
@@ -341,7 +312,7 @@ void QuickCapturePanel::create() {
 
 void QuickCapturePanel::onOpen(std::string_view /*context*/) {
   m_words = phraseWords();
-  m_clock = desk::notes::clockOf(formatIs24Hour(m_config.config().shell.timeFormat));
+  m_clock = desk::notes::clockOf(formatIs24Hour(localeSettings(m_config.config()).timeFormat));
   m_targets.reset();
   m_submitPending = false;
   m_opening = std::make_shared<int>(0);

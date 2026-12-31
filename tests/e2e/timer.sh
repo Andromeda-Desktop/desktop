@@ -66,7 +66,7 @@ with_noctalia '
   wait_for "the timers were not back" is "oven:done,bread:running,focus:paused"
   # Negated: tesseract misreads light text on dark glass. It may join two words.
   pop_up_says() {
-    grim -g "460,0 360x140" "$OUT/pop-up.png"
+    grim -g "912,40 368x140" "$OUT/pop-up.png"
     magick "$OUT/pop-up.png" -colorspace Gray -negate -resize 300% png:- | tesseract - - --psm 11 2> /dev/null | grep -qi "$1"
   }
   wait_for "the pop-up of the one that ended did not come back" pop_up_says "oven *is *done"

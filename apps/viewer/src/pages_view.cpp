@@ -21,6 +21,7 @@
 #include "ui/controls/label.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "tokens/sidebar.h"
 
 #include <algorithm>
 #include <numeric>
@@ -38,7 +39,6 @@ namespace viewer {
   namespace {
     constexpr Logger kLog("viewer");
     constexpr std::array kCells{88.0F, 112.0F, 144.0F, 192.0F, 256.0F, 344.0F};
-    constexpr float kRail = 120.0F;      // the sidebar of a narrow window has less
     constexpr float kOtherCell = 104.0F; // as the pages in the sidebar of the other words
     constexpr std::chrono::milliseconds kFrame{50};
     constexpr std::chrono::seconds kPatience{60}; // a long document takes its time to give pages
@@ -568,19 +568,6 @@ namespace viewer {
     forgetSidebar();
     const float s = m_host.window->uiScale();
     auto side = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * s, .width = width, .flexGrow = 1.0F});
-    if (width < kRail * s) { // the window is narrow: the two buttons, without words
-      const auto add = [&](Button** out, const char* glyph, std::string tip, std::function<void()> run) {
-        side->addChild(ui::button({.out = out, .glyph = std::string(glyph), .glyphSize = Tokens::sizeSymbol * s, .variant = ButtonVariant::Tonal, .tooltip = std::move(tip),
-                                   .radius = Style::scaledRadius(Tokens::componentSidebarRowRadius, s), .width = width, .height = Tokens::sizeControlL * s,
-                                   .onClick = std::move(run)}));
-      };
-      const bool ready = m_source.state == Source::State::Ready;
-      add(&m_sourceButton, "folder-open", ready ? m_source.name : i18n::tr("viewer.pages.add-from"), [this] { chooseSource(); });
-      if (ready) {
-        add(nullptr, "plus", i18n::tr("viewer.pages.add-all", "count", m_other.count()), [this] { addFromSource(afterChosen()); });
-      }
-      return side;
-    }
     side->addChild(ui::row({.align = FlexAlign::Center, .paddingH = Tokens::spaceP8 * s},
                            ui::label({.text = i18n::tr("viewer.pages.add-from"), .fontSize = Tokens::typeFootnote.size * s,
                                       .fontWeight = FontWeight::SemiBold, .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 1})));

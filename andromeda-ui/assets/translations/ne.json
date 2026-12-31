@@ -1559,75 +1559,30 @@
   },
   "lockscreen": {
     "editor": {
-      "slots": "खाँचाहरू",
-      "free": "स्वतन्त्र",
-      "wallpaper": "वालपेपर",
-      "layout": "लेआउट",
-      "theme": "थिम",
-      "done": "भयो",
-      "clock-style": "घडीको शैली",
-      "hour24": "24 घण्टे",
-      "seconds": "सेकेन्ड",
-      "wallpaper-photos": "फोटो",
-      "wallpaper-live": "लाइभ",
-      "wallpaper-shader": "शेडर",
-      "wallpaper-colours": "रङहरू",
-      "wallpaper-applies-to": "यसमा लागू हुन्छ:",
-      "wallpaper-all-displays": "सबै डिस्प्ले",
-      "wallpaper-this-display": "यो डिस्प्ले",
-      "wallpaper-desktop": "डेस्कटपकै जस्तो",
-      "wallpaper-blur": "धमिलोपन",
-      "wallpaper-dim": "मधुरो",
-      "wallpaper-foot": "0 = स्पष्ट वालपेपर · डेस्कटपकै जस्तो · ब्याट्री बचत हुँदा र स्क्रिन अफ हुँदा लाइभ वालपेपर रोकिन्छ",
-      "wallpaper-foot-software": "यो भिडियो GPU डिकोडिङबिना चल्छ, जसले बढी ब्याट्री खान्छ। तपाईंको ग्राफिक्स कार्डको VA-API ड्राइभरले यो समस्या हटाउन सक्छ।",
-      "wallpaper-empty": "{dir} मा कुनै वालपेपर छैन",
       "layouts": {
         "centered": "बीचमा",
         "glance": "झलक",
         "split": "विभाजित",
-        "minimal": "न्यूनतम"
+        "minimal": "न्यूनतम",
+        "picture": "तस्बिरभित्र"
       },
       "themes": {
         "andromeda": "Andromeda",
         "ryoku": "Ryoku"
       },
-      "theme-note": "धमिलो · मधुरो · घडीको रङ वालपेपरसँग मिल्छ",
-      "theme-note-ryoku": "लगइन स्क्रिनकै रूप; लेआउट र खाँचा लागू हुँदैनन्",
       "ryoku-preview": "स्क्रिन लक हुँदा Ryoku ले आफ्नै दृश्य देखाउँछ",
-      "widgets": "विजेटहरू",
-      "remove": "हटाउनुहोस्",
-      "bottom-slot": "तल्लो खाँचा",
       "snap-zones": "क्षेत्रमा टाँस्नुहोस्",
       "zone-top": "माथि",
       "zone-middle": "बीच",
       "zone-auth": "प्रमाणीकरण · स्थिर",
-      "layout-alert-title": "{name} लेआउट प्रयोग गर्ने?",
-      "layout-alert-body": "यो डिस्प्लेमा तपाईंले राखेका विजेट हट्छन्।",
-      "layout-alert-confirm": "लेआउट प्रयोग गर्नुहोस्",
       "bottom": {
         "media": "मिडिया",
         "phone": "फोन",
         "notifications": "सूचनाहरू",
         "none": "कुनै पनि होइन"
       },
-      "filter-all": "सबै",
-      "filter-digital": "डिजिटल",
-      "filter-serif": "सेरिफ",
-      "filter-stacked": "तहगत",
-      "filter-analog": "एनालग",
-      "filter-animated": "एनिमेटेड",
-      "filter-matrix": "म्याट्रिक्स",
-      "axis-weight": "मोटाइ",
-      "axis-width": "चौडाइ",
-      "axis-round": "गोलाइ",
-      "axis-slant": "ढल्काइ",
-      "colour": "रङ",
-      "size-fill": "पूरा भर्ने",
-      "material": "सामग्री",
-      "material-solid": "ठोस",
-      "material-tint": "रङ्गीन",
-      "material-glass": "काँच",
-      "motion": "चाल"
+      "wallpaper-desktop": "डेस्कटपकै जस्तो",
+      "bottom-slot": "तल्लो खाँचा"
     },
     "widgets": {
       "weather": "मौसम",
@@ -1657,6 +1612,14 @@
       "restart": "पुनः सुरु…",
       "shutdown": "बन्द गर्नुहोस्…",
       "sleep": "निद्रा"
+    },
+    "row": {
+      "keyboard": "अन-स्क्रिन किबोर्ड",
+      "layout": "किबोर्ड लेआउट",
+      "other-people": "अन्य व्यक्तिहरू",
+      "power": "पावर",
+      "session": "सत्र",
+      "show-password": "थिचिरहेसम्म पासवर्ड देखाउनुहोस्"
     },
     "call": {
       "answer-on-phone": "फोनमा उठाउनुहोस्",
@@ -1806,7 +1769,7 @@
       "link-hotspot-allow": "हटस्पट प्रयोग गर्नुहोस्",
       "link-hotspot-always": "सधैँ",
       "link-hotspot-ask": "{device} को हटस्पट प्रयोग गर्ने?",
-      "link-hotspot-ask-body": "ब्लुटुथमा यो धेरै ढिलो हुन्छ। तपाईंको ल्यापटपले आफ्नो Wi-Fi छोड्छ र काम नसकिएसम्म इन्टरनेट हुँदैन, त्यसपछि फेरि तपाईंकै Wi-Fi मा जोडिन्छ।",
+      "link-hotspot-ask-body": "ब्लुटुथमा यो धेरै ढिलो हुन्छ। तपाईंको ल्यापटपले आफ्नो Wi-Fi छोड्न सक्छ र काम नसकिएसम्म इन्टरनेट नहुन सक्छ, त्यसपछि फेरि तपाईंकै Wi-Fi मा जोडिन्छ।",
       "link-hotspot-decline": "अहिले होइन",
       "link-hotspot-joined": "{device} को हटस्पटमा जोडिँदै",
       "link-hotspot-joined-body": "यसका लागि ब्लुटुथ धेरै ढिलो छ, त्यसैले तपाईंको ल्यापटप आफ्नो Wi-Fi छोडेर फोनकोमा जोडिन्छ। काम सकिएपछि तपाईंको Wi-Fi फर्किन्छ।",
@@ -2000,9 +1963,7 @@
       "select-all": "सबै छान्ने",
       "underline": "अन्डरलाइन",
       "undo": "अनडु"
-    },
-    "sign-in": "साइन इन",
-    "unlock": "अनलक"
+    }
   },
   "power": {
     "battery": {
@@ -2529,6 +2490,9 @@
     "delete-confirm": "{count} वस्तु सदाका लागि मेटाउने?",
     "delete-confirm-plural": "{count} वस्तु सदाका लागि मेटाउने?",
     "delete-permanently": "सदाका लागि मेटाउनुहोस्",
+    "start-confirm": "“{name}” ले एउटा प्रोग्राम चलाउँछ",
+    "start-confirm-detail": "कहाँबाट आएको हो भन्नेमा विश्वास भए मात्र चलाउनुहोस्।",
+    "start-program": "प्रोग्राम चलाउनुहोस्",
     "cancel": "रद्द गर्नुहोस्",
     "untitled-folder": "शीर्षक नभएको फोल्डर",
     "clean-up": "मिलाएर राख्नुहोस्",
@@ -2768,5 +2732,92 @@
     "send": "पठाउनुहोस्",
     "star": "तारा",
     "video": "भिडियो"
+  },
+  "editor": {
+    "desktop": "डेस्कटप",
+    "lock-screen": "लक स्क्रिन",
+    "done": "भयो",
+    "undo": "पूर्ववत्",
+    "redo": "फेरि गर्नुहोस्",
+    "tabs": {
+      "pictures": "तस्बिर",
+      "looks": "रूप",
+      "clock": "घडी",
+      "widgets": "विजेट"
+    },
+    "pictures": {
+      "add": "तस्बिर थप्नुहोस्",
+      "drop": "आफ्ना फाइलबाट",
+      "all": "सबै तस्बिर",
+      "photos": "फोटो",
+      "live": "चल्ने",
+      "colours": "रङ",
+      "folder": "फोल्डर छान्नुहोस्…",
+      "all-displays": "सबै डिस्प्ले",
+      "this-display": "यो डिस्प्ले",
+      "blur": "धमिलो",
+      "dim": "मधुरो",
+      "live-badge": "चल्ने",
+      "same-as-desktop": "डेस्कटप जस्तै",
+      "same-as-lock": "लक स्क्रिन जस्तै",
+      "none": "यहाँ अझै केही छैन"
+    },
+    "looks": {
+      "summit": "शिखर",
+      "quiet": "शान्त",
+      "tall": "अग्लो",
+      "cover": "आवरण",
+      "soft": "नरम",
+      "letter": "अक्षर",
+      "yours": "तपाईंको {number}",
+      "layout": "सजावट",
+      "keep": "यो रूप राख्नुहोस्",
+      "remove": "यो रूप हटाउनुहोस्",
+      "same-as-desktop": "डेस्कटप जस्तै",
+      "same-as-lock": "लक स्क्रिन जस्तै"
+    },
+    "clock": {
+      "font": "फन्ट",
+      "all-fonts": "सबै",
+      "fonts-close": "फन्ट भयो",
+      "shape": "आकार",
+      "heavy": "बाक्लो",
+      "thin": "पातलो",
+      "weight": "मोटाइ",
+      "width": "चौडाइ",
+      "round": "गोलाइ",
+      "size": "नाप",
+      "slant": "ढल्काइ",
+      "frost": "तुसारो",
+      "auto-size": "आफैँ मिल्ने नाप",
+      "seconds": "सेकेन्ड",
+      "hour24": "२४ घण्टे",
+      "motion": "चाल",
+      "stacked": "थुप्रो",
+      "date": "मिति",
+      "depth": "गहिराइ",
+      "glass": "सिसा",
+      "tint": "झल्को",
+      "solid": "ठोस",
+      "colours": "यो तस्बिरका रङ",
+      "white": "सेतो",
+      "picture-colour": "तस्बिरको रङ {number}",
+      "gradient": "मिश्रित",
+      "own-colour": "तपाईंको रङ",
+      "any-colour": "जुनसुकै रङ"
+    },
+    "fonts": {
+      "bold": "बाक्लो",
+      "light": "हल्का",
+      "soft": "नरम",
+      "slim": "साँघुरो",
+      "serif": "सेरिफ",
+      "italic": "इटालिक",
+      "poster": "पोस्टर",
+      "grotesk": "रेखा"
+    },
+    "widgets": {
+      "card": "कार्ड: {name}"
+    }
   }
 }

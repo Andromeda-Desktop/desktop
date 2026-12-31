@@ -2,14 +2,18 @@
 
 #include "render/animation/animation_manager.h"
 #include "render/core/renderer.h"
+#include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
 #include "ui/builders.h"
 #include "ui/controls/countdown_ring.h"
 #include "core/input/keybind_matcher.h"
+#include "i18n/i18n.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "tokens/bar.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <initializer_list>
 #include <utility>
@@ -44,6 +48,26 @@ namespace {
   }
 
 } // namespace
+
+std::string liveActionName(std::string_view glyph) {
+  static constexpr auto kNames = std::to_array<std::pair<std::string_view, const char*>>({
+      {"bell-off", "control-center.detail.phone.silence"},
+      {"check", "live-activity.timer-done"},
+      {"close", "timer.close"},
+      {"download", "live-pill.download"},
+      {"media-next", "desktop-widgets.cards.music.next"},
+      {"media-pause", "desktop-widgets.cards.music.pause"},
+      {"media-play", "desktop-widgets.cards.music.play"},
+      {"media-prev", "desktop-widgets.cards.music.previous"},
+      {"phone", "control-center.detail.phone.answer"},
+      {"phone-off", "control-center.detail.phone.hang-up"},
+      {"player-pause", "timer.pause"},
+      {"player-play", "timer.resume"},
+      {"player-stop", "timer.stop"},
+  });
+  const auto* name = std::ranges::find(kNames, glyph, &std::pair<std::string_view, const char*>::first);
+  return name != kNames.end() ? i18n::tr(name->second) : std::string();
+}
 
 LivePlaceView::LivePlaceView(float contentScale, Callbacks callbacks, Form form)
     : m_scale(contentScale), m_form(form), m_callbacks(std::move(callbacks)) {
@@ -232,6 +256,7 @@ void LivePlaceView::fill(Side& side, const LivePlaceFace& face) {
   side.action->setVisible(!face.actionGlyph.empty() && !m_dot);
   if (!face.actionGlyph.empty()) {
     side.action->setGlyph(face.actionGlyph);
+    side.action->accessibleState().name = liveActionName(face.actionGlyph);
     side.action->setVariant(
         face.actionDestructive ? ButtonVariant::Destructive
             : face.actionGood  ? ButtonVariant::Good
@@ -241,6 +266,7 @@ void LivePlaceView::fill(Side& side, const LivePlaceFace& face) {
   side.second->setVisible(!face.secondGlyph.empty() && !m_dot);
   if (!face.secondGlyph.empty()) {
     side.second->setGlyph(face.secondGlyph);
+    side.second->accessibleState().name = liveActionName(face.secondGlyph);
     side.second->setVariant(face.secondDestructive ? ButtonVariant::Destructive : ButtonVariant::Tonal);
   }
   for (Button* button : {side.action, side.second}) {

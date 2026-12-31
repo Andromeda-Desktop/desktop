@@ -22,6 +22,7 @@ namespace scripting {
 }
 class RenderContext;
 class WaylandConnection;
+struct WaylandOutput;
 
 using LockscreenWidgetsSnapshot = LockscreenWidgetsConfig;
 

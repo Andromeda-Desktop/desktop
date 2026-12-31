@@ -12,7 +12,7 @@
 #include "render/render_context.h"
 #include "render/scene/accessible.h"
 #include "shell/panel/panel_manager.h"
-#include "shell/shelf/shelf_store.h"
+#include "shelf/shelf_store.h"
 #include "shell/tooltip/tooltip_manager.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
@@ -22,6 +22,7 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "wayland/drag_icon_surface.h"
+#include "tokens/shelf.h"
 
 #include <algorithm>
 #include <chrono>

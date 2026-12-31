@@ -1,6 +1,7 @@
 #include "security/encrypted_file_store.h"
 #include "security/secure_key.h"
 #include "util/file_utils.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <array>
@@ -319,7 +320,10 @@ namespace {
     }
     ok = expect(mode(directory) == FileUtils::privateDirectoryMode(), "encrypted directory mode was not 0700") && ok;
     ok = expect(mode(path) == FileUtils::privateFileMode(), "encrypted file mode was not 0600") && ok;
-    ok = expect(!std::filesystem::exists(path.string() + ".tmp"), "atomic temporary file remained") && ok;
+    ok = expect(
+             std::ranges::distance(std::filesystem::directory_iterator(directory)) == 1, "atomic temporary file remained"
+         )
+        && ok;
     const auto result = security::readEncryptedFile(path, *key, context, 64);
     ok =
         expect(
@@ -331,7 +335,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(security_primitives) {
   if (!expect(security::initializeSecurityPrimitives(), "libsodium initialization failed")) {
     return 1;
   }

@@ -202,6 +202,11 @@ TextureHandle AsyncTextureCache::acquire(const std::string& path, int targetSize
     return entry.handle;
   }
 
+  requestDecode(key);
+  return {};
+}
+
+void AsyncTextureCache::requestDecode(const RequestKey& key) {
   {
     std::scoped_lock lock(m_queueMutex);
     m_canceled.erase(key);
@@ -212,7 +217,6 @@ TextureHandle AsyncTextureCache::acquire(const std::string& path, int targetSize
     }
   }
   m_queueCv.notify_one();
-  return {};
 }
 
 bool AsyncTextureCache::failed(const std::string& path, int targetSize, bool mipmap, DecodeOptions options) const {
@@ -310,6 +314,7 @@ void AsyncTextureCache::dispatch(const std::vector<pollfd>& fds, std::size_t sta
         dropped = true;
       }
     }
+    const bool readAgain = m_readAgain.erase(job.key) > 0;
     if (dropped) {
       continue;
     }
@@ -320,6 +325,10 @@ void AsyncTextureCache::dispatch(const std::vector<pollfd>& fds, std::size_t sta
     }
 
     if (job.failed || job.rgba.empty() || job.width <= 0 || job.height <= 0) {
+      if (readAgain) {
+        requestDecode(job.key);
+        continue;
+      }
       entryIt->second.failed = true;
       notifyReady(job.key, TextureHandle{});
       continue;
@@ -344,6 +353,10 @@ void AsyncTextureCache::dispatch(const std::vector<pollfd>& fds, std::size_t sta
 
 void AsyncTextureCache::trimUnused(std::size_t maxUnusedEntries) { m_unused.trim({.entries = maxUnusedEntries}); }
 
+void AsyncTextureCache::evictUnusedBefore(std::chrono::steady_clock::time_point cutoff) {
+  m_unused.evictUnusedBefore(cutoff, 0);
+}
+
 void AsyncTextureCache::abandonGpuResources() noexcept {
   if (m_textureManager != nullptr) {
     m_textureManager->abandonGpuResources();
@@ -355,6 +368,26 @@ void AsyncTextureCache::abandonGpuResources() noexcept {
     entry.handle = {};
     entry.failed = false;
   }
+}
+
+void AsyncTextureCache::retryFailed() {
+  {
+    std::scoped_lock lock(m_queueMutex);
+    m_readAgain = m_inFlight;
+  }
+  std::erase_if(m_entries, [this](auto& item) {
+    auto& [key, entry] = item;
+    if (!entry.failed) {
+      return false;
+    }
+    if (entry.refCount == 0) {
+      std::ignore = m_unused.extract(key);
+      return true;
+    }
+    entry.failed = false;
+    requestDecode(key);
+    return false;
+  });
 }
 
 void AsyncTextureCache::reloadResidentTextures() {

@@ -10,7 +10,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/files-ops}
 source "$(dirname "$0")/lib.sh"
-FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
 FILEOPS=${FILEOPS:-$ROOT/system/target/debug/andromeda-fileops}
 APP=dev.andromeda.Files
 HOME_DIR=$RUNTIME/home
@@ -180,6 +179,7 @@ wait_for "no progress arrived while the popover was open" progress_after "$m"
 run "$POINTER" 1280 720 move "$pause_x" "$row_y" click 272 > /dev/null
 wait_for "the Pause circle did not pause the copy" grep -q "job pause $job" "$OUT/files.log"
 wait_for "the copy did not reach paused" grep -q "job copy paused $job" "$OUT/files.log"
+run "$ANDROMEDA" settle > /dev/null
 run "$POINTER" 1280 720 move "$pause_x" "$row_y" click 272 > /dev/null
 wait_for "the Resume circle did not resume the copy" grep -q "job resume $job" "$OUT/files.log"
 m=$(wc -l < "$OUT/files.log")

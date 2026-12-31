@@ -1,4 +1,5 @@
 #include "picker_portal.h"
+#include "tests/test_main.h"
 
 #include <print>
 #include <string>
@@ -14,7 +15,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(picker_match) {
   // Chromium's "All Supported Types" for accept="image/*": case-insensitive bracket globs.
   const PickerPortal::Filter chromium{.name = "All Supported Types",
                                       .patterns = {{0, "*.[pP][nN][gG]"}, {0, "*.[jJ][pP][gG]"}}};

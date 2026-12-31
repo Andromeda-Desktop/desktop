@@ -11,8 +11,8 @@
 #include "render/scene/node.h"
 #include "render/scene/rect_node.h"
 #include "shell/auth/lock_ink.h"
-#include "shell/notification_center/notification_icon.h"
-#include "shell/phone/phone_state.h"
+#include "shell/notifications/notification_icon.h"
+#include "phone/phone_state.h"
 #include "ui/controls/glyph.h"
 #include "ui/controls/image.h"
 #include "ui/controls/label.h"
@@ -120,6 +120,9 @@ std::vector<LockCards::ChipText> LockCards::chipTexts() const {
   }
   if (m_data.phone.has_value()) {
     chips.push_back({"device-mobile", std::format("{} · {} %", m_data.phone->name, m_data.phone->battery)});
+  }
+  if (!m_data.batteryLow.empty()) {
+    chips.push_back({"battery-1", m_data.batteryLow});
   }
   if (!m_data.charging.empty()) {
     chips.push_back({"battery-charging", m_data.charging});

@@ -3,6 +3,8 @@
 #include "config/app_icon_settings.h"
 #include "config/accessibility_settings_schema.h"
 #include "config/config_service.h"
+#include "config/shadow_settings.h"
+#include "config/shadow_settings_schema.h"
 #include "config/theme_settings_schema.h"
 #include "widgets/placed_widgets.h"
 
@@ -22,13 +24,14 @@
 #include "pipewire/sound_player.h"
 #include "bar/widget_gesture.h"
 #include "shell/bar/widget_gesture_defaults.h"
-#include "shell/control_center/control_center_panel.h"
 #include "shell/shortcuts/shortcut_registry.h"
 #include "shell/color_spec_picker.h"
 #include "shell/hot_corners/hot_corners_settings_schema.h"
 #include "shell/osk/osk_settings_schema.h"
+#include "shell/settings/bar_shown_lanes.h"
 #include "shell/settings/duration_choices.h"
 #include "shell/settings/settings_choices.h"
+#include "shell/settings/settings_content_common.h"
 #include "wallpaper/wallpaper_paths.h"
 #include "wallpaper/wallpaper_settings_schema.h"
 #include "system/sysmon_threshold_profile.h"
@@ -38,6 +41,7 @@
 #include "util/file_utils.h"
 #include "util/string_utils.h"
 #include "compositors/settings_control.h"
+#include "tokens/dock.h"
 
 #include <algorithm>
 #include <array>
@@ -126,11 +130,10 @@ namespace settings {
     appendRow(entries, shellRows, "corner_radius_scale");
     appendRow(entries, shellRows, "app_icon_colorize");
     {
-      const SettingVisibility colorizeOn = [](const Config& c) { return c.shell.appIconColorize; };
-      ShellConfig colorizeShell = cfg.shell;
-      colorizeShell.appIconColorize = true;
-      const ColorSpec pickerColor =
-          cfg.shell.appIconColor.value_or(*effectiveShellAppIconColorizationTint(colorizeShell));
+      const SettingVisibility colorizeOn = [](const Config& c) { return appIconSettings(c).colorize; };
+      AppIconSettings colorized = appIconSettings(cfg);
+      colorized.colorize = true;
+      const ColorSpec pickerColor = appIconSettings(cfg).color.value_or(*effectiveAppIconTint(colorized));
       auto e = makeEntry(
           SettingsSection::Appearance, "icons", tr("settings.schema.appearance.app-icon-color.label"),
           tr("settings.schema.appearance.app-icon-color.description"), {"shell", "app_icon_color"},
@@ -180,7 +183,7 @@ namespace settings {
     appendRow(entries, shellRows, "borders");
     entries.back().section = SettingsSection::WindowStyle;
     auto shadowRows = generateSchemaEntries(
-        andromeda::config::schema::shellShadowRowsSchema(), cfg.shell.shadow, {"shell", "shadow"}
+        shadowSettingsSchema(), shadowSettings(cfg), {"shell", "shadow"}
     );
     appendRow(entries, shadowRows, "alpha");
   }
@@ -269,6 +272,8 @@ namespace settings {
     auto automationRows = generateSchemaEntries(
         wallpaperAutomationRowsSchema(), wallpaperSettings(cfg).automation, {"wallpaper", "automation"}
     );
+    auto liveRows =
+        generateSchemaEntries(wallpaperLiveRowsSchema(), wallpaperSettings(cfg).live, {"wallpaper", "live"});
     const auto fillLeavesSpace = [](const Config& c) {
       return wallpaperSettings(c).fillMode == WallpaperFillMode::Center
           || wallpaperSettings(c).fillMode == WallpaperFillMode::Fit;
@@ -416,6 +421,15 @@ namespace settings {
       ));
     }
     appendGroup(entries, wallpaperRows, "transition");
+    const auto livePlays = SettingVisibility{[](const Config& c) {
+      return wallpaperSettings(c).live.play != WallpaperLiveConfig::Play::Never;
+    }};
+    for (const char* key : {"play", "pause_in_power_saver", "motion", "smoothness"}) {
+      appendRow(entries, liveRows, key);
+      if (entries.back().path.back() == key && std::string_view(key) != "play") {
+        entries.back().visibleWhen = livePlays;
+      }
+    }
     appendRow(entries, automationRows, "enabled");
     {
       static constexpr std::array<double, 8> kIntervals{300, 600, 900, 1800, 3600, 10800, 43200, 86400};
@@ -708,6 +722,29 @@ namespace settings {
     );
     const std::size_t firstKeyboardRow = entries.size();
     appendGroup(entries, keyboardRows, "on-screen-keyboard");
+    if (env.compositorSettings != nullptr) {
+      const std::string key = shortcutFor(*env.compositorSettings, "shell:on-screen-keyboard-toggle");
+      if (!key.empty()) {
+        entries[firstKeyboardRow].subtitle = tr("settings.accessibility.screen-keyboard-key", "key", key);
+      }
+    }
+    // A bar that the user took the button off has nothing to show or hide.
+    if (std::ranges::any_of(bars(cfg), [&cfg](const BarConfig& bar) {
+          return barHas(cfg, {"bar", bar.name, "end"}, "on_screen_keyboard");
+        })) {
+      const auto& widgets = cfg.features.get<BarWidgets>().byName;
+      const auto widget = widgets.find("on_screen_keyboard");
+      SelectSetting button = plainSelect(
+          {{"touch", "settings.widgets.options.touch-screen"}, {"always", "settings.widgets.options.always"}},
+          widget != widgets.end() ? widget->second.getString("show", "touch") : "touch"
+      );
+      button.segmented = true;
+      entries.push_back(makeEntry(
+          SettingsSection::Desktop, "on-screen-keyboard", tr("settings.accessibility.screen-keyboard-button"), {},
+          {"widget", "on_screen_keyboard", "show"}, std::move(button),
+          "on-screen keyboard button system bar touch screen always"
+      ));
+    }
     // Off, the rows under the switch have nothing to change.
     for (std::size_t i = firstKeyboardRow + 1; i < entries.size(); ++i) {
       entries[i].visibleWhen = [](const Config& conf) { return onScreenKeyboardSettings(conf).enabled; };

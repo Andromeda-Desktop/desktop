@@ -18,6 +18,8 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "core/sys/secure_wipe.h"
+#include "tokens/settings.h"
+#include "tokens/share_qr.h"
 
 #include <algorithm>
 #include <map>
@@ -187,7 +189,7 @@ namespace settings {
             .value = page.typed,
             .placeholder = i18n::tr("control-center.detail.wifi.share-password"),
             .passwordMode = true,
-            .width = 280.0F * scale,
+            .width = Tokens::componentSettingsControlWide * scale,
             .onChange = [page = ctx.page](const std::string& value) { page->typed = value; },
             .onSubmit = [rebuild = ctx.rebuild](const std::string&) { rebuild(); },
         }));
@@ -529,7 +531,7 @@ namespace settings {
             .value = value,
             .placeholder = text(placeholder),
             .passwordMode = secret,
-            .width = 280.0F * scale,
+            .width = Tokens::componentSettingsControlWide * scale,
             .onChange = std::move(changed),
             .onSubmit = join,
         });

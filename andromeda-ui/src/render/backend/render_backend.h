@@ -18,6 +18,8 @@
 #include <span>
 
 struct GalaxyDraw;
+struct LiveArtDraw;
+struct LiveSceneDraw;
 
 class GlSharedContext;
 class RenderTarget;
@@ -226,9 +228,14 @@ public:
   virtual void endLayer() = 0;
   // Frees the layer's memory; the next beginLayer() makes it again.
   virtual void releaseLayer() = 0;
-  // Until something draws elsewhere, the driver keeps the buffers of the last target; a second call 2 s later also
-  // empties its cache of them.
+  // Frees what only a running wallpaper transition draws with. The context must be current.
+  virtual void releaseWallpaperEffects() = 0;
+  // Until something draws elsewhere, the driver keeps the buffers of the last target.
   virtual void forgetLastTarget() = 0;
+  // Mesa's software driver keeps the textures and buffers of finished draws until their scene is used again, some for
+  // good. New contexts in the same share group let go of them; other drivers keep theirs. Does nothing while a
+  // framebuffer lives: it belongs to its context.
+  virtual void renewContext(GlSharedContext& shared) = 0;
   virtual void setViewport(std::uint32_t width, std::uint32_t height) = 0;
   virtual void clear(Color color) = 0;
   // Makes the scissored part of the target transparent.
@@ -286,6 +293,8 @@ public:
   virtual void drawWallpaperMask(const WallpaperMaskDrawParams& params) = 0;
   virtual void drawTextureShader(const TextureShaderDraw& draw) = 0;
   virtual void drawGalaxy(const GalaxyDraw& draw) = 0;
+  virtual void drawLiveScene(const LiveSceneDraw& draw) = 0;
+  virtual void drawLiveArt(const LiveArtDraw& draw) = 0;
   virtual void drawFullscreenTexture(TextureId texture, bool flipY) = 0;
   virtual void drawFullscreenTint(Color color) = 0;
   virtual void drawFramebufferBlur(

@@ -1,4 +1,4 @@
-#include "server/color_description.h"
+#include "surface/color_description.h"
 
 #include "check.h"
 #include "color-management-v1-server-protocol.h"

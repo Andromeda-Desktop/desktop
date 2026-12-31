@@ -14,6 +14,7 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "render/scene/accessible.h"
+#include "tokens/segmented.h"
 
 #include <algorithm>
 #include <cmath>
@@ -114,8 +115,8 @@ void Segmented::clearSelection() {
   placeLens(true);
 }
 
-void Segmented::setFontSize(float size) {
-  m_fontSize = size;
+void Segmented::setText(Text text) {
+  m_text = text;
   const float fs = effectiveFontSize();
   for (Button* btn : m_buttons) {
     if (btn != nullptr) {
@@ -541,5 +542,15 @@ void Segmented::continueFrom(const Motion& motion) {
 }
 
 float Segmented::effectiveFontSize() const noexcept {
-  return (m_fontSize > 0.0F ? m_fontSize : Style::fontSizeBody) * m_scale;
+  switch (m_text) {
+  case Text::Caption:
+    return Tokens::typeCaption.size * m_scale;
+  case Text::Footnote:
+    return Tokens::typeFootnote.size * m_scale;
+  case Text::Symbol:
+    return Tokens::sizeSymbol * m_scale;
+  case Text::Body:
+    break;
+  }
+  return Tokens::typeBody.size * m_scale;
 }

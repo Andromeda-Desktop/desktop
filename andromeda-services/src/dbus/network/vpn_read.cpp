@@ -119,13 +119,22 @@ namespace vpn_read {
             }
             auto& openvpn = std::get<OpenVpnDraft>(draft.config);
             openvpn.profile = std::move(*profile);
-            if (openvpn.codeQuestion.has_value()) {
-              vpn_notes::write(
-                  draft.uuid,
-                  {.code = vpn_notes::Code{.question = *openvpn.codeQuestion, .visible = openvpn.codeVisible}}
-              );
+            if (!openvpn.codeQuestion.has_value()) {
+              done(std::move(draft));
+              return;
             }
-            done(std::move(draft));
+            const std::string profileId = draft.uuid;
+            const vpn_notes::Notes notes{
+                .code = vpn_notes::Code{.question = *openvpn.codeQuestion, .visible = openvpn.codeVisible}
+            };
+            vpn_notes::write(profileId, notes, [draft = std::move(draft), done](bool written) mutable {
+              if (!written) {
+                openvpn_import::removeStored(draft.uuid);
+                done(std::unexpected(Problem{.kind = Problem::Kind::ImportFailed}));
+                return;
+              }
+              done(std::move(draft));
+            });
           }
       );
     }

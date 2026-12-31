@@ -4,11 +4,17 @@
 #include "launcher/usage_tracker.h"
 #include "async_file_wait.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
+#include "util/file_utils.h"
 
 #include <chrono>
 #include <cstdlib>
+#include <deque>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <memory>
+#include <nlohmann/json.hpp>
 #include <optional>
 #include <string>
 #include <unistd.h>
@@ -65,7 +71,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(search_broker) {
   // Keep the usage files out of the real state directory.
   const auto state = std::filesystem::temp_directory_path() / ("andromeda-search-broker-" + std::to_string(getpid()));
   setenv("ANDROMEDA_STATE_HOME", state.c_str(), 1);
@@ -100,17 +106,17 @@ int main() {
   TEST_CHECK(!broker.acceptsAnswer(*plugin));
   plugin->answered = std::nullopt;
 
-  // A provider over its budget three times in a row goes last, and comes back once it is fast again.
-  plugin->cost = SearchBroker::kBudget + 1ms;
-  for (int i = 0; i < SearchBroker::kDemoteAfterMisses - 1; ++i) {
-    outcome = broker.search({.text = "x"});
-    TEST_CHECK(providerOrder(outcome).front() == "Plugin");
+  // On a slow computer a match stays before an offer: Enter runs the first row.
+  std::vector<std::unique_ptr<LauncherProvider>> slowProviders;
+  auto* commands = new FakeProvider("Commands", "", 2500.0);
+  slowProviders.emplace_back(new FakeProvider("Store", "", -100.0));
+  slowProviders.emplace_back(commands);
+  SearchBroker slowBroker(slowProviders, usage, "/", [] { return g_now; });
+  commands->cost = 10 * SearchBroker::kBudget;
+  for (int i = 0; i < 2 * SearchBroker::kReportAfterMisses; ++i) {
+    outcome = slowBroker.search({.text = "volume 40"});
+    TEST_CHECK((providerOrder(outcome) == std::vector<std::string>{"Commands", "Store"}));
   }
-  outcome = broker.search({.text = "x"});
-  TEST_CHECK((providerOrder(outcome) == std::vector<std::string>{"Apps", "Plugin"}));
-  plugin->cost = 0ms;
-  outcome = broker.search({.text = "x"});
-  TEST_CHECK(providerOrder(outcome).front() == "Plugin");
 
   // A provider that joins the global search from two letters on gets ready at the first one, unless it is turned off.
   (void)broker.search({.text = "z"});
@@ -202,6 +208,59 @@ int main() {
   TEST_CHECK((providerOrder(outcome) == std::vector<std::string>{"Emoji"}));
   // The overview prefix names no provider: the panel shows the overview.
   TEST_CHECK(broker.search({.text = "/"}).providerOverview);
+
+  // Damaged history: the good entries stay, and the next change keeps each old file as it was.
+  TEST_CHECK(waitWritesLanded());
+  const auto counts = std::filesystem::path(FileUtils::stateDir()) / "usage_counts.json";
+  const auto searches = std::filesystem::path(FileUtils::stateDir()) / "past_searches.json";
+  const std::string mixed = R"({"Apps":{"good":3,"bad":"often"},"Files":7})";
+  const std::string cut = R"(["earlier",)";
+  std::ofstream(counts, std::ios::trunc) << mixed;
+  std::ofstream(searches, std::ios::trunc) << cut;
+  {
+    UsageTracker damaged;
+    TEST_CHECK(damaged.getCount("Apps", "good") == 3 && damaged.searches().empty());
+    damaged.recordSearch("later");
+  }
+  TEST_CHECK(waitWritesLanded());
+  const auto textOf = [](const std::filesystem::path& path) {
+    std::ifstream in(path);
+    return std::string(std::istreambuf_iterator<char>(in), {});
+  };
+  TEST_CHECK(textOf(counts.string() + ".broken") == mixed);
+  TEST_CHECK(textOf(searches.string() + ".broken") == cut);
+  UsageTracker kept;
+  TEST_CHECK(kept.getCount("Apps", "good") == 3 && kept.searches() == std::deque<std::string>{"later"});
+
+  // Clear launcher history leaves no old text: not in the files, their copies or a damaged one.
+  std::ofstream(searches, std::ios::trunc) << cut;
+  std::ofstream(searches.string() + ".bad") << "earlier";
+  UsageTracker().clear();
+  TEST_CHECK(waitWritesLanded());
+  for (const auto& entry : std::filesystem::directory_iterator(counts.parent_path())) {
+    const std::string name = entry.path().filename().string();
+    TEST_CHECK(!name.contains(".broken") && !name.contains(".bad"));
+    if (entry.is_regular_file()) {
+      const std::string text = textOf(entry.path());
+      TEST_CHECK(!text.contains("earlier") && !text.contains("later") && !text.contains("good"));
+    }
+  }
+
+  // A provider's history over the limit keeps the results used last.
+  auto numbers = nlohmann::json::object();
+  auto times = nlohmann::json::object();
+  for (std::size_t i = 0; i <= UsageTracker::kMaxUsedPerProvider; ++i) {
+    numbers["Apps"]["r" + std::to_string(i)] = 1;
+    times["Apps"]["r" + std::to_string(i)] = 100 + i;
+  }
+  std::ofstream(counts, std::ios::trunc) << numbers.dump();
+  std::ofstream(std::filesystem::path(FileUtils::stateDir()) / "usage_times.json", std::ios::trunc) << times.dump();
+  UsageTracker().record("Apps", "new");
+  TEST_CHECK(waitWritesLanded());
+  UsageTracker trimmed;
+  TEST_CHECK(trimmed.getCount("Apps", "new") == 1 && trimmed.getCount("Apps", "r2") == 1);
+  TEST_CHECK(trimmed.getCount("Apps", "r0") == 0 && trimmed.getCount("Apps", "r1") == 0);
+  TEST_CHECK(trimmed.recent().size() == UsageTracker::kMaxUsedPerProvider);
 
   removeTree(state);
   return 0;

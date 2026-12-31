@@ -5,7 +5,7 @@
 #include "core/timer_manager.h"
 #include "render/animation/animation_manager.h"
 #include "shell/control_center/sheet/quick_tile_grid.h"
-#include "shell/control_center/sheet/sheet_page.h"
+#include "shell/sheet_page.h"
 
 #include <array>
 #include <chrono>
@@ -119,6 +119,7 @@ private:
   [[nodiscard]] static const std::vector<std::string>& tileIdsAll();
   std::unique_ptr<Flex> makeDots();
   void fillDots(std::size_t pages);
+  void colorDots();
   void goToPage(std::size_t page);
   [[nodiscard]] bool tileAvailable(std::string_view id) const;
   std::unique_ptr<Flex> makeFooter();

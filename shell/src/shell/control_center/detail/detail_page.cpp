@@ -5,6 +5,7 @@
 #include "render/core/color.h"
 #include "render/core/renderer.h"
 #include "render/core/texture_manager.h"
+#include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
 #include "shell/panel/panel_button_style.h"
@@ -21,6 +22,8 @@
 #include "ui/builders.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "tokens/button.h"
+#include "tokens/list.h"
 
 #include <xkbcommon/xkbcommon-keysyms.h>
 
@@ -568,6 +571,7 @@ namespace control_center {
           .onChange = row.onToggle,
       });
       toggle->setEnabled(row.toggleEnabled);
+      toggle->accessibleState().name = row.title;
       trailingWidth += Tokens::sizeRow + Tokens::componentListRowInset;
     }
     reserve += trailingWidth + Tokens::spaceP12;
@@ -663,6 +667,7 @@ namespace control_center {
     slider->setRange(0.0, 1.0);
     slider->setStep(0.01);
     slider->setControlHeight(Tokens::sizeControlS * s);
+    slider->accessibleState().name = row.title;
     Slider* raw = slider.get();
     // A rebuild held back by the drag runs after the release.
     slider->setOnDragEnd([] { PanelManager::instance().refresh(); });

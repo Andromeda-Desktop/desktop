@@ -1,11 +1,15 @@
 #include "dock/dock_geometry.h"
 
+#include "design_token_slots.h"
+#include "tokens/badge.h"
+#include "tokens/dock.h"
 #include "ui/style.h"
 #include "ui/surface_shadow.h"
 #include "wayland/layer_surface.h"
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <string_view>
 
 namespace shell::dock {
@@ -159,6 +163,21 @@ namespace shell::dock {
     return static_cast<std::int32_t>(std::ceil(extra + static_cast<float>(kCellPad)));
   }
 
+  float hoverZoomScale(float pointerMain, float itemCenterMain, float itemPitch, float peak) {
+    if (peak <= 1.0F) {
+      return 1.0F;
+    }
+    constexpr float kReach = 1.5F; // pitches
+    const float distance = std::abs(pointerMain - itemCenterMain);
+    const float reach = itemPitch * kReach;
+    if (distance >= reach) {
+      return 1.0F;
+    }
+    // Squared cosine keeps the center pop but drops neighbors toward rest scale faster.
+    const float cosine = std::cos(distance / reach * std::numbers::pi_v<float> * 0.5F);
+    return 1.0F + (peak - 1.0F) * cosine * cosine;
+  }
+
   std::vector<float> hoverSpreadOffsets(const std::vector<float>& scales, const std::vector<float>& sizes) {
     std::vector<float> offsets(scales.size(), 0.0F);
     float before = 0.0F;
@@ -179,6 +198,11 @@ namespace shell::dock {
       offset -= anchor;
     }
     return offsets;
+  }
+
+  MainSpan lensAround(MainSpan icon, float restSize, float restInset) {
+    const float inset = restSize > 0.0F ? restInset * (icon.end - icon.start) / restSize : restInset;
+    return {icon.start - inset, icon.end + inset};
   }
 
   std::int32_t dockHoverZoomMainPad(const DockSettings& cfg) {
@@ -219,7 +243,7 @@ namespace shell::dock {
   }
 
   DockSurfaceGeometry computeSurfaceGeometry(
-      const DockSettings& cfg, const ShellConfig::ShadowConfig& shadow, std::size_t itemCount, bool fractionalScale,
+      const DockSettings& cfg, const ShadowStyle&shadow, std::size_t itemCount, bool fractionalScale,
       std::int32_t outputLogicalWidth, std::int32_t outputLogicalHeight, std::size_t separators, std::size_t glyphCells
   ) {
     const DockEdge edge = cfg.position;
@@ -281,13 +305,36 @@ namespace shell::dock {
     return geometry;
   }
 
+  void standPastBars(DockSurfaceGeometry& geometry, const DockSettings& cfg, std::int32_t barDepth) {
+    if (!shell::chromeReservesEdge(cfg.hide)) {
+      (isVerticalEdge(cfg.position) ? geometry.surfaceW : geometry.surfaceH) += static_cast<std::uint32_t>(barDepth);
+      return;
+    }
+    switch (cfg.position) {
+    case DockEdge::Top:
+      geometry.marginTop += barDepth;
+      break;
+    case DockEdge::Bottom:
+      geometry.marginBottom += barDepth;
+      break;
+    case DockEdge::Left:
+      geometry.marginLeft += barDepth;
+      break;
+    case DockEdge::Right:
+      geometry.marginRight += barDepth;
+      break;
+    }
+  }
+
   LayerSurfaceConfig makeLayerSurfaceConfig(
-      const DockSettings& cfg, const ShellConfig::ShadowConfig& shadow, std::size_t itemCount, bool fractionalScale,
-      std::int32_t outputLogicalWidth, std::int32_t outputLogicalHeight, std::size_t separators, std::size_t glyphCells
+      const DockSettings& cfg, const ShadowStyle& shadow, std::size_t itemCount, bool fractionalScale,
+      std::int32_t outputLogicalWidth, std::int32_t outputLogicalHeight, std::size_t separators, std::size_t glyphCells,
+      std::int32_t barDepth
   ) {
-    const auto geometry = computeSurfaceGeometry(
+    auto geometry = computeSurfaceGeometry(
         cfg, shadow, itemCount, fractionalScale, outputLogicalWidth, outputLogicalHeight, separators, glyphCells
     );
+    standPastBars(geometry, cfg, barDepth);
     return LayerSurfaceConfig{
         .nameSpace = "andromeda-dock",
         .layer = LayerShellLayer::Top,
@@ -306,7 +353,8 @@ namespace shell::dock {
 
   DockPanelGeometry
   computePanelGeometry(
-      const DockSettings& cfg, const ShellConfig::ShadowConfig& shadow, float surfaceW, float surfaceH
+      const DockSettings& cfg, const ShadowStyle& shadow, float surfaceW, float surfaceH,
+      std::int32_t barDepth
   ) {
     const DockEdge edge = cfg.position;
     const bool vertical = isVerticalEdge(edge);
@@ -320,6 +368,8 @@ namespace shell::dock {
     const bool isRight = edge == DockEdge::Right;
     const auto panelThickness = static_cast<float>(dockThickness(cfg));
     const auto mainPad = static_cast<float>(dockHoverZoomMainPad(cfg));
+    // The surface of a dock that hides reaches the screen's edge past the bars (standPastBars).
+    const float past = shell::chromeReservesEdge(cfg.hide) ? 0.0F : static_cast<float>(barDepth);
 
     if (!vertical) {
       float y = isBottom ? surfaceH - std::min(mEdge, bleedD) - panelThickness : std::min(mEdge, bleedU);
@@ -332,7 +382,7 @@ namespace shell::dock {
       }
       return DockPanelGeometry{
           .panelX = bleedL + mainPad,
-          .panelY = y,
+          .panelY = isBottom ? y - past : y + past,
           .panelW = surfaceW - bleedL - bleedR - mainPad * 2.0F,
           .panelH = panelThickness,
       };
@@ -347,7 +397,7 @@ namespace shell::dock {
       }
     }
     return DockPanelGeometry{
-        .panelX = x,
+        .panelX = isRight ? x - past : x + past,
         .panelY = bleedU + mainPad,
         .panelW = panelThickness,
         .panelH = surfaceH - bleedU - bleedD - mainPad * 2.0F,
@@ -355,7 +405,7 @@ namespace shell::dock {
   }
 
   std::pair<float, float> computeHiddenSlideDelta(
-      const DockSettings& cfg, const ShellConfig::ShadowConfig& shadow, float surfaceW, float surfaceH,
+      const DockSettings& cfg, const ShadowStyle&shadow, float surfaceW, float surfaceH,
       const DockPanelGeometry& panel
   ) {
     float contentLeft = panel.panelX;

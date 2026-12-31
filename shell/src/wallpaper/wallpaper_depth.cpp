@@ -2,6 +2,7 @@
 
 #include "core/blocking_pool.h"
 #include "core/files/directory_scanner.h"
+#include "core/files/wallpaper_library.h"
 #include "core/log.h"
 #include "protocols/async_file_writer.h"
 #include "protocols/xdg_dirs.h"
@@ -25,7 +26,7 @@ namespace {
 
   constexpr Logger kLog("wallpaper-depth");
 
-  constexpr int kMaskVersion = 2;
+  constexpr int kMaskVersion = 3;
   constexpr int kLongSide = 1920;
   constexpr int kMinSide = 32; // the helper refuses smaller pictures
   constexpr std::chrono::seconds kTimeout{30};
@@ -297,6 +298,30 @@ std::optional<WallpaperDepth::State> WallpaperDepth::state(const std::string& wa
   return it == m_entries.end() ? std::nullopt : std::optional(it->second.state);
 }
 
+WallpaperDepth::Status WallpaperDepth::status(const std::string& wallpaperPath) const {
+  const auto it = m_entries.find(wallpaperPath);
+  if (it == m_entries.end()) {
+    return DirectoryScanner::isImagePath(wallpaperPath) ? Status::Making : Status::Unreadable;
+  }
+  switch (it->second.state) {
+  case State::Ready:
+    return Status::Ready;
+  case State::Failed:
+    return it->second.animated ? Status::Moving : Status::Unreadable;
+  case State::Waiting:
+    return m_busy || m_allowed() ? Status::Making : Status::NotAllowed;
+  case State::Unknown:
+  case State::Looking:
+  case State::Running:
+    break;
+  }
+  return Status::Making;
+}
+
+bool WallpaperDepth::waiting() const {
+  return std::ranges::any_of(m_shown, [this](const std::string& path) { return state(path) == State::Waiting; });
+}
+
 bool WallpaperDepth::shown(const std::string& path) const { return std::ranges::contains(m_shown, path); }
 
 // Asks the disk which version of the file is there; a mask already given out stays until the answer.
@@ -370,7 +395,8 @@ void WallpaperDepth::pump() {
         if (cancel->load()) {
           return decoded;
         }
-        const bool animated = isAnimated(FileUtils::readBinaryFile(path));
+        // What stands in front in a live wallpaper would stay behind as it moves on.
+        const bool animated = wallpaper_library::mayMove(path) || isAnimated(FileUtils::readBinaryFile(path));
         const auto image = loadImageFile(path, kLongSide);
         // After the reads: the key then names what was read, also when the file was replaced in between.
         if (fileKey(path) != key) {
@@ -431,7 +457,9 @@ void WallpaperDepth::onDecoded(const std::string& path, const Cancel& cancel, De
     break;
   case Decoded::Outcome::Animated:
     entry.failedKey = decoded.key;
+    entry.animated = true;
     apply(entry, Event::Broke);
+    m_dirty = m_dirty || shown(path);
     break;
   case Decoded::Outcome::Unusable:
     fail(path, entry, decoded.key, decoded.error);
@@ -573,7 +601,9 @@ void WallpaperDepth::fail(const std::string& path, Entry& entry, const std::stri
   if (entry.failedKey != key) {
     kLog.warn("no mask for {}: {}", path, reason);
   }
+  m_dirty = m_dirty || (shown(path) && entry.failedKey != key);
   entry.failedKey = key;
+  entry.animated = false;
   apply(entry, Event::Broke);
   setMask(path, entry, std::nullopt);
 }

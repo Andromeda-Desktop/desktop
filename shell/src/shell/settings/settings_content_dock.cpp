@@ -21,6 +21,7 @@
 #include "ui/dialogs/glyph_picker_dialog.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "tokens/settings.h"
 
 #include <algorithm>
 #include <array>
@@ -39,7 +40,7 @@ namespace settings {
     // A dock drawn this much smaller than it is leaves the strip some wallpaper at the usual sizes.
     constexpr float kStripShrink = 5.0F / 6.0F;
     // A kept app and its name; they narrow when there are many.
-    constexpr float kTileWidth = 72.0F;
+    constexpr const float& kTileWidth = Tokens::componentSettingsDockTile;
     constexpr float kTileNarrowest = 40.0F;
     constexpr float kTileIcon = 40.0F;
 

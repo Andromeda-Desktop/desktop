@@ -7,7 +7,7 @@ struct wlr_surface;
 
 namespace andromeda {
 
-  class Server;
+  class Screens;
   class Workspace;
   class WorkspaceGroup;
   struct ResolvedWindowRule;
@@ -18,7 +18,8 @@ namespace andromeda {
     void removeListener(wl_listener& listener);
     // Direct child of the xdg scene tree that holds the toplevel subsurface tree.
     wlr_scene_node* toplevelSurfaceTreeNode(wlr_scene_tree* xdgTree, wlr_surface* mainSurface);
-    WorkspaceGroup* windowRuleWorkspaceGroup(Server& server, const ResolvedWindowRule& rule, WorkspaceGroup* fallback);
+    WorkspaceGroup*
+    windowRuleWorkspaceGroup(const Screens& screens, const ResolvedWindowRule& rule, WorkspaceGroup* fallback);
     Workspace* windowRuleWorkspace(WorkspaceGroup* group, const ResolvedWindowRule& rule);
   } // namespace view_detail
 

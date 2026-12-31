@@ -1,5 +1,6 @@
 #include "dbus/portal/global_shortcuts_session_state.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <array>
 #include <cstdint>
@@ -139,7 +140,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(global_shortcuts_session_state) {
   const std::array<std::string, 3> ids{"a", "b", "c"};
   std::mt19937 rng(20261117);
   std::uniform_int_distribution<int> pickStep(0, 8);

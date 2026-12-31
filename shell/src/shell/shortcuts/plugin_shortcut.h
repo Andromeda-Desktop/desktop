@@ -1,6 +1,6 @@
 #pragma once
 
-#include "config/config_types.h"
+#include "config/widget_setting_value.h"
 #include "core/timer_manager.h"
 #include "scripting/plugin_script_watcher.h"
 #include "scripting/plugin_update_timer.h"

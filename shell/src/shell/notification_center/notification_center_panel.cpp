@@ -1,6 +1,6 @@
 #include "shell/notification_center/notification_center_panel.h"
 
-#include "shell/notification_center/quiet_menu.h"
+#include "shell/notifications/quiet_menu.h"
 
 #include "clipboard/clipboard_service.h"
 #include "compositors/compositor_platform.h"
@@ -8,6 +8,7 @@
 #include "core/input/cursor_shape.h"
 #include "i18n/i18n.h"
 #include "notification/notification_display_name.h"
+#include "notification/notification_image.h"
 #include "notification/notification_manager.h"
 #include "notification/notification_settings.h"
 #include "net/url_open.h"
@@ -15,8 +16,8 @@
 #include "notification/verification_code.h"
 #include "render/scene/hover_tracker.h"
 #include "render/scene/input_area.h"
-#include "shell/notification_center/notification_icon.h"
-#include "shell/notification_center/notification_reply_field.h"
+#include "shell/notifications/notification_icon.h"
+#include "shell/notifications/notification_reply_field.h"
 #include "ui/controls/input.h"
 #include "shell/panel/panel_manager.h"
 #include "system/app_open.h"
@@ -30,6 +31,8 @@
 #include "ui/controls/scroll_view.h"
 #include "ui/hover_fade.h"
 #include "ui/style.h"
+#include "tokens/menu.h"
+#include "tokens/notification.h"
 
 #include <linux/input-event-codes.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
@@ -84,12 +87,13 @@ namespace {
   }
 
   // A round mark over a card's corner; the card places it and shows it while the pointer is on the card.
-  std::unique_ptr<Button> markButton(std::string_view glyph, float scale, std::function<void()> onClick) {
+  std::unique_ptr<Button> markButton(std::string_view glyph, std::string name, float scale, std::function<void()> onClick) {
     const auto state = [](ColorRole fill) {
       return Button::ButtonStateColors{colorSpecFromRole(fill), clearColorSpec(), colorSpecFromRole(ColorRole::Label1)};
     };
     return ui::button({
         .glyph = std::string(glyph),
+        .name = std::move(name),
         .glyphSize = Tokens::sizeSymbol * scale,
         .controlHeight = Tokens::sizeControlS * scale,
         .customPalette = Button::ButtonPalette{.normal = state(ColorRole::Fill1), .hover = state(ColorRole::Fill2), .pressed = state(ColorRole::Fill3), .disabled = state(ColorRole::Fill1)},
@@ -253,7 +257,7 @@ std::string NotificationCenterPanel::contentKey() const {
   std::string key;
   for (const NotificationHistoryEntry& entry : m_notifications->history()) {
     key += std::format(
-        "{}:{}:{}:{}:{:x};", entry.notification.id, nc::ageText(entry.notification), entry.notification.imageData.has_value(),
+        "{}:{}:{}:{}:{:x};", entry.notification.id, nc::ageText(entry.notification), entry.notification.imageData.hash(),
         entry.notification.progress.has_value(), std::hash<std::string>{}(entry.notification.summary + "\n" + entry.notification.body)
     );
   }
@@ -481,7 +485,7 @@ std::unique_ptr<Flex> NotificationCenterPanel::makeCard(const Notification& n) {
   frame->addChild(ui::glyph({.out = &slot.fallback, .glyph = "bell", .glyphSize = Tokens::sizeSymbol * scale, .color = colorSpecFromRole(ColorRole::Label1)}));
   frame->addChild(std::move(image));
   const bool picture = n.imageData.has_value() && isNotificationPicture(*n.imageData);
-  std::shared_ptr<const NotificationImageData> raw = n.imageData.has_value() ? std::make_shared<const NotificationImageData>(*n.imageData) : nullptr;
+  std::shared_ptr<const NotificationImageData> raw = n.imageData.shared();
   slot.icon = n.icon.value_or("");
   if (!picture) {
     slot.raw = raw;
@@ -629,19 +633,24 @@ std::unique_ptr<Flex> NotificationCenterPanel::makeCard(const Notification& n) {
   card->addChild(std::move(area));
 
   // The clear mark replaces the age while the pointer is on the card (proto .o-x).
-  auto clear = markButton("x", scale, [this, id = n.id] { clearItems({id}); });
+  auto clear = markButton("x", i18n::tr("control-center.notifications.clear"), scale, [this, id = n.id] { clearItems({id}); });
   entry.marks->clear = clear.get();
   card->addChild(std::move(clear));
   // The chevron mark beside it shows while the text is cut or the card is expanded (doLayout knows which).
-  auto expand = markButton(entry.expanded ? "chevron-up" : "chevron-down", scale, [this, id = n.id] { toggleExpanded(id); });
+  auto expand = markButton(
+      entry.expanded ? "chevron-up" : "chevron-down",
+      i18n::tr(entry.expanded ? "control-center.notifications.collapse-group" : "control-center.notifications.expand"), scale,
+      [this, id = n.id] { toggleExpanded(id); }
+  );
   entry.marks->expand = expand.get();
   card->addChild(std::move(expand));
-  auto quiet = markButton("bell-off", scale, [this, id = n.id, marks = std::weak_ptr(entry.marks)] {
+  const std::string quietName = i18n::tr("notifications.quiet.title", "app", muteOf(n).name);
+  auto quiet = markButton("bell-off", quietName, scale, [this, id = n.id, marks = std::weak_ptr(entry.marks)] {
     if (const auto held = marks.lock()) {
       openQuietMenu(id, *held->quiet);
     }
   });
-  quiet->setTooltip(i18n::tr("notifications.quiet.title", "app", muteOf(n).name));
+  quiet->setTooltip(quietName);
   entry.marks->quiet = quiet.get();
   card->addChild(std::move(quiet));
   entry.hover = card->setOnHoverFade([marks = entry.marks](float shown) {

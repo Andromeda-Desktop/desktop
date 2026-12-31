@@ -1,5 +1,5 @@
 #include "check.h"
-#include "config/section.h"
+#include "settings/section.h"
 
 #include <string>
 

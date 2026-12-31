@@ -129,7 +129,9 @@
     <method name="Installed">
       <arg name="apps" type="a(ssssst)" direction="out" />
     </method>
-    <!-- For this user, so without a password. Asking again while the job is in line returns the same number. -->
+    <!-- For this user, so without a password. Asking again while the job is in line returns the same number. A version that
+         wants more than Offer last told in this login fails with the reason "permissions", and nothing is fetched.
+         Without an Offer nothing is compared. -->
     <method name="Install">
       <arg name="id" type="s" direction="in" />
       <arg name="job" type="u" direction="out" />

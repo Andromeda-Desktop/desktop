@@ -1,8 +1,9 @@
 #pragma once
 
-#include "config/config_types.h"
+#include "config/color_spec.h"
 #include "config/override_value.h"
 #include "config/schema/widget_schema.h"
+#include "config/widget_setting_value.h"
 
 #include <cstdint>
 #include <initializer_list>
@@ -27,6 +28,8 @@ namespace settings {
     String,
     File,
     Folder,
+    // A day, as setting_date.h writes it.
+    Date,
     Glyph,
     StringList,
     StringMap,
@@ -77,6 +80,7 @@ namespace settings {
     std::string descriptionKey;
     std::string literalLabel;       // when non-empty, used verbatim instead of tr(labelKey)
     std::string literalDescription; // when non-empty, used verbatim instead of tr(descriptionKey)
+    std::string note;               // literal: a line under the control, as what keeps the setting from showing
     bool literalLabels = false;     // when true, option.labelKey holds a literal label (not an i18n key)
     // Statically declared select options. A non-static option source appends
     // runtime options, with these values taking precedence on duplicates.

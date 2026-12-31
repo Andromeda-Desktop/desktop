@@ -3,6 +3,7 @@
 #include "widgets/placed_widgets.h"
 
 #include "capture/screenshot_settings_schema.h"
+#include "clipboard/clipboard_settings.h"
 #include "config/config_types.h"
 #include "config/schema/config_schema.h"
 #include "config/schema/ranges.h"
@@ -16,7 +17,6 @@
 #include "pipewire/sound_player.h"
 #include "bar/widget_gesture.h"
 #include "shell/bar/widget_gesture_defaults.h"
-#include "shell/control_center/control_center_panel.h"
 #include "shell/shortcuts/shortcut_registry.h"
 #include "shell/color_spec_picker.h"
 #include "shell/settings/duration_choices.h"
@@ -88,7 +88,12 @@ namespace settings {
       for (const auto* key : {"clock_style", "notification_content", "owner_message"}) {
         lockRow(key, andromedaOn);
       }
+      lockRow("eye", [](const Config& c) {
+        const LockscreenConfig& lock = lockscreenSettings(c);
+        return lock.enabled && lock.theme == "andromeda" && !lock.logo;
+      });
       lockRow("logo", andromedaOn);
+      lockRow("logo_on_login", andromedaOn);
       lockRow("greeting", andromedaOn);
       const SettingVisibility greetingOn = [](const Config& c) {
         const LockscreenConfig& lock = lockscreenSettings(c);
@@ -142,6 +147,47 @@ namespace settings {
       );
       e.visibleWhen = lockscreenWallpaperOn;
       entries.push_back(std::move(e));
+      auto folder = makeEntry(
+          SettingsSection::Security, "lock-screen", tr("settings.schema.lockscreen.wallpaper-folder.label"),
+          tr("settings.schema.lockscreen.wallpaper-folder.description"), {"lockscreen", "wallpaper_directory"},
+          TextSetting{
+              .value = lockscreen.wallpaperDirectory,
+              .placeholder = tr("settings.schema.lockscreen.wallpaper-folder.placeholder"),
+              .browseMode = TextSettingBrowseMode::SelectFolder,
+          },
+          "lock screen background folder pictures directory"
+      );
+      folder.visibleWhen = lockscreenWallpaperOn;
+      entries.push_back(std::move(folder));
+    }
+    {
+      const LockSaverConfig& saver = lockscreen.screensaver;
+      const SettingVisibility saverOn = [](const Config& c) {
+        const LockscreenConfig& lock = lockscreenSettings(c);
+        return lock.enabled && lock.screensaver.play != LockSaverConfig::Play::Never;
+      };
+      auto saverRows = generateSchemaEntries(lockSaverRowsSchema(), saver, {"lockscreen", "screensaver"}, &env);
+      appendRow(entries, saverRows, "play");
+      entries.back().visibleWhen = lockscreenOn;
+      appendRow(entries, saverRows, "minutes");
+      entries.back().visibleWhen = saverOn;
+      static constexpr std::array<double, 7> kSaverMinutes{1, 2, 5, 10, 15, 30, 60};
+      entries.back().control = durationSelect(kSaverMinutes, saver.minutes, 60, {});
+      auto picture = makeEntry(
+          SettingsSection::Security, "screensaver", tr("settings.schema.lockscreen.screensaver-picture.label"),
+          tr("settings.schema.lockscreen.screensaver-picture.description"), {"lockscreen", "screensaver", "picture"},
+          TextSetting{
+              .value = saver.picture,
+              .placeholder = tr("settings.schema.lockscreen.screensaver-picture.placeholder"),
+              .browseMode = TextSettingBrowseMode::OpenFile,
+              .browseFileExtensions = DirectoryScanner::imageExtensionFilter(true),
+          },
+          "lock screen saver screensaver image wallpaper live"
+      );
+      picture.visibleWhen = saverOn;
+      entries.push_back(std::move(picture));
+      appendRow(entries, saverRows, "clock");
+      entries.back().visibleWhen = saverOn;
     }
     lockRow("blur_intensity", lockscreenOn);
     lockRow("tint_intensity", lockscreenOn);
@@ -177,7 +223,7 @@ namespace settings {
       appendRow(entries, shellRows, key);
     }
     appendRow(entries, shellRows, "automount_drives");
-    const SettingVisibility clipboardOn = [](const Config& c) { return c.shell.clipboardEnabled; };
+    const SettingVisibility clipboardOn = [](const Config& c) { return clipboardSettings(c).enabled; };
     appendRow(entries, shellRows, "clipboard_enabled");
     for (const auto* key : {"clipboard_history_max_entries", "clipboard_auto_paste", "clipboard_image_action_command"}) {
       appendRow(entries, shellRows, key);

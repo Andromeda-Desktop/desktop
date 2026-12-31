@@ -63,7 +63,7 @@ preview_client_dep = declare_dependency(
 # Media playback for other apps (Files' Gallery plays video in place): the subsurface player and the helper client;
 # audio comes from the andromeda-preview-audio module, loaded on first use, so the app does not link GStreamer.
 _audio_module_path = get_option('prefix') / get_option('libdir') / 'andromeda' / 'andromeda-preview-audio.so'
-shared_module('andromeda-preview-audio',
+preview_audio_module = shared_module('andromeda-preview-audio',
   'src/audio_out.cpp', 'src/audio_module.cpp',
   name_prefix: '',
   dependencies: [desk_app_dep, dependency('gstreamer-1.0')],
@@ -192,6 +192,6 @@ if not get_option('tests').disabled()
   if private_bus.found()
     preview_bus = executable('preview_bus_test', 'tests/preview_bus_test.cpp', 'src/preview_service.cpp',
       dependencies: [desk_app_dep])
-    test('preview_bus', private_bus, args: ['--', preview_bus.full_path()])
+    test('preview_bus', private_bus, args: ['--', preview_bus])
   endif
 endif

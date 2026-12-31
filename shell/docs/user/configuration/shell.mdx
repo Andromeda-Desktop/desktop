@@ -326,7 +326,7 @@ Configure under **`[lockscreen]`** in TOML, or use **Settings → System → Sec
 
 The power buttons on the lock screen come from the session actions; to trigger one from the keyboard (for example suspend on Escape), set its `lockscreen_shortcut` as described in [Lock screen shortcuts](#lock-screen-shortcuts).
 
-Lock screen transitions have their own effect pool. They do not read or modify the settings under **`[wallpaper]`**. Set `transition = []` to disable lock and unlock animations.
+Lock screen transitions have their own effect pool. They do not read or modify the settings under **`[wallpaper]`**. Set `transition = []` to disable lock and unlock animations. As long as you choose no effects of your own, or only `fade`, the unlock fades into the desktop as it is at that moment: a wallpaper that both share stays in place and the windows come in over it. An effect you choose plays in reverse on unlock, as it does on other compositors. `[animation] enabled = false` of the compositor turns the fade off.
 
 Normal manual and idle locks retain the configured transitions. If Andromeda has requested screen-off, or compositor feedback reports an output powered off, that lock skips desktop-based entry and exit animations. Its first frame contains the complete configured lock screen, so waking an output cannot replay a desktop transition. This decision remains in effect until unlock, including config reloads and newly connected outputs. The explicit **Desktop capture** background setting still applies.
 
@@ -350,6 +350,13 @@ transition            = ["fade", "wipe", "disc", "stripes", "zoom", "honeycomb",
 blur_intensity        = 0.5       # above 0.0, the compositor blurs the wallpaper behind the lock screen
 tint_intensity        = 0.3       # surface-color tint over the background (0.0 = none, 1.0 = opaque)
 wallpaper             = ""        # optional image path; empty uses the desktop wallpaper per output
+wallpaper_directory   = ""        # folder the lock screen pictures are picked from; empty uses the desktop's folder
+
+[lockscreen.screensaver]
+play                  = "plugged-in" # always | plugged-in | never
+minutes               = 5         # how long it plays before the screen turns off
+picture               = ""        # a picture or live wallpaper of its own; empty keeps the lock screen's
+clock                 = true      # the clock stays
 ```
 
 | Field                  | Type   | Default     | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
@@ -368,13 +375,31 @@ wallpaper             = ""        # optional image path; empty uses the desktop 
 
 If capture fails (missing protocol, permission denied, etc.), the transition is skipped and the lock screen falls back to the normal per-output wallpaper when desktop capture was requested. The snapshot lives in memory only until unlock. Blur and tint sliders can be adjusted live from Settings while the session is locked.
 
-### Andromeda logo on the lock screen
+### The screensaver
 
-The Andromeda logo sits above the clock. On the login screen its eye peeks over the bottom and the top edge, then hops onto the A and the ring spins; after waking from sleep only the hop plays. On every other lock the logo is still. Typing, a click or a touch finishes a playing logo at once and unlocking never waits for it, and with Reduce Motion it simply fades in.
+When nobody touches the lock screen for 15 seconds, what it shows fades away and leaves its wallpaper and the clock, as they stand there. A live wallpaper goes on moving. Over a picture of its own the clock moves a little every minute. Move the pointer, touch the screen or press a key and the lock screen is back; letters you type go into the password at once.
+
+It is a look of the lock screen and not a program over it: the session is locked the whole time, and face and fingerprint work as before. It does not come while a call or an alarm rings, while a password is typed, in power saver, or on battery with the default `play = "plugged-in"`.
+
+The screen stays on for `minutes` while it plays, then turns off as set in Power; a longer time set there wins. How a live wallpaper moves is set in [`[wallpaper.live]`](/desktop/wallpaper), and with Reduce Motion it stands still.
+
+### The eye on the lock screen
+
+The eye of the Andromeda logo peeks over the edges of the lock screen now and then and looks at your pointer. While you type your password it shuts its eyes: it knows only that something is typed, never which keys or how many. A wrong password gets a shake of the head, and it leaves with a smile when you unlock, which never waits for it. After a few peeks it stays away until you do something. With Reduce Motion it only fades in while you type, and power saver stops the peeks.
 
 ```toml
 [lockscreen]
-logo = true
+eye = true
+```
+
+### Andromeda logo on the lock and login screen
+
+The whole Andromeda logo can sit above the clock. It is off on the lock screen and on on the login screen until you choose otherwise. On the login screen its eye peeks over the bottom and the top edge, then hops onto the A and the ring spins. On the lock screen the hop plays after waking from sleep, the logo is still on every other lock, and the eye above stays away. Typing, a click or a touch finishes a playing logo at once and unlocking never waits for it, and with Reduce Motion it simply fades in.
+
+```toml
+[lockscreen]
+logo          = false # the lock screen
+logo_on_login = true  # the login screen
 ```
 
 The logo takes only free room: it shrinks on small screens, and hides when a large clock (`clock_size = "fill"`) or a short screen leaves it less than 64 px. The Ryoku theme does not show it.

@@ -2,6 +2,7 @@
 
 #include "i18n/i18n.h"
 #include "render/text/glyph_registry.h"
+#include "tokens/dialog.h"
 #include "ui/builders.h"
 #include "ui/palette.h"
 #include "ui/style.h"
@@ -176,6 +177,7 @@ GlyphPicker::GlyphPicker(float chromeScale) : m_chromeScale(std::max(0.1F, chrom
     headerRow->addChild(
         ui::button({
             .glyph = "close",
+            .name = i18n::tr("common.actions.close"),
             .glyphSize = Style::fontSizeBody * m_chromeScale,
             .variant = ButtonVariant::Default,
             .minWidth = Style::controlHeight * m_chromeScale,

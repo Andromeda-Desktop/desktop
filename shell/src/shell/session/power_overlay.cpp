@@ -10,13 +10,14 @@
 #include "dbus/portal/inhibit_portal.h"
 #include "i18n/i18n.h"
 #include "ipc/ipc_service.h"
+#include "protocols/async_file_writer.h"
 #include "render/render_context.h"
 #include "render/scene/countdown_ring_node.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
 #include "session/session_action_meta.h"
-#include "shell/session/session_action_runner.h"
-#include "shell/session/session_guard.h"
+#include "session/session_action_runner.h"
+#include "session/session_guard.h"
 #include "ui/controls/alert.h"
 #include "ui/builders.h"
 #include "compositors/andromeda/andromeda_runtime.h"
@@ -39,6 +40,10 @@
 #include "ui/style.h"
 #include "wayland/wayland_connection.h"
 #include "wayland/wayland_seat.h"
+#include "tokens/button.h"
+#include "tokens/dialog.h"
+#include "tokens/round_icon.h"
+#include "tokens/tile.h"
 
 #include <xkbcommon/xkbcommon-keysyms.h>
 

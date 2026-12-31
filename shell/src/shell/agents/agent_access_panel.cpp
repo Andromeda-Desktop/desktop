@@ -6,6 +6,7 @@
 #include "render/scene/input_dispatcher.h"
 #include "render/scene/node.h"
 #include "shell/panel/panel_manager.h"
+#include "tokens/dialog.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/checkbox.h"
@@ -60,12 +61,12 @@ namespace {
     std::unreachable();
   }
 
-  std::unique_ptr<Node> picture(agents::Scope scope, float scale) {
+  std::unique_ptr<Node> scopePicture(agents::Scope scope, float scale) {
     const float width = cardWidth() - 2.0F * Tokens::spaceP12;
     auto root = ui::node({.width = width * scale, .height = kPictureHeight * scale});
     root->addChild(ui::box({
         .fill = colorSpecFromRole(ColorRole::Fill2),
-        .radius = Tokens::radiusR8 * scale,
+        .radius = Style::scaledRadius(Tokens::radiusR8, scale),
         .width = width * scale,
         .height = kPictureHeight * scale,
     }));
@@ -74,7 +75,7 @@ namespace {
           .fill = colorSpecFromRole(ColorRole::Popover),
           .border = colorSpecFromRole(little.marked ? ColorRole::Accent : ColorRole::Stroke),
           .borderWidth = (little.marked ? 2.0F : 1.0F) * scale,
-          .radius = Tokens::radiusR4 * scale,
+          .radius = Style::scaledRadius(Tokens::radiusR4, scale),
           .width = little.width * scale,
           .height = little.height * scale,
       });
@@ -129,7 +130,7 @@ void AgentAccessPanel::create() {
       {.align = FlexAlign::Center, .gap = Tokens::spaceP4 * scale},
       ui::row(
           {.align = FlexAlign::Center, .justify = FlexJustify::Center, .fill = colorSpecFromRole(ColorRole::Fill2),
-           .radius = Tokens::radiusR12 * scale, .width = icon, .height = icon},
+           .radius = Style::scaledRadius(Tokens::radiusR12, scale), .width = icon, .height = icon},
           ui::glyph({
               .glyph = "pointer-plus",
               .glyphSize = Tokens::sizeSymbolL * scale,
@@ -143,7 +144,7 @@ void AgentAccessPanel::create() {
   root->addChild(ui::column(
       {.out = &m_saysBox, .align = FlexAlign::Stretch, .gap = Tokens::spaceP2 * scale,
        .paddingV = Tokens::spaceP12 * scale, .paddingH = Tokens::spaceP16 * scale,
-       .fill = colorSpecFromRole(ColorRole::Fill1), .radius = Tokens::radiusR12 * scale},
+       .fill = colorSpecFromRole(ColorRole::Fill1), .radius = Style::scaledRadius(Tokens::radiusR12, scale)},
       words(nullptr, i18n::tr("agents.access.own-words"), Tokens::typeCaption, FontWeight::Medium, ColorRole::Label2, scale,
             1, TextAlign::Start),
       words(&m_says, {}, Tokens::typeParagraph, FontWeight::Medium, ColorRole::Label1, scale, 4, TextAlign::Start)
@@ -155,12 +156,12 @@ void AgentAccessPanel::create() {
     const std::string name = std::string("agents.access.") + key(scope);
     cards->addChild(ui::column(
         {.out = &m_cards[i], .align = FlexAlign::Center, .gap = Tokens::spaceP4 * scale,
-         .padding = Tokens::spaceP12 * scale, .radius = Tokens::radiusR16 * scale, .width = cardWidth() * scale,
+         .padding = Tokens::spaceP12 * scale, .radius = Style::scaledRadius(Tokens::radiusR16, scale), .width = cardWidth() * scale,
          .onClick = [this, scope] {
            m_touched = true;
            choose(scope);
          }},
-        picture(scope, scale),
+        scopePicture(scope, scale),
         words(nullptr, i18n::tr(name), Tokens::typeHeadline, FontWeight::SemiBold, ColorRole::Label1, scale, 1,
               TextAlign::Center),
         words(nullptr, i18n::tr(name + "-hint"), Tokens::typeFootnote, FontWeight::Medium, ColorRole::Label2, scale, 2,
@@ -286,7 +287,7 @@ void AgentAccessPanel::fillWindows() {
     const bool on = m_picked.contains(window.id);
     m_windowRows->addChild(ui::row(
         {.align = FlexAlign::Center, .gap = Tokens::spaceP12 * scale, .paddingH = Tokens::spaceP12 * scale,
-         .fill = colorSpecFromRole(ColorRole::Lens, on ? 1.0F : 0.0F), .radius = Tokens::radiusR12 * scale,
+         .fill = colorSpecFromRole(ColorRole::Lens, on ? 1.0F : 0.0F), .radius = Style::scaledRadius(Tokens::radiusR12, scale),
          .height = Tokens::sizeRowTwoCompact * scale,
          .onClick = [this, id = window.id] {
            m_touched = true;

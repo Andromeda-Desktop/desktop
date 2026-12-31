@@ -21,7 +21,7 @@ namespace andromeda {
   class AgentFocus;
   class AssistPointer;
   class Keyboard;
-  class ProviderContext;
+  class ProviderPort;
   class View;
 
   // The pointer and keyboard of an agent. On its own desktop they are the seat's; in the user's windows they are an
@@ -30,7 +30,7 @@ namespace andromeda {
   // down when the agent goes away.
   class AgentInput {
   public:
-    explicit AgentInput(ProviderContext& context) : m_context(context) {}
+    explicit AgentInput(ProviderPort& context) : m_context(context) {}
     ~AgentInput();
     AgentInput(const AgentInput&) = delete;
     AgentInput& operator=(const AgentInput&) = delete;
@@ -110,7 +110,7 @@ namespace andromeda {
     static int onSettle(void* data);
     void settle();
 
-    ProviderContext& m_context;
+    ProviderPort& m_context;
     std::unique_ptr<wlr_keyboard, KeyboardDeleter> m_keyboard;
     std::optional<Drag> m_drag;
     wl_event_source* m_dragTimer = nullptr;

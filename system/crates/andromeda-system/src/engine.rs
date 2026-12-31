@@ -10,6 +10,11 @@ use crate::expr::{Value, Values};
 use crate::holds::{Baseline, Hold, Knob, KnobValue, Source};
 use crate::rules::{End, Episode, Event, Priority, Rule, RuleValues};
 
+/// What clients may keep here: a rule places one hold of a knob, and its reason is a rule id.
+const MAX_REASON: usize = 128;
+const MAX_HOLDS_OF_OWNER: usize = 32;
+const MAX_HOLDS: usize = 128;
+
 struct Slot {
     rule: Rule,
     holds: Vec<(&'static str, KnobValue)>,
@@ -47,6 +52,14 @@ fn value_text(value: Option<Value>) -> String {
         Some(Value::Str(s)) => s,
         None => "unknown".to_owned(),
     }
+}
+
+/// Whether `rule` has the param `name` with values of this type.
+fn takes(rule: &Rule, name: &str, value: &Value) -> bool {
+    matches!(
+        (rule.params.get(name), value),
+        (Some(Value::Num(_)), Value::Num(_)) | (Some(Value::Bool(_)), Value::Bool(_))
+    )
 }
 
 impl Engine {
@@ -196,6 +209,12 @@ impl Engine {
     ) -> Result<(u64, Changes), String> {
         let k = self.knobs.get_mut(knob).ok_or_else(|| format!("unknown knob {knob:?}"))?;
         let value = KnobValue::from_toml(value, k.merge).ok_or_else(|| format!("{knob} cannot take {value}"))?;
+        if reason.len() > MAX_REASON {
+            return Err(format!("a reason has at most {MAX_REASON} bytes"));
+        }
+        if k.holds.iter().filter(|h| h.owner == owner).count() >= MAX_HOLDS_OF_OWNER || k.holds.len() >= MAX_HOLDS {
+            return Err(format!("{knob} has too many holds"));
+        }
         let id = self.next_id;
         self.next_id += 1;
         let before = k.effective().0;
@@ -228,6 +247,26 @@ impl Engine {
         self.slots.iter().map(|s| (&s.rule, s.enabled))
     }
 
+    /// Restores a saved setting. A param of a newer version is left out, so that the rest of the choice still holds.
+    pub fn restore(
+        &mut self,
+        rule: &str,
+        enabled: bool,
+        mut params: Vec<(String, crate::expr::Value)>,
+        time_ms: u64,
+    ) -> Result<Changes, String> {
+        if let Some(slot) = self.slots.iter().find(|s| s.rule.id == rule) {
+            params.retain(|(name, value)| {
+                let known = takes(&slot.rule, name, value);
+                if !known {
+                    log::warn!("{rule}: its setting {name} is not known here");
+                }
+                known
+            });
+        }
+        self.configure(rule, enabled, &params, time_ms)
+    }
+
     /// The user's settings for one rule: on or off, and declared params of the same type. Turning a running rule
     /// off ends its episode like an Undo; the next `step` applies new params.
     pub fn configure(
@@ -240,12 +279,7 @@ impl Engine {
         let i = self.slots.iter().position(|s| s.rule.id == rule).ok_or_else(|| format!("unknown rule {rule:?}"))?;
         let slot = &mut self.slots[i];
         for (name, value) in params {
-            let same_type = matches!(
-                (slot.rule.params.get(name), value),
-                (Some(crate::expr::Value::Num(_)), crate::expr::Value::Num(_))
-                    | (Some(crate::expr::Value::Bool(_)), crate::expr::Value::Bool(_))
-            );
-            if !same_type {
+            if !takes(&slot.rule, name, value) {
                 return Err(format!("{rule} has no {name} of this type"));
             }
         }
@@ -532,6 +566,23 @@ holds = [{ knob = "power.nope", value = "x" }]
     }
 
     #[test]
+    fn clients_can_keep_only_so_many_holds() {
+        let mut e = engine();
+        let mut hold = |owner: &str, reason: &str| e.hold("power.profile", owner, reason, &"power-saver".into(), 0);
+        hold(":1.9", &"x".repeat(super::MAX_REASON + 1)).unwrap_err();
+        for _ in 0..super::MAX_HOLDS_OF_OWNER {
+            hold(":1.9", "a.rule").unwrap();
+        }
+        hold(":1.9", "a.rule").unwrap_err();
+        for n in super::MAX_HOLDS_OF_OWNER..super::MAX_HOLDS {
+            hold(&format!(":2.{n}"), "a.rule").unwrap();
+        }
+        hold(":1.10", "a.rule").unwrap_err();
+        e.release(":1.9", None);
+        e.hold("power.profile", ":1.10", "a.rule", &"power-saver".into(), 0).unwrap();
+    }
+
+    #[test]
     fn an_episode_holds_the_knob_and_logs_start_and_clear() {
         let mut engine = engine();
         let t0 = Instant::now();
@@ -568,6 +619,16 @@ holds = [{ knob = "power.nope", value = "x" }]
         assert!(
             engine.configure("power.low_power_plan", true, &[("low_pct".to_owned(), Value::Bool(true))], 0).is_err()
         );
+    }
+
+    #[test]
+    fn a_rule_turned_off_stays_off_beside_a_param_of_a_newer_version() {
+        let mut engine = engine();
+        let saved = vec![("grace_s".to_owned(), Value::Num(5.0)), ("low_pct".to_owned(), Value::Num(30.0))];
+        engine.restore("power.low_power_plan", false, saved, 0).unwrap();
+        let (rule, enabled) = engine.rules().find(|(rule, _)| rule.id == "power.low_power_plan").unwrap();
+        assert!(!enabled);
+        assert_eq!(rule.params.get("low_pct"), Some(&Value::Num(30.0)));
     }
 
     #[test]

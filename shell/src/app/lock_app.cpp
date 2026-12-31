@@ -25,10 +25,16 @@
 #include "core/files/file_watcher.h"
 #include "alerts/battery_settings.h"
 #include "config/accessibility_settings.h"
+#include "auth/sign_in_settings.h"
 #include "config/config_service.h"
+#include "config/graphics_settings.h"
+#include "config/locale_settings.h"
+#include "config/look_settings.h"
+#include "net/offline_settings.h"
 #include "config/legacy_home_move.h"
 #include "config/theme_settings.h"
 #include "core/deferred_call.h"
+#include "core/graphics_recovery.h"
 #include "core/input/keybind_matcher.h"
 #include "core/log.h"
 #include "core/timer_manager.h"
@@ -46,6 +52,7 @@
 #include "dbus/system_bus.h"
 #include "dbus/system_bus_poll_source.h"
 #include "dbus/upower/upower_service.h"
+#include "render/animation/motion_service.h"
 #include "i18n/i18n.h"
 #include "i18n/i18n_service.h"
 #include "idle/away_watch.h"
@@ -62,7 +69,7 @@
 #include "shell/lockscreen/lock_surface.h"
 #include "shell/lockscreen/lockscreen_widgets_controller.h"
 #include "shell/lockscreen/lockscreen_widgets_host.h"
-#include "shell/session/session_action_runner.h"
+#include "session/session_action_runner.h"
 #include "system/lock_keys_poll_source.h"
 #include "system/lock_keys_service.h"
 #include "system/system_font.h"
@@ -101,6 +108,8 @@ namespace {
     // The bridge holds a proxy on the session bus and reads the lock surfaces.
     ~LockApp() { AtspiBridge::instance().stop(); }
 
+    [[nodiscard]] bool displayGone() const noexcept { return m_wayland.displayGone(); }
+
     int run() {
       std::signal(SIGTERM, onSignal);
       std::signal(SIGINT, onSignal);
@@ -122,12 +131,12 @@ namespace {
       });
       m_desktopTheme.setChangeCallback([this] { m_config.reloadAllSections(); });
       applyStyle();
-      i18n::Service::instance().init(m_config.config().shell.lang);
+      i18n::Service::instance().init(localeSettings(m_config.config()).lang);
       m_theme.apply();
       // The lock screen and its widgets read settings from every section, and the system font no setting holds.
       m_config.addReloadCallback(kEverySetting, [this] {
         applyStyle();
-        i18n::Service::instance().setLanguage(m_config.config().shell.lang);
+        i18n::Service::instance().setLanguage(localeSettings(m_config.config()).lang);
         m_theme.onConfigReload();
         m_renderContext.setTextFontFamily(
             system_font::resolveFamily(system_font::themeFamily(), system_font::readFamily())
@@ -152,12 +161,15 @@ namespace {
         return Application::kDisplayLostExitCode;
       }
       m_platform.initialize();
-      const bool sharedGl = m_config.config().shell.sharedGlContext;
+      const bool sharedGl = graphicsSettings(m_config.config()).sharedGlContext;
       m_textures.initialize(sharedGl ? &m_glShared : nullptr);
       m_renderContext.initializeText();
       // EGL and Mesa load on the first GL use (a lock or a desktop capture), not at login.
       m_renderContext.attachGlLater([this, sharedGl] {
         m_glShared.initialize(reinterpret_cast<EGLNativeDisplayType>(m_wayland.display()), sharedGl);
+        m_glShared.setGraphicsResetCallback([this](RenderGraphicsResetStatus /*status*/) {
+          m_graphicsRecovery.onReset();
+        });
         m_renderContext.attachGl(m_glShared);
       });
       m_renderContext.setTextFontFamily(
@@ -206,15 +218,17 @@ namespace {
     [[nodiscard]] bool plain() const noexcept { return m_look != lock_recovery::Look::Full; }
 
     void applyStyle() {
-      const auto& shell = m_config.config().shell;
-      Style::setCornerRadiusScale(shell.cornerRadiusScale);
-      Style::setInputBordersEnabled(shell.borders);
-      Style::setButtonBordersEnabled(shell.borders);
+      const Config& config = m_config.config();
+      const LookSettings& look = lookSettings(config);
+      Style::setCornerRadiusScale(look.cornerRadiusScale);
+      Style::setInputBordersEnabled(look.borders);
+      Style::setButtonBordersEnabled(look.borders);
       Input::setPasswordMaskStyle(
-          shell.passwordMaskStyle == PasswordMaskStyle::RandomIcons ? Input::PasswordMaskStyle::RandomIcons
-                                                                    : Input::PasswordMaskStyle::CircleFilled
+          signInSettings(config).passwordMaskStyle == PasswordMaskStyle::RandomIcons
+              ? Input::PasswordMaskStyle::RandomIcons
+              : Input::PasswordMaskStyle::CircleFilled
       );
-      m_http.setOfflineMode(shell.offlineMode);
+      m_http.setOfflineMode(offlineMode(config));
     }
 
     void bindKeybinds() {
@@ -262,7 +276,10 @@ namespace {
         );
         if (!plain()) {
           m_upower = std::make_unique<UPowerService>(*m_systemBus);
-          m_upower->setChangeCallback([this](const auto& /*change*/) { refreshStatus(); });
+          m_upower->setChangeCallback([this](const auto& /*change*/) {
+            refreshStatus();
+            syncStreamPause();
+          });
         }
       } catch (const std::exception& e) {
         kLog.warn("system bus: {}", e.what());
@@ -362,8 +379,8 @@ namespace {
         return;
       }
       m_scriptApi.setDarkMode(!m_theme.isLightMode());
-      m_scriptApi.setTimeFormat(m_config.config().shell.timeFormat);
-      m_scriptApi.setDateFormat(m_config.config().shell.dateFormat);
+      m_scriptApi.setTimeFormat(localeSettings(m_config.config()).timeFormat);
+      m_scriptApi.setDateFormat(localeSettings(m_config.config()).dateFormat);
       auto snapshot = LockscreenWidgetsController::lockSnapshot(
           m_config.config().features.get<LockscreenWidgetsConfig>(), m_wayland
       );
@@ -392,6 +409,11 @@ namespace {
       const bool powerSaver = m_powerProfiles != nullptr && m_powerProfiles->powerSaverActive();
       setLockClockPowerSaver(powerSaver);
       m_widgetsHost.setStreamsPaused(powerSaver, m_platform.outputPowerStates());
+      m_lock.setLiveConditions({
+          .powerSaver = powerSaver,
+          .onBattery = m_upower != nullptr && m_upower->state().onBattery,
+          .reduceMotion = MotionService::instance().reduced(),
+      });
     }
 
     void initHooks() {
@@ -470,6 +492,35 @@ namespace {
       m_lock.onSessionSleep(true);
     }
 
+    // As the shell's own: a reset, or a sleep that cleared the video memory, ends the whole share group.
+    void recoverGraphicsAfterReset() {
+      try {
+        m_lock.prepareForGraphicsReset();
+        m_textures.abandonGpuResources();
+        m_renderContext.prepareForGraphicsReset();
+        m_glShared.recreateRootContext();
+        m_renderContext.restoreAfterGraphicsReset(m_glShared);
+        m_textures.reloadResidentTextures();
+        m_renderContext.finishGraphicsResetRecovery();
+        m_lock.onGpuResourcesInvalidated();
+        m_graphicsRecovery.succeeded();
+        kLog.info("graphics context recovery completed");
+      } catch (const std::exception& e) {
+        const auto delay = m_graphicsRecovery.failed();
+        if (!delay) {
+          // The compositor keeps the session locked and starts a new lock process.
+          kLog.error("graphics context recovery failed; the lock process starts again: {}", e.what());
+          m_failed = true;
+          Application::s_shutdownRequested = true;
+          return;
+        }
+        kLog.warn(
+            "graphics context recovery failed (attempt {}); retrying in {}ms: {}", m_graphicsRecovery.failedAttempts(),
+            delay->count(), e.what()
+        );
+      }
+    }
+
     // The session hooks run before LockScreen destroys its surfaces, so the release waits for the next loop turn.
     void releaseWhenIdle() {
       DeferredCall::callLaterIfAlive(m_alive, [this] {
@@ -477,6 +528,7 @@ namespace {
           return;
         }
         m_renderContext.releaseUnusedCaches();
+        m_renderContext.renewContext();
         trimAllocator();
       });
     }
@@ -520,6 +572,7 @@ namespace {
       m_liveAppearance.initialize(m_wayland, [this](const LiveAppearance& appearance) {
         Style::setGlass(appearance.glass, appearance.blurEnabled);
         applyLiveMotion(appearance);
+        syncStreamPause();
         m_theme.setLiveAppearance(appearance.accent, appearance.increaseContrast);
         m_lock.onThemeChanged();
       });
@@ -660,6 +713,7 @@ namespace {
     GlSharedContext m_glShared;
     SharedTextureCache m_textures;
     RenderContext m_renderContext;
+    GraphicsRecovery m_graphicsRecovery{[this] { recoverGraphicsAfterReset(); }};
     // Polls the lock helper's frame sockets; its clients live in the lock surfaces, so it outlives m_lock.
     PixelStreamService m_pixelStreams;
 
@@ -734,7 +788,16 @@ int runLockMode(int /*argc*/, char* /*argv*/[]) {
     int code = 1;
     {
       LockApp app(look);
-      code = app.run();
+      try {
+        code = app.run();
+      } catch (const std::exception& e) {
+        if (!app.displayGone()) {
+          throw;
+        }
+        // The compositor ended or restarts: no crash of the lock screen.
+        kLog.warn("the display went away while the lock process started: {}", e.what());
+        code = Application::kDisplayLostExitCode;
+      }
     }
     if (code == 0 || code == Application::kDisplayLostExitCode) {
       runRecord.endedCleanly();

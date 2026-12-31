@@ -148,14 +148,20 @@ namespace game_tools {
   }
 
   // What keeps the frame rate from going higher. Only what the numbers show; none: they do not say.
-  enum class Holds : std::uint8_t { Limit, Display, Graphics, Processor };
-  [[nodiscard]] inline std::optional<Holds>
-  whatHolds(double rate, double limit, double refresh, std::optional<double> graphicsPercent) {
+  // Heat: the processor slowed itself. Busy: the processor is the limit, and another app takes much of it.
+  enum class Holds : std::uint8_t { Limit, Display, Graphics, Processor, Heat, Busy };
+  [[nodiscard]] inline std::optional<Holds> whatHolds(
+      double rate, double limit, double refresh, std::optional<double> graphicsPercent, bool hot = false,
+      bool busy = false
+  ) {
     if (rate <= 0.0) {
       return std::nullopt;
     }
     if (limit > 0.0 && rate >= limit * 0.97) {
       return Holds::Limit;
+    }
+    if (hot && (refresh <= 0.0 || rate < refresh * 0.98)) {
+      return Holds::Heat;
     }
     if (graphicsPercent && *graphicsPercent >= 95.0) {
       return Holds::Graphics;
@@ -164,7 +170,7 @@ namespace game_tools {
       return Holds::Display;
     }
     if (graphicsPercent && *graphicsPercent < 85.0) {
-      return Holds::Processor; // the graphics card waits for work
+      return busy ? Holds::Busy : Holds::Processor; // the graphics card waits for work
     }
     return std::nullopt;
   }

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# harness: alone
 # harness: outputs=2
 # An output-management apply (output-disable) during a 3 s stalled GPU submit draws the remaining output on the render
 # thread and commits after the stall: other IPC answers within 250 ms meanwhile, and the action replies only after

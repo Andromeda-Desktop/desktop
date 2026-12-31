@@ -1,4 +1,6 @@
+#include "util/direction_marks.h"
 #include "util/event_link.h"
+#include "tests/test_main.h"
 
 #include <print>
 #include <string>
@@ -26,7 +28,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(event_link) {
   bool ok = true;
 
   // A bare link in LOCATION is the common Google/Outlook meeting form.
@@ -80,6 +82,17 @@ int main() {
 
   // A rejected first candidate does not hide a valid one later in the field.
   ok = expectLink("https:// https://meet.example/x", "", "https://meet.example/x") && ok;
+
+  // A link from another device is one web address and nothing else.
+  ok = event_link::isWebLink("https://example.com/a?b=c") && ok;
+  for (const char* other : {"smb://host/share", "file:///etc/passwd", "ssh://host", "see https://example.com", "", "https://"}) {
+    ok = !event_link::isWebLink(other) && ok;
+  }
+
+  // Its name ends on screen as it ends on the disk.
+  ok = withoutDirectionMarks("photo\xE2\x80\xAEgpj.desktop") == "photogpj.desktop" && ok;
+  ok = withoutDirectionMarks("\xE2\x81\xA6" "a\xE2\x81\xA9\xD8\x9C\xE2\x80\x8F") == "a" && ok;
+  ok = withoutDirectionMarks("फोटो – ü 👩‍👩‍👧.jpg") == "फोटो – ü 👩‍👩‍👧.jpg" && ok;
 
   return ok ? 0 : 1;
 }

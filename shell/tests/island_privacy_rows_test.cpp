@@ -1,5 +1,6 @@
-#include "shell/live_activity/island_privacy_rows.h"
+#include "shell/island/island_privacy_rows.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <string>
 #include <vector>
@@ -54,7 +55,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(island_privacy_rows) {
   testLinkSplitsPerPhoneAndStops();
   testLinkWithoutViewerCannotStop();
   testOwnCaptureIsTheRecorderOnlyWhileRecording();

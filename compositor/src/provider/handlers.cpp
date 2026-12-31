@@ -1,9 +1,11 @@
 #include "output/output.h"
+#include "output/screens.h"
+#include "policy/policy_context.h"
+#include "policy/server_requests.h"
 #include "provider/provider.h"
-#include "server/focus.h"
-#include "server/ipc_commands.h"
-#include "server/server.h"
+#include "seat/focus.h"
 #include "view/view.h"
+#include "view/windows.h"
 #include "wlr.h"
 #include "workspace/workspace.h"
 
@@ -88,7 +90,7 @@ namespace andromeda {
         .title = view.title() != nullptr ? view.title() : "",
         .workspace = workspace != nullptr ? std::optional(workspaceId(*workspace)) : std::nullopt,
         .output = output != nullptr ? std::optional(outputId(*output)) : std::nullopt,
-        .focused = focusedWindow(*m_server) == &view,
+        .focused = focusedWindow(m_context) == &view,
         .floating = view.floating(),
         .fullscreen = view.scheduledFullscreen(),
         .minimized = view.minimized(),
@@ -98,7 +100,7 @@ namespace andromeda {
   }
 
   idl::Workspace ProviderContext::workspaceEntry(const Workspace& workspace) {
-    const Output* preferred = m_server->outputFromWlr(m_server->preferredOutput());
+    const Output* preferred = m_context.model.screens.fromWlr(m_context.model.screens.preferred());
     const Output* output = workspace.group()->output();
     const auto& views = workspace.allViews();
     return {
@@ -115,7 +117,7 @@ namespace andromeda {
   std::vector<idl::Window> ProviderContext::windows() {
     std::vector<idl::Window> out;
     std::unordered_set<std::string_view> live;
-    for (const auto& view : m_server->views()) {
+    for (const auto& view : m_context.model.windows.all()) {
       if (view->extForeignIdentifier() == nullptr) {
         continue;
       }
@@ -131,7 +133,7 @@ namespace andromeda {
   std::vector<idl::Workspace> ProviderContext::workspaces() {
     std::vector<idl::Workspace> out;
     std::unordered_set<std::string_view> live;
-    for (const auto& output : m_server->outputs()) {
+    for (const auto& output : m_context.model.screens.all()) {
       const WorkspaceGroup* group = output->workspaceGroup();
       for (size_t index = 0; group != nullptr && index < group->workspaceCount(); ++index) {
         if (const Workspace* workspace = group->workspaceAt(index)) {
@@ -146,8 +148,8 @@ namespace andromeda {
 
   std::vector<idl::Output> ProviderContext::outputs() {
     std::vector<idl::Output> out;
-    const Output* preferred = m_server->outputFromWlr(m_server->preferredOutput());
-    for (const auto& output : m_server->outputs()) {
+    const Output* preferred = m_context.model.screens.fromWlr(m_context.model.screens.preferred());
+    for (const auto& output : m_context.model.screens.all()) {
       const wlr_box box = output->layoutBox();
       const WorkspaceGroup* group = output->workspaceGroup();
       const Workspace* active = group != nullptr ? group->active() : nullptr;
@@ -177,7 +179,7 @@ namespace andromeda {
         if (serial != *number) {
           continue;
         }
-        for (const auto& view : m_server->views()) {
+        for (const auto& view : m_context.model.windows.all()) {
           const char* identifier = view->extForeignIdentifier();
           if (view->mapped() && identifier != nullptr && foreign == identifier) {
             return view.get();
@@ -199,7 +201,7 @@ namespace andromeda {
       action += ':';
       action += arg;
     }
-    const nlohmann::json reply = IpcCommands::msg(*m_server, action);
+    const nlohmann::json reply = m_context.requests.runAction(action);
     if (const auto error = reply.find("err"); error != reply.end()) {
       const std::string message = error->is_string() ? error->get<std::string>() : error->dump();
       return std::unexpected(idl::Error{
@@ -258,7 +260,7 @@ namespace andromeda {
         return;
       }
       const auto since = static_cast<uint64_t>(args.since.value_or(0));
-      auto changes = observeWindow(context.server(), *view, since, example);
+      auto changes = observeWindow(context.policy().model, *view, since, example);
       if (changes && waitMs > 0) {
         context.waits().add(*view, since, waitMs, std::move(reply));
         return;
@@ -324,7 +326,7 @@ namespace andromeda {
       if (args.index == 0) {
         return std::unexpected(zeroIndex(example));
       }
-      andromeda::View* view = focusedWindow(context.server());
+      andromeda::View* view = focusedWindow(context.policy());
       if (args.id.has_value()) {
         const auto resolved = context.resolveWindow(*args.id, example);
         if (!resolved) {
@@ -357,8 +359,8 @@ namespace andromeda {
           !ran) {
         return std::unexpected(ran.error());
       }
-      Server& server = context.server();
-      const andromeda::Output* output = server.outputFromWlr(server.preferredOutput());
+      const ModelContext& model = context.policy().model;
+      const andromeda::Output* output = model.screens.fromWlr(model.screens.preferred());
       const WorkspaceGroup* group = output != nullptr ? output->workspaceGroup() : nullptr;
       if (group == nullptr || group->active() == nullptr) {
         return std::unexpected(Error{

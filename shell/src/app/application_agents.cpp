@@ -22,7 +22,7 @@ void Application::registerAgentPanels() {
                         bool remember) { m_agentLink.allow(agent, scope, windows, remember); },
         .refuse = [this](const std::string& agent) { m_agentLink.send(agent, AgentLink::Event::Refuse); },
         .dismiss = [this](const std::string& agent) { m_agentLink.send(agent, AgentLink::Event::Dismiss); },
-        .closed = [this] { DeferredCall::callLater([this] { syncAgentQuestion(); }); },
+        .closed = [this] { DeferredCall::callLaterIfAlive(m_alive, [this] { syncAgentQuestion(); }); },
     });
     m_agentAccessPanel = panel.get();
     return panel;
@@ -98,14 +98,14 @@ void Application::syncAgentDesktops() {
         }
     );
     if (!window->open(agent.display)) {
-      DeferredCall::callLater([this, id = agent.id] { m_agentLink.send(id, AgentLink::Event::Pause); });
+      DeferredCall::callLaterIfAlive(m_alive, [this, id = agent.id] { m_agentLink.send(id, AgentLink::Event::Pause); });
     }
     m_agentDesktops.push_back(std::move(window));
   }
 }
 
 void Application::onAgentsChanged() {
-  DeferredCall::callLater([this] { syncAgentDesktops(); });
+  DeferredCall::callLaterIfAlive(m_alive, [this] { syncAgentDesktops(); });
   syncLiveActivity();
   if (m_agentPanel != nullptr) {
     m_agentPanel->refresh();

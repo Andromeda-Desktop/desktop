@@ -1,5 +1,6 @@
 #include "async_file_wait.h"
 #include "shell/wallpaper/wallpaper_shuffle_state.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <cstdio>
@@ -21,7 +22,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(wallpaper_shuffle_state) {
   namespace fs = std::filesystem;
 
   const fs::path tempDir = fs::temp_directory_path()

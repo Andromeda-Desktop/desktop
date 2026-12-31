@@ -19,6 +19,7 @@
 #include "player_settings.h"
 #include "playing_bar.h"
 #include "queue_pane.h"
+#include "resume_place.h"
 #include "transport_progress.h"
 #if !defined(__APPLE__)
 #include "system/index_files.h"
@@ -142,6 +143,9 @@ private:
   Signal<const PlayerSettings&>::ScopedConnection m_settingsEdited;
   std::unique_ptr<MusicLibrary> m_library;
   std::unique_ptr<StateStore> m_queueStore; // the music queue, too long to be written with each change of the state
+  bool m_queueRead = false;
+  // m_queueStore, read before its first use.
+  StateStore& queueStore();
   void scanLibrary();
   std::optional<FolderWatch> m_musicWatch;
   // Films and clips (player_home.cpp).
@@ -231,6 +235,7 @@ private:
   void updateSidebar();
   void showView(LibraryView view);
   [[nodiscard]] std::unique_ptr<Node> buildSearch(float scale);
+  std::unique_ptr<Node> buildSearchIcon(float scale);
   void focusSearch();
   // Shows what `text` finds, as one page of the history that follows the typing; a blank text leaves it.
   void searchLibrary(const std::string& text);
@@ -250,6 +255,8 @@ private:
   [[nodiscard]] std::vector<ContextMenuControlEntry> playlistEntries(const Songs& songs) const;
   // True when `id` was one of those rows. A ticked one takes a single song out again.
   bool pickPlaylist(std::int32_t id, const Songs& songs);
+  // What follows a playlist change asked here: the pages of every window, and a word when it was not saved.
+  [[nodiscard]] std::function<void(bool ok)> afterPlaylistChange();
   void newPlaylist(const Songs& songs);
   void renamePlaylist(std::size_t index);
   void removeFromPlaylist(std::size_t index);
@@ -591,14 +598,7 @@ private:
 #if !defined(__APPLE__)
   int m_inhibitInputs = -1;
 #endif
-  struct Resume {
-    std::string path;
-    double position = 0.0;
-    double duration = 0.0;
-    bool eof = false;
-    bool video = false;
-  };
-  Resume m_resume; // the last loaded file's position, kept past Stop
+  ResumePlace m_resume;
   Label* m_time = nullptr;
   Label* m_remaining = nullptr;
   Slider* m_seek = nullptr;

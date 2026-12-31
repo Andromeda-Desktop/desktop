@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/freedesktop_thumbnails.h"
+
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -22,19 +24,22 @@ namespace thumbnail_pipeline {
   // long edge. `generate` runs only when no cache has one.
   [[nodiscard]] std::optional<Pixels> resolve(const std::string& path, int targetPx, const Generator& generate);
 
-  // Asks an out-of-process thumbnailer to fill the freedesktop cache; true when it reports the file ready.
-  using Thumbnailer = std::function<bool(const std::string& path, int targetPx)>;
+  // Asks an out-of-process thumbnailer to fill the freedesktop cache.
+  using Thumbnailer = std::function<freedesktop_thumbnails::Answer(const std::string& path, int targetPx)>;
 
   // PNG, JPEG, GIF, BMP and the picture inside a camera's raw file decode in process with wuffs and fill the WebP cache.
   // Every other file, and one of those that wuffs cannot decode, goes to `thumbnailer`.
+  // A file that it failed on is decoded no further: `noThumbnailer` is set only when none could try.
   [[nodiscard]] std::optional<Pixels>
-  generateWith(const std::string& path, int targetPx, const Thumbnailer& thumbnailer);
+  generateWith(const std::string& path, int targetPx, const Thumbnailer& thumbnailer, bool* noThumbnailer = nullptr);
 
   // The part of generateWith this process does itself; nullopt: the file needs the thumbnailer.
   [[nodiscard]] std::optional<Pixels> generateHere(const std::string& path, int targetPx);
 
   // generateWith Thumbnailer1 (andromeda-thumbnailer, sandboxed), unless it failed on this version of the file.
   [[nodiscard]] std::optional<Pixels> generate(const std::string& path, int targetPx);
+  // The same, and whether that was because no thumbnailer could try.
+  [[nodiscard]] std::optional<Pixels> generateOrNone(const std::string& path, int targetPx, bool& noThumbnailer);
 
   // Where the in-process cache keeps a small copy of this version of an image file, near the original in quality
   // (TextureDecodeOptions::smallCopy). Take it before the file is read: a file rewritten meanwhile has another one.

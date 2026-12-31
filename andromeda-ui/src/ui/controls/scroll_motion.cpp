@@ -156,7 +156,7 @@ void ScrollMotion::glide(float velocity) {
   }
 }
 
-void ScrollMotion::settle(float target, float velocity) {
+void ScrollMotion::settle(float target, float velocity, Threshold unit) {
   AnimationManager* const animations = m_owner.animationManager();
   if (animations == nullptr) {
     show(target);
@@ -169,7 +169,7 @@ void ScrollMotion::settle(float target, float velocity) {
   m_animation = animations->drive(
       m_animation, position() - m_base, target - m_base,
       Style::spring(reduced ? Tokens::springClose : Tokens::springPage), [this](float value) { show(value + m_base); },
-      [this] { rest(); }, &m_owner, reduced ? 0.0F : velocity, Unit::Px
+      [this] { rest(); }, &m_owner, reduced ? 0.0F : velocity, unit
   );
   m_owner.markPaintDirty();
 }
@@ -217,7 +217,7 @@ void ScrollMotion::turnPage(long pages) {
 }
 
 void ScrollMotion::goToPage(std::size_t page) {
-  settle(std::min(static_cast<float>(std::min(page, pageCount() - 1)) * m_pageStep, m_last), 0.0F);
+  settle(std::min(static_cast<float>(std::min(page, pageCount() - 1)) * m_pageStep, m_last), 0.0F, Unit::Px);
 }
 
 // Rulebook 7.7: the page nearest to the projected end, at most one from where the finger took hold.

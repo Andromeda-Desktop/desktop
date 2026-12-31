@@ -4,6 +4,7 @@
 #include "config/config_service.h"
 #include "protocols/toml.h"
 #include "wayland/wayland_connection.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -146,7 +147,7 @@ namespace {
     const auto& groups = *saved["bar"]["macos"]["capsule_group"].as_array();
     expect(
         groups.size() == 2 && (*groups[1].as_table())["id"].value<std::string>() == "tools"
-            && (*groups[1].as_table())["members"].as_array()->size() == 3
+            && (*groups[1].as_table())["members"].as_array()->size() == 4
             && (*groups[1].as_table())["widget_spacing"].value<std::int64_t>() == 16,
         "the tools group was not saved with its members"
     );
@@ -594,6 +595,49 @@ namespace {
     expect(lane("edited_macos", "end")->size() == 3, "a macOS bar the user rearranged got the numbers");
   }
 
+  void checkKeyboardButtonMigration() {
+    const std::string_view tools = "capsule_group = [{ id = \"tools\", members = [\"shelf\", \"clipboard\", \"screenshot\"] }]";
+    toml::table saved = toml::parse(std::format(
+        R"(
+      config_version = 42
+      [bar.windows]
+      start = ["stats", "live_places"]
+      center = ["start", "search_pill", "task_view", "windows_taskbar"]
+      end = ["tray", "group:tools", "island_divider", "typing_language", "group:status", "control_center_button", "island_divider", "windows_clock", "notifications", "show_desktop"]
+      {0}
+      [bar.macos]
+      start = ["brand", "macos_app"]
+      center = []
+      end = ["stats", "live_capsules", "tray", "group:tools", "group:status", "launcher_button", "control_center_button", "macos_clock", "notifications"]
+      {0}
+      [bar.edited]
+      start = ["brand", "macos_app"]
+      center = []
+      end = ["group:tools", "macos_clock"]
+      {0}
+      [bar.edited_group]
+      start = ["brand", "macos_app"]
+      center = []
+      end = ["live_capsules", "tray", "group:tools", "group:status", "launcher_button", "control_center_button", "macos_clock", "notifications"]
+      capsule_group = [{{ id = "tools", members = ["shelf", "screenshot"] }}]
+    )",
+        tools
+    ));
+    andromeda::config::schema::Diagnostics diag;
+    (void)andromeda::config::applyPendingConfigMigrations(saved, kNoBase, 42, diag);
+    const auto members = [&saved](std::string_view bar) {
+      return (*(*saved["bar"][bar]["capsule_group"].as_array())[0].as_table())["members"].as_array();
+    };
+    for (const std::string_view bar : {"windows", "macos"}) {
+      expect(
+          members(bar)->size() == 4 && members(bar)->back().value<std::string>() == "on_screen_keyboard",
+          "a saved layout got no keyboard button"
+      );
+    }
+    expect(members("edited")->size() == 3, "a bar the user rearranged got the keyboard button");
+    expect(members("edited_group")->size() == 2, "a group the user changed got the keyboard button");
+  }
+
   void checkPlainMenuBarMigration() {
     const std::string_view lanes = R"(
       start = ["brand", "macos_app"]
@@ -686,6 +730,64 @@ namespace {
     andromeda::config::normalizeLegacyConfig(handWritten, issues);
     expect(handWritten["on_screen_keyboard"]["open"].value<std::string>() == "never", "config.toml was not migrated");
     expect(hasIssuePath(issues, "on_screen_keyboard.open_on_touch"), "config.toml open_on_touch gave no reminder");
+  }
+
+  void checkKeyboardLookMigration() {
+    const auto look = [](std::string_view value) {
+      toml::table root = toml::parse(std::format("config_version = 40\n[on_screen_keyboard]\nlook = \"{}\"\n", value));
+      andromeda::config::schema::Diagnostics diag;
+      (void)andromeda::config::applyPendingConfigMigrations(root, kNoBase, 40, diag);
+      expect(!diag.hasErrors(), "the keyboard look migration produced an error");
+      return root["on_screen_keyboard"]["look"].value<std::string>();
+    };
+    expect(!look("backlit").has_value() && !look("clear").has_value(), "a look that is gone survived the migration");
+    expect(look("dots") == "dots", "a look the user picked changed");
+
+    toml::table handWritten = toml::parse("[on_screen_keyboard]\nlook = \"clear\"\ndesign = \"pocket\"\n");
+    andromeda::config::LegacyConfigIssues issues;
+    andromeda::config::normalizeLegacyConfig(handWritten, issues);
+    expect(!handWritten["on_screen_keyboard"]["look"], "config.toml was not migrated");
+    expect(handWritten["on_screen_keyboard"]["design"].value<std::string>() == "pocket", "config.toml lost another key");
+    expect(issues.empty(), "a look that is gone gave a reminder");
+  }
+
+  void checkLockEyeMigration() {
+    const auto migrated = [](std::string_view text, const toml::table& base = kNoBase) {
+      toml::table root = toml::parse(text);
+      andromeda::config::schema::Diagnostics diag;
+      (void)andromeda::config::applyPendingConfigMigrations(root, base, 39, diag);
+      expect(!diag.hasErrors(), "the lock eye migration produced an error");
+      return root;
+    };
+    expect(!migrated("[dock]\nradius = 8\n")["lockscreen"], "an untouched logo wrote a setting");
+    const toml::table on = migrated("[lockscreen]\nlogo = true\n");
+    expect(on["lockscreen"]["logo"].value<bool>() == true && on["lockscreen"].as_table()->size() == 1,
+           "a logo that was switched on changed");
+    const toml::table off = migrated("[lockscreen]\nlogo = false\n");
+    expect(off["lockscreen"]["logo"].value<bool>() == false, "a logo that was switched off came on");
+    expect(off["lockscreen"]["logo_on_login"].value<bool>() == false, "the login screen's logo came back on");
+    expect(off["lockscreen"]["eye"].value<bool>() == false, "a logo that was switched off brought the eye");
+    const toml::table base = toml::parse("[lockscreen]\nlogo = false\n");
+    expect(migrated("[dock]\nradius = 8\n", base)["lockscreen"]["logo_on_login"].value<bool>() == false,
+           "a logo off in config.toml came back on the login screen");
+    expect(!migrated("[lockscreen]\nlogo = true\n", base)["lockscreen"]["eye"], "a saved logo lost to config.toml's");
+
+    // A file from before the menu bar's step runs both; one that already ran it still gets this one.
+    const std::string both = "[lockscreen]\nlogo = false\n[bar.default]\nstart = [\"brand\", \"macos_app\"]\n"
+                             "center = []\nend = [\"stats\", \"live_capsules\", \"tray\", \"group:tools\", "
+                             "\"group:status\", \"launcher_button\", \"control_center_button\", \"macos_clock\", "
+                             "\"notifications\"]\n";
+    for (const int version : {39, 40}) {
+      toml::table root = toml::parse(both);
+      andromeda::config::schema::Diagnostics diag;
+      const int reached = andromeda::config::applyPendingConfigMigrations(root, kNoBase, version, diag);
+      expect(reached == 43 && !diag.hasErrors(), "a file did not reach version 43");
+      expect(root["lockscreen"]["eye"].value<bool>() == false, "the lock eye's step was skipped");
+      expect(
+          root["widget"]["stats"]["enabled"].value<bool>().has_value() == (version == 39),
+          "the menu bar's step ran on the wrong version"
+      );
+    }
   }
 
   void checkPluginSourcesMigration() {
@@ -903,6 +1005,7 @@ namespace {
 
     expect(andromeda::config::isRetiredConfigPath("shell.show_close_buttons"), "isRetiredConfigPath missed shell key");
     expect(andromeda::config::isRetiredConfigPath("shell.shadow.direction"), "isRetiredConfigPath missed shell.shadow.direction");
+    expect(andromeda::config::isRetiredConfigPath("shell.shelf"), "isRetiredConfigPath missed the Shelf's look");
     expect(andromeda::config::isRetiredConfigPath("dock.monitor.DP-1.active_scale"), "isRetiredConfigPath missed dock monitor key");
     expect(andromeda::config::isRetiredConfigPath("bar.main.monitor.DP-1.dead_zone.actions.left"), "isRetiredConfigPath missed bar dead_zone action");
     expect(andromeda::config::isRetiredConfigPath("bar.main.monitor.DP-1.layer"), "isRetiredConfigPath missed bar monitor layer");
@@ -1004,14 +1107,17 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(config_migration) {
   checkChromeHideMigration();
   checkPluginSourcesMigration();
   checkDockPlaceMigration();
   checkStatsMigration();
+  checkKeyboardButtonMigration();
   checkPlainMenuBarMigration();
+  checkLockEyeMigration();
   checkLockedScreenOffMigration();
   checkKeyboardOpenMigration();
+  checkKeyboardLookMigration();
   checkHiddenCenterWidgetsMigration();
   checkRetiredLookKeysMigration();
   checkDefaultIslandEndLane();

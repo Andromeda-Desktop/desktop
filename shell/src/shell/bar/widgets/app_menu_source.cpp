@@ -23,7 +23,7 @@ std::optional<WindowAppMenu> windowAppMenuAddress(
   if (!registrar || (xid == 0 && match == AppMenuMatch::ExactWindow)) {
     return std::nullopt;
   }
-  auto menu = xid != 0 ? registrar->menuForWindow(xid) : registrar->menuForProcess(window->pid);
+  auto menu = xid != 0 ? registrar->menuForWindow(xid, window->pid) : registrar->menuForProcess(window->pid);
   if (!menu) {
     return std::nullopt;
   }

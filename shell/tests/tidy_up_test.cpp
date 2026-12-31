@@ -1,5 +1,6 @@
-#include "shell/desktop/edit/tidy_up.h"
+#include "shell/desktop_layer/edit/tidy_up.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <array>
@@ -239,7 +240,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(tidy_up) {
   testAvoidsSubjectWhenRoomExists();
   testLargestFirstAndOrderKept();
   testFullGridAndUnfittable();

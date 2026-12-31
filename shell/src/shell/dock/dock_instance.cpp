@@ -4,6 +4,7 @@
 
 #include "compositors/compositor_platform.h"
 #include "config/config_service.h"
+#include "config/shadow_settings.h"
 #include "core/ui_phase.h"
 #include "render/animation/motion_service.h"
 #include "render/core/render_styles.h"
@@ -271,8 +272,8 @@ namespace shell::dock {
     const auto w = static_cast<float>(instance.surface->width());
     const auto h = static_cast<float>(instance.surface->height());
 
-    const auto& shadowConfig = deps.config.config().shell.shadow;
-    const auto panelGeometry = shell::dock::computePanelGeometry(cfg, shadowConfig, w, h);
+    const auto& shadowConfig = shadowSettings(deps.config.config());
+    const auto panelGeometry = shell::dock::computePanelGeometry(cfg, shadowConfig, w, h, instance.barDepth);
     const float cornerRadius = shell::dock::dockCornerRadius(cfg);
     const Radii radii{cornerRadius, cornerRadius, cornerRadius, cornerRadius};
     if (instance.shape != nullptr) {
@@ -512,16 +513,17 @@ namespace shell::dock {
     instance.panel->setBorder(colorSpecFromRole(ColorRole::Stroke), 0.0F);
   }
 
-  void resizeSurface(DockInstance& instance, const DockSettings& cfg, const ShellConfig::ShadowConfig& shadowConfig) {
+  void resizeSurface(DockInstance& instance, const DockSettings& cfg, const ShadowStyle&shadowConfig) {
     if (instance.surface == nullptr) {
       return;
     }
 
-    const auto surfaceGeometry = shell::dock::computeSurfaceGeometry(
+    auto surfaceGeometry = shell::dock::computeSurfaceGeometry(
         cfg, shadowConfig, instance.items.size() + shell::dock::dockLauncherButtonCount(cfg) + instance.trashCells(),
         instance.fractionalScale, instance.outputLogicalWidth, instance.outputLogicalHeight,
         instance.separatorCount(), shell::dock::dockGlyphCells(cfg, instance.trashCells())
     );
+    standPastBars(surfaceGeometry, cfg, instance.barDepth);
 
     if (instance.surface->width() != surfaceGeometry.surfaceW
         || instance.surface->height() != surfaceGeometry.surfaceH) {
@@ -618,7 +620,7 @@ namespace shell::dock {
     }
   }
 
-  ChromeRect dockRestPanelRect(const DockInstance& instance, const ShellConfig::ShadowConfig& shadowConfig) {
+  ChromeRect dockRestPanelRect(const DockInstance& instance, const ShadowStyle&shadowConfig) {
     const DockSettings& cfg = instance.config;
     const std::size_t appCount = instance.surface == nullptr ? cfg.pinned.size() : instance.items.size();
     auto geometry = shell::dock::computeSurfaceGeometry(
@@ -626,7 +628,7 @@ namespace shell::dock {
         instance.fractionalScale, instance.outputLogicalWidth, instance.outputLogicalHeight,
         instance.separatorCount(), shell::dock::dockGlyphCells(cfg, instance.trashCells())
     );
-    raiseFromEdge(geometry, cfg.position, instance.barDepth);
+    standPastBars(geometry, cfg, instance.barDepth);
     const auto outW = static_cast<float>(instance.outputLogicalWidth);
     const auto outH = static_cast<float>(instance.outputLogicalHeight);
     const auto surfW = static_cast<float>(
@@ -648,7 +650,7 @@ namespace shell::dock {
     }
     const DockPanelGeometry panel = instance.restPanel.panelW > 0.0F && instance.restPanel.panelH > 0.0F
         ? instance.restPanel
-        : shell::dock::computePanelGeometry(cfg, shadowConfig, surfW, surfH);
+        : shell::dock::computePanelGeometry(cfg, shadowConfig, surfW, surfH, instance.barDepth);
     return {
         .x = originX + panel.panelX,
         .y = originY + panel.panelY,
@@ -659,7 +661,7 @@ namespace shell::dock {
 
   bool dockShouldShow(
       const DockInstance& instance, const CompositorPlatform& platform,
-      const ShellConfig::ShadowConfig& shadowConfig, bool held
+      const ShadowStyle&shadowConfig, bool held
   ) {
     const bool overview =
         platform.hasOverviewState() && platform.isOverviewOpen() && !platform.overviewStepsChromeAside();
@@ -669,7 +671,7 @@ namespace shell::dock {
         instance.config.hide,
         ChromeHidingFacts{
             .covered = covered,
-            .pointerInside = instance.pointerInside,
+            .pointerInside = instance.pointerInside || instance.heldFromBar,
             .held = held || instance.keyboardHeld,
             .overview = overview,
         }

@@ -1,6 +1,7 @@
 // Model test: module catalogs added with addDomain resolve like the model after any order of domain adds and
 // language changes: the active language's string when that catalog has the key, else English.
 #include "i18n/i18n.h"
+#include "tests/test_main.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -62,7 +63,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(i18n_domains) {
   ::unsetenv("LC_ALL");
   ::unsetenv("LC_MESSAGES");
   ::setenv("LANG", "en_US.UTF-8", 1);

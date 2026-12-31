@@ -17,7 +17,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/files-search}
 source "$(dirname "$0")/lib.sh"
-FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
 INDEX=${INDEX:-$ROOT/indexer/build/andromeda-index}
 POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 APP=dev.andromeda.Files
@@ -45,7 +44,8 @@ trap 'kill "$BUS_PID" 2> /dev/null || true; kill $(jobs -p) 2> /dev/null || true
 echo "quarterly numbers" > "$SRC/clients/agenda.txt"
 env XDG_RUNTIME_DIR="$RUNTIME" HOME="$HOME_DIR" XDG_STATE_HOME="$HOME_DIR/.local/state" "$INDEX" serve "$HOME_DIR" \
   > "$OUT/index.log" 2>&1 &
-wait_for "the index daemon did not start" grep -q watching "$OUT/index.log"
+# Not its log: it names the watched folders only after a sweep of 100 ms or more.
+wait_for "the index daemon did not start" test -S "$RUNTIME/andromeda-index.sock"
 
 run env DBUS_SESSION_BUS_ADDRESS="$BUS" HOME="$HOME_DIR" XDG_STATE_HOME="$HOME_DIR/.local/state" \
   XDG_CONFIG_HOME="$HOME_DIR/.config" LC_ALL=C.UTF-8 ANDROMEDA_LOG_LEVEL=debug DESK_MOTION_TRACE=1 DESK_FILES_GEOMETRY=1 \

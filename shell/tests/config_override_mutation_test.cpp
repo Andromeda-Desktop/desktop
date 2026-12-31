@@ -7,6 +7,7 @@
 #include "bar/bar_widget_config.h"
 #include "calendar/calendar_settings.h"
 #include "capture/screenshot_settings.h"
+#include "bar/panel_anchor_settings.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
 #include "dock/dock_settings.h"
@@ -16,6 +17,7 @@
 #include "scripting/plugin_registry.h"
 #include "tests/async_file_wait.h"
 #include "widgets/placed_widgets.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -60,7 +62,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(config_override_mutation) {
   const std::filesystem::path root =
       std::filesystem::temp_directory_path() / ("noctalia-override-mutation-" + std::to_string(::getpid()));
   removeTree(root);
@@ -213,17 +215,17 @@ int main() {
         kEverySetting,
         [&] {
           ++reloads;
-          anchorAtReload = config.config().shell.panelAnchorBar;
+          anchorAtReload = panelAnchorBar(config.config());
         },
         "anchor-test"
     );
     expect(renameBarOverride(config, "default", "topbar"), "anchor bar was renamed");
     expect(reloads == 1 && anchorAtReload == "topbar", "the rename and its anchor bar arrive in one reload");
-    expect(config.config().shell.panelAnchorBar == "topbar", "rename carried panel_anchor_bar to the new name");
+    expect(panelAnchorBar(config.config()) == "topbar", "rename carried panel_anchor_bar to the new name");
     expect(renameBarOverride(config, "second", "other"), "non-anchor bar was renamed");
-    expect(config.config().shell.panelAnchorBar == "topbar", "renaming another bar left panel_anchor_bar alone");
+    expect(panelAnchorBar(config.config()) == "topbar", "renaming another bar left panel_anchor_bar alone");
     expect(deleteBarOverride(config, "topbar"), "anchor bar was deleted");
-    expect(config.config().shell.panelAnchorBar.empty(), "deleting the anchor bar cleared panel_anchor_bar");
+    expect(panelAnchorBar(config.config()).empty(), "deleting the anchor bar cleared panel_anchor_bar");
   }
 
   // A file's monitor table counts by its `match`, also when its key is another word.
@@ -400,6 +402,22 @@ int main() {
     expect(config.hasOverride({"lockscreen_widgets", "grid"}), "what differs from the files is kept");
     expect(!config.hasOverride({"lockscreen_widgets", "enabled"}), "what the files say is not repeated");
     expect(!config.hasOverride({"lockscreen_widgets", "schema_version"}), "nor what is built in");
+  }
+
+  // A lock screen layout of a newer version is not written over.
+  const std::filesystem::path newerRoot = root / "lock-newer";
+  writeFile(
+      newerRoot / "config" / "andromeda" / "shell" / "config.toml",
+      "[lockscreen_widgets]\nenabled = true\nschema_version = 3\n"
+  );
+  ::setenv("ANDROMEDA_CONFIG_HOME", (newerRoot / "config").c_str(), 1);
+  ::setenv("XDG_STATE_HOME", (newerRoot / "state").c_str(), 1);
+  {
+    ConfigService config;
+    LockscreenWidgetsConfig layout = config.config().features.get<LockscreenWidgetsConfig>();
+    layout.grid.cellSize += 4;
+    expect(!widgets::setLockscreenWidgetsState(config, layout), "a newer lock screen layout is not written");
+    expect(!config.hasOverride({"lockscreen_widgets", "grid"}), "nothing of it is replaced");
   }
 
   // The writer runs its work in order: past this operation nothing writes under `root` any more.

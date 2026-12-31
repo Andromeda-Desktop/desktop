@@ -1,6 +1,7 @@
 #include "shell/switcher/window_switcher_caption.h"
 
 #include "i18n/i18n.h"
+#include "shell/switcher/window_switcher_style.h"
 #include "shell/switcher/window_switcher_tile.h"
 #include "ui/builders.h"
 #include "ui/style.h"

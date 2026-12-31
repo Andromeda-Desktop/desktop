@@ -16,9 +16,13 @@ stderr) ;;
 *) exec >>"${ANDROMEDA_GREETER_LOG}" 2>&1 ;;
 esac
 
-XDG_RUNTIME_DIR="/tmp/andromeda-greeter-runtime-$(id -u)"
+# andromeda-greeter.tmpfiles makes it at boot: a fixed name in /tmp is whoever's that takes it first, and then the
+# greeter could not start. A name nobody knows covers another user (tests) and an older andromeda-greetd.
+XDG_RUNTIME_DIR=/run/andromeda-greeter
+if [ ! -O "${XDG_RUNTIME_DIR}" ] || [ ! -w "${XDG_RUNTIME_DIR}" ]; then
+  XDG_RUNTIME_DIR="$(mktemp -d /tmp/andromeda-greeter-runtime.XXXXXXXX)"
+fi
 export XDG_RUNTIME_DIR
-mkdir -p "${XDG_RUNTIME_DIR}"
 chmod 700 "${XDG_RUNTIME_DIR}"
 unset WAYLAND_DISPLAY
 # Persistent caches (Mesa shaders, fontconfig): the greeter user's home is / (andromeda-greeter.tmpfiles).

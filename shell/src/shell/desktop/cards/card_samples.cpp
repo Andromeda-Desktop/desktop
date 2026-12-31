@@ -3,6 +3,7 @@
 #include "i18n/i18n.h"
 
 #include <array>
+#include <cmath>
 #include <ctime>
 #include <format>
 
@@ -149,6 +150,79 @@ namespace desktop_cards::sample {
     line("desktop-widgets.edit.sample.note-tent", false);
     line("desktop-widgets.edit.sample.note-asha", false);
     return facts;
+  }
+
+  NotesFacts tasks() {
+    NotesFacts facts = note();
+    facts.title = i18n::tr("desktop-widgets.gallery.names.todo");
+    // As a list shows them: the ticked ones last.
+    std::ranges::stable_partition(facts.lines, [](const NotesFactLine& line) { return !line.done; });
+    return facts;
+  }
+
+  CountdownSettings countdown() {
+    const auto day = std::chrono::floor<std::chrono::days>(now()) + std::chrono::days{24};
+    return {.name = i18n::tr("desktop-widgets.edit.sample.note"), .date = std::chrono::year_month_day{day}};
+  }
+
+  SystemInput system() {
+    SystemInput input{
+        .cpuPercent = 24.0,
+        .cores = 8,
+        .memoryPercent = 48.0,
+        .memoryUsedMb = 7864,
+        .memoryTotalMb = 16384,
+        .diskPercent = 63.0,
+        .diskFreeBytes = 189'000'000'000,
+        .downBytesPerSec = 2'400'000.0,
+        .upBytesPerSec = 180'000.0,
+    };
+    for (int i = 0; i < 60; ++i) {
+      const auto at = static_cast<float>(i);
+      input.history.push_back({
+          .cpu = 0.26F + 0.12F * std::sin(at * 0.31F) + 0.08F * std::sin(at * 0.83F),
+          .memory = 0.46F + 0.02F * std::sin(at * 0.12F),
+      });
+    }
+    return input;
+  }
+
+  PhoneInput phone() {
+    return {
+        .name = i18n::tr("desktop-widgets.edit.sample.phone"),
+        .symbol = "device-mobile",
+        .connection = i18n::tr("bar.widgets.phone.transport-wifi"),
+        .connected = true,
+        .battery = 64,
+        .notifications = 2,
+        .alerts = {
+            {.id = 1,
+             .app = i18n::tr("desktop-widgets.edit.sample.alert-app"),
+             .title = i18n::tr("desktop-widgets.edit.sample.alert-one")},
+            {.id = 2,
+             .app = i18n::tr("desktop-widgets.edit.sample.alert-app-two"),
+             .title = i18n::tr("desktop-widgets.edit.sample.alert-two")},
+        },
+    };
+  }
+
+  std::vector<RecentFile> files() {
+    std::vector<RecentFile> out;
+    // No such files: each shows the art of its type.
+    for (const auto& [name, type] : std::to_array<std::pair<const char*, const char*>>({
+             {"Tickets.pdf", "application/pdf"},
+             {"Budget.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"},
+             {"Trail.jpg", "image/jpeg"},
+             {"Packing.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"},
+             {"First Bloom.mp3", "audio/mpeg"},
+             {"Slides.pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"},
+         })) {
+      FileInfo info;
+      info.name = name;
+      info.contentType = type;
+      out.push_back({.path = name, .info = std::move(info)});
+    }
+    return out;
   }
 
 } // namespace desktop_cards::sample

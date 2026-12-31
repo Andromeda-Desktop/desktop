@@ -13,7 +13,9 @@
 #include "shell/lockscreen/lock_intro.h"
 #include "shell/lockscreen/lock_lifecycle.h"
 #include "shell/lockscreen/lockscreen_transition.h"
+#include "shell/lockscreen/password_pause.h"
 #include "shell/lockscreen/password_requirement.h"
+#include "wallpaper/live_pace.h"
 
 #include <chrono>
 #include <cstdint>
@@ -139,6 +141,8 @@ public:
   // True on Down: the on-screen keyboard keeps this finger.
   bool onTouchEvent(const TouchEvent& event);
   void onKeyboardEvent(const KeyboardEvent& event);
+  // The screensaver is over the lock screen.
+  [[nodiscard]] bool saverShown() const noexcept;
   [[nodiscard]] bool isActive() const noexcept;
   // The session is locked or a lock is on its way (also a relock queued behind an unlock). When false, lock()
   // starts a lock or queues one behind the running teardown.
@@ -152,10 +156,6 @@ public:
   [[nodiscard]] std::string wallpaperPathForOutput(const std::string& connectorName) const;
   // An enrolled face or finger can unlock: the lock then shows their hint line.
   [[nodiscard]] bool hasUnlockMethod() const;
-  // "video" or "shader" for a wallpaper the lock helper plays (by file extension), else empty.
-  [[nodiscard]] static std::string liveWallpaperType(const std::string& path);
-  // wallpaper_outputs value that shows the desktop wallpaper on that display, whatever lockscreen.wallpaper says.
-  static constexpr const char* kDesktopWallpaper = "desktop";
   // Live card and widget data for the editor preview, with `lock` as the widget and bottom slot choice.
   [[nodiscard]] LockCards::Data previewCards(const LockscreenConfig& lock) const;
   [[nodiscard]] bool isSessionLocked() const noexcept;
@@ -167,6 +167,7 @@ public:
   void prepareForOutputPowerOff(std::function<void(bool)> done);
   void cancelOutputPowerOff();
   void onOutputPowerChanged();
+  void setLiveConditions(const LiveConditions& now);
   /// Outputs were powered back on; keys right after this are wake keys.
   void markOutputsWoke();
 
@@ -206,6 +207,7 @@ private:
   [[nodiscard]] bool captureDesktopSnapshots(std::chrono::milliseconds timeout);
   void invalidateDesktopCaptures();
   [[nodiscard]] bool shouldCaptureDesktop() const;
+  [[nodiscard]] bool unlockFades() const;
   [[nodiscard]] bool allSurfacesReady() const;
   bool tryFlushPendingAfterLocked();
   void dispatchPendingAfterLocked(bool timedOut = false);
@@ -221,6 +223,7 @@ private:
   void applyOutputRestriction();
   void applyWallpaperStyleToSurfaces();
   void applyWallpaperPath(LockSurface& surface, const std::string& connectorName) const;
+  void applyLivePace();
   [[nodiscard]] bool isInteractiveOutput(const WaylandOutput& output) const;
   void createInstance(const WaylandOutput& output);
   void chooseTransition();
@@ -258,6 +261,13 @@ private:
   void handleBiometricStatus(const std::string& message, bool isError);
   void handleBiometricActivity(bool face, BiometricActivity activity);
   bool startLock(LockLifecycle::Relock reason, bool relock = false);
+  // Someone is there: the saver goes, and its wait starts over. True when it was shown.
+  bool wakeSaver(bool instant = false);
+  void waitForSaver();
+  void showSaver();
+  [[nodiscard]] bool saverAllowed() const;
+  // Something waits for the user that the saver must not hide.
+  [[nodiscard]] bool wantsAttention() const;
   // What plays after waking from sleep, and on every other lock (Andromeda theme).
   [[nodiscard]] LockIntro wakeIntro() const;
   [[nodiscard]] LockIntro lockIntro() const;
@@ -274,6 +284,8 @@ private:
   [[nodiscard]] bool here() const noexcept { return !m_away && !m_leavingTimer.active(); }
   // Face and fingerprint of a held lock on or off, by the settings and by who is at the screen.
   void syncBiometrics();
+  // Hides a password shown by its button on every display.
+  void endPeeks();
   void dropAuthentication();
   void requirePassword(PasswordRequirement::Reason reason);
   // Stops face and fingerprint in a held lock once a password is required, else arms the timer for its age limit.
@@ -299,6 +311,7 @@ private:
   SharedTextureCache* m_textureCache = nullptr;
   SystemBus* m_systemBus = nullptr;
   CompositorPlatform* m_compositorPlatform = nullptr;
+  LiveConditions m_liveConditions;
   ext_session_lock_v1* m_lock = nullptr;
   std::vector<Instance> m_instances;
   std::unordered_map<wl_output*, ScreencopyImage> m_desktopCaptures;
@@ -376,6 +389,10 @@ private:
   double m_pointerEnterX = 0.0;
   double m_pointerEnterY = 0.0;
   Timer m_unlockTransitionTimer;
+  // The screensaver comes when nobody used the lock screen for a while.
+  Timer m_saverTimer;
+  std::chrono::steady_clock::time_point m_lastInput;
+  bool m_wakePress = false; // a press that only ended the saver: its release does nothing either
   std::vector<std::int64_t> m_rejectedAt;
   bool m_lastRejected = false;
   // The fingerprint listened when the last password was sent; PAM's notice on its refusal.
@@ -392,6 +409,7 @@ private:
   // fingerprint too.
   static constexpr int kMaxRejectedPasswords = 3;
   int m_rejectedPasswords = 0;
+  PasswordPause m_passwordPause;
   AuthColumn::Status m_statusIsland;
   std::uint32_t m_clockGradientFrom = 0;
   std::uint32_t m_clockGradientTo = 0;

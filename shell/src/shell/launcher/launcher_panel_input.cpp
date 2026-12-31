@@ -1,5 +1,6 @@
 #include "shell/launcher/launcher_panel.h"
 
+#include "config/shadow_settings.h"
 #include "net/uri.h"
 #include "shell/launcher/launcher_adapters.h"
 #include "shell/launcher/launcher_panel_detail.h"
@@ -15,6 +16,7 @@
 #include "wayland/drag_icon_surface.h"
 #include "wayland/wayland_connection.h"
 #include "wayland/wayland_seat.h"
+#include "tokens/menu.h"
 
 #include <cmath>
 
@@ -90,7 +92,7 @@ bool LauncherPanel::openMenu(
   constexpr float kMenuWidth = 240.0F;
   const float minMenuWidth = kMenuWidth * scale;
   if (m_config != nullptr) {
-    m_actionsMenu->setShadowConfig(m_config->config().shell.shadow);
+    m_actionsMenu->setShadowConfig(shadowSettings(m_config->config()));
   }
   PanelManager::instance().beginAttachedPopup(parentCtx->surface);
   PanelManager::instance().setActivePopup(m_actionsMenu.get());
@@ -111,7 +113,7 @@ bool LauncherPanel::openMenu(
       ContextMenuPopupRequest{
           .entries = std::move(entries),
           .minMenuWidth = minMenuWidth,
-          .maxMenuWidth = Style::menuAutoMaxWidth * scale,
+          .maxMenuWidth = Tokens::componentMenuMaxWidth * scale,
           .contentScale = scale,
           .maxVisible = 12,
           .initialHighlight = fromKeyboard ? 0 : static_cast<std::size_t>(-1),

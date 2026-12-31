@@ -6,6 +6,7 @@
 #include "render/core/renderer.h"
 #include "render/core/texture_manager.h"
 #include "render/scene/input_area.h"
+#include "tokens/dialog.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/input.h"
@@ -842,6 +843,7 @@ ColorPickerSheet::ColorPickerSheet(float chromeScale) : m_chromeScale(std::max(0
     headerRow->addChild(
         ui::button({
             .glyph = "close",
+            .name = i18n::tr("common.actions.close"),
             .glyphSize = Style::fontSizeBody * m_chromeScale,
             .variant = ButtonVariant::Default,
             .minWidth = Style::controlHeight * m_chromeScale,

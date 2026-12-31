@@ -431,7 +431,7 @@ fn bwrap(args: &[OsString], input: &Path, work: &Path, status: Option<OwnedFd>) 
     c.fd_mappings(fds).map_err(|_| "fd mapping".to_string())?;
     c.args(["--user", "--scope", "--quiet", "--collect", "--slice=background.slice"]);
     // A hostile file can make a decoder balloon or fork: cap memory (no swap) and tasks per thumbnail.
-    c.args(["-p", "MemoryMax=512M", "-p", "MemorySwapMax=0", "-p", "TasksMax=32", "--"]);
+    c.args(["-p", "MemoryMax=512M", "-p", "MemorySwapMax=0", "-p", "TasksMax=128", "--"]);
     c.args(["bwrap", "--unshare-all", "--die-with-parent", "--new-session", "--clearenv"]);
     if let Some(fd) = status_fd {
         c.args(["--json-status-fd", &fd.to_string()]);
@@ -439,7 +439,7 @@ fn bwrap(args: &[OsString], input: &Path, work: &Path, status: Option<OwnedFd>) 
     c.args(["--seccomp", &SECCOMP_FD.to_string()]);
     c.args(["--setenv", "PATH", "/usr/bin", "--setenv", "HOME", "/tmp"]);
     c.args(["--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib"]);
-    c.args(["--symlink", "usr/lib", "/lib64", "--symlink", "usr/bin", "/sbin"]);
+    c.args(["--symlink", "usr/lib64", "/lib64", "--symlink", "usr/bin", "/sbin"]);
     for dir in ["/etc/fonts", "/etc/ld.so.cache", "/var/cache/fontconfig"] {
         c.args(["--ro-bind-try", dir, dir]);
     }

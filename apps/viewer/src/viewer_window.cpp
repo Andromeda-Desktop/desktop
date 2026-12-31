@@ -3,6 +3,7 @@
 #include "chapters_view.h"
 #include "comparison.h"
 
+#include "new_file.h"
 #include "photo_button.h"
 #include "save_copy.h"
 #include "save_file.h"
@@ -44,6 +45,9 @@
 #include "ui/style.h"
 #include "wayland/wayland_seat.h"
 #include "wayland/wayland_connection.h"
+#include "tokens/empty.h"
+#include "tokens/page.h"
+#include "tokens/sidebar.h"
 
 #include <algorithm>
 #include <cctype>
@@ -73,7 +77,6 @@ namespace viewer {
     constexpr std::size_t kMaxResultRows = 200;
     constexpr float kThumbWidth = 104.0F;
     constexpr float kAllWords = 640.0F;  // logical px: narrower, the title has no room beside the five words
-    constexpr float kFieldLeast = 120.0F; // logical px: a narrower search field shows only its symbol
     constexpr std::uint32_t kMaxRenderWidth = 8192;
     // Device px: a whole page renders at most this wide; past it, kTile x kTile tiles show the part in view.
     constexpr std::uint32_t kBaseWidth = 2048;
@@ -232,9 +235,9 @@ namespace viewer {
   } // namespace
 
   ViewerWindow::ViewerWindow(
-      AppLoop& loop, AppWindow& window, StateStore& state, RenderBudget& budget, TextShared& text
+      AppLoop& loop, AppWindow& window, StateStore& state, RenderBudget& budget, TextShared& text, FileWatcher& files
   )
-      : m_loop(loop), m_window(window), m_state(state), m_budget(budget), m_text(text) {
+      : m_loop(loop), m_window(window), m_state(state), m_budget(budget), m_text(text), m_files(files) {
     initText();
   }
 
@@ -290,6 +293,12 @@ namespace viewer {
     // The remembered page: its box is final once no rebuild for a new fit is pending.
     if (m_restorePage && m_scroll != nullptr && !rebuilding) {
       m_scrollOffset = pageTop(*m_restorePage);
+      if (const float shift = std::exchange(m_restoreShift, 0.0F); shift != 0.0F) {
+        m_scrollOffset = std::max(0.0F, m_scrollOffset + shift);
+      }
+      if (std::exchange(m_readAgain, false)) {
+        kLog.info("read again, at page {}", *m_restorePage + 1);
+      }
       if (const float down = std::exchange(m_restoreDown, 0.0F); down > 0.0F && *m_restorePage < m_model.pageCount()) {
         const float room = Tokens::spaceP40 * m_window.uiScale();
         m_scrollOffset = std::max(m_scrollOffset, m_model.pageBox(*m_restorePage).y0 + fromFile(*m_restorePage, {0.0F, down, 0.0F, down}).y0 * m_model.zoom() - room);
@@ -309,6 +318,7 @@ namespace viewer {
   }
 
   ViewerWindow::~ViewerWindow() {
+    unfollow();
     m_window.animations().cancel(m_arrowFade);
     resetColumn(); // its springs call into this document
     if (unsaved()) {
@@ -364,6 +374,9 @@ namespace viewer {
     m_pageText.clear();
     m_showText = false;
     dropHelper();
+    dropNext();
+    m_restoreShift = 0.0F;
+    m_readAgain = false;
     m_stamp.reset();
     m_pendingNote.reset();
     m_shapeFocus.reset();
@@ -462,6 +475,8 @@ namespace viewer {
     m_copiedDepth.reset();
     m_changing = 0;
     m_path = path;
+    m_keepPlace.reset();
+    follow();
     updateTitle();
     std::string failure;
     const auto kind = preview::kindForContentType(contentTypeOf(path, failure));
@@ -503,6 +518,7 @@ namespace viewer {
     m_mode = Mode::Error;
     m_error = std::move(reason);
     rebuild();
+    checkFile();
   }
 
   void ViewerWindow::unlock() {
@@ -637,6 +653,12 @@ namespace viewer {
   void ViewerWindow::showPdf() {
     m_mode = Mode::Pdf;
     restoreViewState();
+    if (const auto keep = std::exchange(m_keepPlace, std::nullopt); keep && !m_flowing && m_model.pageCount() > 0) {
+      const bool there = keep->first < m_model.pageCount();
+      m_restorePage = there ? keep->first : m_model.pageCount() - 1;
+      m_restoreShift = there ? keep->second : 0.0F;
+      m_readAgain = true;
+    }
     enterChapters();
     requestFields();
     requestSeals();
@@ -655,6 +677,7 @@ namespace viewer {
     } else {
       lookForUnsaved();
     }
+    checkFile(); // what was written while it opened
   }
 
   void ViewerWindow::setPhotoSet(const DocumentGroup& photos) {
@@ -692,16 +715,17 @@ namespace viewer {
     }
   }
 
-  void ViewerWindow::decodePhoto(const std::filesystem::path& path) {
+  void ViewerWindow::decodePhoto(const std::filesystem::path& path, std::optional<FileId> again) {
     m_decoding = path;
-    m_decoder.request(path.string(), kImageBox, kImageBox, [this, path, version = FileId::read(path)](preview::Pixels pixels) {
+    const std::optional<FileId> version = again ? again : FileId::read(path);
+    m_decoder.request(path.string(), kImageBox, kImageBox, [this, path, version, again](preview::Pixels pixels) {
       if (m_decoding != path) {
         return;
       }
       m_decoding.clear();
       const bool shown = path == m_path;
       if (pixels.width == 0) {
-        if (shown) {
+        if (shown && !again) {
           dropPhoto();
           fail(i18n::tr("viewer.errors.image-open"));
         }
@@ -710,7 +734,10 @@ namespace viewer {
       const auto width = static_cast<float>(pixels.width);
       const auto height = static_cast<float>(pixels.height);
       Photo photo{.path = path, .version = version, .pixels = std::move(pixels), .width = width, .height = height};
-      if (shown) {
+      if (shown && again) {
+        m_identity = version;
+        showPhoto(std::move(photo), m_photoPlace);
+      } else if (shown) {
         showPhoto(std::move(photo));
       } else {
         m_photoAhead = std::move(photo);
@@ -718,10 +745,10 @@ namespace viewer {
     });
   }
 
-  void ViewerWindow::showPhoto(Photo photo) {
+  void ViewerWindow::showPhoto(Photo photo, ZoomPan::Place place) {
     dropPhoto();
     m_photo = std::move(photo);
-    m_photoPlace = {.fits = true};
+    m_photoPlace = place;
     m_mode = Mode::Image;
     kLog.info("opened image {}x{}", m_photo.width, m_photo.height);
     if (m_reader && m_text.settings.selectInViewer) {
@@ -737,6 +764,7 @@ namespace viewer {
         decodePhoto(next);
       }
     }
+    checkFile(); // what was written while it was decoded
   }
 
   void ViewerWindow::dropPhoto() {
@@ -780,6 +808,7 @@ namespace viewer {
       ++m_generation;
       m_path = path;
       m_identity = FileId::read(m_path);
+      follow();
       m_photoDirection = direction;
       m_folderIndex = static_cast<std::size_t>(next);
       m_error.clear();
@@ -2608,7 +2637,7 @@ namespace viewer {
   }
 
   void ViewerWindow::focusSearch() {
-    m_window.setSidebarVisible(true);
+    m_window.revealSidebar();
     if (m_searchInput != nullptr) {
       m_window.input().setFocus(m_searchInput->inputArea());
     }
@@ -3138,6 +3167,12 @@ namespace viewer {
       if (generation == m_generation) {
         requestVisiblePages();
         updateTextShown();
+        // What a tab behind, or a sheet, made wait.
+        if (m_held) {
+          checkFile();
+        } else {
+          sayChanged();
+        }
       }
     });
     return root;
@@ -3476,7 +3511,7 @@ namespace viewer {
 
   void ViewerWindow::syncFindButton() {
     if (m_findButton != nullptr) {
-      m_findButton->setVisible(!m_window.sidebarVisible());
+      m_findButton->setVisible(m_window.sidebarOverlays() || !m_window.sidebarVisible());
     }
   }
 
@@ -3729,7 +3764,7 @@ namespace viewer {
     return scroll;
   }
 
-  std::unique_ptr<Node> ViewerWindow::buildSearch(float width) {
+  std::unique_ptr<Node> ViewerWindow::buildSearch() {
     forgetSidebar();
     if (m_mode != Mode::Pdf) {
       return nullptr;
@@ -3747,7 +3782,7 @@ namespace viewer {
     }
     auto capsule = ui::searchCapsule({
         .out = &m_searchInput,
-        .placeholder = width < kFieldLeast * s ? std::string{} : i18n::tr(hiding() ? "viewer.hide.type" : "viewer.search.placeholder"),
+        .placeholder = i18n::tr(hiding() ? "viewer.hide.type" : "viewer.search.placeholder"),
         .height = Tokens::sizeControlL,
         .scale = m_window.uiScale(),
         .value = hiding() ? std::string{} : m_searchText,
@@ -3761,8 +3796,11 @@ namespace viewer {
           moveHit((m_loop.wayland().keyboardModifiers() & KeyMod::Shift) == 0);
         },
         .onKeyEvent = [this](std::uint32_t sym, std::uint32_t) {
-          if (sym != XKB_KEY_Escape || (hiding() ? m_searchInput->value().empty() : m_searchText.empty())) {
+          if (sym != XKB_KEY_Escape) {
             return false;
+          }
+          if (hiding() ? m_searchInput->value().empty() : m_searchText.empty()) {
+            return m_window.closeSidebarOverlay();
           }
           m_searchInput->setValue("");
           search("");
@@ -3808,10 +3846,7 @@ namespace viewer {
     return column;
   }
 
-  void ViewerWindow::fillSidebarList(Renderer& renderer) {
-    if ((m_sidebarView == SidebarView::Outline && !hasChapters()) || (m_sidebarView == SidebarView::Notes && !m_notes)) {
-      m_sidebarView = SidebarView::Pages;
-    }
+  std::vector<ViewerWindow::SidebarView> ViewerWindow::sidebarViews() const {
     std::vector<SidebarView> views{SidebarView::Pages};
     if (hasChapters()) {
       views.push_back(SidebarView::Outline);
@@ -3820,6 +3855,46 @@ namespace viewer {
     if (!m_searchText.empty()) {
       views.push_back(SidebarView::Results);
     }
+    return views;
+  }
+
+  SidebarSections::Section ViewerWindow::sectionOf(SidebarView view) {
+    switch (view) {
+    case SidebarView::Outline: return {.symbol = "list", .name = i18n::tr("viewer.sidebar.outline")};
+    case SidebarView::Notes: return {.symbol = "message", .name = i18n::tr("viewer.sidebar.notes")};
+    case SidebarView::Results: return {.symbol = "search", .name = i18n::tr("viewer.sidebar.results")};
+    case SidebarView::Pages: break;
+    }
+    return {.symbol = "files", .name = i18n::tr("viewer.sidebar.pages")};
+  }
+
+  SidebarSections ViewerWindow::sidebarSections() const {
+    if (m_mode != Mode::Pdf) {
+      return {.sections = {{.symbol = "files", .name = i18n::tr("viewer.tabs.documents")}}};
+    }
+    if (arranging() || hiding()) { // the sidebar is that task's own
+      return {.sections = {sectionOf(SidebarView::Pages)}};
+    }
+    SidebarSections out;
+    const std::vector<SidebarView> views = sidebarViews();
+    for (const SidebarView view : views) {
+      out.sections.push_back(sectionOf(view));
+    }
+    out.selected = static_cast<std::size_t>(std::ranges::find(views, m_sidebarView) - views.begin());
+    return out;
+  }
+
+  void ViewerWindow::chooseSection(std::size_t section) {
+    if (const std::vector<SidebarView> views = sidebarViews(); section < views.size()) {
+      setSidebarView(views[section]);
+    }
+  }
+
+  void ViewerWindow::fillSidebarList(Renderer& renderer) {
+    if ((m_sidebarView == SidebarView::Outline && !hasChapters()) || (m_sidebarView == SidebarView::Notes && !m_notes)) {
+      m_sidebarView = SidebarView::Pages;
+    }
+    std::vector<SidebarView> views = sidebarViews();
     std::vector<std::unique_ptr<Node>> removed;
     const auto selected = static_cast<std::size_t>(std::ranges::find(views, m_sidebarView) - views.begin());
     if (m_viewSwitch != nullptr && views == m_views) {
@@ -3833,16 +3908,9 @@ namespace viewer {
         // Four words do not fit beside each other, and in a narrow window neither do two.
         const bool symbols = views.size() > 3 || m_sidebarWidth < std::max(160.0F, 58.0F * static_cast<float>(views.size())) * m_window.uiScale();
         for (const SidebarView v : views) {
-          struct Face {
-            const char* name;
-            const char* glyph;
-          };
-          const Face face = v == SidebarView::Pages     ? Face{"viewer.sidebar.pages", "files"}
-                            : v == SidebarView::Outline ? Face{"viewer.sidebar.outline", "list"}
-                            : v == SidebarView::Notes   ? Face{"viewer.sidebar.notes", "message"}
-                                                        : Face{"viewer.sidebar.results", "search"};
-          options.push_back(symbols ? ui::SegmentedOption{.glyph = face.glyph, .tooltip = i18n::tr(face.name)}
-                                    : ui::SegmentedOption{.label = i18n::tr(face.name)});
+          SidebarSections::Section face = sectionOf(v);
+          options.push_back(symbols ? ui::SegmentedOption{.glyph = std::move(face.symbol), .tooltip = std::move(face.name)}
+                                    : ui::SegmentedOption{.label = std::move(face.name)});
         }
         m_sidebarColumn->insertChildAt(0, ui::segmented({.out = &m_viewSwitch,
                                                          .options = std::move(options),
@@ -3871,6 +3939,7 @@ namespace viewer {
     if (!removed.empty()) {
       m_window.input().forgetDetached(); // while the removed areas still live
     }
+    m_window.refreshSidebarStrip();
   }
 
   std::unique_ptr<Node> ViewerWindow::buildResults(float width) {
@@ -3928,6 +3997,7 @@ namespace viewer {
                                    m_model.setCurrentHit({.page = page, .index = index});
                                    showCurrentHit();
                                    refreshMarks();
+                                   m_window.sidebarChosen();
                                  }
                                }});
         row->setPadding(Tokens::spaceP8 * s, Tokens::spaceP8 * s);
@@ -4039,6 +4109,7 @@ namespace viewer {
           m_scroll->glideTo(m_model.pageBox(i).y0);
           onScroll();
         }
+        m_window.sidebarChosen();
       }});
       auto paper = ui::box({.fill = colorSpecFromRole(ColorRole::Fill1), .width = w, .height = h});
       paper->setParticipatesInLayout(false);
@@ -4487,7 +4558,9 @@ namespace viewer {
           // fsync and rename block for 100s of ms under disk load: they run on the file-op thread.
           andromeda::runFileOpAsync(
               [temp, target, to, placed, saved] {
-                const bool written = saved && temp->keep >= 0 && fsync(temp->keep) == 0;
+                // Over the person's file, the new one keeps its tags and access list.
+                const bool written = saved && temp->keep >= 0 && (to.copy || keepAttributes(target, temp->keep))
+                    && fsync(temp->keep) == 0;
                 if (temp->keep >= 0) {
                   close(std::exchange(temp->keep, -1));
                 }
@@ -4506,6 +4579,7 @@ namespace viewer {
                 m_saving = false;
                 m_losses.saves = 0;
                 if (!ok) {
+                  checkFile(); // what others wrote during the save was left alone until now
                   if (placed->other) {
                     askChanged(*placed->other, then);
                     return;
@@ -4516,6 +4590,7 @@ namespace viewer {
                 if (copy) {
                   // The tab goes on with the copy: later saves go there, and the changed file is left alone.
                   m_path = placed->path;
+                  follow();
                   m_documentKey = documentKey(m_path);
                   if (m_kept) {
                     m_kept->forget();
@@ -4527,6 +4602,7 @@ namespace viewer {
                   rebuild(kAllParts); // the sidebar names the file too
                 }
                 m_identity = placed->file;
+                checkFile();
                 if (!m_lost || m_savedDepth) { // else changes wait for the next helper
                   m_savedDepth = depth;
                 }
@@ -4555,7 +4631,8 @@ namespace viewer {
   }
 
   void ViewerWindow::askChanged(const FileId& other, std::function<void()> then) {
-    kLog.info("not saved, {} changed on disk", m_path.string());
+    kLog.info("asking: {} changed on disk", m_path.string());
+    m_told = other;
     m_window.presentAlert(
         {.title = i18n::tr("viewer.save.changed", "name", m_path.filename().string()),
          .titleEllipsize = TextEllipsize::Middle,

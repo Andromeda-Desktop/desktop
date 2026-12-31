@@ -13,7 +13,7 @@ struct wlr_xdg_toplevel;
 
 namespace andromeda {
 
-  class Server;
+  struct PolicyContext;
   class View;
 
   // Where `view` is now, in the form a restore resolves: an unnamed workspace by its live position, a named one by name.
@@ -23,7 +23,7 @@ namespace andromeda {
   // compositor restarts by a session id. Placements live in `stateFile` (docs/resilience.md §5).
   class XdgSessionManager {
   public:
-    XdgSessionManager(Server& server, wl_display* display, std::filesystem::path stateFile);
+    XdgSessionManager(const PolicyContext& context, wl_display* display, std::filesystem::path stateFile);
     ~XdgSessionManager();
 
     XdgSessionManager(const XdgSessionManager&) = delete;
@@ -70,9 +70,9 @@ namespace andromeda {
     void save();
     void load();
 
-    Server& m_server;
+    const PolicyContext& m_context;
     wl_global* m_global = nullptr;
-    std::filesystem::path m_stateFile;
+    StateFile m_file;
     SessionStore m_store;
     bool m_unsaved = false;
     std::vector<Session*> m_sessions;

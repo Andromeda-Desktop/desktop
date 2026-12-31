@@ -4,10 +4,12 @@
 #include "pipewire/audio_profile_intents.h"
 #include "pipewire/away_profiles.h"
 #include "pipewire/speaker_auto_mute.h"
+#include "core/files/file_watcher.h"
 #include "core/latest_request.h"
 
 #include <chrono>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -116,7 +118,8 @@ public:
   using ChangeCallback = std::function<void()>;
   using VolumePreviewCallback = std::function<void(bool isInput, std::uint32_t id, float volume, bool muted)>;
 
-  PipeWireService();
+  // With `files` it waits for a missing server by watching for its socket, else by trying again and again.
+  explicit PipeWireService(FileWatcher* files = nullptr);
   ~PipeWireService();
 
   PipeWireService(const PipeWireService&) = delete;
@@ -132,6 +135,7 @@ public:
   // WirePlumber mixer used for device volume/mute (keeps pavucontrol/pulse in sync). Writes made
   // before it finishes connecting are queued and flushed on activation.
   void setWirePlumberMixer(WirePlumberMixer* mixer) { m_wpMixer = mixer; }
+  [[nodiscard]] bool serverConnected() const noexcept { return m_core != nullptr && !connectionLost(); }
   // Mono Audio, held by WirePlumber (WirePlumberMixer::monoAudio): empty while it is not there.
   [[nodiscard]] std::optional<bool> monoAudio() const;
   void setMonoAudio(bool mono);
@@ -415,6 +419,13 @@ private:
   Connection m_connection;
   bool m_hasConnected = false;
   std::chrono::milliseconds m_reconnectDelay{250};
+  // True while no socket exists and a watch will tell when one does; the watches stand only for that time.
+  bool waitForServerSocket();
+  void stopSocketWait();
+  void onServerSocket();
+  FileWatcher* m_files = nullptr;
+  std::vector<std::filesystem::path> m_serverSockets;
+  std::vector<FileWatcher::WatchId> m_socketWatches;
 
   std::unordered_map<std::uint32_t, std::unique_ptr<NodeData>> m_nodes;
   std::unordered_map<std::uint32_t, ClientData> m_clients;

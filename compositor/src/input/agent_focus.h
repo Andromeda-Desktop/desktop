@@ -1,6 +1,7 @@
 #pragma once
 
 #include "input/agent_clipboard.h"
+#include "policy/agent_part.h"
 
 #include <cstdint>
 #include <expected>
@@ -20,15 +21,15 @@ struct wlr_surface;
 
 namespace andromeda {
 
-  class Server;
+  struct PolicyContext;
   class View;
 
   // The focus of an agent in the user's windows, beside the seat's own. It speaks to one client at a time through that
   // client's seat resources, so the user's focus, pointer, cursor and clipboard stay as they are. The user comes first:
   // it leaves a client before the seat enters it, and takes none that the user is in.
-  class AgentFocus {
+  class AgentFocus final : public AgentPart {
   public:
-    explicit AgentFocus(Server& server);
+    explicit AgentFocus(const PolicyContext& context);
     ~AgentFocus();
     AgentFocus(const AgentFocus&) = delete;
     AgentFocus& operator=(const AgentFocus&) = delete;
@@ -64,12 +65,10 @@ namespace andromeda {
     // Returns how many characters it could not type.
     size_t type(std::string_view text);
 
-    [[nodiscard]] bool drives(const wlr_surface* surface) const;
-    // An X11 window has its keyboard, so X11 has its focus there too.
-    [[nodiscard]] bool typesInX11() const;
-    [[nodiscard]] bool sent(uint32_t serial) const;
-    // The client it is in asks to own the clipboard. Takes ownership; null empties it.
-    void copied(wlr_data_source* source);
+    [[nodiscard]] bool drives(const wlr_surface* surface) const override;
+    [[nodiscard]] bool typesInX11() const override;
+    [[nodiscard]] bool sent(uint32_t serial) const override;
+    void copied(wlr_data_source* source) override;
 
   private:
     struct Watch {
@@ -101,7 +100,7 @@ namespace andromeda {
     // `next` is the surface that takes the seat's keyboard now, if that is why.
     void leaveKeyboard(const wlr_surface* next = nullptr);
 
-    Server& m_server;
+    const PolicyContext& m_context;
     AgentClipboard m_clipboard;
     SelectionCopy m_users; // the user's clipboard on its way out of an app
     bool m_usersFailed = false;

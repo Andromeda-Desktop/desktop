@@ -110,15 +110,58 @@ pub fn history() -> std::io::Result<Vec<andromeda_update::history::Entry>> {
     Ok(andromeda_update::history::apt(&andromeda_update::history::tail(Path::new("/var/log/apt/history.log"))?))
 }
 
-/// Lists upgrades after a refresh of the private lists in `db`, and the held-back packages (size 0).
+/// Lists upgrades after a refresh of the private lists in `db`, and the held-back packages (size 0). A source that did
+/// not answer, or whose lists are not signed as they should be, is a failure: apt keeps that source's old lists and by
+/// itself only warns, so its updates would stay away unseen. `relist` tells what the others have.
 pub async fn check(db: &Path) -> Result<(Vec<Update>, Vec<Update>)> {
     tokio::fs::create_dir_all(db.join("lists/partial")).await?;
     tokio::fs::create_dir_all(db.join("cache/archives/partial")).await?;
-    let update = apt_get(db, &["-qq", "update"]).await?;
+    let update = apt_get(db, &["-qq", "-o", "APT::Update::Error-Mode=any", "update"]).await?;
     if !update.status.success() {
         bail!("apt-get update: {}", String::from_utf8_lossy(&update.stderr).trim());
     }
     relist(db).await
+}
+
+pub async fn waiting_for_stable(db: &Path) -> Result<bool> {
+    let index = andromeda_update::repo::apt_index(&db.join("lists"))?;
+    let mut versions: HashMap<&str, Vec<&str>> = HashMap::new();
+    for package in index.split("\n\n") {
+        let name = package.lines().find_map(|line| line.strip_prefix("Package: "));
+        let version = package.lines().find_map(|line| line.strip_prefix("Version: "));
+        if let (Some(name), Some(version)) = (name, version) {
+            versions.entry(name).or_default().push(version);
+        }
+    }
+    let installed = Command::new("dpkg-query")
+        .args(["-W", "-f=${db:Status-Status} ${Package} ${Version}\n"])
+        .output()
+        .await
+        .context("dpkg-query")?;
+    anyhow::ensure!(installed.status.success(), "dpkg-query: {}", String::from_utf8_lossy(&installed.stderr).trim());
+    for line in String::from_utf8_lossy(&installed.stdout).lines() {
+        let mut fields = line.split_ascii_whitespace();
+        let (Some("installed"), Some(name), Some(version)) = (fields.next(), fields.next(), fields.next()) else {
+            continue;
+        };
+        let Some(available) = versions.get(name) else { continue };
+        let mut ahead = true;
+        for candidate in available {
+            let result = Command::new("dpkg").args(["--compare-versions", version, "gt", candidate]).status().await?;
+            match result.code() {
+                Some(0) => {}
+                Some(1) => {
+                    ahead = false;
+                    break;
+                }
+                _ => bail!("dpkg --compare-versions failed for {name}"),
+            }
+        }
+        if ahead {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// What is left of the last check's list after packages changed, from its lists in `db`; nothing is downloaded.

@@ -2,6 +2,7 @@
 
 #include "compositors/compositor_platform.h"
 #include "config/config_service.h"
+#include "config/shadow_settings.h"
 #include "dbus/tray/fcitx_status.h"
 #include "dbus/tray/tray_service.h"
 #include "i18n/i18n.h"
@@ -9,6 +10,8 @@
 #include "render/scene/input_area.h"
 #include "shell/keyboard_layout_label.h"
 #include "shell/panel/panel_manager.h"
+#include "tokens/bar.h"
+#include "tokens/menu.h"
 #include "ui/builders.h"
 #include "ui/controls/context_menu.h"
 #include "ui/controls/context_menu_popup.h"
@@ -401,7 +404,7 @@ void KeyboardLayoutWidget::openLayoutMenu(bool fromKeyboard) {
   if (m_menuPopup == nullptr) {
     m_menuPopup = std::make_unique<ContextMenuPopup>(m_platform.wayland(), *m_renderContext);
   }
-  m_menuPopup->setShadowConfig(m_configService.config().shell.shadow);
+  m_menuPopup->setShadowConfig(shadowSettings(m_configService.config()));
   m_menuPopup->setOnActivate([this](const ContextMenuControlEntry& entry) {
     if (entry.id == kSettingsRow) {
       PanelManager::instance().openSettingsWindow("keyboard", true);
@@ -412,7 +415,7 @@ void KeyboardLayoutWidget::openLayoutMenu(bool fromKeyboard) {
 
   ContextMenuPopupRequest request{
       .entries = std::move(entries),
-      .maxMenuWidth = Style::menuAutoMaxWidth * m_contentScale,
+      .maxMenuWidth = Tokens::componentMenuMaxWidth * m_contentScale,
       .initialHighlight = current,
       .parent = PopupParent{.surface = surface, .output = m_platform.wayland().outputId(m_output)},
   };

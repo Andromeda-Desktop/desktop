@@ -1,7 +1,6 @@
 #pragma once
 #include "bar/bar_settings.h"
 #include "core/latest_request.h"
-#include "config/config_types.h"
 #include "design_tokens.h"
 #include "platform/surface.h"
 #include "core/timer_manager.h"
@@ -433,6 +432,10 @@ public:
   // Runs `open` with the user's activation token when `userInput` asked for a window that is `windowOpen`, else at
   // once with "". The window itself decides what a token does: it only brings an existing window forward.
   void openWindowFromInput(bool userInput, bool windowOpen, std::function<void(std::string token)> open) const;
+  // Toggles the panel the user picked in the launcher, on the launcher's output and bar, after the launcher closed: its
+  // close would undo the open. An open app window (Wallpaper) comes forward instead of closing; its token is made now,
+  // while the launcher's surface lives.
+  void openFromLauncher(std::string panelId, std::string context);
   // A pressSerial of 0 is a keyboard or assistive activation: the panel's latest input serial backs the token.
   void requestActivationTokenForPress(
       std::string_view panelId, std::uint32_t pressSerial, std::function<void(std::string token)> done

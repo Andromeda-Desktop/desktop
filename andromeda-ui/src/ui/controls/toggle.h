@@ -1,13 +1,30 @@
 #pragma once
 
 #include "core/signal.h"
+#include "tokens/toggle.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/focus_ring.h"
 #include "ui/palette.h"
+#include "ui/style.h"
 
 #include <functional>
 #include <optional>
 #include <string>
+
+namespace Style {
+
+  // One toggle size for every preset. Track height = thumb + 2 * inset; track width = thumb + 2 * inset + travel.
+  inline constexpr const float& toggleThumbSizeSm = Tokens::componentToggleKnob;
+  inline constexpr const float& toggleInsetSm = Tokens::componentToggleInset;
+  TOKENS_LIVE(toggleTravelSm, Tokens::componentToggleWidth - Tokens::componentToggleKnob - 2.0F * Tokens::componentToggleInset);
+  inline constexpr const float& toggleThumbSizeMd = Tokens::componentToggleKnob;
+  inline constexpr const float& toggleInsetMd = Tokens::componentToggleInset;
+  TOKENS_LIVE(toggleTravelMd, toggleTravelSm);
+  inline constexpr const float& toggleThumbSizeLg = Tokens::componentToggleKnob;
+  inline constexpr const float& toggleInsetLg = Tokens::componentToggleInset;
+  TOKENS_LIVE(toggleTravelLg, toggleTravelSm);
+
+} // namespace Style
 
 enum class ToggleSize : std::uint8_t {
   Small,
@@ -84,7 +101,7 @@ private:
   float m_inset = 0.0F;
   float m_travel = 0.0F;
   float m_thumbSize = 0.0F;
-  float m_scale = 1.0F;
+  float m_scale = Style::interfaceScale();
   float m_animationProgress = 0.0F;
   std::optional<Colors> m_colors;
   FocusRing m_focusRing;

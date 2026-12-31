@@ -1,6 +1,7 @@
 #pragma once
 #include "core/animation.h"
 
+#include <chrono>
 #include <cstdint>
 #include <optional>
 #include <vector>
@@ -37,6 +38,16 @@ namespace andromeda {
     // The animation clock, in fractional milliseconds, at a CLOCK_MONOTONIC instant such as an output's latest vblank.
     // Frames tick from it, so motion steps keep sub-millisecond spacing.
     [[nodiscard]] double frameClockMsec(double monotonicMsec) const;
+
+    // An output handles its frame. Nested callbacks can change focus/rules while rendering. Such changes
+    // defer effect selection to the owning view's idle callback.
+    void beginOutputFrame() { ++m_outputFrameDepth; }
+    void endOutputFrame() { --m_outputFrameDepth; }
+    [[nodiscard]] bool handlingOutputFrame() const { return m_outputFrameDepth != 0; }
+
+    void markStarted() { m_started = std::chrono::steady_clock::now(); }
+    // Since markStarted.
+    [[nodiscard]] uint64_t uptimeMs() const;
 #ifdef ANDROMEDA_TEST_IPC
     // Holds the clock at this instant, which may tick once more.
     void freeze();
@@ -54,6 +65,8 @@ namespace andromeda {
     std::vector<Animatable*> m_pass; // a member so a frame allocates nothing
     bool m_ticking = false;
     double m_lastTickMsec = 0;
+    unsigned m_outputFrameDepth = 0;
+    std::chrono::steady_clock::time_point m_started;
 #ifdef ANDROMEDA_TEST_IPC
     std::optional<uint64_t> m_frozenMsec;
     int64_t m_offsetMsec = 0;

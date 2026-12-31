@@ -1,4 +1,4 @@
-#include "layer/role_inks.h"
+#include "scene/role_inks.h"
 
 #include "check.h"
 
@@ -134,6 +134,124 @@ ANDROMEDA_TEST(firstMeasurementDoesNotGlide) {
   CHECK(!changes.front().animate);
   CHECK(!inks.animating());
   CHECK(inks.shown(1) == 1.0F);
+}
+
+// Glass that hid and comes back slides in over the edge of the screen. It takes its ink at once from a look at the place
+// where it rested before, and nothing it passes on the way counts: neither when a window came there meanwhile, nor when
+// all is as it was and only the edge is another color.
+ANDROMEDA_TEST(glassThatComesBackLooksWhereItWillRest) {
+  for (const float behind : {0.05F, 0.95F}) {
+    RoleInks inks;
+    RoleInks::Piece bar = piece(1, Role::Bar);
+    const auto sync = [&](bool shown, float y) {
+      bar.shown = shown;
+      bar.place = {100.0F, y, 200.0F, 32.0F};
+      inks.sync(std::array{bar}, kDark);
+      inks.recall("a", true);
+    };
+    sync(true, 20.0F);
+    look(inks, 1, 0.95F, 0);
+    CHECK(inks.shown(1) == 1.0F);
+    CHECK(!inks.takeArrival());
+    inks.remember("a");
+    (void)inks.takeChanges();
+    sync(false, 0.0F);
+    int dueMs = 0;
+    inks.measure(false, at(100), dueMs);
+    CHECK(inks.takeChanges().empty());
+
+    sync(true, 60.0F);
+    CHECK(inks.takeArrival() == std::optional(std::array{100.0F, 20.0F, 200.0F, 32.0F}));
+    CHECK(!inks.takeArrival());
+    look(inks, 1, 0.05F, 116);
+    CHECK(inks.takeChanges().empty());
+    inks.arrive(behind);
+    const auto changes = inks.takeChanges();
+    CHECK_EQ(changes.size(), behind < 0.5F ? 1U : 0U);
+    CHECK(changes.empty() || (changes.front().ink == Ink::White && !changes.front().animate));
+    CHECK(!inks.animating());
+    for (int ms = 132; ms < 400; ms += 16) {
+      sync(true, 60.0F - static_cast<float>(ms - 116) * 0.14F);
+      look(inks, 1, 1.0F - behind, ms);
+      CHECK(inks.takeChanges().empty());
+    }
+    CHECK(inks.shown(1) == (behind < 0.5F ? 0.0F : 1.0F));
+    // From there on a flip waits and glides again.
+    look(inks, 1, 1.0F - behind, 460);
+    look(inks, 1, 1.0F - behind, 460 + glass::kAdaptFlipHoldMs);
+    const auto later = inks.takeChanges();
+    CHECK(later.size() == 1U && later.front().animate);
+  }
+}
+
+// With no answer from that look, the first measurement at rest decides, with no wait.
+ANDROMEDA_TEST(glassThatComesBackUnseenDecidesAtRest) {
+  RoleInks inks;
+  RoleInks::Piece bar = piece(1, Role::Bar);
+  const auto step = [&](bool shown, float brightness, int ms) {
+    bar.shown = shown;
+    inks.sync(std::array{bar}, kDark);
+    int dueMs = 0;
+    if (shown) {
+      inks.addPatch(1, brightness, 100.0F);
+    }
+    inks.measure(false, at(ms), dueMs);
+    return dueMs;
+  };
+  (void)step(true, 0.95F, 0);
+  (void)inks.takeChanges();
+  (void)step(false, 0.0F, 100);
+  CHECK(step(true, 0.05F, 200) > 0);
+  CHECK(inks.takeChanges().empty());
+  (void)step(true, 0.05F, 260);
+  const auto changes = inks.takeChanges();
+  CHECK(changes.size() == 1U && changes.front().ink == Ink::White && !changes.front().animate);
+}
+
+// One island that hides leaves the ink of the ones that stay alone.
+ANDROMEDA_TEST(hiddenPieceLeavesItsGroupAlone) {
+  RoleInks inks;
+  std::array pieces{piece(1, Role::Bar, 7), piece(2, Role::Bar, 7)};
+  inks.sync(pieces, kDark);
+  int dueMs = 0;
+  inks.addPatch(1, 0.95F, 100.0F);
+  inks.addPatch(2, 0.95F, 100.0F);
+  inks.measure(false, at(0), dueMs);
+  (void)inks.takeChanges();
+  pieces[1].shown = false;
+  inks.sync(pieces, kDark);
+  look(inks, 1, 0.05F, 100);
+  CHECK(inks.takeChanges().empty());
+  CHECK(inks.flipHeld());
+}
+
+// The shell slides its glass by sending a new box each frame. A sample from the way turns no ink, however long the way
+// takes; once the glass rests, a backdrop that still asks for the other ink gets it.
+ANDROMEDA_TEST(glassMovedByItsClientKeepsItsInk) {
+  RoleInks inks;
+  RoleInks::Piece bar = piece(1, Role::Bar);
+  const auto step = [&](float y, float brightness, int ms) {
+    bar.place = {0.0F, y, 200.0F, 32.0F};
+    inks.sync(std::array{bar}, kDark);
+    look(inks, 1, brightness, ms);
+  };
+  step(100.0F, 0.05F, 0);
+  (void)inks.takeChanges();
+  int ms = 0;
+  for (; ms < 800; ms += 16) {
+    step(100.0F - static_cast<float>(ms) * 0.1F, 0.95F, ms);
+    CHECK(inks.takeChanges().empty());
+  }
+  for (const int end = ms + 40; ms < end; ms += 16) {
+    step(20.0F, 0.95F, ms);
+    CHECK(inks.takeChanges().empty());
+  }
+  bool turned = false;
+  for (const int end = ms + glass::kAdaptFlipHoldMs + 60; ms < end; ms += 16) {
+    step(20.0F, 0.95F, ms);
+    turned = turned || !inks.takeChanges().empty();
+  }
+  CHECK(turned);
 }
 
 // A tooltip follows the scheme and ignores the backdrop; tiles stay white.

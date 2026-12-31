@@ -7,6 +7,7 @@
 #include "config/app_icon_settings.h"
 
 #include "config/config_service.h"
+#include "config/shadow_settings.h"
 #include "core/ui_phase.h"
 #include "dock/dock_settings.h"
 #include "i18n/i18n.h"
@@ -17,7 +18,8 @@
 #include "render/scene/node.h"
 #include "dock/dock_geometry.h"
 #include "shell/dock/dock_instance.h"
-#include "shell/dock/dock_model.h"
+#include "dock/dock_model.h"
+#include "render/scene/accessible.h"
 #include "shell/tooltip/tooltip_manager.h"
 #include "system/icon_resolver.h"
 #include "app_catalog/internal_app_metadata.h"
@@ -26,6 +28,8 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "wayland/layer_surface.h"
+#include "tokens/badge.h"
+#include "tokens/dock.h"
 
 #include <algorithm>
 #include <chrono>
@@ -35,11 +39,10 @@
 #include <cstdint>
 #include <linux/input-event-codes.h>
 #include <memory>
-#include <numbers>
 #include <utility>
 #include <vector>
 
-#include "shell/shelf/shelf_store.h"
+#include "shelf/shelf_store.h"
 #include "wayland/drag_icon_surface.h"
 
 namespace {
@@ -63,8 +66,6 @@ namespace {
   constexpr float kHoverZoomReferenceFrameMs = 1000.0F / 60.0F;
   // Pointer hit padding (in item pitches) — keep generous so edge icons still magnify.
   constexpr float kHoverZoomInfluence = 2.25F;
-  // Scale falloff radius — tighter than hit padding so neighbors stay closer to rest size.
-  constexpr float kHoverZoomFalloffInfluence = 1.5F;
   constexpr std::int32_t kHoverZoomZScale = 100;
   // Pinned caps of a scrolling dock draw and take input above every app, zoomed or not.
   constexpr std::int32_t kPinnedCapZ = 1 << 20;
@@ -163,11 +164,11 @@ namespace {
     applyBadgeVisual(badge, edge, iconBaseX, iconBaseY, iconSize, badgeSize, scale);
   }
 
-  void applyShellAppIconColorization(Image* image, const ShellConfig& shell) {
+  void applyAppIconTint(Image* image, const AppIconSettings& icons) {
     if (image == nullptr) {
       return;
     }
-    image->setAppIconColorization(effectiveShellAppIconColorizationTint(shell));
+    image->setAppIconColorization(effectiveAppIconTint(icons));
   }
 
   [[nodiscard]] float itemRestCenterMain(float restMainPos, float cellMain) { return restMainPos + cellMain * 0.5F; }
@@ -284,24 +285,6 @@ namespace {
     TooltipManager::instance().syncAnchor(area);
   }
 
-  [[nodiscard]] float computeHoverMultiplier(
-      float pointerMain, float itemCenterMain, float itemPitch, float maxMultiplier, float falloffInfluence
-  ) {
-    if (maxMultiplier <= 1.0F) {
-      return 1.0F;
-    }
-    const float distance = std::abs(pointerMain - itemCenterMain);
-    const float influence = itemPitch * falloffInfluence;
-    if (distance >= influence) {
-      return 1.0F;
-    }
-    const float t = distance / influence;
-    const float cosine = std::cos(t * std::numbers::pi_v<float> * 0.5F);
-    // Squared cosine keeps the center pop but drops neighbors toward rest scale faster.
-    const float falloff = cosine * cosine;
-    return 1.0F + (maxMultiplier - 1.0F) * falloff;
-  }
-
   void setDockTooltipText(InputArea& area, std::string text) {
     if (text.empty()) {
       area.clearTooltip();
@@ -323,13 +306,17 @@ namespace {
     );
   }
 
+  [[nodiscard]] std::string dockItemName(const shell::dock::DockItemModel& model) {
+    const auto& entry = model.entry;
+    return !entry.name.empty() ? entry.name : !entry.genericName.empty() ? entry.genericName : entry.id;
+  }
+
   [[nodiscard]] std::string dockItemTooltipText(const shell::dock::DockItemModel& model) {
     // A running app shows its window previews on hover; their header names it, and a label would cover them.
     if (model.running) {
       return {};
     }
-    const auto& entry = model.entry;
-    std::string text = !entry.name.empty() ? entry.name : !entry.genericName.empty() ? entry.genericName : entry.id;
+    std::string text = dockItemName(model);
     if (model.minimizedCount != 0) {
       text += '\n';
       text += model.instanceCount == 1 ? i18n::tr("common.minimized")
@@ -527,8 +514,8 @@ namespace shell::dock {
       icon = ui::image({
           .width = g,
           .height = g,
-          .configure = [&cfg, &shell = deps.model.config.config().shell](Image& image) {
-            image.setAppIconColorization(effectiveShellAppIconColorizationTint(shell));
+          .configure = [&cfg, &icons = appIconSettings(deps.model.config.config())](Image& image) {
+            image.setAppIconColorization(effectiveAppIconTint(icons));
             image.setPosition(glyphBaseX(cfg), glyphBaseY(cfg));
           },
       });
@@ -730,9 +717,9 @@ namespace shell::dock {
           .width = iSize,
           .height = iSize,
           .configure = [&renderer, iconPath, iconDecodeTarget, isShelf,
-                        &shell = deps.model.config.config().shell](Image& image) {
+                        &icons = appIconSettings(deps.model.config.config())](Image& image) {
             if (!isShelf) {
-              image.setAppIconColorization(effectiveShellAppIconColorizationTint(shell));
+              image.setAppIconColorization(effectiveAppIconTint(icons));
             }
             if (!iconPath.empty()) {
               image.load(renderer, iconPath, {.targetSize = iconDecodeTarget, .mipmap = true});
@@ -749,7 +736,7 @@ namespace shell::dock {
         if (!clockFace.empty()) {
           item.clock = addClockHands(
               renderer, *item.iconImage, iSize, iconDecodeTarget,
-              effectiveShellAppIconColorizationTint(deps.model.config.config().shell)
+              effectiveAppIconTint(deps.model.config.config())
           );
         }
       } else {
@@ -863,6 +850,7 @@ namespace shell::dock {
 
       item.tooltipText = dockItemTooltipText(model);
       configureDockTooltip(*areaNode, cfg, item.tooltipText);
+      areaNode->setAccessible({.role = AccessibleRole::Button, .name = dockItemName(model), .actionName = "press"});
       areaNode->setAcceptedButtons(InputArea::buttonMask({BTN_LEFT, BTN_RIGHT}));
       const bool itemPinned = itemIndex < pinnedCount;
       // Retry a coalesced Shelf refresh after the normal InputArea click, or after capture was cancelled.
@@ -1041,7 +1029,7 @@ namespace shell::dock {
       );
     }
 
-    shell::dock::resizeSurface(instance, cfg, deps.model.config.config().shell.shadow);
+    shell::dock::resizeSurface(instance, cfg, shadowSettings(deps.model.config.config()));
 
     if (cfg.magnification && instance.surface != nullptr) {
       instance.surface->requestFrameTick();
@@ -1057,7 +1045,7 @@ namespace shell::dock {
     Renderer& renderer = instance.surface->renderTarget().renderer();
 
     const auto& cfg = instance.config;
-    const auto& shell = deps.model.config.config().shell;
+    const AppIconSettings& icons = appIconSettings(deps.model.config.config());
     const DockEdge edge = cfg.position;
     const std::size_t itemCount = std::min(instance.items.size(), snapshot.items.size());
 
@@ -1066,9 +1054,9 @@ namespace shell::dock {
       const auto& model = snapshot.items[itemIndex];
       const bool dragActive = instance.drag.active();
       const bool isDraggedItem = dragActive && itemIndex == instance.drag.sourceIndex;
-      applyShellAppIconColorization(item.iconImage, shell);
-      applyShellAppIconColorization(item.clock.hour, shell);
-      applyShellAppIconColorization(item.clock.minute, shell);
+      applyAppIconTint(item.iconImage, icons);
+      applyAppIconTint(item.clock.hour, icons);
+      applyAppIconTint(item.clock.minute, icons);
       Node* iconNode =
           item.iconImage != nullptr ? static_cast<Node*>(item.iconImage) : static_cast<Node*>(item.iconFallback);
 
@@ -1320,13 +1308,13 @@ namespace shell::dock {
       const TooltipAnchorInsets in = scaledIconTooltipAnchor(area, edge, kCellPad, kCellPad, iSize, item.visualScale);
       const float k = iSize / shell::dock::designIconSize();
       const float drawn = vertical ? area->height() - in.top - in.bottom : area->width() - in.left - in.right;
-      const float inset = Tokens::componentDockLensInset * k * drawn / iSize;
       const float mainStart =
           vertical ? area->y() + area->translationY() + in.top : area->x() + area->translationX() + in.left;
       // Only the main axis grows: the dock does not thicken, so the magnified icon rises past a lens kept inside it.
       const float restInset = Tokens::componentDockLensInset * k;
+      const shell::dock::MainSpan lens = shell::dock::lensAround({mainStart, mainStart + drawn}, iSize, restInset);
       instance.lens.moveTo(
-          mainStart - inset, mainStart + drawn + inset, item.restCrossPos - restInset, iSize + 2.0F * restInset,
+          lens.start, lens.end, item.restCrossPos - restInset, iSize + 2.0F * restInset,
           Style::scaledRadius(Tokens::componentDockLensRadius, k), false
       );
     }
@@ -1471,11 +1459,9 @@ namespace shell::dock {
     std::vector<float> slotScales;
     slotScales.reserve(slots.size());
     for (HoverSlot& slot : slots) {
-      const float fullMultiplier = zoomActive ? computeHoverMultiplier(
-                                                   instance.hoverPointerMain, slot.restCenterMain, itemPitch,
-                                                   cfg.magnificationScale, kHoverZoomFalloffInfluence
-                                               )
-                                             : 1.0F;
+      const float fullMultiplier = zoomActive
+          ? hoverZoomScale(instance.hoverPointerMain, slot.restCenterMain, itemPitch, cfg.magnificationScale)
+          : 1.0F;
       const float hoverMultiplier = 1.0F + (fullMultiplier - 1.0F) * amount;
       slot.targetScale = hoverMultiplier;
       slotScales.push_back(slot.targetScale);
@@ -1590,6 +1576,9 @@ namespace shell::dock {
       }
 
       const float paintScale = *slot.visualScale > 0.0F ? *slot.visualScale : slot.targetScale;
+      if (slot.iconNode != nullptr) {
+        slot.iconNode->setSliding(zoomActive || paintScale != 1.0F);
+      }
       if (!slot.carried) {
         applyHoverZoomZIndex(slot.area, paintScale);
       }
@@ -1948,5 +1937,32 @@ namespace shell::dock {
   }
 
   void dismissDockTooltip() { dismissDockTooltipImpl(); }
+
+  std::optional<std::size_t> itemAt(const DockInstance& instance, float x, float y) {
+    for (std::size_t i = 0; i < instance.items.size(); ++i) {
+      const InputArea* area = instance.items[i].area;
+      if (area == nullptr) {
+        continue;
+      }
+      float ax = 0.0F;
+      float ay = 0.0F;
+      Node::absolutePosition(area, ax, ay);
+      if (x >= ax && x < ax + area->width() && y >= ay && y < ay + area->height()) {
+        return i;
+      }
+    }
+    return std::nullopt;
+  }
+
+  bool onTrash(const DockInstance& instance, float x, float y) {
+    const InputArea* area = instance.trash.area;
+    if (area == nullptr) {
+      return false;
+    }
+    float ax = 0.0F;
+    float ay = 0.0F;
+    Node::absolutePosition(area, ax, ay);
+    return x >= ax && x < ax + area->width() && y >= ay && y < ay + area->height();
+  }
 
 } // namespace shell::dock

@@ -6,7 +6,7 @@
 #include "app/modules/night_light_module.h"
 #include "agents/agent_link.h"
 #include "app/modules/polkit_module.h"
-#include "app/speech_features.h"
+#include "app/owner_report.h"
 #include "application.h"
 #include "application_internal.h"
 #include "calendar/calendar_ipc.h"
@@ -35,7 +35,6 @@
 #include "debug/debug_ipc.h"
 #include "ipc/ipc_events.h"
 #include "ipc/service_ipc.h"
-#include "launcher/launcher_provider.h"
 #include "lockscreen/lockscreen_settings.h"
 #include "pipewire/audio_settings.h"
 #include "pipewire/pipewire_service.h"
@@ -43,10 +42,8 @@
 #include "scripting/plugins_ipc.h"
 #include "shell/desktop_layout/desktop_layout.h"
 #include "shell/greeter/greeter_appearance_sync.h"
-#include "shell/launcher/launcher.h"
-#include "shell/live_activity/live_panel.h"
 #include "shell/notification_center/notification_ipc.h"
-#include "shell/osd/osd_ipc.h"
+#include "shell/panel/panel.h"
 #include "shell/session/session_ipc.h"
 #include "system/app_launch_ipc.h"
 #include "system/brightness_service.h"
@@ -113,25 +110,6 @@ void Application::startPromptPrograms() {
         m_askpassBroker.hasPendingRequest() ? AuthDialogEvent::AskpassBegin : AuthDialogEvent::AskpassEnded
     );
   });
-
-  if (m_launcherPanel != nullptr) {
-    m_dmenuIpc.setLauncher({
-        .addProvider = [this](std::unique_ptr<LauncherProvider> provider) {
-          m_launcherPanel->addProvider(std::move(provider));
-        },
-        .setScopedProvider = [this](std::string_view providerId, std::string_view placeholder) {
-          m_launcherPanel->setScopedProvider(providerId, placeholder);
-        },
-        .clearProvidersWithIdPrefix = [this](std::string_view prefix) {
-          m_launcherPanel->clearProvidersWithIdPrefix(prefix);
-        },
-        .isOpen = [this] { return m_panelManager.isOpenPanel("launcher"); },
-        .open = [this] { m_panelManager.openPanel("launcher", PanelOpenRequest{}); },
-    });
-  } else {
-    m_dmenuIpc.setLauncher({});
-  }
-  m_dmenuIpc.start();
 }
 
 // Each feature registers its own commands; a new one adds its line here.
@@ -144,6 +122,7 @@ void Application::registerFeatureCommands() {
   };
 
   registerDebugIpc(m_ipcService);
+  m_ipcService.bind(msg::debugOwners, [](const std::string&) { return ownerReport(); }, kHidden);
   m_configService.registerIpc(m_ipcService);
   m_compositorNotices.registerIpc(m_ipcService);
   registerCompositorIpc(m_ipcService, m_compositorPlatform, m_workspaceAlertService, [this] { m_bar.refresh(); });
@@ -178,11 +157,6 @@ void Application::registerFeatureCommands() {
 
   m_osdOverlay.registerIpc(m_ipcService);
   m_toastOverlay.registerIpc(m_ipcService);
-  registerLevelOsdIpc(
-      m_ipcService, m_audioOsd, m_brightnessOsd, m_keyboardBacklightOsd,
-      {.service = [this] { return pipewire(); }, .maxVolume = maxVolume}
-  );
-  m_statsFeature.registerIpc(m_ipcService);
   m_bar.registerIpc(m_ipcService);
   m_dock.registerIpc(m_ipcService);
   m_wallpaper.registerIpc(m_ipcService);
@@ -191,14 +165,13 @@ void Application::registerFeatureCommands() {
   m_lockscreenWidgetsController.registerIpc(m_ipcService);
   m_windowSwitcher.registerIpc(m_ipcService);
   m_powerOverlay.registerIpc(m_ipcService);
-  m_windowMenu.registerIpc(m_ipcService);
   greeter::registerIpc(
       m_ipcService, m_configService, [this] { return m_themeService.resolvedShellMode(); }, &m_compositorPlatform,
       [this] { return logind() != nullptr; }
   );
 
-  if (m_speech) {
-    m_speech->registerIpc(m_ipcService);
+  for (const auto& feature : m_features) {
+    feature->registerIpc(m_ipcService);
   }
   if (powerProfiles() != nullptr) {
     registerPowerProfilesIpc(m_ipcService, *powerProfiles(), [this](std::string_view profile) {
@@ -221,10 +194,9 @@ void Application::registerFeatureCommands() {
   }
   if (BrightnessService* service = brightness(); service != nullptr) {
     service->registerIpc(m_ipcService, [this](BrightnessService::BatchChangePhase phase) {
-      if (phase == BrightnessService::BatchChangePhase::Begin) {
-        m_brightnessOsd.beginBatch();
-      } else {
-        m_brightnessOsd.endBatch();
+      const bool begin = phase == BrightnessService::BatchChangePhase::Begin;
+      for (const auto& feature : m_features) {
+        feature->brightnessBatch(begin);
       }
     });
   }
@@ -243,26 +215,6 @@ void Application::registerFeatureCommands() {
           m_osdOverlay.show(effectsProfileOsdContent(kind, profile));
         }
     );
-  }
-  if (m_launcherPanel != nullptr) {
-    m_ipcService.bind(msg::launcherRun, [this](const std::string& args) -> std::string {
-      const std::string text = StringUtils::trim(args);
-      const std::size_t space = text.find(' ');
-      if (space == std::string::npos) {
-        return "error: launcher-run needs a provider and an id\n";
-      }
-      if (!m_launcherPanel->runResult(text.substr(0, space), StringUtils::trim(std::string_view(text).substr(space + 1)))) {
-        return std::format("error: no launcher result \"{}\"\n", text);
-      }
-      return "ok\n";
-    });
-    m_launcherPanel->setDefaultFilesResolver([]() -> std::optional<Launcher::DefaultApp> {
-      auto choice = resolveDefaultApp("files");
-      if (!choice.has_value()) {
-        return std::nullopt;
-      }
-      return Launcher::DefaultApp{.entry = std::move(choice->entry), .action = std::move(choice->action)};
-    });
   }
 }
 
@@ -392,9 +344,6 @@ void Application::registerActivityCommands() {
   });
   m_ipcService.bind(msg::livePlacesStatus, [this](const std::string&) -> std::string {
     return m_bar.describeLivePlaces() + "\n";
-  });
-  m_ipcService.bind(msg::liveCardStatus, [this](const std::string&) -> std::string {
-    return (m_panelManager.isOpenPanel("live") && m_livePanel != nullptr ? m_livePanel->describe() : "none") + "\n";
   });
   m_ipcService.bind(msg::liveActivityAction, [this](const std::string& args) -> std::string {
     const std::string button = StringUtils::trim(args);

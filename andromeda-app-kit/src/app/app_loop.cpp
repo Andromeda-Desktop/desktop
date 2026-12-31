@@ -27,6 +27,7 @@ AppLoop::AppLoop() : m_display(createDisplay()), m_keyRepeat(*m_display) {
     }
   });
   m_textures.releaseUnusedOn(m_render.unusedCacheRelease());
+  m_textures.releaseIdleOn(m_render.idleCacheExpiry());
   m_render.setAsyncTextures(&m_textures);
   m_loop.addSource(&m_textures);
 }

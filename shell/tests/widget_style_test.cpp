@@ -2,9 +2,11 @@
 #include "i18n/i18n.h"
 #include "shell/desktop/clock_model.h"
 #include "shell/desktop/desktop_widget_settings_registry.h"
-#include "shell/desktop/edit/widget_catalogue.h"
-#include "shell/desktop/edit/widget_style.h"
+#include "shell/desktop_layer/edit/widget_catalogue.h"
+#include "shell/desktop/desktop_widget_looks.h"
+#include "shell/desktop_layer/edit/widget_style.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <print>
@@ -49,10 +51,12 @@ namespace {
 
   void testClockHasEverythingItsModelReads() {
     const auto specs = styleSpecs("clock", {}, kConfig);
-    for (const std::string_view key : {"size", "face", "weight", "width", "material", "behind", "stacked", "date"}) {
+    for (const std::string_view key : {"size", "face", "weight", "width", "material", "frost", "behind", "stacked", "date"}) {
       TEST_CHECK(find(specs, key) != nullptr);
     }
     TEST_CHECK(find(specs, "face")->options.size() == desktop_clock::faces().size());
+    // Only glass is clear or frosted.
+    TEST_CHECK(find(styleSpecs("clock", {{"material", std::string("solid")}}, kConfig), "frost") == nullptr);
 
     // What a row shows for a clock that has no such setting is what the clock draws.
     const desktop_clock::Settings drawn = desktop_clock::settingsFrom({});
@@ -102,9 +106,18 @@ namespace {
     TEST_CHECK(find(styleSpecs("photo", {}, kConfig), "crop") == nullptr);
 
     // A note is chosen only where one note shows.
+    TEST_CHECK(styleSpecs("phone", {}, kConfig).empty() && styleSpecs("recent_files", {}, kConfig).empty());
+    TEST_CHECK(find(styleSpecs("countdown", {}, kConfig), "date")->control == WidgetControlKind::Date);
+    TEST_CHECK(styleSpecs("nepali_calendar", {}, kConfig).size() == 1);
+    // The field shows the name the list has.
+    const auto todo = styleSpecs("todo", {}, kConfig);
+    TEST_CHECK(todo.size() == 1 && std::get<std::string>(todo.front().schema.defaultValue) == "To-do");
     const auto notes = styleSpecs("notes", {}, kConfig);
     TEST_CHECK(find(notes, "show")->options.size() == 3);
     TEST_CHECK(find(notes, "path")->control == WidgetControlKind::File && find(notes, "path")->visibleWhen.has_value());
+
+    const auto zones = styleSpecs("world_clock", {}, kConfig);
+    TEST_CHECK(zones.size() == 3 && find(zones, "zone")->options.front().value.empty());
 
     const auto quick = styleSpecs("quick", {}, kConfig);
     TEST_CHECK(quick.size() == 1 && quick.front().options.size() > 5);
@@ -116,6 +129,15 @@ namespace {
     TEST_CHECK(find(styleSpecs("button", {}, kConfig), "command") != nullptr);
     TEST_CHECK(find(styleSpecs("volume", {}, kConfig), "device") != nullptr);
     TEST_CHECK(find(styleSpecs("audio_visualizer", {}, kConfig), "bands") != nullptr);
+    // Drawn as cards they have no look of their own to set; one saved with a look keeps it and its settings.
+    for (const std::string_view type : {"label", "button", "volume"}) {
+      TEST_CHECK(find(styleSpecs(type, {}, kConfig), "font_family") == nullptr);
+      TEST_CHECK(find(styleSpecs(type, {{"font_family", std::string("Serif")}}, kConfig), "font_family") != nullptr);
+    }
+    TEST_CHECK(desktop_widgets::drawsCard("label", {{"title", std::string("A")}, {"opacity", 1.0}}));
+    TEST_CHECK(!desktop_widgets::drawsCard("label", {{"opacity", 0.5}}));
+    TEST_CHECK(!desktop_widgets::drawsCard("volume", {{"fill_color", std::string("primary")}}));
+    TEST_CHECK(desktop_widgets::drawsCard("weather", {{"color", std::string("primary")}}));
     TEST_CHECK(find(styleSpecs("fancy_audio_visualizer", {}, kConfig), "visualization_mode") != nullptr);
   }
 
@@ -131,7 +153,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(widget_style) {
   i18n::Service::instance().init("en");
   testEveryRowHasAName();
   testClockHasEverythingItsModelReads();

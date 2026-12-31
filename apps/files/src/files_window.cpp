@@ -76,6 +76,8 @@
 #include "wayland/wayland_connection.h"
 #include "wayland/toplevel_surface.h"
 #include "wayland/wayland_seat.h"
+#include "tokens/dialog.h"
+#include "tokens/files.h"
 
 #include <algorithm>
 #include <map>
@@ -429,6 +431,7 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, Mo
       .menu = [this](std::size_t index, float x, float y) { showItemMenu(index, x, y); },
       .backgroundMenu = [this](float x, float y) { showBackgroundMenu(x, y); },
       .placeMenu = [this](const FileBrowser::Place& place, float x, float y) { showPlaceMenu(place, x, y); },
+      .placeOpened = [this] { m_window.sidebarChosen(); },
       .pathTyped =
           [this](const std::string& path) {
             // Runs inside the search field's own change callback, and the path field takes the focus from it.
@@ -524,7 +527,7 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, Mo
             if (m_photosPage != nullptr) {
               m_photosPage->viewChanged(view);
             } else if (!m_photos) {
-              m_window.setSidebarVisible(m_sidebarWanted && view != FileBrowser::View::Gallery);
+              m_window.setSidebarDocked(m_sidebarWanted && view != FileBrowser::View::Gallery);
             }
           },
       .barActions = [this](Flex& row, float s) { fillCommandBar(row, s); },
@@ -635,7 +638,7 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, Mo
           },
   };
   m_host = std::move(host);
-  m_sidebarWanted = m_window.sidebarVisible(); // the saved choice
+  m_sidebarWanted = m_window.sidebarDocked(); // the saved choice
   makePane(0);
   m_browser = m_panes[0].get();
   if (m_photos) {
@@ -801,6 +804,7 @@ void FilesWindow::registerDropTarget() {
             if (m_picker.has_value()) {
               return DragAndDrop::None;
             }
+            m_window.dragOverSidebar(std::pair{x, y});
             const auto target = dragOver(x, y);
             if (!target.has_value() || (target->kind == FileBrowser::DropTarget::Kind::Place && !m_dragHasUris)) {
               return DragAndDrop::None; // a phone takes files only
@@ -824,6 +828,7 @@ void FilesWindow::registerDropTarget() {
           },
       .leave =
           [this] {
+            m_window.dragOverSidebar(std::nullopt);
             for (const auto& pane : m_panes) {
               if (pane != nullptr) {
                 pane->dragLeave(true);
@@ -841,6 +846,7 @@ void FilesWindow::registerDropTarget() {
             } else {
               done(false);
             }
+            m_window.dragOverSidebar(std::nullopt);
             for (const auto& pane : m_panes) {
               if (pane != nullptr) {
                 pane->dragEnded();
@@ -1123,7 +1129,8 @@ void FilesWindow::saveData(const fs::path& folder, const std::string& mime, cons
         FILE* out = std::fopen((folder / *name).c_str(), "wbx");
         const bool written = out != nullptr && std::fwrite(data.data(), 1, data.size(), out) == data.size();
         const bool closed = out != nullptr && std::fclose(out) == 0;
-        if (written && closed) {
+        // The other app may drop its own copy once told, so the data is on the disk first.
+        if (written && closed && andromeda::syncPublishedPath(folder / *name) && andromeda::syncPublishedPath(folder)) {
           return true;
         }
         if (out != nullptr) {
@@ -1199,39 +1206,71 @@ void FilesWindow::newFromTemplate(const fs::path& file) {
     return;
   }
   // "Report.odt" -> "Report.odt", "Report 2.odt", … ; a small file, copied here so the name is known for the rename.
-  const std::string stem = file.stem().string();
-  const std::string ext = file.extension().string();
-  std::string name = file.filename().string();
-  std::error_code ec;
-  for (int n = 2; fs::exists(location() / name, ec); ++n) {
-    name = std::format("{} {}{}", stem, n, ext);
-  }
-  if (!fs::copy_file(file, location() / name, ec)) {
-    showToast(i18n::tr("files.window.create-failed", "name", name, "error", ec.message()), false);
-    return;
-  }
-  kLog.debug("new from template {}", Private{name});
-  m_browser->renameWhenListed(name);
+  createFile(
+      "new from template", file.filename().string(),
+      [stem = file.stem().string(), ext = file.extension().string()](int n) { return std::format("{} {}{}", stem, n, ext); },
+      [file](const fs::path& path) {
+        std::error_code error;
+        fs::copy_file(file, path, error);
+        return error;
+      }
+  );
 }
 
 void FilesWindow::newEmptyFile() {
   if (!inFolder()) {
     return;
   }
-  std::string name = i18n::tr("files.window.new-file");
-  std::error_code ec;
-  for (int n = 2; fs::exists(fs::symlink_status(location() / name, ec)); ++n) {
-    name = i18n::tr("files.window.new-file-numbered", "n", n);
-  }
-  // "x": a file that took the name since is never emptied.
-  FILE* out = std::fopen((location() / name).c_str(), "wbxe");
-  if (out == nullptr) {
-    showToast(i18n::tr("files.window.create-failed", "name", name, "error", std::generic_category().message(errno)), false);
-    return;
-  }
-  (void)std::fclose(out);
-  kLog.debug("new file {}", Private{name});
-  m_browser->renameWhenListed(name);
+  // Translated here, on the loop; the number goes in where the name is picked.
+  const std::string numbered = i18n::tr("files.window.new-file-numbered", "n", "{n}");
+  createFile(
+      "new file", i18n::tr("files.window.new-file"),
+      [numbered](int n) {
+        std::string name = numbered;
+        if (const auto at = name.find("{n}"); at != std::string::npos) {
+          name.replace(at, 3, std::to_string(n));
+        }
+        return name;
+      },
+      [](const fs::path& path) {
+        // "x": a file that took the name since is never emptied.
+        FILE* out = std::fopen(path.c_str(), "wbxe");
+        if (out == nullptr) {
+          return std::error_code(errno, std::generic_category());
+        }
+        (void)std::fclose(out);
+        return std::error_code{};
+      }
+  );
+}
+
+void FilesWindow::createFile(std::string_view done, std::string first, std::function<std::string(int)> numbered,
+                             std::function<std::error_code(const fs::path&)> make) {
+  const auto name = std::make_shared<std::string>(std::move(first));
+  const auto error = std::make_shared<std::error_code>();
+  andromeda::runFileOpAsync(
+      [folder = location(), numbered = std::move(numbered), make = std::move(make), name, error] {
+        std::error_code ec;
+        for (int n = 2; fs::exists(fs::symlink_status(folder / *name, ec)); ++n) {
+          *name = numbered(n);
+        }
+        *error = make(folder / *name);
+        return !*error;
+      },
+      [this, alive = std::weak_ptr<bool>(m_alive), folder = location(), done, name, error](bool ok) {
+        if (alive.expired()) {
+          return;
+        }
+        if (!ok) {
+          showToast(i18n::tr("files.window.create-failed", "name", *name, "error", error->message()), false);
+          return;
+        }
+        kLog.debug("{} {}", done, Private{*name});
+        if (folder == location()) {
+          m_browser->renameWhenListed(*name);
+        }
+      }
+  );
 }
 
 void FilesWindow::addDetails(float width) {
@@ -1992,9 +2031,11 @@ void FilesWindow::newViewChanged() {
 }
 
 void FilesWindow::toggleSidebar() {
-  beginPaneSlide();
+  if (!m_window.sidebarOverlays()) {
+    beginPaneSlide();
+  }
   m_window.toggleSidebar(); // saved for the next window
-  m_sidebarWanted = m_window.sidebarVisible();
+  m_sidebarWanted = m_window.sidebarDocked();
 }
 
 void FilesWindow::toggleSplit() {
@@ -6166,7 +6207,7 @@ void FilesWindow::openViewOptions(const Node* anchor) {
       current = kKeys[i].second == v.sort.key ? i : current;
     }
     auto sortRow = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s});
-    sortRow->addChild(ui::segmented({.options = std::move(sorts), .selectedIndex = current, .fontSize = Style::fontSizeCaption * s,
+    sortRow->addChild(ui::segmented({.options = std::move(sorts), .selectedIndex = current, .text = Segmented::Text::Footnote,
                                      .scale = s, .compact = true, .height = Tokens::sizeControlM * s, .flexGrow = 1.0F,
                                      .onChange = [this](std::size_t i) {
                                        FileSort sort = m_browser->sortOrder();
@@ -6200,7 +6241,7 @@ void FilesWindow::openViewOptions(const Node* anchor) {
       groupNow = kGroups[i].second == v.group ? i : groupNow;
     }
     group(i18n::tr("files.viewopts.group-by"), ui::segmented({.options = std::move(groups), .selectedIndex = groupNow,
-                                     .fontSize = Style::fontSizeCaption * s, .scale = s, .compact = true,
+                                     .text = Segmented::Text::Footnote, .scale = s, .compact = true,
                                      .equalSegmentWidths = true, .height = Tokens::sizeControlM * s,
                                      .onChange = [this](std::size_t i) { groupBy(kGroups[i].second); }}));
     const auto toggleRow = [&](const std::string& text, bool on, std::function<void(bool)> change) {

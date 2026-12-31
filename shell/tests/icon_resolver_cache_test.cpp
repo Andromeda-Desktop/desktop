@@ -1,5 +1,6 @@
 #include "system/icon_resolver.h"
-#include "test_check.h"
+#include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <cstdint>
@@ -118,7 +119,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(icon_resolver_cache) {
   char tempDir[] = "/tmp/andromeda-icon-resolver-cache-test-XXXXXX";
   TEST_CHECK(mkdtemp(tempDir) != nullptr);
 

@@ -10,7 +10,8 @@
 #include <vector>
 
 namespace andromeda {
-  class Server;
+  struct PolicyContext;
+  class SystemdUnits;
 }
 
 namespace andromeda::agent {
@@ -30,7 +31,8 @@ namespace andromeda::agent {
     // The running session, or why there is none.
     using Started = std::function<void(std::expected<SessionInfo, std::string>)>;
 
-    explicit Sessions(Server& server);
+    // `units` may be null; it and `socketName` outlive this.
+    Sessions(const PolicyContext& context, SystemdUnits* units, const std::string& socketName);
     ~Sessions();
     Sessions(const Sessions&) = delete;
     Sessions& operator=(const Sessions&) = delete;
@@ -58,7 +60,9 @@ namespace andromeda::agent {
     void sweep();
     [[nodiscard]] std::string scopeName() const;
 
-    Server& m_server;
+    const PolicyContext& m_context;
+    SystemdUnits* m_units = nullptr;
+    const std::string& m_socketName;
     std::vector<std::unique_ptr<Session>> m_sessions;
     std::uint32_t m_lastId = 0;
   };

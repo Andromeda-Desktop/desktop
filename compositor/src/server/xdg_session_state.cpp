@@ -1,6 +1,7 @@
 #include "server/xdg_session_state.h"
 
-#include "view/window_rule.h"
+#include "protocols/json_unknown_keys.h"
+#include "settings/window_rule.h"
 
 #include <algorithm>
 #include <nlohmann/json.hpp>
@@ -33,6 +34,18 @@ namespace andromeda {
       return true;
     }
   } // namespace
+
+  StateFile openWindowList(std::filesystem::path path) {
+    StateFile file(std::move(path));
+    if (const auto text = file.read()) {
+      const auto json = nlohmann::json::parse(*text, nullptr, false);
+      const auto version = json.is_object() ? json.find("version") : json.end();
+      if (!json.is_object() || version == json.end() || *version != kWindowListVersion) {
+        file.damaged("it is not a window list of this version");
+      }
+    }
+    return file;
+  }
 
   void applySessionPlacement(const SessionPlacement& placement, ResolvedWindowRule& rule) {
     if (!placement.output.empty()) {
@@ -163,6 +176,7 @@ namespace andromeda {
     if (session == m_sessions.end() || session->second.toplevels.erase(name) == 0) {
       return false;
     }
+    session->second.moreOf.erase(name);
     if (session->second.toplevels.empty()) {
       m_sessions.erase(session);
     }
@@ -182,6 +196,11 @@ namespace andromeda {
     }
     node.key() = to;
     session->second.toplevels.insert_or_assign(to, std::move(node.mapped()));
+    session->second.moreOf.erase(to);
+    if (auto more = session->second.moreOf.extract(from); !more.empty()) {
+      more.key() = to;
+      session->second.moreOf.insert(std::move(more));
+    }
     return true;
   }
 
@@ -202,11 +221,25 @@ namespace andromeda {
     for (const auto& [id, record] : m_sessions) {
       nlohmann::json toplevels = nlohmann::json::object();
       for (const auto& [name, placement] : record.toplevels) {
-        toplevels[name] = sessionPlacementJson(placement);
+        const auto more = record.moreOf.find(name);
+        toplevels[name] = withKeys(more != record.moreOf.end() ? more->second : "", sessionPlacementJson(placement));
       }
-      sessions[id] = {{"used", record.used}, {"toplevels", std::move(toplevels)}};
+      sessions[id] = withKeys(record.more, {{"used", record.used}, {"toplevels", std::move(toplevels)}});
     }
-    return {{"version", kFileVersion}, {"sessions", std::move(sessions)}};
+    return withKeys(m_more, {{"version", kFileVersion}, {"sessions", std::move(sessions)}});
+  }
+
+  SessionStore SessionStore::load(const StateFile& file) {
+    const auto text = file.read();
+    if (!text) {
+      return {};
+    }
+    size_t skipped = 0;
+    SessionStore store = fromJson(nlohmann::json::parse(*text, nullptr, false), skipped);
+    if (skipped > 0) {
+      file.damaged("not every session in it can be read");
+    }
+    return store;
   }
 
   SessionStore SessionStore::fromJson(const nlohmann::json& file, size_t& skipped) {
@@ -218,6 +251,7 @@ namespace andromeda {
       skipped = 1;
       return store;
     }
+    store.m_more = unknownKeys(file, {"version", "sessions"});
     for (const auto& [id, session] : sessions->items()) {
       const auto toplevels = session.is_object() ? session.find("toplevels") : session.end();
       const auto used = session.is_object() ? session.find("used") : session.end();
@@ -228,6 +262,7 @@ namespace andromeda {
       }
       Record record;
       record.used = used != session.end() ? used->get<uint64_t>() : 0;
+      record.more = unknownKeys(session, {"used", "toplevels"});
       for (const auto& [name, value] : toplevels->items()) {
         if (record.toplevels.size() >= kMaxToplevels) {
           ++skipped;
@@ -235,11 +270,15 @@ namespace andromeda {
         }
         if (const std::optional<SessionPlacement> placement = sessionPlacementFrom(value)) {
           record.toplevels.emplace(name, *placement);
+          if (std::string more = unknownKeys(value, {"output", "floating", "fullscreen", "w", "h", "workspace"});
+              !more.empty()) {
+            record.moreOf.emplace(name, std::move(more));
+          }
         } else {
           ++skipped;
         }
       }
-      if (!record.toplevels.empty()) {
+      if (!record.toplevels.empty() || !record.more.empty()) {
         store.m_clock = std::max(store.m_clock, record.used);
         store.m_sessions.emplace(id, std::move(record));
       }

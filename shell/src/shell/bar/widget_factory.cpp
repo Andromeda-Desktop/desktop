@@ -5,7 +5,10 @@
 
 #include "compositors/compositor_platform.h"
 #include "config/accessibility_settings.h"
+#include "clipboard/clipboard_settings.h"
 #include "config/config_service.h"
+#include "config/locale_settings.h"
+#include "config/output_selector.h"
 #include "core/log.h"
 #include "dock/dock_settings.h"
 #include "shell/osk/osk_settings.h"
@@ -27,7 +30,6 @@
 #ifndef NDEBUG
 #include "shell/bar/widgets/debug_indicator_widget.h"
 #endif
-#include "capture/screenshot_service.h"
 #include "scripting/plugin_manifest.h"
 #include "scripting/plugin_registry.h"
 #include "shell/bar/widgets/keyboard_layout_widget.h"
@@ -80,6 +82,8 @@
 #include "time/time_format.h"
 #include "ui/style.h"
 #include "wayland/wayland_connection.h"
+#include "tokens/bar.h"
+#include "tokens/island.h"
 
 #include <algorithm>
 #include <array>
@@ -239,12 +243,12 @@ std::unique_ptr<Widget> WidgetFactory::create(
 
   // A clock without its own format follows the Date & Time settings. One with its own format and
   // follow_time_format (the layout presets' clocks) keeps its layout but takes the 24-Hour Time switch.
-  static constexpr auto clockOptions = [](const ShellConfig& shell, const BuiltinWidgetContext& context) {
+  static constexpr auto clockOptions = [](const LocaleSettings& locale, const BuiltinWidgetContext& context) {
     auto options = clockWidgetDefinition().resolve(context.config, context.settingContext);
     if (options.format.empty()) {
-      options.format = options.shows == ClockWidget::Shows::Date ? shell.dateFormat : shell.timeFormat;
+      options.format = options.shows == ClockWidget::Shows::Date ? locale.dateFormat : locale.timeFormat;
     } else if (options.followTimeFormat) {
-      const bool hour24 = formatIs24Hour(shell.timeFormat);
+      const bool hour24 = formatIs24Hour(locale.timeFormat);
       options.format = formatWithHourCycle(std::move(options.format), hour24);
       if (!options.verticalFormat.empty()) {
         options.verticalFormat = formatWithHourCycle(std::move(options.verticalFormat), hour24);
@@ -274,6 +278,7 @@ std::unique_ptr<Widget> WidgetFactory::create(
             // The app's island ends at 200: beside the longest one the live pill left of the clock still has its room.
             options.maxWidth = std::min(options.maxWidth, static_cast<int>(kAppIslandMax - 2.0F * Tokens::componentIslandEndInset));
             options.appName = true;
+            options.morphs = true;
             options.iconGap = Tokens::componentIslandGap * context.contentScale;
             if (f.m_renderContext != nullptr) {
               return createWidget<WindowMenuWidget>(
@@ -315,6 +320,7 @@ std::unique_ptr<Widget> WidgetFactory::create(
             options.runningBar = true;
             options.windowPreviews = true;
             options.dock = true;
+            options.dockMagnification = dock.config.magnification ? dock.config.magnificationScale : 1.0F;
             return createWidget<TaskbarWidget>(
                 context.contentScale, f.m_platform, f.m_configService, context.output, std::move(options),
                 TaskbarWidgetContext{
@@ -355,7 +361,7 @@ std::unique_ptr<Widget> WidgetFactory::create(
           }},
       {"island_clock", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
             return createWidget<ClockWidget>(
-                context.contentScale, context.output, clockOptions(f.m_config.shell, context)
+                context.contentScale, context.output, clockOptions(localeSettings(f.m_config), context)
             );
           }},
       {"island_network", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
@@ -431,7 +437,7 @@ std::unique_ptr<Widget> WidgetFactory::create(
             );
           }},
       {"clipboard", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
-            if (!f.m_config.shell.clipboardEnabled) {
+            if (!clipboardSettings(f.m_config).enabled) {
               return std::unique_ptr<Widget>{};
             }
             return createWidget<ClipboardWidget>(
@@ -441,7 +447,7 @@ std::unique_ptr<Widget> WidgetFactory::create(
           }},
       {"clock", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
             return createWidget<ClockWidget>(
-                context.contentScale, context.output, clockOptions(f.m_config.shell, context)
+                context.contentScale, context.output, clockOptions(localeSettings(f.m_config), context)
             );
           }},
       {"control-center", [](const WidgetFactory&, const BuiltinWidgetContext& context) {
@@ -655,7 +661,7 @@ std::unique_ptr<Widget> WidgetFactory::create(
             return createWidget<WeatherWidget>(
                 context.contentScale, f.m_weather, context.output,
                 weatherWidgetDefinition().resolve(context.config, context.settingContext),
-                f.m_configService.config().shell.timeFormat
+                localeSettings(f.m_configService.config()).timeFormat
             );
           }},
       {"workspaces", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {

@@ -5,10 +5,10 @@
 #include "core/deferred_call.h"
 #include "protocols/async_file_writer.h"
 #include "protocols/toml.h"
-#include "shell/desktop/widget_editor_adapter.h"
 #include "shell/desktop/widget_layout.h"
 #include "tests/async_file_wait.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <chrono>
@@ -64,7 +64,7 @@ namespace {
   }
 
   GridWidgetState gridWidget(
-      const std::string& id, const std::string& output, WidgetSize size, GridPlace place,
+      const std::string& id, const std::string& output, GridSpan size, GridPlace place,
       std::optional<GridPlace> home = std::nullopt
   ) {
     GridWidgetState widget;
@@ -126,9 +126,12 @@ namespace {
       const auto& grid = screen->grid;
       const float left = screen->usableX + grid.originX;
       const float top = screen->usableY + grid.originY;
-      SEED_CHECK(box.x >= left && box.y >= top);
-      SEED_CHECK(box.x + box.width <= left + static_cast<float>(grid.columns * 176 - 16) * grid.scale + 0.01F);
-      SEED_CHECK(box.y + box.height <= top + static_cast<float>(grid.rows * 176 - 16) * grid.scale + 0.01F);
+      // A clock may stand in the margin round the cells.
+      if (!shown[i].size.fine) {
+        SEED_CHECK(box.x >= left && box.y >= top);
+        SEED_CHECK(box.x + box.width <= left + static_cast<float>(grid.columns * 176 - 16) * grid.scale + 0.01F);
+        SEED_CHECK(box.y + box.height <= top + static_cast<float>(grid.rows * 176 - 16) * grid.scale + 0.01F);
+      }
       SEED_CHECK(box.x >= 0.0F && box.y >= 0.0F);
       SEED_CHECK(box.x + box.width <= screen->width && box.y + box.height <= screen->height);
       for (std::size_t j = i + 1; j < shown.size(); ++j) {
@@ -168,6 +171,9 @@ namespace {
     const auto it = widget.settings.find("text");
     const std::size_t hash =
         it == widget.settings.end() ? 0 : std::hash<std::string>{}(std::get<std::string>(it->second));
+    if (hash / 18 % 2 == 0) {
+      return GridSpan::freely(100.0F + static_cast<float>(hash % 900), 80.0F + static_cast<float>(hash / 6 % 400));
+    }
     return GridSpan{1 + static_cast<int>(hash % 6), 1 + static_cast<int>(hash / 6 % 3)};
   }
 
@@ -577,24 +583,39 @@ namespace {
     TEST_CHECK(layout.add(std::move(added), "DP-1", WidgetSize::Small, 0.0F, 1000.0F));
     TEST_CHECK((spotOf(layout, "second").size == GridSpan{5, 2}));
 
-    // The old editor's resize of a clock resizes its digits.
-    TEST_CHECK(layout.update("clock", "clock", true, {{"size", 100.0}}));
-    auto base = desktop_widgets::editorWidgets(layout);
-    auto edited = base;
-    const auto resized = std::ranges::find(edited, "clock", &DesktopWidgetState::id);
-    TEST_CHECK(resized != edited.end());
-    resized->boxWidth *= 2.0F;
-    resized->boxHeight *= 2.0F;
-    TEST_CHECK(desktop_widgets::applyEditorWidgets(layout, base, edited));
-    TEST_CHECK(std::get<double>(layout.widgets().front().settings.at("size")) == 200.0);
-    TEST_CHECK((spotOf(layout, "clock").size == GridSpan{5, 2}));
-
     // A footprint larger than a small screen is cut to its grid and comes back on the large one.
     const LayoutScreen small = makeScreen("DP-1", 640.0F, 480.0F);
     layout.setScreens({small});
     TEST_CHECK((spotOf(layout, "clock").size == GridSpan{small.grid.columns, 2}));
     layout.setScreens({screen});
     TEST_CHECK((spotOf(layout, "clock").size == GridSpan{5, 2}));
+  }
+
+  // A clock saved in whole cells takes a free footprint, stays where it was, and survives the file.
+  void checkFreeClock() {
+    const LayoutScreen screen = makeScreen("DP-1", 1920.0F, 1080.0F);
+    GridWidgetState clock = gridWidget("clock", "DP-1", GridSpan{4, 2}, {0, 1, 0});
+    clock.type = "clock";
+    GridSpan own = GridSpan::freely(500.0F, 260.0F);
+    WidgetLayout layout;
+    layout.setFootprint([&own](GridWidgetState& widget, const LayoutScreen&, const desktop_widgets::WidgetBox&) {
+      return widget.type == "clock" ? std::optional(own) : std::nullopt;
+    });
+    layout.load({clock}, kVersion);
+    layout.setScreens({screen});
+    TEST_CHECK(spotOf(layout, "clock").size == own);
+    TEST_CHECK((spotOf(layout, "clock").place == GridPlace{0, 22, 0}));
+    TEST_CHECK(layout.move("clock", "DP-1", 701.0F, 333.0F));
+    const desktop_widgets::WidgetBox box = layout.shown().front().box;
+    TEST_CHECK(std::abs(box.x + box.width / 2.0F - 701.0F) <= 4.0F && std::abs(box.y + box.height / 2.0F - 333.0F) <= 4.0F);
+    WidgetLayout restarted;
+    restarted.load(throughDisk(layout.widgets()), kVersion);
+    restarted.setScreens({screen});
+    TEST_CHECK(restarted.widgets() == layout.widgets());
+    // No longer a clock: it lies in the cells again, near where it was.
+    TEST_CHECK(layout.update("clock", "weather", true, {}));
+    TEST_CHECK(desktop_widgets::namedSize(spotOf(layout, "clock").size).has_value());
+    TEST_CHECK(layout.shown().size() == 1);
   }
 
   void checkConversion() {
@@ -795,80 +816,6 @@ namespace {
     const auto before = layout.widgets();
     TEST_CHECK(!layout.add(oldWidget("b", "", 0, 0), "DP-1", WidgetSize::Small, 0.0F, 0.0F));
     TEST_CHECK(layout.widgets() == before);
-  }
-
-  // The old editor's edits, and a config reload between two of them.
-  void checkEditorAdapter() {
-    const LayoutScreen first = makeScreen("DP-1", 1920.0F, 1080.0F);
-    const LayoutScreen second = makeScreen("DP-2", 1280.0F, 720.0F);
-    WidgetLayout layout;
-    // A widget that takes named sizes; a clock's resize is checkFootprints'.
-    GridWidgetState card = gridWidget("b", "DP-1", WidgetSize::Small, {4, 0, 0});
-    card.type = "weather";
-    layout.load(
-        {
-            gridWidget("a", "DP-1", WidgetSize::Small, {0, 0, 0}),
-            card,
-            oldWidget("away", "HDMI-A-1", 5.0F, 5.0F),
-        },
-        kVersion
-    );
-    layout.setScreens({first, second});
-
-    auto base = desktop_widgets::editorWidgets(layout);
-    TEST_CHECK(base.size() == 2 && base[0].boxWidth == 160.0F && base[0].outputName == "DP-1");
-    auto edited = base;
-
-    // Rotate and flip do nothing.
-    edited[0].rotationRad = 1.0F;
-    edited[0].flipX = true;
-    auto before = layout.widgets();
-    TEST_CHECK(!desktop_widgets::applyEditorWidgets(layout, base, edited));
-    TEST_CHECK(layout.widgets() == before && edited[0].rotationRad == 0.0F && !edited[0].flipX);
-
-    // A move onto a taken place goes to the nearest free one.
-    edited[0].cx = edited[1].cx;
-    edited[0].cy = edited[1].cy;
-    TEST_CHECK(desktop_widgets::applyEditorWidgets(layout, base, edited));
-    TEST_CHECK(!(spotOf(layout, "a").place == spotOf(layout, "b").place));
-    TEST_CHECK(spotOf(layout, "b").place == (GridPlace{4, 0, 0}));
-    // The editor is told where the widget went.
-    TEST_CHECK(edited.size() == 2 && (edited[0].cx != edited[1].cx || edited[0].cy != edited[1].cy));
-
-    // A resize picks the nearest size.
-    edited[1].boxWidth = 330.0F;
-    edited[1].boxHeight = 320.0F;
-    TEST_CHECK(desktop_widgets::applyEditorWidgets(layout, base, edited));
-    TEST_CHECK(spotOf(layout, "b").size == WidgetSize::Large && edited[1].boxWidth == 336.0F);
-
-    // A config reload while editing: the edit applies to the reloaded layout.
-    auto reloaded = layout.widgets();
-    reloaded.push_back(gridWidget("from-config", "DP-1", WidgetSize::Small, {0, 3, 0}));
-    layout.load(reloaded, kVersion);
-    edited[0].cx = second.width / 2.0F;
-    edited[0].cy = second.height / 2.0F;
-    edited[0].outputName = "DP-2";
-    TEST_CHECK(desktop_widgets::applyEditorWidgets(layout, base, edited));
-    TEST_CHECK(std::ranges::find(layout.widgets(), "a", &GridWidgetState::id)->outputName == "DP-2");
-    TEST_CHECK(std::ranges::contains(layout.widgets(), "from-config", &GridWidgetState::id));
-    TEST_CHECK(edited.size() == 3);
-
-    // Add, disable and remove.
-    DesktopWidgetState added;
-    added.id = "new";
-    added.outputName = "DP-1";
-    added.cx = 960.0F;
-    added.cy = 540.0F;
-    edited.push_back(added);
-    edited[0].enabled = false;
-    TEST_CHECK(desktop_widgets::applyEditorWidgets(layout, base, edited));
-    TEST_CHECK(spotOf(layout, "new").size == WidgetSize::Small);
-    TEST_CHECK(!std::ranges::find(layout.widgets(), "a", &GridWidgetState::id)->enabled);
-    std::erase_if(edited, [](const DesktopWidgetState& widget) { return widget.id == "b"; });
-    TEST_CHECK(desktop_widgets::applyEditorWidgets(layout, base, edited));
-    TEST_CHECK(!std::ranges::contains(layout.widgets(), "b", &GridWidgetState::id));
-    // The widget of an absent screen was never in the editor and is kept.
-    TEST_CHECK(std::ranges::contains(layout.widgets(), "away", &GridWidgetState::id));
   }
 
   // --- The saved file: the real ConfigService in a temporary home. ---
@@ -1098,6 +1045,30 @@ background_opacity = 0.5
     TEST_CHECK(!std::filesystem::exists(home.copy));
   }
 
+  // What a newer version wrote about the grid or a widget stays through a save of this one.
+  void checkNewerKeysStay(const std::filesystem::path& root) {
+    std::string newer{kVersion2Overrides};
+    newer.replace(newer.find("schema_version = 2"), 18, "schema_version = 3");
+    newer.replace(newer.find("cell_size = 16"), 14, "cell_size = 16\nsnap = \"half\"");
+    newer.replace(newer.find("type = \"clock\""), 14, "type = \"clock\"\npinned = true\nsettings = { later = { a = 1 } }");
+    const Home home = makeHome(root, newer);
+    {
+      ConfigService config;
+      DesktopWidgetsConfig next = config.config().features.get<DesktopWidgetsConfig>();
+      TEST_CHECK(next.widgets.size() == 2);
+      next.widgets[0].enabled = false;
+      TEST_CHECK(widgets::setDesktopWidgetsState(config, next));
+      settleWrites();
+    }
+    const toml::table saved = toml::parse(readText(home.overrides));
+    const auto section = saved["desktop_widgets"];
+    const auto clock = section["widget"]["desktop-widget-0000000000000001"];
+    TEST_CHECK(clock["enabled"].value_or(true) == false);
+    TEST_CHECK(clock["pinned"].value_or(false));
+    TEST_CHECK(clock["settings"]["later"]["a"].value_or(0) == 1);
+    TEST_CHECK(section["grid"]["snap"].value_or(std::string()) == "half");
+  }
+
   // Random saves, failures and restarts over the real file: the copy is written once and equals the original.
   void checkFileModel(const std::filesystem::path& root) {
     for (unsigned seed = 1; seed <= 12; ++seed) {
@@ -1153,7 +1124,7 @@ background_opacity = 0.5
 
 } // namespace
 
-int main() {
+TEST_MAIN(widget_layout) {
   checkConversion();
   checkScreenGoneOrRenamed();
   checkScaleAndSmallGrid();
@@ -1163,8 +1134,8 @@ int main() {
   checkNewerVersion();
   checkTwoScreensOneName();
   checkFullGridRefusesAdd();
-  checkEditorAdapter();
   checkFootprints();
+  checkFreeClock();
   for (unsigned seed = 1; seed <= 1500; ++seed) {
     Model(seed).run();
   }
@@ -1176,6 +1147,7 @@ int main() {
   checkCrashBetweenCopyAndSave(root);
   checkFailedSave(root);
   checkNewerFileIsKept(root);
+  checkNewerKeysStay(root);
   checkFileModel(root);
   removeTree(root);
   return 0;

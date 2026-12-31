@@ -10,12 +10,10 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/viewer-save-changed}
 source "$(dirname "$0")/lib.sh"
-VIEWER=${VIEWER:-$ROOT/apps/viewer/build/andromeda-viewer}
-PREVIEW_HELPER=${PREVIEW_HELPER:-$ROOT/apps/viewer/build/subprojects/andromeda-preview/andromeda-preview-helper}
 APP=dev.andromeda.Viewer
 
 # The cloud run builds the unit tests of the apps but starts only those of the compositor and the shell.
-"$ROOT/apps/viewer/build/save_file_test" || { echo "FAIL: save_file_test"; exit 1; }
+"$SUBPROJECTS/viewer/save_file_test" || { echo "FAIL: save_file_test"; exit 1; }
 echo "PASS save_file_test"
 
 boot_headless 1

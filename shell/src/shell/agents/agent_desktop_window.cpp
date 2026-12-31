@@ -138,6 +138,7 @@ void AgentDesktopWindow::close() {
     return;
   }
   m_desktop.releaseInput();
+  hidePointer(false);
   m_renderContext.makeCurrent(m_surface->renderTarget());
   m_dispatcher.pointerLeave();
   m_dispatcher.setSceneRoot(nullptr);
@@ -375,6 +376,7 @@ bool AgentDesktopWindow::onPointerEvent(const PointerEvent& event) {
   case PointerEvent::Type::Leave:
     m_inside = false;
     m_pressedBar = false;
+    hidePointer(false);
     m_desktop.releaseButtons();
     m_dispatcher.pointerLeave();
     break;
@@ -386,8 +388,8 @@ bool AgentDesktopWindow::onPointerEvent(const PointerEvent& event) {
     } else {
       m_dispatcher.pointerMotion(x, y, event.serial);
     }
+    hidePointer(there);
     if (there) {
-      m_wayland.hideCursor();
       move();
     }
     break;
@@ -425,6 +427,14 @@ bool AgentDesktopWindow::onPointerEvent(const PointerEvent& event) {
     }
   }
   return true;
+}
+
+void AgentDesktopWindow::hidePointer(bool hidden) {
+  // The flag of the connection is shared: only what this window hid comes back from here.
+  if (hidden || m_hidesPointer) {
+    m_hidesPointer = hidden;
+    m_wayland.setCursorHidden(hidden);
+  }
 }
 
 bool AgentDesktopWindow::onKey(const wl_surface* surface, std::uint32_t key, bool pressed) {

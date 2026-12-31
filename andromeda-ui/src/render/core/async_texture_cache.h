@@ -8,6 +8,7 @@
 #include "util/bounded_cache.h"
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
@@ -81,12 +82,19 @@ public:
   [[nodiscard]] bool failed(const std::string& path, int targetSize = 0, bool mipmap = false, DecodeOptions options = {}) const;
   void release(const std::string& path, int targetSize = 0, bool mipmap = false, DecodeOptions options = {});
   void trimUnused(std::size_t maxUnusedEntries = 0);
+  void evictUnusedBefore(std::chrono::steady_clock::time_point cutoff);
   // Frees every unused entry each time `release` emits (RenderContext::unusedCacheRelease).
   void releaseUnusedOn(Signal<>& release) {
     m_releaseConn = release.connect([this] { trimUnused(0); });
   }
+  // Frees unused entries untouched before `cutoff` each time `expiry` emits (RenderContext::idleCacheExpiry).
+  void releaseIdleOn(Signal<std::chrono::steady_clock::time_point>& expiry) {
+    m_idleConn = expiry.connect([this](std::chrono::steady_clock::time_point cutoff) { evictUnusedBefore(cutoff); });
+  }
   void abandonGpuResources() noexcept;
   void reloadResidentTextures();
+  // Reads every file that failed again: files changed on disk. Subscribers of an entry in use hear the outcome.
+  void retryFailed();
 
   [[nodiscard]] int pollTimeoutMs() const override { return -1; }
   void dispatch(const std::vector<pollfd>& fds, std::size_t startIdx) override;
@@ -135,6 +143,7 @@ private:
   void signalMain();
   void pushResult(DecodedJob job);
   void makeCurrent();
+  void requestDecode(const RequestKey& key);
   void removeReadyListener(std::uint64_t id);
   void notifyReady(const RequestKey& key, TextureHandle handle);
 
@@ -161,8 +170,11 @@ private:
   // Zero-ref entries that keep their texture (or failure) resident, value: texture bytes. Evicting unloads the
   // texture and erases the entry from m_entries.
   BoundedCache<RequestKey, std::size_t, RequestKeyHash> m_unused;
+  // Reads under way at retryFailed(): one that fails may have read the old file, so it is read once more.
+  std::unordered_set<RequestKey, RequestKeyHash> m_readAgain;
   std::unordered_map<std::uint64_t, ReadyListener> m_readyListeners;
   std::uint64_t m_nextReadyListenerId = 0;
   std::shared_ptr<int> m_lifetimeToken = std::make_shared<int>(0);
   Signal<>::ScopedConnection m_releaseConn; // last: disconnects before the entries go
+  Signal<std::chrono::steady_clock::time_point>::ScopedConnection m_idleConn;
 };

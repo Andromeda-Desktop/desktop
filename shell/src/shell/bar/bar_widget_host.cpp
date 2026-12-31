@@ -355,6 +355,16 @@ void Bar::populateWidgets(BarInstance& instance) {
   createWidgets(instance.barConfig.centerWidgets, instance.centerWidgets);
   createWidgets(instance.barConfig.endWidgets, instance.endWidgets);
 
+  if (instance.surface) {
+    for (const auto* lane : {&instance.startWidgets, &instance.centerWidgets, &instance.endWidgets}) {
+      for (const auto& widget : *lane) {
+        if (auto* menu = dynamic_cast<WindowMenuWidget*>(widget.get())) {
+          menu->setBarSurface(*instance.surface);
+        }
+      }
+    }
+  }
+
   const auto& bar = instance.barConfig;
   if ((bar.position == "top" || bar.position == "bottom") && instance.surface && m_renderContext
       && m_services) {

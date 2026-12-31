@@ -1,7 +1,7 @@
 #include "config/window_rule_settings.h"
 
-#include "config/keybind_parse.h"
-#include "config/window_position.h"
+#include "settings/keybind_parse.h"
+#include "settings/window_position.h"
 
 #include <algorithm>
 #include <array>
@@ -19,16 +19,20 @@ namespace andromeda {
 
     // The keys windowRuleToml writes: what a rule may hold beside `match` and still be an app's rule from a settings
     // app.
-    constexpr std::array<std::string_view, 9> kRuleKeys = {
+    constexpr std::array<std::string_view, 12> kRuleKeys = {
         "default_workspace", "default_output",   "default_floating",         "default_pinned", "default_fullscreen",
-        "default_maximize",  "default_position", "default_floating_size_px", "opacity",
+        "default_maximize",  "default_position", "default_floating_size_px", "opacity",        "game",
+        "tearing",           "show_fps",
     };
 
-    constexpr std::array<std::pair<std::string_view, std::string_view>, 4> kFlags = {{
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 7> kFlags = {{
         {"floating", "default_floating"},
         {"pinned", "default_pinned"},
         {"fullscreen", "default_fullscreen"},
         {"maximize", "default_maximize"},
+        {"game", "game"},
+        {"tearing", "tearing"},
+        {"show_fps", "show_fps"},
     }};
 
     template <typename T> void put(WindowRuleSettings& out, const char* key, const std::optional<T>& value) {
@@ -59,6 +63,9 @@ namespace andromeda {
       put(out, "width", rule.defaultFloatingWidthPx);
       put(out, "height", rule.defaultFloatingHeightPx);
       put(out, "opacity", rule.opacity);
+      put(out, "game", rule.game);
+      put(out, "tearing", rule.allowTearing);
+      put(out, "show_fps", rule.showFps);
       if (rule.defaultPosition) {
         out.emplace("x", static_cast<int64_t>(rule.defaultPosition->x));
         out.emplace("y", static_cast<int64_t>(rule.defaultPosition->y));
@@ -80,6 +87,9 @@ namespace andromeda {
       rule.defaultFloatingHeightPx.reset();
       rule.defaultPosition.reset();
       rule.opacity.reset();
+      rule.game.reset();
+      rule.allowTearing.reset();
+      rule.showFps.reset();
       return rule;
     }
 

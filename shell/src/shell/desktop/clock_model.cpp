@@ -1,7 +1,9 @@
 #include "shell/desktop/clock_model.h"
 
+#include "render/core/color.h"
 #include "shell/auth/auth_clock.h"
 #include "time/time_format.h"
+#include "tokens/desktop_clock.h"
 
 #include <algorithm>
 #include <array>
@@ -190,6 +192,8 @@ namespace desktop_clock {
          .minValue = static_cast<double>(Tokens::componentDesktopClockSizeMin),
          .maxValue = static_cast<double>(Tokens::componentDesktopClockSizeMax)},
         {.key = "material", .type = WidgetSettingType::Enum, .enumValues = {"glass", "solid", "tint"}},
+        {.key = "frost", .type = WidgetSettingType::Int, .minValue = 0.0, .maxValue = 100.0},
+        {.key = "colour", .type = WidgetSettingType::String},
         {.key = "stacked", .type = WidgetSettingType::Bool},
         {.key = "behind", .type = WidgetSettingType::Bool},
         {.key = "date", .type = WidgetSettingType::Bool},
@@ -207,6 +211,8 @@ namespace desktop_clock {
     );
     const std::string material = setting<std::string>(settings, "material", "glass");
     out.material = material == "solid" ? Material::Solid : material == "tint" ? Material::Tint : Material::Glass;
+    out.frost = std::clamp(setting<int>(settings, "frost", 0), 0, 100);
+    out.colour = setting<std::string>(settings, "colour", {});
     out.stacked = setting<bool>(settings, "stacked", false);
     out.behind = setting<bool>(settings, "behind", true);
     out.date = setting<bool>(settings, "date", true);
@@ -287,6 +293,9 @@ namespace desktop_clock {
       if (!face.axes.empty()) {
         state.clockVariations += std::format("{}{}", state.clockVariations.empty() ? "" : ",", face.axes);
       }
+    }
+    if (Color ink; settings.colour.starts_with('#') && tryParseHexColor(settings.colour, ink)) {
+      state.clockInk = packRgba(withAlpha(ink, 1.0F));
     }
     state.clockTint = settings.material == Material::Tint;
     state.clockGlass = glass && settings.material == Material::Glass;

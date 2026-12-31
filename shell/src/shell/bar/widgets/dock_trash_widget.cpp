@@ -5,8 +5,8 @@
 #include "core/deferred_call.h"
 #include "i18n/i18n.h"
 #include "render/scene/input_area.h"
-#include "shell/dock/dock_context_menu.h"
-#include "shell/dock/dock_trash.h"
+#include "shell/dock_context_menu.h"
+#include "dock/dock_trash.h"
 #include "shell/panel/panel_manager.h"
 #include "ui/builders.h"
 #include "ui/controls/glyph.h"
@@ -14,6 +14,7 @@
 #include "ui/style.h"
 #include "wayland/surface.h"
 #include "wayland/wayland_seat.h"
+#include "tokens/bar.h"
 
 #include <linux/input-event-codes.h>
 #include <utility>

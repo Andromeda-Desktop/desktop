@@ -14,7 +14,9 @@
 #include "platform/input_events.h"
 #include "render/core/renderer.h"
 #include "render/render_context.h"
+#include "render/scene/accessible.h"
 #include "render/scene/node.h"
+#include "tokens/recording.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/button.h"
@@ -485,13 +487,18 @@ void RecordingControls::sync() {
   m_time->setText(recording::clockText(length));
   m_dot->setOpacity(paused ? Tokens::stateDisabledOpacity : 1.0F);
   m_pause->setGlyph(paused ? "player-play" : "player-pause");
-  const auto toggle = [](Button* button, bool on, const char* glyphOn, const char* glyphOff) {
+  m_pause->accessibleState().name = i18n::tr(paused ? "recording.resume" : "recording.pause");
+  const auto toggle = [](Button* button, bool on, const char* name, const char* glyphOn, const char* glyphOff) {
     button->setGlyph(on ? glyphOn : glyphOff);
     button->setVariant(on ? ButtonVariant::Tonal : ButtonVariant::Ghost);
+    Accessible& accessible = button->accessibleState();
+    accessible.role = AccessibleRole::ToggleButton;
+    accessible.name = i18n::tr(name);
+    accessible.checked = on;
   };
-  toggle(m_microphone, m_view.sound.microphone, "microphone", "microphone-off");
-  toggle(m_computer, m_view.sound.computer, "volume", "volume-off");
-  toggle(m_pencil, m_view.drawing, "pencil", "pencil");
+  toggle(m_microphone, m_view.sound.microphone, "recording.microphone", "microphone", "microphone-off");
+  toggle(m_computer, m_view.sound.computer, "recording.computer", "volume", "volume-off");
+  toggle(m_pencil, m_view.drawing, "recording.draw", "pencil", "pencil");
   m_pencil->setVisible(m_view.canDraw);
 }
 

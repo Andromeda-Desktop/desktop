@@ -1,7 +1,8 @@
 #pragma once
 
-#include "shell/control_center/sheet/calendar_page.h"
+#include "shell/calendar/calendar_page.h"
 #include "shell/panel/panel.h"
+#include "tokens/calendar.h"
 
 #include <optional>
 

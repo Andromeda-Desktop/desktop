@@ -8,6 +8,8 @@
 #include "render/scene/input_area.h"
 #include "render/scene/input_dispatcher.h"
 #include "time/time_format.h"
+#include "tokens/note.h"
+#include "tokens/segmented.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/button.h"
@@ -117,7 +119,6 @@ namespace notes {
     const std::array<std::string, 3> quick = quickDays();
     m_quick = static_cast<Segmented*>(addChild(ui::segmented({
         .options = std::vector<ui::SegmentedOption>{{.label = quick[0]}, {.label = quick[1]}, {.label = quick[2]}},
-        .fontSize = Tokens::typeBody.size, // the control scales it
         .scale = s,
         .equalSegmentWidths = true,
         .height = cell,

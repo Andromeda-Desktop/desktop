@@ -55,8 +55,8 @@ expect_hdr() {
 expect_pixels() {
   local red=$1 green=$2 blue=$3 description=$4 requested=$5
   expect_hdr "$requested" "$description"
-  grim -o HEADLESS-1 "$OUTPUT_IMAGE"
-  grim -T "$window_id" "$WINDOW_IMAGE"
+  grim -l 0 -o HEADLESS-1 "$OUTPUT_IMAGE"
+  grim -l 0 -T "$window_id" "$WINDOW_IMAGE"
   expect_pixel "$OUTPUT_IMAGE" "$red" "$green" "$blue" "$description on the output"
   expect_pixel "$WINDOW_IMAGE" "$red" "$green" "$blue" "$description in the window capture"
 }
@@ -102,13 +102,13 @@ for mode in toplevel subsurface subsurface-desync; do
   # description must update the visible preview rather than retain old values.
   "$ANDROMEDA" msg overview-open > /dev/null
   "$ANDROMEDA" settle > /dev/null
-  grim -o HEADLESS-1 "$OUTPUT_IMAGE"
+  grim -l 0 -o HEADLESS-1 "$OUTPUT_IMAGE"
   expect_pixel "$OUTPUT_IMAGE" 177 155 133 'custom luminances in the overview preview'
   request 'custom 4'
-  grim -o HEADLESS-1 "$OUTPUT_IMAGE"
+  grim -l 0 -o HEADLESS-1 "$OUTPUT_IMAGE"
   expect_pixel "$OUTPUT_IMAGE" 129 113 96 'reference-only change in the overview preview'
   request 'custom 1'
-  grim -o HEADLESS-1 "$OUTPUT_IMAGE"
+  grim -l 0 -o HEADLESS-1 "$OUTPUT_IMAGE"
   expect_pixel "$OUTPUT_IMAGE" 139 110 93 'raw BT.2020 primaries in the overview preview'
   request 'custom 3'
   "$ANDROMEDA" msg overview-close > /dev/null

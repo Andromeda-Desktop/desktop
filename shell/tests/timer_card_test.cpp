@@ -16,6 +16,7 @@
 #include "render/scene/input_area.h"
 #include "tests/async_file_wait.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "ui/controls/button.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/label.h"
@@ -64,7 +65,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(timer_card) {
   const auto root = std::filesystem::temp_directory_path() / std::format("andromeda-timer-card-{}", ::getpid());
   std::filesystem::create_directories(root / "state");
   ::setenv("ANDROMEDA_CONFIG_HOME", (root / "config").c_str(), 1);
@@ -232,4 +233,5 @@ int main() {
   }
   target.destroy();
   removeTree(root);
+  return 0;
 }

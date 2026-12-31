@@ -1,64 +1,62 @@
+#include "assist/assist_pointer.h"
+#include "assist/hover_clicker.h"
+#include "assist/magnifier.h"
+#include "assist/text_input.h"
+#include "chrome/hint_rect.h"
+#include "chrome/quit_confirm.h"
 #include "config/change.h"
 #include "config/config.h"
 #include "config/config_watcher.h"
 #include "config/store.h"
 #include "core/json_text.h"
 #include "core/log.h"
-#include "util/main_loop_worker.h"
 #include "desktop-unstable-v1-protocol.h"
 #include "input/assist_keyboard.h"
-#include "input/assist_pointer.h"
-#include "input/caps_lock.h"
 #include "input/cursor.h"
 #include "input/eis.h"
 #include "input/gestures.h"
-#include "input/hover_clicker.h"
 #include "input/input_capture.h"
-#include "input/keyboard.h"
-#include "input/keyboard_leds.h"
 #include "input/large_text_reader.h"
 #include "input/screen_reader.h"
 #include "input/seat.h"
-#include "input/system_keymap.h"
-#include "input/text_input.h"
 #include "layer/layer_surface.h"
 #include "layout/scrolling.h"
 #include "lock/session_lock.h"
 #include "output/display_store.h"
-#include "output/stall_probe.h"
-#include "output/identity.h"
-#include "output/mirror.h"
 #include "output/lid_hold.h"
-#include "output/magnifier.h"
+#include "output/mirror.h"
 #include "output/output.h"
 #include "output/output_configurator.h"
+#include "output/stall_probe.h"
 #include "overview/overview.h"
+#include "protocols/async_file_writer.h"
 #include "protocols/xdg_dirs.h"
+#include "provider/provider.h"
 #include "qos/controller.h"
 #include "qos/holds.h"
+#include "qos/screen_activity_recorder.h"
 #include "scene/effect_registry.h"
-#include "scene/hint_rect.h"
-#include "scene/quit_confirm.h"
+#include "seat/caps_lock.h"
+#include "seat/desktop_settings_manager.h"
+#include "seat/global_shortcut_service.h"
+#include "seat/keybinds.h"
+#include "seat/keyboard.h"
+#include "seat/keyboard_leds.h"
+#include "seat/keyboards.h"
+#include "seat/system_keymap.h"
 #include "server/allocator.h"
 #include "server/apps_bus.h"
 #include "server/backend_manager.h"
 #include "server/desktop_output_manager.h"
-#include "server/desktop_settings_manager.h"
-#include "server/desktop_shell.h"
-#include "server/ipc.h"
-#include "provider/provider.h"
-#include "server/ipc_commands.h"
-
-#include <nlohmann/json.hpp>
-#include "server/global_shortcut_service.h"
-#include "server/server.h"
 #include "server/event_pacer.h"
-#include "util/driver_threads.h"
-#include "protocols/async_file_writer.h"
-#include "core/screen_activity_recorder.h"
+#include "server/server.h"
 #include "server/server_events_internal.h"
 #include "server/toplevel_thumbnail.h"
 #include "server/xdg_session.h"
+#include "settings/identity.h"
+#include "shell_link/desktop_shell.h"
+#include "util/driver_threads.h"
+#include "util/main_loop_worker.h"
 #include "view/popup.h"
 #include "view/view.h"
 #include "wlr.h"
@@ -71,6 +69,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <nlohmann/json.hpp>
 #include <optional>
 #include <span>
 #include <string>
@@ -90,7 +89,7 @@ namespace andromeda {
   void Server::endLayoutInteractions() {
     m_cursor->cancelLayoutInteraction();
     m_gestures->cancelForLayoutChange();
-    for (const auto& output : m_outputs) {
+    for (const auto& output : outputs()) {
       if (WorkspaceGroup* group = output->workspaceGroup()) {
         group->slideFinish();
       }
@@ -109,33 +108,34 @@ namespace andromeda {
       const auto publicationHold = m_outputConfigurator->holdPublication();
       // Built-in panels go last: the lid hold decides them from the other displays' new state.
       for (const bool builtIn : {false, true}) {
-        for (const auto& output : m_outputs) {
+        for (const auto& output : outputs()) {
           if (builtInPanelName(output->wlr()->name) == builtIn) {
             (void)output->applyOutputState();
           }
         }
       }
     }
-    for (const auto& output : m_outputs) {
+    for (const auto& output : outputs()) {
       if (output->desktopEnabled()) {
         continue;
       }
       Output* fallback = nullptr;
-      for (const auto& candidate : m_outputs) {
+      for (const auto& candidate : outputs()) {
         if (candidate.get() != output.get() && candidate->desktopEnabled() && candidate->wlr()->enabled) {
           fallback = candidate.get();
           break;
         }
       }
-      reassignOutputViews(output.get(), fallback);
+      m_displaced.evacuate(output.get(), fallback);
     }
-    scheduleDisplacedViewRestore();
+    m_displaced.scheduleRestore();
     updateOutputManagerConfig();
     // A disabled output must not keep keyboard focus: pull it onto a live one.
     refocus();
     // Scale may have changed; every surface must hear about it or scale-aware
     // clients keep mapping input with the stale scale.
-    refreshSurfaceScales();
+    m_windows.refreshScales();
+    m_layerSurfaces.refreshScales();
     scheduleLidHoldReconcile();
   }
 
@@ -150,14 +150,17 @@ namespace andromeda {
       endLayoutInteractions();
     }
     if (effects.effects) {
-      reconcileEffectSelections();
+      m_effectSlots.reconcile();
+      // Pruning can change source before the later rule refresh sees it; overlay
+      // metadata can change without changing the selected border name.
+      scheduleIpcWindowsEvent();
     }
     if (effects.animation || effects.effects) {
-      effectRegistry().prepare(m_renderer);
+      effectRegistry().prepare(m_device.renderer());
     }
     if (effects.effects) {
       // The next frame re-arms the effect timer from the new max_fps.
-      for (const auto& output : m_outputs) {
+      for (const auto& output : outputs()) {
         if (output->effectEligible() > 0) {
           output->scheduleEffectFrame();
         }
@@ -166,7 +169,7 @@ namespace andromeda {
 
     if (effects.sceneBlur) {
       applyBlurData();
-      for (const auto& output : m_outputs) {
+      for (const auto& output : outputs()) {
         output->markDirty(Dirty::LayerArrange);
       }
     }
@@ -174,7 +177,7 @@ namespace andromeda {
       m_magnifier->configure();
     }
     if (effects.input) {
-      applyKeyboardConfig();
+      m_keyboards->reloadKeymaps();
       applyAssistConfig();
       for (const auto& pointer : m_pointers) {
         applyPointerConfig(pointer->device);
@@ -188,7 +191,7 @@ namespace andromeda {
       }
       m_seat->applyConfig();
       m_cursor->applyConfig();
-      for (const auto& output : m_outputs) {
+      for (const auto& output : outputs()) {
         output->applyCursorConfig();
       }
     }
@@ -200,29 +203,29 @@ namespace andromeda {
       scheduleLidHoldReconcile();
     }
     if (effects.tearingPolicy) {
-      for (const auto& output : m_outputs) {
+      for (const auto& output : outputs()) {
         output->resetTearingState();
       }
     }
     if (effects.colorProfile) {
-      for (const auto& output : m_outputs) {
+      for (const auto& output : outputs()) {
         output->applyColorProfileConfig();
       }
     }
     if (effects.directScanoutPolicy) {
-      for (const auto& output : m_outputs) {
+      for (const auto& output : outputs()) {
         output->applyDirectScanoutConfig();
       }
     }
     if (effects.workspaceInventory) {
-      for (const auto& output : m_outputs) {
+      for (const auto& output : outputs()) {
         if (WorkspaceGroup* group = output->workspaceGroup()) {
           group->reconcileInventory();
         }
       }
     }
     if (effects.workspaceLayout) {
-      for (const auto& output : m_outputs) {
+      for (const auto& output : outputs()) {
         if (WorkspaceGroup* group = output->workspaceGroup()) {
           group->refreshLayouts();
         }
@@ -230,35 +233,35 @@ namespace andromeda {
       m_cursor->cancelStaleTiledResize();
     }
     if (effects.viewChrome) {
-      for (View* view : sortedEffectViews()) {
+      for (View* view : m_windows.sorted()) {
         view->refreshConfigChrome();
       }
       Popup::applyGlassToAll();
-      if (m_scratchpadManager != nullptr) {
-        m_scratchpadManager->refreshBackdrops();
+      if (scratchpadManager() != nullptr) {
+        scratchpadManager()->refreshBackdrops();
       }
       // Screen and cursor presets take their palette from [colors] too.
       m_effects.applyOutputEffects();
       markDirty(Dirty::Backdrop);
       if (sessionLocked()) {
-        updateLockBlank();
+        m_layers.updateLockBlank();
       }
     }
     if (effects.effects && !effects.viewChrome) {
-      for (View* view : sortedEffectViews()) {
+      for (View* view : m_windows.sorted()) {
         view->applyDynamicRules();
       }
     }
-    if (effects.animation && m_scratchpadManager != nullptr) {
-      m_scratchpadManager->applyConfig();
+    if (effects.animation && scratchpadManager() != nullptr) {
+      scratchpadManager()->applyConfig();
     }
     // A maximized scratchpad window follows the gap, border, and struts it is sized with; no workspace arrange reaches
     // it.
-    if ((effects.workspaceLayout || effects.viewChrome) && m_scratchpadManager != nullptr) {
-      m_scratchpadManager->refitMaximized();
+    if ((effects.workspaceLayout || effects.viewChrome) && scratchpadManager() != nullptr) {
+      scratchpadManager()->refitMaximized();
     }
     if (effects.layerEffects) {
-      for (const auto& layer : m_layerSurfaces) {
+      for (const auto& layer : layerSurfaces()) {
         if (layer->mapped()) {
           layer->applyConfig();
         }
@@ -270,8 +273,8 @@ namespace andromeda {
     if (effects.dialogAttachment) {
       // Focus moves promote views in the registry, so walk a snapshot.
       std::vector<View*> views;
-      views.reserve(m_registry.all().size());
-      for (const auto& view : m_registry.all()) {
+      views.reserve(m_windows.all().size());
+      for (const auto& view : m_windows.all()) {
         views.push_back(view.get());
       }
       for (View* view : views) {
@@ -282,60 +285,11 @@ namespace andromeda {
     }
   }
 
-  xkb_keymap* Server::compileKeymap(const XkbNames& names) {
-    if (m_compiledKeymap == nullptr || names != m_compiledKeymapNames) {
-      xkb_context* context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
-      if (context == nullptr) {
-        return nullptr;
-      }
-      const xkb_rule_names rules{
-          .rules = nullptr,
-          .model = names.model.empty() ? nullptr : names.model.c_str(),
-          .layout = names.layout.empty() ? nullptr : names.layout.c_str(),
-          .variant = names.variant.empty() ? nullptr : names.variant.c_str(),
-          .options = names.options.empty() ? nullptr : names.options.c_str(),
-      };
-      xkb_keymap* keymap = xkb_keymap_new_from_names(context, &rules, XKB_KEYMAP_COMPILE_NO_FLAGS);
-      xkb_context_unref(context);
-      if (keymap == nullptr) {
-        return nullptr;
-      }
-      xkb_keymap_unref(m_compiledKeymap);
-      m_compiledKeymap = releaseCapsLockOnPress(keymap);
-      m_compiledKeymapNames = names;
-    }
-    return xkb_keymap_ref(m_compiledKeymap);
-  }
-
-  void Server::applyKeyboardConfig() {
-    // A reload reads the XKB files again.
-    xkb_keymap_unref(m_compiledKeymap);
-    m_compiledKeymap = nullptr;
-    m_surfaceLayouts.clear();
-    m_seat->applyKeymap();
-    for (const auto& keyboard : m_keyboards) {
-      keyboard->applyConfig();
-      if (m_inputCapture != nullptr && !keyboard->virtualDevice()) {
-        m_inputCapture->updateKeymap(keyboard->wlr());
-      }
-      // A rebuilt keymap can gain locks absent from its predecessor. Reapply
-      // shared state after the per-device restoration has finished.
-      refreshKeyboardLeds();
-    }
-    if (m_eisInput != nullptr) {
-      m_eisInput->applyConfig();
-    }
-    if (m_keyboardLayoutSource != nullptr) {
-      syncKeyboardLayout(m_keyboardLayoutSource);
-      notifyKeyboardLayoutIpc();
-    }
-  }
-
   void Server::applyAssistConfig() {
     const KeyAssistSettings& settings = config().input.accessibility;
     if (settings.hoverClick) {
       if (m_hoverClicker == nullptr) {
-        m_hoverClicker = std::make_unique<HoverClicker>(*this);
+        m_hoverClicker = std::make_unique<HoverClicker>(m_policy);
       }
       m_hoverClicker->configure(settings.hoverClickDelayMs);
     } else if (m_hoverClicker != nullptr) {
@@ -345,7 +299,7 @@ namespace andromeda {
     const bool largeText = settings.largeText;
     if (largeText != (m_largeText != nullptr)) {
       if (largeText) {
-        m_largeText = std::make_unique<LargeTextReader>(*this);
+        m_largeText = std::make_unique<LargeTextReader>(m_policy);
       } else {
         m_largeText->reset();
         m_largeText.reset();
@@ -356,13 +310,13 @@ namespace andromeda {
       }
     }
     if (settings.screenReader && m_screenReader == nullptr) {
-      m_screenReader = std::make_unique<ScreenReader>(*this);
+      m_screenReader = std::make_unique<ScreenReader>(m_policy);
     }
     if (m_screenReader != nullptr) {
       m_screenReader->setEnabled(settings.screenReader);
     }
     if (m_assistKeyboard == nullptr && (settings.filtering() || settings.accessibilityShortcuts)) {
-      m_assistKeyboard = std::make_unique<AssistKeyboard>(*this);
+      m_assistKeyboard = std::make_unique<AssistKeyboard>(m_policy);
     }
     if (m_assistKeyboard != nullptr) {
       m_assistKeyboard->configure(settings);
@@ -372,7 +326,7 @@ namespace andromeda {
 
   AssistPointer& Server::assistPointer() {
     if (m_assistPointer == nullptr) {
-      m_assistPointer = std::make_unique<AssistPointer>(*this);
+      m_assistPointer = std::make_unique<AssistPointer>(m_policy);
     }
     return *m_assistPointer;
   }
@@ -384,46 +338,8 @@ namespace andromeda {
     }
   }
 
-  void Server::refreshSystemKeymapAsync() {
-    if (!usesSystemXkbNames(config().input)) {
-      if (adoptSystemKeymap({})) {
-        applyKeyboardConfig();
-      }
-      return;
-    }
-    if (m_keymapWorker == nullptr) {
-      m_keymapWorker = std::make_unique<MainLoopWorker>(wl_display_get_event_loop(m_display), "andro-keymap");
-      m_keymapQuery = std::make_unique<SystemKeymapQuery>(wl_display_get_event_loop(m_display));
-    }
-    m_keymapQuery->query([this](XkbNames names) {
-      m_keymapWorker->post<XkbNames>(
-          [names = std::move(names)]() mutable { return validSystemKeymap(std::move(names)); },
-          [this](XkbNames valid) {
-            // A later reload may have turned the system keymap off while the read ran.
-            if (usesSystemXkbNames(config().input) && adoptSystemKeymap(std::move(valid))) {
-              applyKeyboardConfig();
-            }
-          }
-      );
-    });
-  }
-
-  bool Server::adoptSystemKeymap(XkbNames names) {
-    if (names == m_systemKeymap) {
-      return false;
-    }
-    if (!names.empty()) {
-      kLog.info(
-          "using the systemd-localed keymap: layout='{}' variant='{}' options='{}' model='{}'", names.layout,
-          names.variant, names.options, names.model
-      );
-    }
-    m_systemKeymap = std::move(names);
-    return true;
-  }
-
   void Server::handleConfigReload(const ConfigReloadResult& result) {
-    cancelModifierTap();
+    m_keybinds->cancelModifierTap();
     if (result.success) {
       StallProbe::setDeveloper(config().general.developerDiagnostics);
     }
@@ -437,20 +353,20 @@ namespace andromeda {
       // The localed query is a D-Bus round trip plus a keymap compile (~10 ms on an HD 520 laptop): only an input edit
       // asks for it, and it runs on a worker.
       if (result.change.input) {
-        refreshSystemKeymapAsync();
+        m_keyboards->refreshSystemKeymap();
       }
       if (result.change.drm) {
         kLog.warn("DRM configuration changed; restart Andromeda to apply it");
       }
       if (result.change.keybinds) {
-        m_bindCooldowns.clear();
+        m_keybinds->configChanged();
       }
       if ((result.change.globalShortcuts || result.change.general || result.change.keybinds)
           && m_globalShortcutService != nullptr) {
         m_globalShortcutService->applyConfig();
       }
-      if (result.change.scratchpads && m_scratchpadManager != nullptr) {
-        m_scratchpadManager->reconcileConfig();
+      if (result.change.scratchpads && scratchpadManager() != nullptr) {
+        scratchpadManager()->reconcileConfig();
       }
       if (result.effects.invalidatesOverview()) {
         // A four-finger gesture must not reopen a presentation this close invalidates.
@@ -471,8 +387,16 @@ namespace andromeda {
       if (result.change.windowRules && m_appsBus != nullptr) {
         m_appsBus->windowRulesChanged();
       }
-      if ((result.change.colors || result.change.appearance) && m_ipc != nullptr) {
-        m_ipc->notifyThemeChanged();
+      // A rule can turn an open window into a game, and clients of the window list hear it from this event.
+      if (result.change.windowRules) {
+        scheduleIpcWindowsEvent(false);
+        // A game that draws nothing meanwhile still loses its counter at once.
+        for (const auto& view : views()) {
+          view->syncFpsBadge();
+        }
+      }
+      if (result.change.colors || result.change.appearance) {
+        m_frontDoor->notify(FrontDoor::Notice::Theme);
       }
       const std::string changed = result.change.summary();
       const std::string effects = result.effects.summary();
@@ -500,7 +424,7 @@ namespace andromeda {
 
   void Server::refreshColorProfiles() {
     bool changed = false;
-    for (const auto& output : m_outputs) {
+    for (const auto& output : outputs()) {
       changed = output->applyColorProfileConfig() || changed;
     }
     if (changed && m_desktopOutputManager != nullptr) {
@@ -527,17 +451,17 @@ namespace andromeda {
     clock_gettime(CLOCK_MONOTONIC, &now);
 
         self->m_backgroundFrameArmed = false;
-    for (const auto& view : self->m_registry.all()) {
-      if (!needsBackgroundFrame(*view)) {
-        continue;
-      }
-      view->forEachSurface(
-          [](wlr_surface* surface, int /*sx*/, int /*sy*/, void* userData) {
-            wlr_surface_send_frame_done(surface, static_cast<timespec*>(userData));
-          },
-          &now
-      );
-    }
+        for (const auto& view : self->views()) {
+          if (!needsBackgroundFrame(*view)) {
+            continue;
+          }
+          view->forEachSurface(
+              [](wlr_surface* surface, int /*sx*/, int /*sy*/, void* userData) {
+                wlr_surface_send_frame_done(surface, static_cast<timespec*>(userData));
+              },
+              &now
+          );
+        }
 
     self->armBackgroundFrameTimer();
     return 0;
@@ -549,7 +473,7 @@ namespace andromeda {
     }
         // Armed only while a hidden window waits for a callback, so an idle desktop gets no wakeup. A pending tick keeps its
     // deadline: a client that commits often must not push back the callbacks of the others.
-    const bool wanted = std::ranges::any_of(m_registry.all(), [](const auto& view) { return needsBackgroundFrame(*view); });
+    const bool wanted = std::ranges::any_of(views(), [](const auto& view) { return needsBackgroundFrame(*view); });
     if (wanted == m_backgroundFrameArmed) {
       return;
     }
@@ -558,12 +482,12 @@ namespace andromeda {
   }
 
   void Server::syncSuspendedViews() {
-    for (const auto& view : m_registry.all()) {
-            view->syncPresence();
+    for (const auto& view : views()) {
+      view->syncPresence();
     }
-    if (m_dskSurfaces != nullptr) {
-      for (const auto& layer : m_layerSurfaces) {
-        m_dskSurfaces->sendPresenceTree(layer->layerSurface()->surface, layerPresence(*layer));
+    if (m_protocols.dskSurfaces != nullptr) {
+      for (const auto& layer : layerSurfaces()) {
+        m_protocols.dskSurfaces->sendPresenceTree(layer->layerSurface()->surface, layerPresence(*layer));
       }
     }
     armBackgroundRenderTimer();
@@ -592,7 +516,7 @@ namespace andromeda {
     const auto sendDone = [](wlr_surface* surface, int /*sx*/, int /*sy*/, void* userData) {
       wlr_surface_send_frame_done(surface, static_cast<timespec*>(userData));
     };
-    for (const auto& view : self->m_registry.all()) {
+    for (const auto& view : self->views()) {
       if (needsBackgroundRender(*view)) {
         view->forEachSurface(sendDone, &now);
         view->forEachPopupSurface(sendDone, &now);
@@ -609,7 +533,7 @@ namespace andromeda {
       return;
     }
     int interval = 0;
-    for (const auto& view : m_registry.all()) {
+    for (const auto& view : views()) {
       if (needsBackgroundRender(*view)) {
         const int candidate = backgroundRenderIntervalMs(*view);
         interval = interval == 0 ? candidate : std::min(interval, candidate);
@@ -631,10 +555,10 @@ namespace andromeda {
   }
 
   void Server::scheduleSuspensionSync() {
-    if (m_stopping || m_suspensionSyncIdle != nullptr) {
+    if (m_sessionState.stopping() || m_suspensionSyncIdle != nullptr) {
       return;
     }
-    m_suspensionSyncIdle = wl_event_loop_add_idle(wl_display_get_event_loop(m_display), onSuspensionSyncIdle, this);
+    m_suspensionSyncIdle = wl_event_loop_add_idle(wl_display_get_event_loop(m_device.display()), onSuspensionSyncIdle, this);
     if (m_suspensionSyncIdle == nullptr) {
       kLog.error("failed to register suspension sync idle source");
     }
@@ -703,9 +627,9 @@ namespace andromeda {
   }
 
   bool Server::outputExportPending(const wlr_output* output) const {
-    if (m_exportDmabufManager != nullptr) {
+    if (m_protocols.exportDmabuf != nullptr) {
       wlr_export_dmabuf_frame_v1* frame = nullptr;
-      wl_list_for_each(frame, &m_exportDmabufManager->frames, link) {
+      wl_list_for_each(frame, &m_protocols.exportDmabuf->frames, link) {
         if (frame->output == output) {
           return true;
         }
@@ -728,10 +652,10 @@ namespace andromeda {
 
   int Server::onStartupRulesTimer(void* data) {
     auto* self = static_cast<Server*>(data);
-    for (const auto& view : self->m_registry.all()) {
+    for (const auto& view : self->views()) {
       view->refreshStartupRuleEffects();
     }
-    for (const auto& layer : self->m_layerSurfaces) {
+    for (const auto& layer : self->layerSurfaces()) {
       layer->refreshStartupRuleEffects();
     }
     return 0;
@@ -743,11 +667,11 @@ namespace andromeda {
   void Server::onRendererLost(wl_listener* listener, void* /*data*/) {
     Server* self;
     self = wl_container_of(listener, self, m_rendererLost);
-    if (self->m_stopping || self->m_rendererRecoveryIdle != nullptr) {
+    if (self->m_sessionState.stopping() || self->m_rendererRecoveryIdle != nullptr) {
       return;
     }
     self->m_rendererRecoveryIdle =
-        wl_event_loop_add_idle(wl_display_get_event_loop(self->m_display), onRendererRecoveryIdle, self);
+        wl_event_loop_add_idle(wl_display_get_event_loop(self->m_device.display()), onRendererRecoveryIdle, self);
     if (self->m_rendererRecoveryIdle == nullptr) {
       kLog.error("could not defer renderer recovery, terminating");
       self->stop();
@@ -757,18 +681,30 @@ namespace andromeda {
   void Server::onRendererRecoveryIdle(void* data) {
     auto* self = static_cast<Server*>(data);
     self->m_rendererRecoveryIdle = nullptr;
-    if (!self->m_stopping) {
+    if (!self->m_sessionState.stopping()) {
       self->recreateRenderer();
     }
   }
 
+  void Server::replaceLostRenderer() {
+    if (m_sessionState.stopping()) {
+      return;
+    }
+    if (m_rendererRecoveryIdle != nullptr) {
+      wl_event_source_remove(std::exchange(m_rendererRecoveryIdle, nullptr));
+    } else if (!fx_renderer_context_lost(m_device.renderer())) {
+      return;
+    }
+    recreateRenderer();
+  }
+
   void Server::startRenderThread() {
-    fx_renderer_set_event_loop(m_renderer, wl_display_get_event_loop(m_display));
+    fx_renderer_set_event_loop(m_device.renderer(), wl_display_get_event_loop(m_device.display()));
     const char* env = std::getenv("ANDROMEDA_RENDER_THREAD");
     if (env != nullptr && std::string_view(env) == "0") {
       return;
     }
-    if (fx_renderer_start_render_thread(m_renderer, wl_display_get_event_loop(m_display))) {
+    if (fx_renderer_start_render_thread(m_device.renderer(), wl_display_get_event_loop(m_device.display()))) {
       kLog.info("render thread started; {} GPU thread(s) share the main thread's real-time policy",
                 shareSchedulingWithDriverThreads());
     } else {
@@ -779,8 +715,8 @@ namespace andromeda {
   void Server::recreateRenderer() {
     kLog.warn("GPU context lost, recreating renderer");
 
-    wlr_renderer* oldRenderer = m_renderer;
-    wlr_allocator* oldAllocator = m_allocator;
+    wlr_renderer* oldRenderer = m_device.renderer();
+    wlr_allocator* oldAllocator = m_device.allocator();
 
     wlr_renderer* newRenderer = m_backendManager->createRenderer();
     if (newRenderer == nullptr) {
@@ -808,18 +744,18 @@ namespace andromeda {
     wl_list_remove(&m_rendererLost.link);
     wl_signal_add(&newRenderer->events.lost, &m_rendererLost);
 
-    for (const auto& output : m_outputs) {
+    for (const auto& output : outputs()) {
       if (auto* group = output->workspaceGroup()) {
         group->cancelReveal();
       }
     }
-    m_renderer = newRenderer;
-    m_allocator = newAllocator;
+    m_device.setRenderer(newRenderer);
+    m_device.setAllocator(newAllocator);
     startRenderThread();
-    effectRegistry().prepare(m_renderer);
+    effectRegistry().prepare(newRenderer);
     // Rebind existing caches before the old renderer invalidates its programs.
     // A frozen clock may deduplicate every subsequent animation tick.
-    for (const auto& view : m_registry.all()) {
+    for (const auto& view : views()) {
       if (view->mapped()) {
         view->syncAnimationEffects();
       }
@@ -832,18 +768,18 @@ namespace andromeda {
     // re-imported on next attach.
     wlr_compositor_set_renderer(m_compositor, newRenderer);
     // A window that is not drawing sends no buffer again, so what it shows comes along now.
-    wlr_scene_node_import_client_buffers(&m_scene->tree.node, newRenderer);
+    wlr_scene_node_import_client_buffers(&m_layers.scene()->tree.node, newRenderer);
 
     // Re-init every output's render pipeline with the new renderer/allocator, and force
     // a fresh frame so damage tracking rebuilds from scratch.
-    for (const auto& output : m_outputs) {
+    for (const auto& output : outputs()) {
       output->dropFrameTimers();
       wlr_output* wlrOutput = output->wlr();
       wlr_output_init_render(wlrOutput, newAllocator, newRenderer);
       // All of it: a reset can take what is on screen too, and an idle desktop has no damage of its own.
       output->scheduleFullFrame();
     }
-    for (const auto& view : m_registry.all()) {
+    for (const auto& view : views()) {
       if (view->m_captureSource != nullptr
           && !andromedafx_scene_capture_source_init_render(view->m_captureSource, newAllocator, newRenderer)) {
         andromedafx_scene_capture_source_destroy(view->m_captureSource);
@@ -858,12 +794,19 @@ namespace andromeda {
 
     wlr_allocator_destroy(oldAllocator);
     wlr_renderer_destroy(oldRenderer);
+    // The old renderer took the pointer's picture with it, and wlroots sets none until the next change of shape.
+    if (m_cursor != nullptr) {
+      m_cursor->restorePlane();
+    }
+    for (const auto& output : outputs()) {
+      output->relightAfterReset();
+    }
 
     kLog.info("renderer recreated");
   }
 
   void Server::clientResponds(const wl_client* client) {
-    for (const auto& view : m_registry.all()) {
+    for (const auto& view : views()) {
       if (view->toplevel() != nullptr && wl_resource_get_client(view->toplevel()->resource) == client) {
         view->setNotResponding(false);
       }
@@ -952,7 +895,7 @@ namespace andromeda {
     std::erase_if(server->m_imageCopySessions, [watch](const std::unique_ptr<ImageCopySessionWatch>& entry) {
       return entry.get() == watch;
     });
-    for (const auto& output : server->m_outputs) {
+    for (const auto& output : server->outputs()) {
       output->scheduleEffectCaptureRelease();
     }
     server->updatePresenting();
@@ -966,37 +909,13 @@ namespace andromeda {
   // `match.is_cast_target` follows the sessions on a window's source. Output sources match no view and change nothing.
   // Closing a cast window ends its session from inside ~View, while the registry holds the dying entry as null.
   void Server::refreshCaptureRuleEffects(const wlr_ext_image_capture_source_v1* source) {
-    for (const auto& view : m_registry.all()) {
+    for (const auto& view : views()) {
       if (view != nullptr && view->capturesFrom(source)) {
         view->refreshStateRuleEffects();
       }
     }
   }
 
-  void Server::onNewShortcutsInhibitor(wl_listener* listener, void* data) {
-    Server* self;
-    self = wl_container_of(listener, self, m_newShortcutsInhibitor);
-    auto* inhibitor = static_cast<wlr_keyboard_shortcuts_inhibitor_v1*>(data);
-    auto watch = std::make_unique<ShortcutsInhibitorWatch>();
-    watch->server = self;
-    watch->inhibitor = inhibitor;
-    watch->destroy.notify = onShortcutsInhibitorDestroy;
-    wl_signal_add(&inhibitor->events.destroy, &watch->destroy);
-    self->m_shortcutsInhibitors.push_back(std::move(watch));
-    self->refreshKeyboardShortcutsInhibitors();
-    kLog.debug("keyboard shortcuts inhibitor {}", inhibitor->active ? "activated" : "blocked by window rule");
-  }
-
-  void Server::onShortcutsInhibitorDestroy(wl_listener* listener, void* /*data*/) {
-    ShortcutsInhibitorWatch* watch;
-    watch = wl_container_of(listener, watch, destroy);
-    Server* server = watch->server;
-    wl_list_remove(&watch->destroy.link);
-    std::erase_if(server->m_shortcutsInhibitors, [watch](const std::unique_ptr<ShortcutsInhibitorWatch>& candidate) {
-      return candidate.get() == watch;
-    });
-    kLog.debug("keyboard shortcuts inhibitor removed");
-  }
   void Server::onPointerDestroy(wl_listener* listener, void* /*data*/) {
     PointerDevice* watch;
     watch = wl_container_of(listener, watch, destroy);
@@ -1100,7 +1019,7 @@ namespace andromeda {
         int y = 0;
         inhibited = view->mapped() && wlr_scene_node_coords(&view->sceneTree()->node, &x, &y);
       } else if (wlr_layer_surface_v1* wlrLayer = wlr_layer_surface_v1_try_from_wlr_surface(root)) {
-        auto* layer = static_cast<LayerSurface*>(wlrLayer->data);
+        auto* layer = LayerSurface::fromSurface(wlrLayer->surface);
         Output* output = layer != nullptr ? layer->output() : nullptr;
         int x = 0;
         int y = 0;
@@ -1141,7 +1060,7 @@ namespace andromeda {
 
   void Server::notifyIdleActivity() {
     wlr_idle_notifier_v1_notify_activity(m_idleNotifier, m_seat->wlr());
-    fx_renderer_expect_frames(m_renderer);
+    fx_renderer_expect_frames(m_device.renderer());
     if (m_screenActivity != nullptr) {
       m_screenActivity->inputActivity();
     }
@@ -1165,30 +1084,26 @@ namespace andromeda {
   }
 
   void Server::wakeDpmsOutputs() {
-    const bool anyPowered = std::ranges::any_of(m_outputs, [](const std::unique_ptr<Output>& output) {
+    const bool anyPowered = std::ranges::any_of(outputs(), [](const std::unique_ptr<Output>& output) {
       return output->desktopEnabled() && !output->dpmsOff();
     });
     if (anyPowered) {
       return;
     }
-    for (const auto& output : m_outputs) {
+    bool woke = false;
+    for (const auto& output : outputs()) {
       if (output->dpmsOff()) {
-        (void)output->setPowered(true);
+        woke = output->setPowered(true) || woke;
       }
     }
-  }
-
-  void Server::notifyOverviewChanged() {
-    if (m_ipc != nullptr) {
-      m_ipc->notifyOverviewChanged();
+    if (woke) {
+      checkFirstFrames();
     }
   }
 
-  void Server::notifySubmapChanged() {
-    if (m_ipc != nullptr) {
-      m_ipc->notifySubmapChanged();
-    }
-  }
+  void Server::notifyOverviewChanged() { m_frontDoor->notify(FrontDoor::Notice::Overview); }
+
+  void Server::submapChanged() { m_frontDoor->notify(FrontDoor::Notice::Submap); }
 
   void Server::scheduleIpcWindowsEvent(bool sessionChanged) {
     if (sessionChanged) {
@@ -1202,7 +1117,7 @@ namespace andromeda {
   // docs/resilience.md §5: the window list is current at a crash, at most one write per second. After a log-out request
   // the user manager stops the apps before the compositor, so their unmaps must not reach session.json.
   void Server::scheduleSessionSave() {
-    if (m_stopping || m_sessionSavePending) {
+    if (m_sessionState.stopping() || m_sessionSavePending) {
       return;
     }
     if ((!m_lockFileManaged || m_sessionExit != SessionExit::Idle) && (m_xdgSessions == nullptr || !m_xdgSessions->wantsFlush())) {
@@ -1210,7 +1125,7 @@ namespace andromeda {
     }
     if (m_sessionSaveTimer == nullptr) {
       m_sessionSaveTimer = wl_event_loop_add_timer(
-          wl_display_get_event_loop(m_display),
+          wl_display_get_event_loop(m_device.display()),
           [](void* data) {
             static_cast<Server*>(data)->saveSession();
             return 0;
@@ -1232,15 +1147,10 @@ namespace andromeda {
     if (m_xdgSessions != nullptr) {
       m_xdgSessions->flush();
     }
-    if (!m_lockFileManaged || m_sessionExit != SessionExit::Idle) {
+    if (!m_lockFileManaged || m_sessionExit != SessionExit::Idle || m_windowList.path().empty()) {
       return;
     }
-    const std::string state = xdg::stateHome();
-    const std::filesystem::path dir = state.empty() ? std::filesystem::path() : std::filesystem::path(state) / "andromeda";
-    if (dir.empty()) {
-      return;
-    }
-    nlohmann::json windows = IpcCommands::windows(*this, "")["ok"];
+    nlohmann::json windows = m_frontDoor->windows();
     // Restore reads `placement`: the workspace by its live position or name, as ids count creations.
     std::map<std::string_view, const View*> byId;
     for (const auto& view : views()) {
@@ -1253,7 +1163,7 @@ namespace andromeda {
         window["placement"] = sessionPlacementJson(sessionPlacementOf(*view->second));
       }
     }
-    writeFileAsync(dir / "session.json", jsonText({{"version", 1}, {"windows", windows}}));
+    m_windowList.writeAsync(jsonText({{"version", kWindowListVersion}, {"windows", windows}}));
   }
 
   void Server::observedWindowChanged(const View& view) {
@@ -1265,7 +1175,7 @@ namespace andromeda {
   bool Server::stopAgentGrants() { return m_provider != nullptr && m_provider->stopAgents(); }
 
   void Server::emitIpcWindowsEvent() {
-    m_ipc->notifyWindowsChanged();
+    m_frontDoor->notify(FrontDoor::Notice::Windows);
     m_provider->notifyChanged(Provider::Family::Windows);
   }
 
@@ -1279,7 +1189,7 @@ namespace andromeda {
   }
 
   void Server::emitIpcWorkspacesEvent() {
-    m_ipc->notifyWorkspacesChanged();
+    m_frontDoor->notify(FrontDoor::Notice::Workspaces);
     m_provider->notifyChanged(Provider::Family::Workspaces);
   }
 
@@ -1289,7 +1199,7 @@ namespace andromeda {
     }
   }
 
-  void Server::emitIpcLayersEvent() { m_ipc->notifyLayersChanged(); }
+  void Server::emitIpcLayersEvent() { m_frontDoor->notify(FrontDoor::Notice::Layers); }
 
   void Server::scheduleIpcOutputsEvent() {
     if (m_ipcOutputsPacer != nullptr) {
@@ -1298,8 +1208,32 @@ namespace andromeda {
   }
 
   void Server::emitIpcOutputsEvent() {
-    m_ipc->notifyOutputsChanged();
+    m_frontDoor->notify(FrontDoor::Notice::Outputs);
     m_provider->notifyChanged(Provider::Family::Outputs);
+  }
+
+  void Server::workspaceSlid(const WorkspaceGroup& group, double nowMsec) {
+    m_frontDoor->notifyWorkspaceSlide(group, nowMsec);
+  }
+
+  void Server::outputFrameEnded(const Output& output) { m_frontDoor->notifyOutputFrame(output); }
+
+  void Server::configuredWorkEnded() { m_frontDoor->notify(FrontDoor::Notice::ConfiguredWork); }
+
+  void Server::viewCommitted() { m_frontDoor->notify(FrontDoor::Notice::ViewCommitted); }
+
+  void Server::settleInputCleared() { m_frontDoor->notify(FrontDoor::Notice::SettleInputCleared); }
+
+  void Server::effectProgramsReady() {
+    for (const auto& view : views()) {
+      if (view->mapped()) {
+        view->refreshEffectSelection();
+      }
+    }
+    if (m_overview != nullptr) {
+      m_overview->refreshEffectBindings();
+    }
+    settleInputCleared();
   }
 
 } // namespace andromeda

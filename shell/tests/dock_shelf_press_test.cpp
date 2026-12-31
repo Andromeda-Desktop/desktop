@@ -1,8 +1,9 @@
 #include "render/scene/input_area.h"
 #include "render/scene/input_dispatcher.h"
 #include "render/scene/node.h"
-#include "shell/dock/dock_model.h"
+#include "dock/dock_model.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <linux/input-event-codes.h>
 #include <memory>
@@ -62,7 +63,7 @@ namespace {
   };
 } // namespace
 
-int main() {
+TEST_MAIN(dock_shelf_press) {
   for (const bool touch : {false, true}) {
     Fixture f;
     f.press(touch);
@@ -111,4 +112,5 @@ int main() {
     f.release(false);
     TEST_CHECK(f.clicks == 0);
   }
+  return 0;
 }

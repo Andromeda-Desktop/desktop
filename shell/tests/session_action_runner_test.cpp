@@ -1,5 +1,6 @@
-#include "shell/session/session_action_runner.h"
+#include "session/session_action_runner.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "tests/test_deferred.h"
 
 #include <filesystem>
@@ -21,7 +22,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(session_action_runner) {
   const std::thread::id mainThread = std::this_thread::get_id();
   int rebootHooks = 0;
   int suspendArms = 0;

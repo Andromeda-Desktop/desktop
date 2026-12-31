@@ -16,6 +16,9 @@ on:
       tag: { type: string, required: true }
       ref: { type: string, required: false }
       pipeline: { type: boolean, default: true }
+    outputs:
+      attempt:
+        value: ${{ jobs.debian.outputs.attempt }}
 
 permissions:
   contents: write
@@ -27,6 +30,8 @@ jobs:
   debian:
     name: debian
     runs-on: ubuntu-latest
+    outputs:
+      attempt: ${{ steps.attempt.outputs.number }}
     steps:
       - run: echo "UBUNTU_BUILD_CPUS=$(nproc)" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -35,7 +40,11 @@ jobs:
           ref: ${{ inputs.ref || env.TAG }}
       - name: xwayland-satellite
         run: tools/deb-xwayland-satellite.sh testing
-      # No ccache: the repo's 10 GiB of caches go to the Arch and Ubuntu releases.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/andromeda-ubuntu/ccache-deb-testing
+          key: ccache-deb-testing-${{ github.run_id }}
+          restore-keys: ccache-deb-testing-
       - name: Packages
         run: ANDROMEDA_CORE=1 DEB_VERSION=${TAG#v} tools/ubuntu-deb.sh --clean testing
       - name: Symbols
@@ -44,32 +53,55 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: tools/model-packages.sh apt "$HOME/.cache/andromeda-ubuntu/deb-testing" debian
+      # Only main saves, as in release-ubuntu.
+      - name: Trim ccache
+        if: always() && github.ref == 'refs/heads/main'
+        run: tools/ubuntu-deb.sh --trim-cache testing
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: always() && github.ref == 'refs/heads/main'
+        with:
+          path: ~/.cache/andromeda-ubuntu/ccache-deb-testing
+          key: ccache-deb-testing-${{ github.run_id }}
       - name: Link
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Link releases on its own tags; the repository carries its latest release.
-          gh release download -R Andromeda-Desktop/link -p '*_amd64.deb' -D "$RUNNER_TEMP/link" && exit 0
-          echo "::warning::no Link release: this release ships without Link's debs"
+          # Link releases on its own tags; the repository carries its latest release. The window deb is built per system,
+          # under one name and version: the other system's would make this one uninstallable.
+          if gh release download -R Andromeda-Desktop/link -p 'andromeda-link_*_amd64.deb' \
+            -p 'andromeda-link-window-debian_*_amd64.deb' -D "$RUNNER_TEMP/link"; then
+            # The ref that is built may predate the script.
+            git show "$GITHUB_WORKFLOW_SHA:tools/link-packages-check.sh" > "$RUNNER_TEMP/link-packages-check.sh"
+            bash "$RUNNER_TEMP/link-packages-check.sh" "$RUNNER_TEMP/link"
+          else
+            echo "::warning::no Link release: this release ships without Link's debs"
+          fi
       - name: Debs
         run: |
           out=$HOME/.cache/andromeda-ubuntu
           shopt -s nullglob
           mkdir apt
+          if [[ -d packaging/units ]]; then
+            apps=$(python3 tools/app_definition.py packages deb group:libdesk)
+          else
+            apps=$(ANDROMEDA_APP=libdesk bash -e -c 'source pkg/PKGBUILD; echo "${pkgname[@]%-git}"')
+          fi
           for deb in "$out"/deb-testing/*.deb "$out"/xwayland-satellite-testing/*.deb "$RUNNER_TEMP"/link/*.deb; do
             name=$(basename "$deb")
             # Core release: the apps publish on their own tags (release-apps).
-            [[ ! $name =~ ^andromeda-(files|player|viewer|calculator|editor|time|store|notes|markup|wallpaper|terminal|kit|libdesk)_ ]] || continue
+            [[ " $apps " != *" ${name%%_*} "* ]] || continue
             cp "$deb" "apt/${name//:/.}"
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: apt-testing
+          name: apt-testing${{ inputs.pipeline && format('-{0}', github.run_attempt) || '' }}
           path: apt/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: symbols-core-testing
+          name: symbols-core-testing${{ inputs.pipeline && format('-{0}', github.run_attempt) || '' }}
           path: symbols/
+      - id: attempt
+        run: echo "number=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
 
   publish:
     needs: [debian]
@@ -80,6 +112,7 @@ jobs:
         with:
           ref: ${{ inputs.ref || env.TAG }}
           sparse-checkout: |
+            tools/publish-lock.sh
             tools/repo-publish.sh
             tools/repo-check.py
             tools/release-publish.sh

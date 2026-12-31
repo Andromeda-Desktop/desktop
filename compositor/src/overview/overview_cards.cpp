@@ -1,7 +1,13 @@
+#include "model/activity_port.h"
+#include "output/screens.h"
 #include "overview/overview_internal.h"
-#include "scene/appearance_settings.h"
-#include "server/dsk_surface.h"
+#include "policy/cursor_part.h"
+#include "scene/scene_layers.h"
+#include "settings/appearance_settings.h"
+#include "surface/client_protocols.h"
+#include "surface/dsk_surface.h"
 #include "view/close_snapshots.h"
+#include "view/windows.h"
 
 namespace andromeda {
 
@@ -62,7 +68,7 @@ namespace andromeda {
     // Scene surfaces reset their color state on every commit. This passive
     // mirror may copy that state before the render boundary repairs it, so
     // apply the authoritative committed description directly to the mirror.
-    if (ColorManager* colorManager = entry.card->overview->m_server->colorManager()) {
+    if (ColorManager* colorManager = entry.card->overview->m_context.parts.colors.get()) {
       colorManager->applySurfaceDescriptionToBuffer(surface, entry.buffer);
     }
   }
@@ -116,7 +122,7 @@ namespace andromeda {
       return;
     }
     wlr_scene_buffer_set_mirror(buffer, true);
-    if (DskSurfaceManager* dsk = card->overview->m_server->dskSurfaces()) {
+    if (DskSurfaceManager* dsk = card->overview->m_context.model.protocols.dskSurfaces.get()) {
       dsk->markMirror(buffer, surface);
     }
     auto entry = std::make_unique<CardSurface>();
@@ -128,7 +134,7 @@ namespace andromeda {
     entry->sx = sx + walk->dx;
     entry->sy = sy + walk->dy;
     entry->isRoot = surface == card->view->rootSurface();
-    entry->sendFrame = card->refreshPhase != 0;
+    entry->turns.on = card->refreshPhase != 0;
     wlr_scene_buffer_set_filter_mode(buffer, WLR_SCALE_FILTER_BILINEAR);
     buffer->point_accepts_input = rejectInput;
     entry->commit.connect(&surface->events.commit, entry.get(), onCardSurfaceCommit);
@@ -231,15 +237,14 @@ namespace andromeda {
     if (event->output->output != output) {
       return;
     }
-    // The output sends frame done twice per frame (before the render and after the commit), with the same time.
-    if (event->when.tv_sec != entry->frameTime.tv_sec || event->when.tv_nsec != entry->frameTime.tv_nsec) {
-      entry->frameTime = event->when;
-      entry->sendFrame = !entry->sendFrame;
-    }
-    if (!entry->sendFrame) {
-      // The next frame sends it; a client that waits for one must not stall on an output with nothing else to draw.
+    const uint64_t whenNs =
+        static_cast<uint64_t>(event->when.tv_sec) * 1'000'000'000 + static_cast<uint64_t>(event->when.tv_nsec);
+    const int refreshMhz = entry->card->owner->output->wlr()->refresh;
+    const uint64_t refreshNs = 1'000'000'000'000 / static_cast<uint64_t>(refreshMhz > 0 ? refreshMhz : 60'000);
+    if (!entry->turns.take(entry->card->owner->output->refreshStartNs(whenNs), refreshNs)) {
+      // The next refresh sends it; a client that waits for one must not stall on an output with nothing else to draw.
       if (!wl_list_empty(&entry->surface->current.frame_callback_list)) {
-        Output::requestFrameOn(output);
+        Output::requestTickOn(output);
       }
       return;
     }
@@ -259,7 +264,7 @@ namespace andromeda {
     state.cards.push_back(std::move(card));
     // Animation schedules the first output frame. The passive card buffers then
     // pace clients from frames where their content was actually sampled.
-    m_server->scheduleSuspensionSync();
+    m_context.model.ports.activity->scheduleSuspensionSync();
     return raw;
   }
 
@@ -332,7 +337,7 @@ namespace andromeda {
     if (slot != nullptr) {
       outputBox = {0, 0, slot->region.width, slot->region.height};
     } else {
-      wlr_output_layout_get_box(m_server->outputLayout(), card.owner->output->wlr(), &outputBox);
+      wlr_output_layout_get_box(m_context.model.screens.layout(), card.owner->output->wlr(), &outputBox);
     }
     if (outputBox.width > 0 && outputBox.height > 0) {
       wlr_scene_tree_set_clip(snapshot, &outputBox);
@@ -348,7 +353,7 @@ namespace andromeda {
         &surfaces->node, card.tree->node.x + card.surfaceTree->node.x, card.tree->node.y + card.surfaceTree->node.y
     );
     int buffersCopied = 0;
-    DskSurfaceManager* dsk = m_server->dskSurfaces();
+    DskSurfaceManager* dsk = m_context.model.protocols.dskSurfaces.get();
     for (const auto& entry : card.surfaces) {
       wlr_scene_buffer* source = entry->buffer;
       if (source == nullptr || source->buffer == nullptr || !source->node.enabled) {
@@ -377,7 +382,7 @@ namespace andromeda {
       wlr_scene_buffer_set_opacity(copy, source->opacity);
       wlr_scene_node_set_clip_region(&copy->node, wlr_scene_node_get_clip_region(&source->node));
       wlr_scene_buffer_copy_color(copy, source);
-      if (ColorManager* colorManager = m_server->colorManager()) {
+      if (ColorManager* colorManager = m_context.parts.colors.get()) {
         colorManager->applySurfaceDescriptionToBuffer(entry->surface, copy);
       }
       wlr_scene_buffer_set_filter_mode(copy, WLR_SCALE_FILTER_BILINEAR);
@@ -419,10 +424,13 @@ namespace andromeda {
     // The frozen card owns its captured geometry and windows_out lifecycle. Retain an interrupted windows_in effect,
     // but do not carry the live card's windows_move effect into the close snapshot.
     wlr_scene_node_set_animation(&snapshot->node, static_cast<unsigned>(AnimationEvent::WindowsMove), nullptr, nullptr);
-    const CloseSnapshotId id =
-        m_server->closeSnapshots().animate(card.owner->output, snapshot, snapshot, std::move(borders), {});
+    const CloseSnapshotId id = m_context.model.windows.closeSnapshots().animate(
+        card.owner->output, snapshot, snapshot, std::move(borders), {}
+    );
     if (slot != nullptr && id != kInvalidCloseSnapshot) {
-      std::erase_if(slot->closing, [this](CloseSnapshotId each) { return !m_server->closeSnapshots().alive(each); });
+      std::erase_if(slot->closing, [this](CloseSnapshotId each) {
+        return !m_context.model.windows.closeSnapshots().alive(each);
+      });
       slot->closing.push_back(id);
     }
     card.owner->output->requestFrame();
@@ -440,7 +448,7 @@ namespace andromeda {
       m_dragSourceWidth.reset();
       m_drop = {};
       m_dropWorkspaceGroup = nullptr;
-      m_server->cursor()->overrideCursor(nullptr);
+      m_context.above.cursor->overrideCursor(nullptr);
     }
     card->view->effects().detachNodes(
         card->surfaceTree != nullptr ? &card->surfaceTree->node : nullptr,
@@ -457,7 +465,7 @@ namespace andromeda {
       card->surfaceTree = nullptr;
     }
     card->border = nullptr;
-    m_server->scheduleSuspensionSync();
+    m_context.model.ports.activity->scheduleSuspensionSync();
   }
 
   void Overview::dropCard(View* view) {
@@ -574,8 +582,8 @@ namespace andromeda {
 
   void Overview::buildState() {
     ANDROMEDA_ZONE("Overview::buildState");
-    m_tree = m_server->overviewTree();
-    for (const auto& output : m_server->outputs()) {
+    m_tree = m_context.model.layers.overviewCards();
+    for (const auto& output : m_context.model.screens.all()) {
       WorkspaceGroup* group = output->workspaceGroup();
       if (group == nullptr || group->workspaceCount() == 0 || !output->onDesktop()) {
         continue;

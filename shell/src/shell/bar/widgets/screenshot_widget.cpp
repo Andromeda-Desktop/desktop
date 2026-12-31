@@ -1,11 +1,13 @@
 #include "shell/bar/widgets/screenshot_widget.h"
 
-#include "capture/screenshot_service.h"
 #include "compositors/compositor_platform.h"
 #include "config/config_service.h"
+#include "config/shadow_settings.h"
 #include "i18n/i18n.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
+#include "tokens/bar.h"
+#include "tokens/menu.h"
 #include "ui/builders.h"
 #include "ui/controls/context_menu.h"
 #include "ui/controls/context_menu_popup.h"
@@ -22,7 +24,7 @@
 #include <memory>
 
 ScreenshotWidget::ScreenshotWidget(
-    wl_output* output, ScreenshotService& screenshots, ConfigService& configService, CompositorPlatform& platform,
+    wl_output* output, ScreenshotSwitch& screenshots, ConfigService& configService, CompositorPlatform& platform,
     RenderContext& renderContext, std::string barPosition, Options options
 )
     : m_barGlyphId(std::move(options.glyph)), m_output(output), m_screenshots(screenshots),
@@ -93,10 +95,6 @@ void ScreenshotWidget::doLayout(Renderer& renderer, float /*containerWidth*/, fl
   }
 }
 
-ScreenshotService::OutputOptions ScreenshotWidget::outputOptions() const {
-  return ScreenshotService::outputOptionsFromConfig(m_configService.config());
-}
-
 void ScreenshotWidget::openCaptureMenu() {
   if (!m_screenshots.available()) {
     return;
@@ -126,16 +124,15 @@ void ScreenshotWidget::openCaptureMenu() {
   if (m_menuPopup == nullptr) {
     m_menuPopup = std::make_unique<ContextMenuPopup>(m_platform.wayland(), m_renderContext);
   }
-  m_menuPopup->setShadowConfig(m_configService.config().shell.shadow);
-  const auto options = outputOptions();
-  m_menuPopup->setOnActivate([this, options, pointerSurface](const ContextMenuControlEntry& entry) {
+  m_menuPopup->setShadowConfig(shadowSettings(m_configService.config()));
+  m_menuPopup->setOnActivate([this, pointerSurface](const ContextMenuControlEntry& entry) {
     popup_return::endOver(pointerSurface); // the menu on its way out must not be in the picture
     if (entry.id == 1) {
-      m_screenshots.captureFullscreenInteractive(m_renderContext, options);
+      m_screenshots.takeFullscreen();
       return;
     }
     if (entry.id == 2) {
-      m_screenshots.beginRegionCapture(m_renderContext, options);
+      m_screenshots.takeRegion();
       return;
     }
   });
@@ -144,7 +141,7 @@ void ScreenshotWidget::openCaptureMenu() {
   ContextMenuPopupRequest request{
       .entries = std::move(entries),
       .minMenuWidth = kMenuWidth * m_contentScale,
-      .maxMenuWidth = Style::menuAutoMaxWidth * m_contentScale,
+      .maxMenuWidth = Tokens::componentMenuMaxWidth * m_contentScale,
       .parent = PopupParent{.surface = pointerSurface, .output = m_platform.wayland().outputId(m_output)},
   };
   placeMenu(request, *m_hitArea, m_barPosition);

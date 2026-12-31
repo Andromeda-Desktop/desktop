@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Usage: tools/quiet.sh build <module> [--force]   module: compositor shell portal files player viewer editor calculator time store notes markup wallpaper system link
+# Usage: tools/quiet.sh build <module> [--force]
 #        tools/quiet.sh test <module> [filter] [--force]
 #        tools/quiet.sh check   tests each module that differs from its green record
+#        tools/quiet.sh configure <module>   sets up the module's build dir under its dir lock
 #        tools/quiet.sh dir <module>   prints "meson <build dir>" or "cargo <crate dir>"
 # Runs the job with its full output in /tmp/andromeda-{build,test}/<module>.log and prints only a short summary.
 # A linked worktree uses /tmp/andromeda-<worktree>-{build,test}, and a build dir it lacks is set up first.
@@ -127,48 +128,64 @@ run() {
   pid=$!
   setsid bash -c 'n=0; while sleep 60; do n=$((n + 60)); echo "$0: still running (${n}s)"; done' "$label" &
   tick=$!
-  trap 'kill -- -"$pid" -"$tick" 2> /dev/null; exit 130' INT TERM
+  # The process as well as its group: right after the fork the group does not exist yet.
+  trap 'kill -- "$pid" -"$pid" "$tick" -"$tick" 2> /dev/null; exit 130' INT TERM
   wait "$pid"
   rc=$?
-  kill -- -"$tick" 2> /dev/null
+  kill -- "$tick" -"$tick" 2> /dev/null
   trap - INT TERM
   return "$rc"
 }
 
 cargo_dir() { case $1 in system) echo system ;; link) echo link ;; *) return 1 ;; esac; }
+is_app() { [[ " $apps " == *" $1 "* && -n $1 ]]; }
 meson_dir() {
   case $1 in
-    shell) echo shell/build-f7 ;;
-    compositor | portal) echo "$1/build-debug" ;;
-    files | player | viewer | editor | terminal | calculator | time | store | notes | markup | wallpaper) echo "apps/$1/build" ;;
+    shell | portal | andromeda-preview) echo build ;;
+    compositor) echo compositor/build-debug ;;
     andromeda-app-kit | indexer) echo "$1/build" ;;
-    andromeda-preview) echo andromeda-preview/build-debug ;;
-    *) return 1 ;;
+    *) is_app "$1" && echo build ;;
   esac
 }
-modules="compositor shell portal files player viewer editor terminal calculator time store notes markup wallpaper andromeda-app-kit andromeda-preview indexer system link"
-[ -z "${QUIET_FAKE:-}" ] || modules=fake
+if [[ -n ${QUIET_FAKE:-} ]]; then
+  apps= modules=fake
+else
+  apps=$(python3 tools/app_definition.py build-apps) || exit 1
+  modules="compositor shell portal $apps andromeda-app-kit andromeda-preview indexer system link"
+fi
 
-# configure <module>: sets up the module's build dir in a tree that has none.
+# configure <module>: sets up the module's build dir once under its dir lock in a tree that has none.
 configure() {
-  local m=$1 dir main vt=andromeda-term/libghostty-vt
+  local m=$1 dir dirlock asked main vt=andromeda-term/libghostty-vt
   dir=$(meson_dir "$m") || return 0
   [ ! -f "$dir/build.ninja" ] || return 0
-  # libghostty-vt's build prefix is not in git; a linked worktree takes the main tree's.
-  if [ ! -d $vt/prefix ] && main=$(main_tree) && [ -d "$main/$vt/prefix" ]; then
-    mkdir -p $vt && cp -a --reflink=auto "$main/$vt/prefix" $vt/
-  fi
-  # A new build dir links with mold when it is installed, as tools/module.just does for debug dirs.
-  [[ -n ${CC_LD:-} ]] || ! command -v mold > /dev/null || export CC_LD=mold CXX_LD=mold
-  case $m in
-    compositor | portal) (cd "$m" && just configure debug) ;;
-    shell) tools/build.sh meson setup "$dir" shell --buildtype=debugoptimized -Dtests=enabled ;;
-    files) tools/build.sh meson setup "$dir" apps/files --buildtype=debugoptimized ;;
-    player | viewer | editor | calculator | time | store | notes | markup | wallpaper) tools/build.sh meson setup "$dir" "apps/$m" --buildtype=debug -Dandromeda-app-kit:shared_app_lib=true ;;
-    terminal) tools/build.sh meson setup "$dir" apps/terminal ;;
-    andromeda-app-kit | indexer) tools/build.sh meson setup "$dir" "$m" ;;
-    andromeda-preview) tools/build.sh meson setup "$dir" "$m" --buildtype=debug ;;
-  esac
+  dirlock=/tmp/desktop-build-dir.$(printf '%s' "$(realpath -m "$dir")" | md5sum | cut -c1-16).lock
+  asked=$(date +%s%N)
+  (
+    flock -w 600 9 || exit 1
+    [ ! -f "$dir/build.ninja" ] || exit 0
+    # libghostty-vt's build prefix is not in git; a linked worktree takes the main tree's, with the stamp that says
+    # which version it is.
+    if [ ! -d $vt/prefix ] && main=$(main_tree) && [ -f "$main/$vt/.version" ]; then
+      mkdir -p $vt && cp -a --reflink=auto "$main/$vt/prefix" "$main/$vt/.version" $vt/
+    fi
+    # A new build dir links with mold when it is installed, as tools/module.just does for debug dirs.
+    [[ -n ${CC_LD:-} ]] || ! command -v mold > /dev/null || export CC_LD=mold CXX_LD=mold
+    case $m in
+      compositor) (cd "$m" && DESKTOP_BUILD_DIR_HELD=$asked just configure debug) ;;
+      andromeda-app-kit | indexer) DESKTOP_BUILD_DIR_HELD=$asked tools/build.sh meson setup "$dir" "$m" ;;
+      *)
+        # clang takes a third more time for the shell's files and half of GCC's memory (shell/meson.build). Below 12 GB
+        # tools/build.sh can run so few GCC jobs that clang is faster.
+        # The compiler holds for every part of the folder, so each module that can set it up picks the same one.
+        if [[ -z ${CC:-}${CXX:-} ]] && command -v clang++ > /dev/null &&
+          (($(awk '$1 == "MemTotal:" { print int($2 / 1024) }' /proc/meminfo) < 12000)); then
+          export CC=clang CXX=clang++
+        fi
+        tools/build-libghostty.sh && DESKTOP_BUILD_DIR_HELD=$asked tools/build.sh meson setup "$dir" --buildtype=debugoptimized -Dtests=enabled
+        ;;
+    esac 9>&-
+  ) 9>"$dirlock"
 }
 
 # build-step <label> <log> <module> [targets...]: builds the module (no targets = every target) into the log.
@@ -177,27 +194,36 @@ build_step() {
   shift 3
   configure "$m" > "$log" 2>&1 || return 1
   case $m in
-    shell) run "$label" "$log" tools/f7.sh "$@" ;;
     system | link) run "$label" "$log" tools/build.sh bash -c 'cd "$1" && cargo build --color never' _ "$m" ;;
     fake) run "$label" "$log" bash -c "${QUIET_FAKE:?}" ;;
-    *) dir=$(meson_dir "$m") && run "$label" "$log" tools/build.sh ninja -C "$dir" "$@" ;;
+    *)
+      dir=$(meson_dir "$m") || return 1
+      if [ "$dir" = build ]; then
+        run "$label" "$log" tools/f7.sh "$@"
+      else
+        run "$label" "$log" tools/build.sh ninja -C "$dir" "$@"
+      fi
+      ;;
   esac
 }
 
-# narrow <label> <log> <module> app|test [filter]: sets `targets` to what the job needs; empty means every target.
+# narrow <label> <log> <module> app|test [filter]: sets `targets` to what the job needs; empty means no matching target.
 narrow() {
-  local label=$1 log=$2 m=$3 dir rc
-  shift 3
+  local label=$1 log=$2 m=$3 job=$4 filter=${5:-} dir rc mod_args=()
   targets=()
   configure "$m" > "$log" 2>&1 || return 1
   dir=$(meson_dir "$m")
-  mapfile -t targets < <(python3 tools/build-targets.py "$1" "$dir" "${@:2}"; echo "rc=$?")
+  [ "$dir" != build ] || mod_args=(--module "$m")
+  mapfile -t targets < <(python3 tools/build-targets.py "$job" "$dir" "${mod_args[@]}" ${filter:+"$filter"}; echo "rc=$?")
   rc=${targets[-1]#rc=}
   unset 'targets[-1]'
   if [ "$rc" -eq 3 ]; then
     build_step "$label" "$log" "$m" build.ninja || return 1
-    mapfile -t targets < <(python3 tools/build-targets.py "$1" "$dir" "${@:2}")
+    mapfile -t targets < <(python3 tools/build-targets.py "$job" "$dir" "${mod_args[@]}" ${filter:+"$filter"}; echo "rc=$?")
+    rc=${targets[-1]#rc=}
+    unset 'targets[-1]'
   fi
+  [ "$rc" -eq 0 ]
 }
 
 # build-errors <log> <base>: the first errors of a failed build.
@@ -213,12 +239,12 @@ cmd_build() {
   mkdir -p "$tmp-build"
   SECONDS=0
   case $m in
-    shell) base=shell/build-f7; build_step "build $m" "$log" "$m" andromeda-shell andromeda-shell.so ;;
+    shell) base=build; build_step "build $m" "$log" "$m" subprojects/shell/andromeda-shell subprojects/shell/andromeda-shell.so subprojects/shell/andromeda-greeter.so ;;
     system | link) base=$m; build_step "build $m" "$log" "$m" ;;
     fake) base=.; build_step "build $m" "$log" "$m" ;;
     *)
       base=$(meson_dir "$m") || { echo "build: unknown module '$m' ($modules)"; exit 2; }
-      narrow "build $m" "$log" "$m" app && build_step "build $m" "$log" "$m" "${targets[@]}"
+      narrow "build $m" "$log" "$m" app && [ ${#targets[@]} -gt 0 ] && build_step "build $m" "$log" "$m" "${targets[@]}"
       ;;
   esac
   if [ $? -eq 0 ]; then
@@ -231,19 +257,36 @@ cmd_build() {
 }
 
 cmd_test() {
-  local m=${1:?module} filter=${2:-} log=$tmp-test/${1}.log dir rc out json targets=()
+  local m=${1:?module} filter=${2:-} log=$tmp-test/${1}.log dir rc out json targets=() suite_args=() need_build=1
   mkdir -p "$tmp-test"
   SECONDS=0
-  # meson test runs with --no-rebuild (a rebuild in build-f7 must go through f7.sh), so build first: what the picked
-  # tests need, or with no filter every target and every test executable, including those not built by default.
-  if dir=$(meson_dir "$m") && ! {
-    { [ -z "$filter" ] || narrow "test $m: build" "$tmp-test/$m.build.log" "$m" test "$filter"; } &&
-      { [ ${#targets[@]} -gt 0 ] || targets=(all meson-test-prereq); } &&
-      build_step "test $m: build" "$tmp-test/$m.build.log" "$m" "${targets[@]}"
-  }; then
-    build_errors "$tmp-test/$m.build.log" "$dir"
-    echo "test $m: FAILED (build failed) log=$tmp-test/$m.build.log"
-    return 1
+  # meson test runs with --no-rebuild (a rebuild in build/ must go through f7.sh), so build first: what the picked
+  # tests need, or for a standalone dir with no filter every target and every test executable.
+  if dir=$(meson_dir "$m"); then
+    if [ "$dir" = build ]; then
+      if ! narrow "test $m: build" "$tmp-test/$m.build.log" "$m" test "$filter"; then
+        build_errors "$tmp-test/$m.build.log" "$dir"
+        echo "test $m: FAILED (build failed) log=$tmp-test/$m.build.log"
+        return 1
+      fi
+      mapfile -t suite_args < <(python3 tools/build-targets.py suite-args "$dir" "$m")
+      # Never fall back to all meson-test-prereq in the shared build dir.
+      [ ${#targets[@]} -gt 0 ] || need_build=0
+    elif [ -n "$filter" ]; then
+      if ! narrow "test $m: build" "$tmp-test/$m.build.log" "$m" test "$filter"; then
+        build_errors "$tmp-test/$m.build.log" "$dir"
+        echo "test $m: FAILED (build failed) log=$tmp-test/$m.build.log"
+        return 1
+      fi
+      [ ${#targets[@]} -gt 0 ] || targets=(all meson-test-prereq)
+    else
+      targets=(all meson-test-prereq)
+    fi
+    if [ "$need_build" -eq 1 ] && ! build_step "test $m: build" "$tmp-test/$m.build.log" "$m" "${targets[@]}"; then
+      build_errors "$tmp-test/$m.build.log" "$dir"
+      echo "test $m: FAILED (build failed) log=$tmp-test/$m.build.log"
+      return 1
+    fi
   fi
   full_run=$([ -z "$filter" ] && echo 1 || echo 0)
   if [ "$m" = fake ]; then
@@ -257,7 +300,7 @@ cmd_test() {
     return
   elif dir=$(meson_dir "$m"); then
     # A logbase per run keeps a parallel meson test in the same dir from overwriting this run's results.
-    run "test $m" "$log" meson test -C "$dir" --no-rebuild --logbase "quiet-$$" ${filter:+"$filter"}
+    run "test $m" "$log" meson test -C "$dir" --no-rebuild --logbase "quiet-$$" "${suite_args[@]}" ${filter:+"$filter"}
     rc=$?
     json=$dir/meson-logs/quiet-$$.json
     if [ ! -s "$json" ]; then
@@ -336,14 +379,13 @@ module_dirs() {
     shell) echo shell andromeda-ui andromeda-services protocol ;;
     portal) echo portal protocol ;;
     files | player | viewer | editor) echo "apps/$1" andromeda-preview andromeda-app-kit andromeda-services andromeda-ui protocol ;;
-    calculator | time | store | notes | wallpaper) echo "apps/$1" andromeda-app-kit andromeda-services andromeda-ui protocol ;;
     markup) echo "apps/$1" libdesk-markup andromeda-app-kit andromeda-services andromeda-ui protocol ;;
-    terminal) echo apps/terminal andromeda-app-kit andromeda-services andromeda-ui protocol ;;
     andromeda-app-kit) echo andromeda-app-kit andromeda-services andromeda-ui protocol motion ;;
     andromeda-preview) echo andromeda-preview andromeda-app-kit andromeda-services andromeda-ui protocol motion ;;
     indexer) echo indexer ;;
     system | link) echo "$1" ;;
     fake) echo "${QUIET_FAKE_SRC:?}" ;;
+    *) is_app "$1" && echo "apps/$1" andromeda-app-kit andromeda-services andromeda-ui protocol ;;
   esac
 }
 
@@ -366,21 +408,27 @@ src_stamp() {
   done
 }
 
-# out-stamp <module>: the build dir's options, build.ninja mtime and every executable with its mtime. Fails with no build dir.
+# out-stamp <module> [build|test]: the build dir's options and the module's outputs with mtimes. Fails with no build dir.
 out_stamp() {
   local d
   d=$(out_dir "$1") && [ -d "$d" ] || return 1
   sha1sum "$d/meson-info/intro-buildoptions.json" 2> /dev/null
+  # The shared build/ hashes only this module's targets and transitive deps, not build.ninja or other modules.
+  if [ "$d" = build ]; then
+    [ -f "$d/meson-info/intro-targets.json" ] && [ -f "$d/meson-info/intro-tests.json" ] || return 1
+    python3 tools/build-targets.py stamp "$d" --module "$1" --kind "${2:-test}"
+    return
+  fi
   stat -c '%n %Y' "$d/build.ninja" 2> /dev/null
   # Cargo's build/ and incremental/ hold no outputs the tests use.
   find "$d" -maxdepth "$([ -f "$d/build.ninja" ] && echo 99 || echo 2)" -path "$d/meson-logs" -prune -o -type f -perm -u+x \
     -printf '%P %T@\n' 2> /dev/null | sort
 }
 
-# stamp <source hash> <module>: the source hash with the module's current outputs; fails with no build dir.
+# stamp <source hash> <module> [build|test]: the source hash with the module's current outputs; fails with no build dir.
 stamp() {
   local o
-  o=$(out_stamp "$2") || return 1
+  o=$(out_stamp "$2" "${3:-test}") || return 1
   printf '%s\n%s\n' "$1" "$o" | sha256sum | cut -d' ' -f1
 }
 
@@ -470,7 +518,7 @@ cached() {
     [ ! -f "$ledger_file" ] || sha1sum "$ledger_file"
     src_stamp $dirs
   } | sha256sum | cut -d' ' -f1)
-  if [ "$force" -eq 0 ] && now=$(stamp "$src" "$m") && [ "$(head -n 1 "$state" 2> /dev/null)" = "$now" ]; then
+  if [ "$force" -eq 0 ] && now=$(stamp "$src" "$m" "$kind") && [ "$(head -n 1 "$state" 2> /dev/null)" = "$now" ]; then
     tail -n +3 "$state" | sed 's/^/cached: /'
     rc=$(sed -n 2p "$state")
   else
@@ -479,7 +527,7 @@ cached() {
     "cmd_$kind" "${args[@]}" | tee "$out"
     rc=${PIPESTATUS[0]}
     rm -f "$state"
-    if [ "$rc" -le 1 ] && now=$(stamp "$src" "$m"); then
+    if [ "$rc" -le 1 ] && now=$(stamp "$src" "$m" "$kind"); then
       { echo "$now"; echo "$rc"; grep -v ': still running (' "$out"; } > "$state.tmp" && mv "$state.tmp" "$state"
     fi
     rm -f "$out"
@@ -496,11 +544,18 @@ case ${1:-} in
   build) cached build "${@:2}" ;;
   test) cached test "${@:2}" ;;
   check) cmd_check ;;
+  configure) configure "${2:?module}" ;;
   dir) if d=$(meson_dir "${2:-}"); then echo "meson $d"; elif d=$(cargo_dir "${2:-}"); then echo "cargo $d"; fi ;;
   modules) echo "$modules" ;;
   parse-build) parse_build "$2" "$3" ;;
   parse-meson) parse_meson "$2" ;;
   parse-cargo) parse_cargo "$2" "$3" ;;
+  report-meson)
+    json=$3 log=$4 rc=$5
+    [ -s "$json" ] || { fallback "$log"; echo "test $2: FAILED (no test ran) log=$log"; exit 1; }
+    out=$(parse_meson "$json")
+    full_run=1 summarize "$2" "$log" "$rc" "$out" "${6:-.}"
+    ;;
   report-cargo) report_cargo "$2" "$3" "$4" "$5" ;;
-  *) echo "usage: tools/quiet.sh build|test <module> [filter] [--force] | check"; exit 2 ;;
+  *) echo "usage: tools/quiet.sh build|test <module> [filter] [--force] | check | configure <module>"; exit 2 ;;
 esac

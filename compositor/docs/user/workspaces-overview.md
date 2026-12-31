@@ -6,7 +6,7 @@ The overview displays every workspace and lets you navigate, focus, close, and m
 
 ```toml
 [overview]
-style = "spaces"
+style = "deck"
 titles = "always"
 zoom = 0.5
 scroll_factor_horizontal = 1.0
@@ -19,7 +19,7 @@ shortcut_keys = "1234567890"
 
 | Key                        | Default        | Description                                                  |
 | -------------------------- | -------------- | ------------------------------------------------------------ |
-| `style`                    | `"spaces"`     | Overview style; see [Styles](#styles).                       |
+| `style`                    | `"deck"`       | Overview style; see [Styles](#styles).                       |
 | `titles`                   | `"always"`     | Window title under each card: `"always"` or `"hover"`.       |
 | `zoom`                     | `0.5`          | Strip row scale from 0.1 to 0.75. Other styles ignore it.    |
 | `scroll_factor_horizontal` | `1.0`          | Horizontal gesture and wheel sensitivity.                    |
@@ -36,12 +36,12 @@ Background blur uses `[appearance.blur]`. Preview backgrounds use `colors.overvi
 - `"spaces"`: the current workspace fills the middle of the screen, with every workspace as a thumbnail along the top.
 - `"taskview"`: the current workspace's windows spread out side by side, with workspaces as thumbnails along the bottom.
 - `"strip"`: each workspace is a scaled-down row stacked along the output's [workspace axis](workspaces.md#workspace-axis). `zoom` sets the scale.
-- `"deck"`: the current workspace stands in the middle, with its neighbours turned to the sides.
-- `"grid"`: every workspace as an equal tile in rows and columns. Pointing at one enlarges it in place, and a click opens it. The arrow keys move from workspace to workspace.
+- `"deck"`: the current workspace stands in the middle, with its neighbours turned to the sides. A card shows its workspace as it is on screen; Tab and a search bring in a window that is scrolled out of sight.
+- `"grid"`: every workspace as an equal tile in rows and columns. Pointing at one enlarges it in place, and a click opens it. The enlarged workspace takes the pointer wherever it is drawn, so its windows can be clicked or dragged even where they cover a neighbour; move the pointer off it to reach the workspaces underneath. Drag a window onto another tile to move it there. The arrow keys move from workspace to workspace.
 
 The style changes only how the overview looks. Each workspace keeps its own layout.
 
-Every style labels each workspace with its name and layout, shows a search field and a hint line, and has a **+** target for a new workspace. Spaces and Task View also show the current workspace's name and layout above it. In Spaces, a Scrolling workspace marks the part that is on screen with an **On screen** frame. With `titles = "hover"`, only the selected window and the one under the pointer show their titles.
+Every style labels each workspace with its name and layout, shows a search field and a hint line, and has a **+** target for a new workspace. Spaces and Task View also show the current workspace's name and layout above it. In Spaces, a Scrolling workspace marks the part that is on screen with an **On screen** frame. With `titles = "hover"`, and always in the Deck, only the selected window and the one under the pointer show their titles.
 
 Pointing at a window card shows a close button at its top-right corner. Clicking it closes that window; moving off the button before releasing cancels. While you drag a window, the place it would land is outlined, and a gap between workspaces where dropping makes a new workspace lights up as a glowing bar. Both use the `insert_hint` colour from `[colors]`.
 
@@ -51,7 +51,7 @@ Press `Mod+O` by default, or use an [overview action](actions.md#overview). Open
 
 - Click a window to focus it and close the overview.
 - Middle-click a window to close it.
-- Drag a window to move it to another workspace.
+- Drag a window to move it to another workspace. In the Strip and the Deck, hold it at the edge of the screen to go on to the next workspace, and the one after it.
 - Use the wheel to navigate vertically and Shift+wheel horizontally.
 - Use a four-finger swipe or pinch to open or close the overview. [Gestures](input.md#gestures) can move this to three fingers.
 

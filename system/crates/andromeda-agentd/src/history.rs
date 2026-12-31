@@ -379,7 +379,7 @@ impl History {
             inner.jobs.as_ref()?.send(job(&inner.live, reply)).ok()?;
             answer
         };
-        answer.await.ok()
+        answer.await.inspect_err(|e| log::warn!("the history writer is gone: {e}")).ok()
     }
 
     /// Every session with a step, the newest first.

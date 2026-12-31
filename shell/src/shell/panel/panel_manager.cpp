@@ -5,7 +5,9 @@
 
 #include "compositors/compositor_platform.h"
 #include "config/accessibility_settings.h"
+#include "bar/panel_anchor_settings.h"
 #include "config/config_service.h"
+#include "config/shadow_settings.h"
 #include "core/deferred_call.h"
 #include "core/input/key_chord.h"
 #include "core/input/keybind_matcher.h"
@@ -40,6 +42,7 @@
 #include "wayland/layer_surface.h"
 #include "wayland/wayland_connection.h"
 #include "wayland/wayland_seat.h"
+#include "tokens/sheet.h"
 
 #include <algorithm>
 #include <limits>
@@ -184,8 +187,8 @@ namespace {
     }
 
     const auto& bars = ::bars(configService->config());
-    const std::string_view panelAnchorBar = configService->config().shell.panelAnchorBar;
-    const std::string_view effectiveName = !panelAnchorBar.empty() ? panelAnchorBar : barName;
+    const std::string_view anchorBar = panelAnchorBar(configService->config());
+    const std::string_view effectiveName = !anchorBar.empty() ? anchorBar : barName;
 
     const WaylandOutput* wlOutput = nullptr;
     if (platform != nullptr && output != nullptr) {
@@ -982,7 +985,7 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
     return std::clamp(top, first, std::max(first, last));
   };
   auto detachedShadowBleed =
-      shell::panel_surface::bleed(m_activePanel->hasDecoration(), m_config->config().shell.shadow);
+      shell::panel_surface::bleed(m_activePanel->hasDecoration(), shadowSettings(m_config->config()));
   // A morph from an island overshoots its clip into a transparent margin that the sheet fill extends over meanwhile.
   m_morphMarginX = morphFromIsland ? static_cast<std::int32_t>(std::ceil(kMorphMarginRatio * static_cast<float>(panelWidth))) : 0;
   m_morphMarginY = morphFromIsland ? static_cast<std::int32_t>(std::ceil(kMorphMarginRatio * static_cast<float>(panelHeight))) : 0;
@@ -1159,7 +1162,7 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
   const bool useBarRelativeDetached = !useCenterScreenLayout && !useScreenPosition && !useReservedEdgePlacement;
   if (useBarRelativeDetached) {
     const std::int32_t barReserved =
-        shell::chromeReservesEdge(barConfig.hide) ? reservedBarEdgeDistance(barConfig, m_config->config().shell.shadow)
+        shell::chromeReservesEdge(barConfig.hide) ? reservedBarEdgeDistance(barConfig, shadowSettings(m_config->config()))
                                                   : 0;
     const auto sw = static_cast<std::int32_t>(detachedSurfaceWidth);
     const auto sh = static_cast<std::int32_t>(detachedSurfaceHeight);
@@ -1294,6 +1297,7 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
       .defaultHeight = fallbackSurfaceHeight,
       .prewarmBlur = true,
       .opening = OpeningGlass{.role = sheetRole(), .rect = openingRect},
+      .owner = m_activePanel->owner(),
   };
 
   const auto configureSurfaceCallbacks = [this](Surface& surface) {
@@ -1338,7 +1342,7 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
 
     const float scale = m_activePanel->contentScale();
     const float cornerRadius = Style::scaledRadiusXl(scale);
-    const auto& shadowConfig = m_config->config().shell.shadow;
+    const auto& shadowConfig = shadowSettings(m_config->config());
     const auto shadowBleed = ui::surface_shadow::bleed(m_activePanel->hasDecoration(), shadowConfig);
     const auto cornerOutset = static_cast<std::int32_t>(std::ceil(cornerRadius));
 
@@ -2635,7 +2639,7 @@ void PanelManager::close() { closePanel(); }
 
 void PanelManager::configureContextMenuPopup(ContextMenuPopup& popup) const {
   if (m_config != nullptr) {
-    popup.setShadowConfig(m_config->config().shell.shadow);
+    popup.setShadowConfig(shadowSettings(m_config->config()));
   }
 }
 
@@ -2830,6 +2834,33 @@ void PanelManager::openWindowFromInput(
     return;
   }
   open({});
+}
+
+void PanelManager::openFromLauncher(std::string panelId, std::string context) {
+  wl_output* output = nullptr;
+  std::string sourceBarName;
+  if (isOpenPanel("launcher")) {
+    output = attachedPanelOutput();
+    sourceBarName = attachedSourceBarName();
+  }
+  const bool windowOpen = windowPanelOpen(panelId);
+  openWindowFromInput(
+      true, windowOpen,
+      [this, windowOpen, panelId = std::move(panelId), context = std::move(context), output,
+       sourceBarName = std::move(sourceBarName)](std::string token) {
+        DeferredCall::callLaterIfAlive(m_alive, [this, windowOpen, panelId, context, output, sourceBarName,
+                                                 token = std::move(token)] {
+          PanelOpenRequest request{
+              .output = output, .context = context, .sourceBarName = sourceBarName, .activationToken = token
+          };
+          if (windowOpen) {
+            openPanel(panelId, std::move(request));
+          } else {
+            togglePanel(panelId, std::move(request));
+          }
+        });
+      }
+  );
 }
 
 void PanelManager::openWindowPanel(const WindowPanel& window, bool toggle, const PanelOpenRequest& request) const {
@@ -3176,7 +3207,7 @@ void PanelManager::sendSheetStroke() {
 
 bool PanelManager::sheetShadowOn() const {
   return !m_attachedToBar && m_dsk != nullptr && m_config != nullptr &&
-      ui::surface_shadow::enabled(true, m_config->config().shell.shadow);
+      ui::surface_shadow::enabled(true, shadowSettings(m_config->config()));
 }
 
 // A clipped sheet's shadow is the compositor's: it follows the clip, which cuts the shell's own shadow node.
@@ -3194,7 +3225,7 @@ void PanelManager::setSheetElevation(bool on) {
 bool PanelManager::ownShadowOn() const {
   // The compositor draws the shadow of role glass, of an elevated sheet and of glass pieces.
   const bool compositorShadow = roleGlass() || m_sheetElevated || piecesActive();
-  return !compositorShadow && m_config != nullptr && ui::surface_shadow::enabled(true, m_config->config().shell.shadow);
+  return !compositorShadow && m_config != nullptr && ui::surface_shadow::enabled(true, shadowSettings(m_config->config()));
 }
 
 // At rest a sheet keeps its clip on the sheet rect, so the compositor shadow stays on it; pieces have no sheet clip.
@@ -4022,7 +4053,7 @@ bool PanelManager::hopSheet(bool open, SheetHop face) {
       (void)setCardHeight(m_contentFit.targetHeight);
     }
     m_cardClipRunning = false;
-    m_hop.emplace();
+    m_hop = Hop{};
     m_hop->page = toFloats(detachedSheetRect());
     m_hop->grown = open ? 0.0F : 1.0F;
     m_hop->from = sceneRect(*piece);
@@ -4547,7 +4578,7 @@ void PanelManager::applyAttachedDecorationStyle() {
   }
 
   if (m_panelShadowNode != nullptr && m_config != nullptr) {
-    const auto& shadowConfig = m_config->config().shell.shadow;
+    const auto& shadowConfig = shadowSettings(m_config->config());
     m_panelShadowNode->setVisible(ownShadowOn());
     const RoundedRectStyle shadowStyle = ui::surface_shadow::style(
         shadowConfig, m_attachedBackgroundOpacity,
@@ -4620,7 +4651,7 @@ void PanelManager::onConfigReloaded() {
     bg->setBorder(detachedBorder(panelBackgroundOpacity), shell::panel_surface::borderWidth(m_config));
   }
   if (m_panelShadowNode != nullptr) {
-    const auto& shadowConfig = m_config->config().shell.shadow;
+    const auto& shadowConfig = shadowSettings(m_config->config());
     m_panelShadowNode->setVisible(ownShadowOn());
     if (!m_attachedToBar) {
       const float shadowRadius = panelRadius();
@@ -4676,7 +4707,7 @@ void PanelManager::buildScene(std::uint32_t width, std::uint32_t height) {
     if (m_layerSurface != nullptr && m_renderContext != nullptr) {
       m_selectPopup = std::make_unique<SelectDropdownPopup>(m_platform->wayland(), *m_renderContext);
       if (m_config != nullptr) {
-        m_selectPopup->setShadowConfig(m_config->config().shell.shadow);
+        m_selectPopup->setShadowConfig(shadowSettings(m_config->config()));
       }
       m_selectPopup->setParent(m_surface.get(), m_platform->wayland().outputId(m_output));
       m_sceneRoot->setPopupContext(m_selectPopup.get());
@@ -4702,7 +4733,7 @@ void PanelManager::buildScene(std::uint32_t width, std::uint32_t height) {
       sceneParent = m_detachedRevealContentNode;
     }
 
-    if (hasDecoration && m_config != nullptr && ui::surface_shadow::enabled(true, m_config->config().shell.shadow)) {
+    if (hasDecoration && m_config != nullptr && ui::surface_shadow::enabled(true, shadowSettings(m_config->config()))) {
       auto shadow = ui::box({});
       m_panelShadowNode = static_cast<Box*>(sceneParent->addChild(std::move(shadow)));
       m_panelShadowNode->setZIndex(-1);
@@ -4859,7 +4890,7 @@ void PanelManager::placePanelChrome() {
   const float bgH = barIsVertical ? panelH + attachedRadius * 2.0F : panelH;
 
   if (m_panelShadowNode != nullptr && m_config != nullptr) {
-    const auto& shadowConfig = m_config->config().shell.shadow;
+    const auto& shadowConfig = shadowSettings(m_config->config());
     m_panelShadowNode->setVisible(ownShadowOn());
     const auto shadowOff = shadowDirectionOffset(shadowConfig.direction);
     const auto shadowOffsetX = static_cast<float>(shadowOff.x);
@@ -5140,7 +5171,7 @@ void PanelManager::sendCardBand() {
   // An attached card keeps no detached bleed; its shadow still reaches below the card.
   const std::int32_t bleedBelow = std::max(
       m_detachedBleedBottom,
-      shell::panel_surface::bleed(m_activePanel != nullptr && m_activePanel->hasDecoration(), m_config->config().shell.shadow).down
+      shell::panel_surface::bleed(m_activePanel != nullptr && m_activePanel->hasDecoration(), shadowSettings(m_config->config())).down
   );
   const bool slot = m_hop.has_value();
   wl_region* visible = wl_compositor_create_region(wayland()->compositor());

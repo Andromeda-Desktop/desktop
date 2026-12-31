@@ -13,15 +13,18 @@
 #include "render/programs/fancy_audio_visualizer_program.h"
 #include "render/programs/fingerprint_program.h"
 #include "render/programs/galaxy_program.h"
+#include "render/programs/live_scene_program.h"
 #include "render/programs/graph_program.h"
 #include "render/programs/image_program.h"
 #include "render/programs/quad_program.h"
 #include "render/programs/rect_program.h"
+#include "render/programs/sakura_program.h"
 #include "render/programs/screen_corner_program.h"
 #include "render/programs/shader_scene_program.h"
 #include "render/programs/spinner_program.h"
 #include "render/programs/terminal_grid_program.h"
 #include "render/programs/texture_shader_program.h"
+#include "render/programs/turning_galaxy_program.h"
 #include "render/programs/wallpaper_mask_program.h"
 #include "render/programs/wallpaper_program.h"
 
@@ -68,7 +71,9 @@ public:
   [[nodiscard]] std::optional<RenderLayer> beginLayer(std::uint32_t width, std::uint32_t height) override;
   void endLayer() override;
   void releaseLayer() override;
+  void releaseWallpaperEffects() override { m_wallpaperProgram.releaseEffects(); }
   void forgetLastTarget() override;
+  void renewContext(GlSharedContext& shared) override;
   void setViewport(std::uint32_t width, std::uint32_t height) override;
   void clear(Color color) override;
   void erase(float surfaceWidth, float surfaceHeight) override;
@@ -128,6 +133,8 @@ public:
   void drawWallpaperMask(const WallpaperMaskDrawParams& params) override;
   void drawTextureShader(const TextureShaderDraw& draw) override;
   void drawGalaxy(const GalaxyDraw& draw) override;
+  void drawLiveScene(const LiveSceneDraw& draw) override;
+  void drawLiveArt(const LiveArtDraw& draw) override;
   void drawFullscreenTexture(TextureId texture, bool flipY) override;
   void drawFullscreenTint(Color color) override;
   void drawFramebufferBlur(
@@ -164,6 +171,8 @@ private:
   [[nodiscard]] bool isPlainCopy(const RenderImageDraw& draw, const DamageRect& area) const;
   [[nodiscard]] BatchStats takeBatchStats() override { return std::exchange(m_batchStats, {}); }
   void drawFullscreenQuad(const ShaderProgram& program);
+  // The state kept here is not the one of a new context.
+  void forgetContextState();
   void ensureFullscreenTextureProgram();
   void ensureFullscreenTintProgram();
   void destroyGpuObjects();
@@ -211,6 +220,9 @@ private:
   WallpaperMaskProgram m_wallpaperMaskProgram;
   TextureShaderProgram m_textureShaderProgram;
   GalaxyProgram m_galaxyProgram;
+  LiveSceneProgram m_liveSceneProgram;
+  SakuraProgram m_sakuraProgram;
+  TurningGalaxyProgram m_turningGalaxyProgram;
   BlurProgram m_blurProgram;
   ShaderProgram m_fullscreenTextureProgram;
   ShaderProgram m_fullscreenTintProgram;

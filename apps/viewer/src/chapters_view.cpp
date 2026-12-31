@@ -18,6 +18,8 @@
 #include "ui/controls/selection_list.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "tokens/sidebar.h"
+#include "tokens/split.h"
 
 #include <algorithm>
 #include <cmath>
@@ -29,7 +31,6 @@ namespace viewer {
 
   namespace {
     constexpr Logger kLog("viewer");
-    constexpr float kRail = 120.0F;       // the sidebar of a narrow window has less
     constexpr std::size_t kMany = 40;     // more begin folded
     constexpr std::uint32_t kSteps = 4;   // past that the name would have no room
     constexpr std::size_t kLongest = 400; // bytes of a name
@@ -151,9 +152,7 @@ namespace viewer {
       list->addChild(buildRow(i, folds));
     }
     content->addChild(std::move(list));
-    if (m_width >= kRail * s) {
-      content->addChild(buildLine("plus", i18n::tr("viewer.chapters.add"), [this] { add(); }));
-    }
+    content->addChild(buildLine("plus", i18n::tr("viewer.chapters.add"), [this] { add(); }));
     content->addChild(ui::box({.out = &m_mark, .fill = colorSpecFromRole(ColorRole::Accent), .radius = s, .height = 2.0F * s, .visible = false,
                                .participatesInLayout = false}));
     m_mark->setZIndex(2);
@@ -163,9 +162,6 @@ namespace viewer {
 
   void ChaptersView::fillEmpty(Flex& content) {
     const float s = m_host.window->uiScale();
-    if (m_width < kRail * s) {
-      return;
-    }
     const float pad = Tokens::spaceP8 * s;
     const auto say = [&](std::string text) {
       auto row = ui::row({.width = m_width}, words(std::move(text), ColorRole::Label2, s, Style::fontSizeCaption, m_width - 2.0F * pad, 4));
@@ -226,11 +222,10 @@ namespace viewer {
   std::unique_ptr<Flex> ChaptersView::buildRow(std::size_t at, bool folds) {
     const float s = m_host.window->uiScale();
     const Chapter& chapter = m_all[at];
-    const bool rail = m_width < kRail * s;
     const float pad = Tokens::spaceP8 * s;
-    const float arrow = folds && !rail ? Tokens::sizeSymbolInline * s : 0.0F;
+    const float arrow = folds ? Tokens::sizeSymbolInline * s : 0.0F;
     const float gap = arrow > 0.0F ? Tokens::spaceP2 * s : 0.0F;
-    const float left = (arrow > 0.0F ? Tokens::spaceP4 * s : pad) + (rail ? 0.0F : static_cast<float>(std::min(chapter.depth, kSteps)) * Tokens::spaceP12 * s);
+    const float left = (arrow > 0.0F ? Tokens::spaceP4 * s : pad) + static_cast<float>(std::min(chapter.depth, kSteps)) * Tokens::spaceP12 * s;
     m_names = left + arrow + gap - static_cast<float>(std::min(chapter.depth, kSteps)) * Tokens::spaceP12 * s;
     auto row = ui::row({.align = FlexAlign::Center, .gap = gap,
                         .radius = Style::scaledRadius(Tokens::componentSidebarRowRadius, s), .width = m_width, .height = Tokens::componentSidebarRow * s});
@@ -252,8 +247,7 @@ namespace viewer {
     }
     row->addChild(ui::label({.text = chapter.title, .fontSize = Style::fontSizeCaption * s, .color = colorSpecFromRole(chapter.page ? ColorRole::Label1 : ColorRole::Label2),
                              .maxLines = 1, .ellipsize = TextEllipsize::End, .flexGrow = 1.0F}));
-    auto area = ui::inputArea({.acceptedButtons = InputArea::buttonMask({BTN_LEFT, BTN_RIGHT}), .focusable = true,
-                               .tooltip = rail ? std::optional(chapter.title) : std::nullopt});
+    auto area = ui::inputArea({.acceptedButtons = InputArea::buttonMask({BTN_LEFT, BTN_RIGHT}), .focusable = true});
     Accessible& accessible = area->accessibleState();
     accessible.role = AccessibleRole::ListItem;
     accessible.name = chapter.title;
@@ -511,7 +505,7 @@ namespace viewer {
   }
 
   bool ChaptersView::rename() {
-    if (m_list == nullptr || m_naming || m_width < kRail * m_host.window->uiScale()) {
+    if (m_list == nullptr || m_naming) {
       return false;
     }
     const auto at = chapters::at(m_all, m_page, m_down);
@@ -523,9 +517,6 @@ namespace viewer {
   }
 
   void ChaptersView::rename(std::size_t at) {
-    if (m_width < kRail * m_host.window->uiScale()) {
-      return;
-    }
     m_naming = at;
     m_new = false;
     refresh();
@@ -569,10 +560,6 @@ namespace viewer {
       const auto twin = [&](const Chapter& c) { return c.page == m_all[at].page && c.title == title; };
       if (std::ranges::count_if(m_all, twin) > 1) {
         title = i18n::tr("viewer.sidebar.page", "number", m_all[at].page.value_or(0) + 1);
-      }
-      if (m_width < kRail * m_host.window->uiScale()) { // no room to type a name in
-        apply(Chapters(m_all), at);
-        return;
       }
       showUp(at);
       m_naming = at;

@@ -1,13 +1,15 @@
 #pragma once
 
-#include "config/config_types.h"
+#include "config/panel_placement.h"
 #include "core/ui_phase.h"
 #include "render/scene/node.h"
+#include "ui/style.h"
 #include "wayland/layer_surface.h"
 
 #include <algorithm>
 #include <cstdint>
 #include <memory>
+#include <source_location>
 #include <string>
 #include <string_view>
 
@@ -18,7 +20,10 @@ class Renderer;
 
 class Panel {
 public:
+  // `owner` is the panel's own source file: the frames and pixels of its surface count for it.
+  explicit Panel(std::source_location owner = std::source_location::current()) : m_owner(owner) {}
   virtual ~Panel() = default;
+  [[nodiscard]] std::source_location owner() const noexcept { return m_owner; }
 
   virtual void create() = 0;
   void layout(Renderer& renderer, float width, float height) {
@@ -212,6 +217,7 @@ protected:
   AnimationManager* m_animations = nullptr;
 
 private:
+  std::source_location m_owner;
   std::unique_ptr<Node> m_root;
   Node* m_rootPtr = nullptr;
 };

@@ -3,6 +3,7 @@
 #include "i18n/i18n.h"
 #include "render/animation/animation_manager.h"
 #include "render/scene/input_area.h"
+#include "tokens/command_palette.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/flex.h"

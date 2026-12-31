@@ -5,6 +5,8 @@
 #include "i18n/i18n.h"
 #include "render/core/color.h"
 #include "render/scene/input_area.h"
+#include "tokens/dialog.h"
+#include "tokens/files.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/checkbox.h"
@@ -58,9 +60,11 @@ std::size_t TagManagerSheet::find(const std::string& name) const {
 }
 
 void TagManagerSheet::save() {
-  if (!saveTagConfig(m_tags)) {
-    kLog.warn("cannot write {}", tagConfigPath().string());
-  }
+  saveTagConfig(m_tags, [](bool ok) {
+    if (!ok) {
+      kLog.warn("cannot write {}", tagConfigPath().string());
+    }
+  });
   m_host.configChanged();
 }
 

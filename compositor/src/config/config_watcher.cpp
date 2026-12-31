@@ -13,7 +13,20 @@ namespace andromeda {
 
   namespace {
     constexpr Logger kLog("config");
-  }
+    constexpr int kReloadDelayMs = 150;
+    // For a writer that keeps the file open after its last write.
+    constexpr int kUnfinishedWriteMs = 2000;
+
+    // Creating a symlink or a directory is complete at once; a regular file still gets its content.
+    bool awaitsClose(const inotify_event& event, const std::filesystem::path& path) {
+      if ((event.mask & IN_MODIFY) != 0) {
+        return true;
+      }
+      std::error_code error;
+      return (event.mask & IN_CREATE) != 0
+          && std::filesystem::is_regular_file(std::filesystem::symlink_status(path, error));
+    }
+  } // namespace
 
   ConfigWatcher::ConfigWatcher(wl_event_loop* loop, std::function<void()> onChange) : m_onChange(std::move(onChange)) {
     m_fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
@@ -168,13 +181,12 @@ namespace andromeda {
     m_dirWatches = std::move(nextDirectoryWatches);
   }
 
-  int ConfigWatcher::onInotify(int fd, uint32_t /*mask*/, void* data) {
-    auto* self = static_cast<ConfigWatcher*>(data);
+  bool ConfigWatcher::takeEvents() {
     alignas(inotify_event) char buffer[4096];
     bool changed = false;
 
     while (true) {
-      const ssize_t size = read(fd, buffer, sizeof(buffer));
+      const ssize_t size = read(m_fd, buffer, sizeof(buffer));
       if (size < 0) {
         if (errno == EAGAIN || errno == EWOULDBLOCK) {
           break;
@@ -192,16 +204,23 @@ namespace andromeda {
       while (offset < static_cast<size_t>(size)) {
         const auto* event = reinterpret_cast<const inotify_event*>(buffer + offset);
         if ((event->mask & IN_Q_OVERFLOW) != 0) {
+          // The lost events may include a close.
+          m_unfinished.clear();
           changed = true;
         } else if (event->len == 0 && (event->mask & (IN_DELETE_SELF | IN_MOVE_SELF)) != 0) {
           changed = true;
         } else if (event->len > 0) {
-          const auto directories = self->m_dirWatches.find(event->wd);
-          if (directories != self->m_dirWatches.end()) {
+          const auto directories = m_dirWatches.find(event->wd);
+          if (directories != m_dirWatches.end()) {
             for (const std::filesystem::path& directory : directories->second) {
               const std::filesystem::path path = (directory / event->name).lexically_normal();
-              if (self->m_files.contains(path)) {
+              if (m_files.contains(path)) {
                 changed = true;
+                if (awaitsClose(*event, path)) {
+                  m_unfinished.insert(path);
+                } else if ((event->mask & IN_ATTRIB) == 0) {
+                  m_unfinished.erase(path);
+                }
                 break;
               }
             }
@@ -211,14 +230,29 @@ namespace andromeda {
       }
     }
 
-    if (changed && self->m_timer != nullptr) {
-      wl_event_source_timer_update(self->m_timer, 150);
+    return changed;
+  }
+
+  void ConfigWatcher::scheduleReload() {
+    wl_event_source_timer_update(m_timer, m_unfinished.empty() ? kReloadDelayMs : kUnfinishedWriteMs);
+  }
+
+  int ConfigWatcher::onInotify(int /*fd*/, uint32_t /*mask*/, void* data) {
+    auto* self = static_cast<ConfigWatcher*>(data);
+    if (self->takeEvents()) {
+      self->scheduleReload();
     }
     return 0;
   }
 
   int ConfigWatcher::onTimer(void* data) {
     auto* self = static_cast<ConfigWatcher*>(data);
+    // A write that began since the timer was set is still in the queue.
+    if (self->takeEvents()) {
+      self->scheduleReload();
+      return 0;
+    }
+    self->m_unfinished.clear();
     self->m_onChange();
     return 0;
   }

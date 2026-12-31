@@ -1,5 +1,7 @@
 #include "annotations.h"
 
+#include "protocols/async_file_writer.h"
+
 #include <algorithm>
 #include <cairo.h>
 #include <cmath>
@@ -373,23 +375,24 @@ namespace viewer::annot {
     cairo_surface_t* surface = cairo_image_surface_create_for_data(
         pixels.data(), CAIRO_FORMAT_ARGB32, static_cast<int>(image.width), static_cast<int>(image.height),
         static_cast<int>(image.width * 4));
+    std::string png;
+    const bool encoded = cairo_surface_write_to_png_stream(
+                             surface,
+                             [](void* to, const unsigned char* bytes, unsigned length) {
+                               static_cast<std::string*>(to)->append(reinterpret_cast<const char*>(bytes), length);
+                               return CAIRO_STATUS_SUCCESS;
+                             },
+                             &png
+                         )
+        == CAIRO_STATUS_SUCCESS;
+    cairo_surface_destroy(surface);
     std::error_code ec;
     const std::filesystem::path folder = signatureFolder();
     std::filesystem::create_directories(folder, ec);
     // Nobody else reads how this person signs.
     std::filesystem::permissions(folder, std::filesystem::perms::owner_all, ec);
     const std::filesystem::path path = newSignaturePath(folder);
-    const std::string tmp = path.string() + ".tmp";
-    const bool ok = cairo_surface_write_to_png(surface, tmp.c_str()) == CAIRO_STATUS_SUCCESS;
-    cairo_surface_destroy(surface);
-    if (ok) {
-      std::filesystem::rename(tmp, path, ec);
-    }
-    if (!ok || ec) {
-      std::filesystem::remove(tmp, ec);
-      return {};
-    }
-    return path;
+    return encoded && andromeda::writeFileReplacing(path, png, {.synced = true}) ? path : std::filesystem::path{};
   }
 
 } // namespace viewer::annot

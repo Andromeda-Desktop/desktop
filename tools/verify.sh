@@ -60,13 +60,14 @@ suite_tests() {
   python3 -I - "$root" "$build" "$1" "$("$quiet" dir "$build")" <<'PY'
 import json
 import os
+import subprocess
 import sys
 
 root, build, test, where = sys.argv[1:5]
 kind, _, place = where.partition(" ")
 path = os.path.join(root, test)
-apps = "files player viewer editor terminal calculator time store notes markup wallpaper".split()
-src = os.path.join(root, "apps", build) if build in apps else os.path.join(root, build)
+app = os.path.join(root, "apps", build)
+src = app if os.path.isdir(app) else os.path.join(root, build)
 trees = [src]
 subprojects = os.path.join(src, "subprojects")
 if os.path.isdir(subprojects):
@@ -99,6 +100,11 @@ try:
 except OSError:
     print(f"none {place} has no record of its tests")
     sys.exit()
+if place == "build":
+    suites = set(subprocess.check_output(
+        ["python3", os.path.join(root, "tools/build-targets.py"), "suites", build], text=True
+    ).split())
+    tests = [t for t in tests if any(s.partition(":")[0] in suites for s in t.get("suite", []))]
 if folder:
     def below(p):
         p = os.path.realpath(p)
@@ -112,9 +118,16 @@ if not os.path.exists(path):
 elif path.endswith((".sh", ".py")):
     names = [t["name"] for t in tests if any(os.path.realpath(a) == real for a in t["cmd"])]
 else:
-    built = {t["id"] for t in targets for s in t["target_sources"]
-             if any(os.path.realpath(p) == real for p in s.get("sources", []))}
-    names = [t["name"] for t in tests if built & set(t["depends"])]
+    built = [t for t in targets if any(os.path.realpath(p) == real
+             for s in t["target_sources"] for p in s.get("sources", []))]
+    groups = [t for t in built if t.get("name", "").startswith("test-")]
+    group_ids = {t["id"] for t in groups}
+    group_programs = {f for t in groups for f in t["filename"]}
+    ordinary = {t["id"] for t in built} - group_ids
+    selector = os.path.basename(path).removesuffix("_test.cpp")
+    names = [t["name"] for t in tests if ordinary & set(t["depends"])
+             or (t["cmd"][0] in group_programs and t["cmd"][1:2] == [selector]
+                 and t["name"] == selector)]
 names = sorted(set(names))
 if not names:
     print(f"none no test of the {build} suite runs {test}")
@@ -129,9 +142,6 @@ out=$("$quiet" build "$build" | grep -v ': still running (' | sed 's/^cached: //
   fail "build $build" "$(head -n 1 <<< "$out")" "$(quiet_log "$out")"
 done_parts=("build $build")
 outcome=PASS
-
-# Shell E2E scripts default to shell/build-debug; verify built shell/build-f7, so point them at that binary.
-[ "$build" = shell ] && export NOCTALIA=$root/shell/build-f7/andromeda-shell
 
 case $test in
   '') [ -n "$scenario" ] || outcome="NO TEST" ;;

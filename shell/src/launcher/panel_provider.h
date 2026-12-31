@@ -8,8 +8,6 @@
 #include <unordered_map>
 #include <vector>
 
-class PanelManager;
-
 // A Control Center page a row can open.
 struct PanelTab {
   std::string key;
@@ -30,7 +28,7 @@ struct PanelSwitch {
   std::function<void()> click;
 };
 
-// Lists every panel PanelManager knows about (built-in or plugin-registered),
+// Lists every panel the hooks name (built-in or plugin-registered),
 // plus Control Center's currently-visible tabs as their own rows, and toggles
 // whichever one is selected. Names/glyphs come from panel_catalog; ids in
 // shell.launcher.panels.ignored are left out.
@@ -40,9 +38,12 @@ public:
   struct Hooks {
     std::function<std::vector<PanelTab>()> tabs;
     std::function<std::vector<PanelSwitch>()> switches;
+    std::function<std::vector<std::string>()> panelIds;
+    // A pick of a panel, with the context it opens in (a Control Center tab).
+    std::function<void(std::string panelId, std::string context)> open;
   };
 
-  explicit PanelProvider(PanelManager* panelManager, Hooks hooks = {});
+  explicit PanelProvider(Hooks hooks);
 
   [[nodiscard]] std::string_view defaultPrefix() const override { return "pan"; }
   [[nodiscard]] std::string_view id() const override { return "Panels"; }
@@ -75,5 +76,4 @@ private:
   mutable std::unordered_map<std::string, bool> m_expected;
   Hooks m_hooks;
   std::function<void()> m_changed;
-  PanelManager* m_panelManager = nullptr;
 };

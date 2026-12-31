@@ -136,14 +136,11 @@ Use `[[security_context_rule]]` when a sandboxed application genuinely needs a p
 ```toml
 [[security_context_rule]]
 match.sandbox_engine = 'org\.flatpak'
-match.app_id = 'org\.example\.ClipboardManager'
-allow_globals = [
-  "ext_data_control_manager_v1",
-  "zwlr_data_control_manager_v1",
-]
+match.app_id = 'org\.example\.Launcher'
+allow_globals = ["zwlr_layer_shell_v1"]
 ```
 
-Andromeda supports both data-control variants. Existing clipboard managers often use the `zwlr_` variant, so grant both unless the application is known to use only `ext_`.
+A sandboxed application never gets the privileged protocols, whatever a rule lists: the clipboard managers (`ext_data_control_manager_v1`, `zwlr_data_control_manager_v1`), screen capture, the virtual keyboard and pointer, and the shell's own. Run a clipboard manager outside a sandbox.
 
 | Selector               | Description                                                |
 | ---------------------- | ---------------------------------------------------------- |
@@ -169,6 +166,6 @@ For the restriction to matter, the sandbox must expose only its restricted Wayla
 - X11 through `$DISPLAY`
 - Devices and other host resources
 
-The sandbox engine supplies the application metadata, so a grant is only as trustworthy as that engine. Clients connected through the ordinary Wayland socket remain unrestricted.
+The sandbox engine supplies the application metadata, so a grant is only as trustworthy as that engine. Clients connected through the ordinary Wayland socket are not told apart from each other by a rule; the privileged protocols go only to Andromeda's own programs and the ones you approve.
 
 Treat security contexts as one part of a sandbox boundary, not as complete application isolation.

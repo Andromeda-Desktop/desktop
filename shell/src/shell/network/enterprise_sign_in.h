@@ -142,6 +142,7 @@ namespace network_sign_in {
     std::string m_keyPassword;
     bool m_identityFromCertificate = false;
     bool m_optionsOpen = false;
+    bool m_asksServerName = false; // Join was pressed without one, and the user name does not give it
 
     Inspection m_inspection = Inspection::None;
     std::optional<CertificateSummary> m_summary;

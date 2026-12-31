@@ -1,4 +1,4 @@
-#include "input/global_shortcuts.h"
+#include "seat/global_shortcuts.h"
 
 #include "check.h"
 #include "protocols/key_names.h"

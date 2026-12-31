@@ -1,6 +1,8 @@
 #include "capture/screenshot_service.h"
 
 #include "capture/picture_text_settings.h"
+#include "config/keybind_defaults.h"
+#include "config/output_selector.h"
 #include "cli/help.h"
 #include "cli/parse.h"
 #include "cli/schema.h"
@@ -501,6 +503,18 @@ std::optional<LogicalRect> ScreenshotService::loadRememberedRegion() const {
 }
 
 bool ScreenshotService::available() const noexcept { return m_wayland.hasScreencopy() && m_wayland.shm() != nullptr; }
+
+void ScreenshotService::takeFullscreen() {
+  if (auto* renderContext = m_renderContextSource(); renderContext != nullptr) {
+    captureFullscreenInteractive(*renderContext, outputOptionsFromConfig(m_configService.config()));
+  }
+}
+
+void ScreenshotService::takeRegion() {
+  if (auto* renderContext = m_renderContextSource(); renderContext != nullptr) {
+    beginRegionCapture(*renderContext, outputOptionsFromConfig(m_configService.config()));
+  }
+}
 
 std::optional<capture_session::SessionId> ScreenshotService::unpickedSession() const noexcept {
   const auto& phase = m_capture.state().phase;
@@ -1379,7 +1393,7 @@ void ScreenshotService::encode(
           }
         }
         if (handedOn) {
-          result.png = std::make_shared<const std::vector<std::uint8_t>>(std::move(png));
+          result.png = wipedOnRelease(std::move(png));
         }
         return result;
       },
@@ -1388,7 +1402,7 @@ void ScreenshotService::encode(
 }
 
 void ScreenshotService::write(const std::filesystem::path& path, std::string bytes, std::function<void(bool ok)> done) {
-  andromeda::writeFileAsync(path, std::move(bytes), {}, std::move(done));
+  andromeda::writeFileAsync(path, std::move(bytes), andromeda::writeSynced, std::move(done));
 }
 
 std::optional<std::filesystem::path>
@@ -1706,14 +1720,14 @@ void ScreenshotService::copyFromPreview(capture::CapturePreviewUi::PictureSource
           if (auto loaded = loadImageFile(source.path->string()); loaded && loaded->width > 0 && loaded->height > 0) {
             auto png = encodePng(loaded->rgba.data(), loaded->width, loaded->height, &error);
             if (!png.empty()) {
-              return std::make_shared<const std::vector<std::uint8_t>>(std::move(png));
+              return wipedOnRelease(std::move(png));
             }
           }
         }
         if (source.full && source.full->width > 0 && source.full->height > 0 && !source.full->rgba.empty()) {
           auto png = encodePng(source.full->rgba.data(), source.full->width, source.full->height, &error);
           if (!png.empty()) {
-            return std::make_shared<const std::vector<std::uint8_t>>(std::move(png));
+            return wipedOnRelease(std::move(png));
           }
         }
         return nullptr;

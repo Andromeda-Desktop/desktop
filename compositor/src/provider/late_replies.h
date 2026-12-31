@@ -1,7 +1,7 @@
 #pragma once
 
 #include "compositor_actions.h"
-#include "server/shared_buffer.h"
+#include "shell_link/shared_buffer.h"
 
 #include <cstdint>
 #include <memory>
@@ -12,14 +12,14 @@ struct wl_event_source;
 
 namespace andromeda {
 
-  class Server;
+  struct ModelContext;
   class View;
 
   // Holds window.changes calls until their window changed and went quiet, or their time is over. It wakes only for a
   // change of such a window and for the end of a wait.
   class ChangeWaits {
   public:
-    explicit ChangeWaits(Server& server) : m_server(server) {}
+    explicit ChangeWaits(const ModelContext& model) : m_model(model) {}
     ~ChangeWaits();
     ChangeWaits(const ChangeWaits&) = delete;
     ChangeWaits& operator=(const ChangeWaits&) = delete;
@@ -40,7 +40,7 @@ namespace andromeda {
     // Answers the waits that are over and sets the timer for the next.
     void settle();
 
-    Server& m_server;
+    const ModelContext& m_model;
     std::vector<Wait> m_waits;
     wl_event_source* m_timer = nullptr;
   };
@@ -48,7 +48,7 @@ namespace andromeda {
   // Draws windows into files for window.capture. The reader removes a file; one that nobody took goes after a while.
   class WindowPictures {
   public:
-    explicit WindowPictures(Server& server);
+    explicit WindowPictures(const ModelContext& model);
     ~WindowPictures();
     WindowPictures(const WindowPictures&) = delete;
     WindowPictures& operator=(const WindowPictures&) = delete;
@@ -67,7 +67,7 @@ namespace andromeda {
     static void dropFinished(void* data);
     void expire();
 
-    Server& m_server;
+    const ModelContext& m_model;
     std::vector<std::unique_ptr<Job>> m_jobs;
     std::vector<Handed> m_handed;
     wl_event_source* m_expiry = nullptr;
@@ -76,6 +76,6 @@ namespace andromeda {
 
   // The window's changes since `since`, or why it cannot be observed now.
   [[nodiscard]] std::expected<idl::WindowChanges, idl::Error>
-  observeWindow(Server& server, View& view, uint64_t since, std::string_view example);
+  observeWindow(const ModelContext& model, View& view, uint64_t since, std::string_view example);
 
 } // namespace andromeda

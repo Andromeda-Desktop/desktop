@@ -23,6 +23,7 @@
 #include "system/gamma_service.h"
 #include "tests/async_file_wait.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "ui/controls/box.h"
 #include "ui/controls/button.h"
 #include "ui/controls/flex.h"
@@ -40,7 +41,6 @@
 #include <linux/input-event-codes.h>
 #include <optional>
 #include <string>
-#include <thread>
 #include <unistd.h>
 #include <vector>
 #include <xkbcommon/xkbcommon-keysyms.h>
@@ -191,12 +191,12 @@ namespace {
         frame();
       }
     }
-    // Real time, for the page's own timers.
+    // For the page's own timers.
     void wait(int ms) {
-      const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
-      while (std::chrono::steady_clock::now() < until) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        TimerManager::instance().tick();
+      const auto until = std::max(m_timerClock, std::chrono::steady_clock::now()) + std::chrono::milliseconds(ms);
+      while (m_timerClock < until) {
+        m_timerClock += std::chrono::milliseconds(5);
+        TimerManager::instance().tickAt(m_timerClock);
       }
     }
     void settle() {
@@ -259,6 +259,7 @@ namespace {
     SheetPage& m_page;
     AnimationManager m_animations;
     std::chrono::steady_clock::time_point m_clock = std::chrono::steady_clock::now(); // runs ahead of the real one
+    std::chrono::steady_clock::time_point m_timerClock = std::chrono::steady_clock::now();
     RenderTarget m_target;
     Node m_scene;
     Box* m_backdrop = nullptr;
@@ -302,7 +303,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(control_center_quick) {
   const auto dir = std::filesystem::temp_directory_path() / std::format("quick-sheet-{}", getpid());
   std::filesystem::create_directories(dir / "config" / "andromeda" / "shell");
   // Services a test host lacks leave their controls out, so the order is the default's with the ones it has.

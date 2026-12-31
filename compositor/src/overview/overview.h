@@ -1,19 +1,21 @@
 #pragma once
 
+#include "chrome/app_icons.h"
+#include "chrome/hint_rect.h"
 #include "core/animation.h"
 #include "design_tokens.h"
-#include "layout/drop_target.h"
-#include "overview/app_icons.h"
+#include "output/frame_schedule.h"
 #include "overview/card_pointer.h"
 #include "overview/chrome.h"
 #include "overview/navigation.h"
 #include "overview/style.h"
-#include "scene/hint_rect.h"
+#include "policy/overview_part.h"
+#include "scene/chrome_attachment.h"
 #include "scene/surface_blur.h"
 #include "scene/surface_shadow.h"
 #include "util/listener.h"
 #include "util/tracked.h"
-#include "view/chrome_attachment.h"
+#include "workspace/drop_target.h"
 
 #include <array>
 #include <chrono>
@@ -50,7 +52,7 @@ namespace andromeda {
   enum class KeybindAction;
   class LayerSurface;
   class Output;
-  class Server;
+  struct PolicyContext;
   class View;
   class Workspace;
   class WorkspaceGroup;
@@ -60,16 +62,15 @@ namespace andromeda {
   // sharing the client textures and scaled by the scene graph. Each card moves from its desktop rect to its placement
   // rect with the open progress. The overview is also an editor (click to focus, middle-click to
   // close, drag to relocate), so it owns pointer and keyboard input while open.
-  class Overview : public Animatable {
+  class Overview final : public Animatable, public OverviewPart {
   public:
-    explicit Overview(Server& server);
+    explicit Overview(const PolicyContext& context);
     ~Overview();
 
     Overview(const Overview&) = delete;
     Overview& operator=(const Overview&) = delete;
 
-    // Open, opening, or zooming back in.
-    [[nodiscard]] bool active() const { return m_active; }
+    [[nodiscard]] bool active() const override { return m_active; }
     // 0 closed .. 1 open, as drawn this frame (gesture-driven or animating).
     [[nodiscard]] double progress() const { return m_progress; }
     // Open and not already zooming back in: pointer/keyboard edits still apply. The IPC `overview` event reports this
@@ -80,8 +81,7 @@ namespace andromeda {
     [[nodiscard]] std::optional<double> fingerProgress() const { return m_fingerProgress; }
     // True while a card shows `view` on an output, so its client must keep drawing although its real frame is hidden.
     [[nodiscard]] bool presentsLive(const View* view) const;
-    // The window shows as part of a Deck card's stored picture, which any change of its look draws again.
-    [[nodiscard]] bool inDeckCard(const View* view) const;
+    [[nodiscard]] bool inDeckCard(const View* view) const override;
 
     void toggle();
     void open();
@@ -113,33 +113,29 @@ namespace andromeda {
     // The overview zooms every output at once; its chrome fades on its own output only.
     [[nodiscard]] bool animatesOn(const Output* output) const override;
 
-    void onViewMapped(View* view);
-    void onViewUnmapped(View* view, bool animateClose = true);
-    void onViewPinnedChanged(View* view);
-    void onViewFloatingChanged(View* view);
-    void onViewWorkspaceChanged(View* view);
-    // A dialog attached to or left `parent`: its card mirrors the dialogs over the window.
-    void onViewAttachmentsChanged(View* parent);
-    void onWorkspaceActivated(WorkspaceGroup* group);
-    void onWorkspaceArranged(Workspace* workspace);
-    void onWorkspaceInventoryChanged(WorkspaceGroup* group);
-    void onFocusChanged();
+    void onViewMapped(View* view) override;
+    void onViewUnmapped(View* view, bool animateClose) override;
+    void onViewPinnedChanged(View* view) override;
+    void onViewFloatingChanged(View* view) override;
+    void onViewWorkspaceChanged(View* view) override;
+    void onViewAttachmentsChanged(View* parent) override;
+    void onViewPresentationChanged(View* view) override;
+    void onWorkspaceActivated(WorkspaceGroup* group) override;
+    void onWorkspaceArranged(Workspace* workspace) override;
+    void onWorkspaceInventoryChanged(WorkspaceGroup* group) override;
+    void onDesktopLayerChanged(Output* output) override;
+    void onDesktopAlone() override { forceClose(); }
+    void drawDeckFrame(const Output* output) override;
+    // A surface became secure or left out of captures: the deck pictures that hold it turn black in captures too.
+    void guardDeckPictures();
+    void onFocusChanged() override;
     // Rebind cached selections after renderer replacement without advancing policy.
     void refreshEffectBindings();
     // Moves the deck's cards to the renderer that replaces a lost one.
     void rendererChanged(wlr_allocator* allocator, wlr_renderer* renderer);
-    // Draws the deck cards that wait for a frame, on the frame of the output that shows them.
-    void drawDeckFrame(const Output* output);
     // After a reload that moved only looks (colours, glass, corners, shadow shape) and refreshed the live chrome.
     void refreshLook();
-    // Coalesce card geometry refreshes from view resize animation ticks. Views
-    // advance before overlays, so the overview consumes the latest presented
-    // size once per frame regardless of how many views resized together.
-    void onViewPresentationChanged(View* view);
     void onOutputRemoved(Output* output);
-    // A background- or bottom-layer surface on `output` mapped, unmapped, or changed layer: the mirrored stack has
-    // to catch up while the real bottom layer is hidden.
-    void onDesktopLayerChanged(Output* output);
 
     // Input entry points; called from Cursor/Keyboard while active.
     // `from` is the device: a touch point acts as the left button. The device that pressed owns the hold until its
@@ -162,14 +158,13 @@ namespace andromeda {
     void cancelNavigation();
     void handleTouchpadAxis(wlr_pointer* pointer, bool vertical, double delta, uint32_t timeMsec, double lx, double ly);
     void handleTouchpadFrame();
-    // `shift`: Shift is held (Shift+arrows move the selected window to the neighbouring workspace). `ctrl`: Ctrl is held
-    // (Ctrl+W closes the selected window); no other Ctrl key reaches the overview.
+    // `shift`: Shift is held (Shift+arrows move the selected window to the neighbouring workspace). `ctrl`: Ctrl is
+    // held (Ctrl+W closes the selected window); no other Ctrl key reaches the overview.
     bool handleFallbackKey(uint32_t keysym, bool shift = false, bool ctrl = false);
     // The selection ring shows after keyboard input and hides on pointer motion (rulebook §11).
     enum class FocusRing : std::uint8_t { Hidden, Shown };
     void setFocusRing(FocusRing ring);
-    // Configured actions retain their regular handlers throughout the closing animation.
-    bool handleKeybindAction(KeybindAction action);
+    bool handleKeybindAction(KeybindAction action) override;
     // Step the active workspace `delta` rows along the workspaces on `output` (null: wherever the pointer is). Returns
     // false at either end. The wheel and middle-button drag use discrete steps;
     // touchpad navigation moves the rows continuously and selects on release.
@@ -222,9 +217,7 @@ namespace andromeda {
       // Whether the latest walk of the card's surfaces reached `surface`. A surface that left the tree keeps its entry
       // until destroyed, and `sourceBuffer` may already be freed with its subsurface role.
       bool inTree = true;
-      // Flips on each frame of the card's output; the client gets its frame callback on frames where it is true.
-      bool sendFrame = false;
-      timespec frameTime{}; // the frame `sendFrame` was last flipped for
+      HalfRateTurns turns; // the refreshes of the card's output that send the client its frame callback
       Listener commit;
       Listener destroy;
       Listener outputSample;
@@ -235,7 +228,7 @@ namespace andromeda {
       Overview* overview = nullptr;
       OutputState* owner = nullptr;
       View* view = nullptr;
-      // Start value of the card's CardSurface::sendFrame; consecutive cards alternate, so their clients redraw on
+      // Start value of the turns of the card's surfaces; consecutive cards alternate, so their clients redraw on
       // different frames.
       std::uint8_t refreshPhase = 0;
       size_t workspaceIndex = 0; // workspace index inside the output's group
@@ -622,6 +615,9 @@ namespace andromeda {
     void destroyDeckSlot(OutputState& state, DeckSlot& slot);
     // Gives every card and background back to the output tree and frees every slot.
     void releaseDeck(OutputState& state);
+    // Whether the slot's desktop draws a surface that captures may not show.
+    [[nodiscard]] bool holdsSecure(const DeckSlot& slot) const;
+    void setPictureSecure(const DeckSlot& slot, bool secure) const;
     static void onDeckBaked(DeckSlot* slot, void* data);
     static void onDeckFrameDue(DeckSlot* slot, void* data);
     // Whether `output` is a deck bake's offscreen output rather than a real one.
@@ -740,7 +736,8 @@ namespace andromeda {
     // or on its + card, which retargetDrop then handles as in the other styles.
     bool retargetDeckDrop(double lx, double ly);
     // Edge auto-scroll: holding a dragged card within kEdgeZone of an output edge steps the rows along the workspace
-    // axis (Strip) or pans a scrolling workspace across it, after kEdgeDelayMs and then every kEdgeRepeatMs.
+    // axis (Strip) or the cards sideways (Deck), after kEdgeDelayMs and then every kEdgeRepeatMs, or pans a scrolling
+    // workspace across it.
     void updateEdgeScroll(double lx, double ly);
     void stopEdgeScroll();
     // Moves an armed pan by the frame's elapsed time; true while it can still move.
@@ -771,7 +768,7 @@ namespace andromeda {
     void showWorkspaceInsertHint(Output* output, const wlr_box& box);
     void hideDropHint();
 
-    Server* m_server = nullptr;
+    const PolicyContext& m_context;
     wlr_scene_tree* m_tree = nullptr; // Server::overviewTree()
     // Which places of the deck bake plane hold a slot, across outputs; a slot takes the lowest free one.
     std::vector<bool> m_deckPlaces;

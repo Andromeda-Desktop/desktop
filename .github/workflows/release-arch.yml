@@ -19,6 +19,9 @@ on:
       tag: { type: string, required: true }
       ref: { type: string, required: false }
       pipeline: { type: boolean, default: true }
+    outputs:
+      attempt:
+        value: ${{ jobs.packages.outputs.attempt }}
 
 permissions:
   contents: write
@@ -40,9 +43,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run release-arch.yml -R "$GITHUB_REPOSITORY" --ref main -f tag="$TAG"
 
+  # Builds with other people's code (crates, grammars), so it gets neither the release key nor a token that can write;
+  # `index` signs what it made.
   packages:
     if: github.event_name != 'push' || inputs.pipeline
     runs-on: ubuntu-latest
+    outputs:
+      attempt: ${{ steps.attempt.outputs.number }}
+    permissions:
+      contents: read
     container: ghcr.io/andromeda-desktop/desktop-ci/archlinux:base-devel
     steps:
       - name: Tools
@@ -50,6 +59,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
           ref: ${{ inputs.ref || env.TAG }}
       # makepkg's ccache option compiles through ccache; LTO objects cache too, only the final link reruns.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -83,10 +93,10 @@ jobs:
         run: sudo -u builder env HOME=/home/builder GH_TOKEN="$GH_TOKEN" GITHUB_REPOSITORY="$GITHUB_REPOSITORY" tools/model-packages.sh arch pkg repo
       # The repo's caches share 10 GiB: trim to 2G, least recently used first, so this build's entries stay.
       - name: Trim ccache
-        if: always() && !inputs.prebuilt
+        if: always() && !inputs.prebuilt && github.ref == 'refs/heads/main'
         run: ccache -d .ccache --max-size=2G --cleanup > /dev/null
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: always() && !inputs.prebuilt
+        if: always() && !inputs.prebuilt && github.ref == 'refs/heads/main'
         with:
           path: .ccache
           key: ccache-release-arch-${{ github.run_id }}
@@ -104,35 +114,67 @@ jobs:
           elif ! tools/symbols-check.py "core/$symbols" pkg; then
             echo "::warning title=Wrong symbols::$symbols is not from the packages of $TAG: a crash report from it names no line."
           fi
-      - name: Repository
+      - name: Core
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_GPG_KEY: ${{ secrets.RELEASE_GPG_KEY }}
-          PIPELINE: ${{ inputs.pipeline }}
           PREBUILT: ${{ inputs.prebuilt }}
         run: |
           # The symbols tar rides in the core artifact to the tag's release; the repository takes only *.pkg.tar.zst.
           [[ $PREBUILT == true ]] || tools/symbols-pack.sh "$TAG" pkg core
           # The apps release on their own tags: a core build would put its version on their packages.
           mkdir -p core
+          if [[ -d packaging/units ]]; then
+            apps=$(python3 tools/app_definition.py packages arch group:libdesk)
+          else
+            apps=$(ANDROMEDA_APP=libdesk bash -e -c 'source pkg/PKGBUILD; echo "${pkgname[*]}"')
+          fi
           for package in pkg/*.pkg.tar.zst; do
-            [[ $(basename "$package") =~ ^andromeda-(files|player|viewer|calculator|editor|time|store|notes|markup|wallpaper|terminal|kit|libdesk)-git- ]] || cp "$package" core/
+            name=${package##*/}
+            for app in $apps; do
+              [[ $name != "$app"-* ]] || continue 2
+            done
+            cp "$package" core/
           done
           # Link releases on its own tags; the repository carries its latest release.
-          gh release download -R Andromeda-Desktop/link -p 'andromeda-link-[0-9]*-x86_64.pkg.tar.zst' \
-            -p 'andromeda-link-window-[0-9]*-x86_64.pkg.tar.zst' -D core \
-            || echo "::warning::no Link release: this release ships without Link"
-          # In release.yml its gate merges the core with the apps of the same run; alone, the core misses their packages.
-          [[ $PIPELINE == true ]] || tools/repo-publish.sh arch repo core
+          if gh release download -R Andromeda-Desktop/link -p 'andromeda-link-[0-9]*-x86_64.pkg.tar.zst' \
+            -p 'andromeda-link-window-[0-9]*-x86_64.pkg.tar.zst' -D link-packages; then
+            # The ref that is built may predate the script.
+            git show "$GITHUB_WORKFLOW_SHA:tools/link-packages-check.sh" > /tmp/link-packages-check.sh
+            bash /tmp/link-packages-check.sh link-packages
+            mv link-packages/* core/
+          else
+            echo "::warning::no Link release: this release ships without Link"
+          fi
           # upload-artifact rejects ':' in a path: the epoch in the file name becomes '.', as release assets name it.
           for package in core/*:*.pkg.tar.zst; do name=$(basename "$package"); mv "$package" "core/${name//:/.}"; done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: core
+          name: core${{ inputs.pipeline && format('-{0}', github.run_attempt) || '' }}
           path: core/
+      - id: attempt
+        run: echo "number=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
+  # In release.yml its gate merges the core with the apps of the same run; alone, the core misses their packages.
+  index:
+    needs: [packages]
+    if: ${{ !inputs.pipeline }}
+    runs-on: ubuntu-latest
+    container: ghcr.io/andromeda-desktop/desktop-ci/archlinux:base-devel
+    steps:
+      - run: pacman -Syu --noconfirm --needed git github-cli python zstd
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || env.TAG }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: core, path: core }
+      - name: Repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_GPG_KEY: ${{ secrets.RELEASE_GPG_KEY }}
+        run: tools/repo-publish.sh arch repo core
 
   publish:
-    needs: [packages]
+    needs: [packages, index]
     if: ${{ !inputs.pipeline }}
     runs-on: ubuntu-latest
     steps:

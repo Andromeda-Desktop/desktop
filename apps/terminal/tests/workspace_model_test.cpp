@@ -2,6 +2,7 @@
 // restarts, move, tear-off, close and reopen a session, split, leave, rotate) through WindowWorkspaces, a fake holder and each
 // window's SessionList and SplitTrees keep the task's invariants once every answer is in.
 #include "session_list.h"
+#include "tests/test_main.h"
 #include "ui/split_layout.h"
 #include "window_workspaces.h"
 #include "workspace_bar.h"
@@ -444,7 +445,7 @@ void checkNames() {
   CHECK((workspace_bar::workspaceNames(windows) == std::vector<std::string>{"~/src", "fish", "~/src 3", "~/src 4"}));
 }
 
-int main() {
+TEST_MAIN(workspace_model) {
   checkUnheld();
   checkNames();
   for (seed = 1; seed <= 300; ++seed) {

@@ -1,7 +1,10 @@
+#include "key_map.h"
 #include "settings.h"
 
+#include "core/input/input_codes.h"
 #include "protocols/settings_defaults_check.h"
 #include "protocols/settings_scopes_check.h"
+#include "tests/test_main.h"
 
 #include <xkbcommon/xkbcommon-keysyms.h>
 
@@ -66,7 +69,7 @@ const char* kBad[] = {
 
 } // namespace
 
-int main(int argc, char** argv) {
+TEST_MAIN(settings) {
   const std::string scopes =
       settings_scopes::problems(argc > 1 ? argv[1] : "", "terminal", writeSettings(Settings{}, ""));
   std::fputs(scopes.c_str(), stderr);
@@ -173,6 +176,13 @@ int main(int argc, char** argv) {
     const auto back = parseSettings(writeSettings(rebound, ""));
     CHECK(std::holds_alternative<Settings>(back) && std::get<Settings>(back).keys == rebound.keys);
   }
+
+  // Invariant: a character is never taken for a control key, whatever key code a virtual keyboard sends it with.
+  CHECK(ghosttyKey(KEY_BACKSPACE, XKB_KEY_A, 'A') == GHOSTTY_KEY_A);
+  CHECK(ghosttyKey(KEY_BACKSPACE, XKB_KEY_eacute, 0xe9) == GHOSTTY_KEY_UNIDENTIFIED);
+  CHECK(ghosttyKey(KEY_ENTER, XKB_KEY_plus, '+') == GHOSTTY_KEY_UNIDENTIFIED);
+  CHECK(ghosttyKey(KEY_BACKSPACE, XKB_KEY_BackSpace, 0x08) == GHOSTTY_KEY_BACKSPACE);
+  CHECK(ghosttyKey(KEY_A, XKB_KEY_Cyrillic_ef, 0x444) == GHOSTTY_KEY_A);
 
   if (failures != 0) {
     std::fprintf(stderr, "%d failures\n", failures);

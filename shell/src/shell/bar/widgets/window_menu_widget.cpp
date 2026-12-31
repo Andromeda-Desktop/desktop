@@ -7,6 +7,7 @@
 #include "compositors/andromeda/andromeda_runtime.h"
 #include "compositors/compositor_platform.h"
 #include "config/config_service.h"
+#include "config/shadow_settings.h"
 #include "dbus/session_bus.h"
 #include "i18n/i18n.h"
 #include "render/scene/accessible.h"
@@ -26,6 +27,9 @@
 #include "util/string_utils.h"
 #include "wayland/surface.h"
 #include "xdg-shell-client-protocol.h"
+#include "tokens/bar.h"
+#include "tokens/button.h"
+#include "tokens/menu.h"
 
 #include <algorithm>
 #include <cmath>
@@ -84,8 +88,13 @@ void WindowMenuWidget::cancelPendingOpen() {
 }
 
 void WindowMenuWidget::attachToBar(Surface& surface, bool task) {
-  m_barSurface = &surface;
+  setBarSurface(surface);
+  m_attached = true;
   m_task = task;
+}
+
+Surface* WindowMenuWidget::menuParent() const {
+  return m_barSurface != nullptr ? m_barSurface : m_platform.wayland().pointerSurface();
 }
 
 bool WindowMenuWidget::holdsAnchor() const {
@@ -105,8 +114,8 @@ bool WindowMenuWidget::bindingIsCurrent(bool allowGrab) const {
   return appMenuKey(address, m_bus != nullptr) == m_menuKey;
 }
 
-bool WindowMenuWidget::toggleAttached(bool keyboard) {
-  if (!attached() || root() == nullptr || !root()->visible()) {
+bool WindowMenuWidget::toggleAppMenu(bool keyboard) {
+  if (root() == nullptr || !root()->visible()) {
     return false;
   }
   if (m_menu != nullptr && m_menu->isOpen()) {
@@ -117,8 +126,15 @@ bool WindowMenuWidget::toggleAttached(bool keyboard) {
     requestUpdate();
     return false;
   }
+  // The arrow and the island hold one menu with everything in it; the macOS bar has the app's name before its menus.
+  const auto menus = std::ranges::find_if(m_items, [this](const Item& item) {
+    return attached() || (!item.hidden && (item.menuId >= 0 || item.menuId == kOverflow));
+  });
+  if (menus == m_items.end()) {
+    return false;
+  }
   m_keyboardOpen = keyboard;
-  openMenu(0);
+  openMenu(static_cast<std::size_t>(menus - m_items.begin()));
   m_keyboardOpen = false;
   return m_menu != nullptr && m_menu->isOpen();
 }
@@ -139,7 +155,7 @@ void WindowMenuWidget::create() {
         },
         .onPress = [this](const InputArea::PointerData& data) {
           if (data.pressed && data.button == BTN_LEFT) {
-            (void)toggleAttached(false);
+            (void)toggleAppMenu(false);
           }
         },
     });
@@ -505,8 +521,7 @@ void WindowMenuWidget::openMenu(std::size_t item) {
   }
   const std::size_t index = item;
   const Item& menuItem = m_items[index];
-  wl_surface* pointerSurface = m_platform.lastPointerSurface();
-  auto* layerSurface = m_platform.layerSurfaceFor(pointerSurface);
+  auto* layerSurface = m_platform.layerSurfaceFor(WaylandSurface::wlOf(menuParent()));
   const auto windowId = m_platform.focusedCompositorWindowId();
   if (layerSurface == nullptr || menuItem.area == nullptr || !windowId.has_value()) {
     return;
@@ -541,7 +556,7 @@ void WindowMenuWidget::openMenu(std::size_t item) {
   if (m_menu == nullptr) {
     m_menu = std::make_unique<ContextMenuPopup>(m_platform.wayland(), m_renderContext);
   }
-  m_menu->setShadowConfig(m_config.config().shell.shadow);
+  m_menu->setShadowConfig(shadowSettings(m_config.config()));
   m_menu->setSubmenuLoader({}, {});
   m_menu->setOnDismissed([this] {
     m_openItem = static_cast<std::size_t>(-1);
@@ -588,7 +603,7 @@ void WindowMenuWidget::openMenu(std::size_t item) {
 
 void WindowMenuWidget::openAppMenu(std::size_t item) {
   const auto* menuRoot = appMenuRoot();
-  if (menuRoot == nullptr || (!attached() && m_platform.layerSurfaceFor(m_platform.lastPointerSurface()) == nullptr)) {
+  if (menuRoot == nullptr || m_platform.layerSurfaceFor(WaylandSurface::wlOf(menuParent())) == nullptr) {
     return;
   }
   const auto id = m_items[item].menuId;
@@ -638,7 +653,7 @@ void WindowMenuWidget::showAppMenu(
   if (m_menu == nullptr) {
     m_menu = std::make_unique<ContextMenuPopup>(m_platform.wayland(), m_renderContext);
   }
-  m_menu->setShadowConfig(m_config.config().shell.shadow);
+  m_menu->setShadowConfig(shadowSettings(m_config.config()));
   const std::weak_ptr<AppMenuSource> source = m_appMenu;
   if (m_appMenu->fillsOnOpen()) {
     m_menu->setSubmenuLoader(
@@ -681,8 +696,8 @@ void WindowMenuWidget::showAppMenu(
 
 bool WindowMenuWidget::openPopup(std::size_t index, std::vector<ContextMenuControlEntry> entries) {
   const Item& menuItem = m_items[index];
-  Surface* pointerSurface = attached() ? m_barSurface : m_platform.wayland().pointerSurface();
-  if (m_platform.layerSurfaceFor(WaylandSurface::wlOf(pointerSurface)) == nullptr || menuItem.area == nullptr) {
+  Surface* parent = menuParent();
+  if (m_platform.layerSurfaceFor(WaylandSurface::wlOf(parent)) == nullptr || menuItem.area == nullptr) {
     return false;
   }
   float absX = 0.0F;
@@ -711,7 +726,7 @@ bool WindowMenuWidget::openPopup(std::size_t index, std::vector<ContextMenuContr
   m_menu->open(ContextMenuPopupRequest{
       .entries = std::move(entries),
       .minMenuWidth = ((m_island || attached()) ? Tokens::componentMenuMinWidth : kMenuWidth) * m_contentScale,
-      .maxMenuWidth = Style::menuAutoMaxWidth * m_contentScale,
+      .maxMenuWidth = Tokens::componentMenuMaxWidth * m_contentScale,
       .contentScale = m_contentScale,
       .maxVisible = 32,
       .initialHighlight = initial,
@@ -722,7 +737,7 @@ bool WindowMenuWidget::openPopup(std::size_t index, std::vector<ContextMenuContr
               .width = static_cast<std::int32_t>(std::lround(menuItem.area->width())),
               .height = static_cast<std::int32_t>(std::lround(height)),
           },
-      .parent = PopupParent{.surface = pointerSurface, .output = m_platform.wayland().outputId(m_output)},
+      .parent = PopupParent{.surface = parent, .output = m_platform.wayland().outputId(m_output)},
       // macOS menus drop from the item's leading edge.
       .placement =
           ContextMenuPopupPlacement{

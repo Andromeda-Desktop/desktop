@@ -65,6 +65,20 @@ namespace settings {
     return bar.has_value() ? laneOf(drawn(std::move(*bar)), lanePath.back()) : Lane{};
   }
 
+  bool barHas(const Config& cfg, const std::vector<std::string>& lanePath, std::string_view widget) {
+    const auto written = writtenBar(cfg, lanePath);
+    if (!written.has_value()) {
+      return false;
+    }
+    const BarConfig bar = drawn(*written);
+    return std::ranges::any_of(kLaneNames, [&](std::string_view name) {
+      const Lane& lane = laneOf(bar, name);
+      return std::ranges::contains(lane, widget) || std::ranges::any_of(bar.widgetCapsuleGroups, [&](const auto& group) {
+               return std::ranges::contains(lane, "group:" + group.id) && std::ranges::contains(group.members, widget);
+             });
+    });
+  }
+
   std::size_t shownWidgetCount(const BarConfig& bar) {
     const BarConfig shown = drawn(bar);
     std::size_t count = 0;

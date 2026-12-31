@@ -15,7 +15,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/files-photo-edit}
 source "$(dirname "$0")/lib.sh"
-FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
 POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 HOME_DIR=$RUNTIME/home
 SRC=$HOME_DIR/Photos
@@ -75,6 +74,7 @@ run "$ANDROMEDA" settle > /dev/null
 keys tap 102                                  # Home
 m=$(mark); keys mod control tap 5 mod none    # Ctrl+4
 wait_log "$m" "view gallery" || fail "Ctrl+4 did not open the Gallery"
+wait_log "$m" "sidebar rests" 20 || fail "the sidebar did not finish sliding away" # everything beside it moves with it
 run "$ANDROMEDA" settle > /dev/null
 w=$(run "$ANDROMEDA" windows --json | jq -c '[.. | objects | select(.app_id? == "dev.andromeda.Files")][0]')
 

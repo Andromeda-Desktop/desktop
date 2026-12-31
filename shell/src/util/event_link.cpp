@@ -106,4 +106,6 @@ namespace event_link {
     return isValidLink(trimmed) ? std::string(trimmed) : std::string{};
   }
 
+  bool isWebLink(std::string_view text) { return isValidLink(text); }
+
 } // namespace event_link

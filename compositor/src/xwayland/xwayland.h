@@ -1,5 +1,6 @@
 #pragma once
 
+#include "policy/xwayland_part.h"
 #include "xwayland/outputs.h"
 #include "xwayland/xsettings.h"
 
@@ -15,6 +16,7 @@
 
 struct wl_client;
 struct wl_global;
+struct wlr_compositor;
 struct wlr_surface;
 struct wlr_xcursor_manager;
 struct wlr_xwayland;
@@ -24,18 +26,15 @@ struct xcb_connection_t;
 
 namespace andromeda {
 
-  class Server;
+  struct PolicyContext;
   class XwaylandWindow;
   class XwaylandShapes;
 
-  // Configure the window as the client asked; fields the request leaves out keep their current value.
-  void grantConfigureRequest(wlr_xwayland_surface* xsurface, const wlr_xwayland_surface_configure_event* event);
-
   // The wlroots Xwayland server. It starts lazily: the X display socket exists from construction, and the Xwayland
   // process spawns when the first X client connects. Every X11 window it announces gets an XwaylandWindow.
-  class Xwayland {
+  class Xwayland final : public XwaylandPart {
   public:
-    explicit Xwayland(Server& server);
+    Xwayland(const PolicyContext& context, wlr_compositor* compositor);
     ~Xwayland();
 
     Xwayland(const Xwayland&) = delete;
@@ -51,29 +50,24 @@ namespace andromeda {
     // The cursor X clients see over their windows until they set their own. The buffer belongs to `manager`, so this
     // must run again before a replaced manager is destroyed. Also republishes the cursor theme in XSETTINGS.
     void applyCursor(wlr_xcursor_manager* manager);
-    // Disconnect the owning X11 client and destroy its resources, including windows retained after client exit.
-    [[nodiscard]] bool killClient(const wlr_xwayland_surface* xsurface);
-    // Called by a window whose X11 surface was destroyed; deletes it.
-    void forget(XwaylandWindow* window);
-    // Mapping between layout and X coordinates.
-    [[nodiscard]] const XwaylandOutputs& outputs() const { return *m_outputs; }
-    // With `xwayland_native_resolution = "games"`, a game or a game launcher opened a window: from now on X11 clients see
-    // the physical resolution, so a game finds it when it reads the display modes. It stays until Xwayland exits, since
-    // a game may come back to the modes it read.
-    void noteGameWindow();
-    // The X screen is at physical size, and only games that cover their output are drawn that way.
-    [[nodiscard]] bool gamesOnly() const { return m_gamesOnly && m_outputs->nativeResolution(); }
-    // The mapping at an X point for a window that is no game covering its output.
-    [[nodiscard]] XwaylandRegion ordinaryRegionAtX(int x, int y) const;
-    // The mapping for a pointer an X11 client moves in X coordinates: those of the window that has the keyboard.
-    [[nodiscard]] XwaylandRegion pointerRegion(const XwaylandRegion& region) const;
-    // X pixels per layout unit in `surface`: the scale its X11 window is drawn at. 1 for every other surface.
-    [[nodiscard]] double surfaceScale(wlr_surface* surface) const;
-    // Bounding shape in X surface-local coordinates. NULL means unshaped; an empty region cuts all pixels away.
-    // A new surface remains empty until its initial asynchronous query completes.
-    [[nodiscard]] const pixman_region32_t* surfaceShape(wlr_surface* surface) const;
-    // Emits wlr_surface* after a bounding-shape query or removal changes its rendering mask.
-    [[nodiscard]] wl_signal* shapeChanged() const;
+    [[nodiscard]] bool gamesOnly() const override { return m_gamesOnly && m_outputs->nativeResolution(); }
+    [[nodiscard]] XwaylandRegion region(const wlr_output* output, int layoutX, int layoutY) const override {
+      return m_outputs->region(output, layoutX, layoutY);
+    }
+    [[nodiscard]] XwaylandRegion regionAtX(int x, int y) const override { return m_outputs->regionAtX(x, y); }
+    [[nodiscard]] XwaylandRegion ordinaryRegionAtX(int x, int y) const override;
+    [[nodiscard]] const pixman_region32_t* surfaceShape(wlr_surface* surface) const override;
+    [[nodiscard]] wl_signal* shapeChanged() const override;
+    [[nodiscard]] bool supportsPing(const wlr_xwayland_surface* xsurface) const override;
+    void noteGameWindow() override;
+    void activateSurface(wlr_xwayland_surface* xsurface, bool activated) override;
+    void
+    grantConfigureRequest(wlr_xwayland_surface* xsurface, const wlr_xwayland_surface_configure_event* event) override;
+    [[nodiscard]] bool killClient(const wlr_xwayland_surface* xsurface) override;
+
+    void forget(XwaylandWindow* window) override;
+    [[nodiscard]] XwaylandRegion pointerRegion(const XwaylandRegion& region) const override;
+    [[nodiscard]] double surfaceScale(wlr_surface* surface) const override;
     // Cursor surfaces have no wlr_xwayland_surface role. Identify them by the
     // Wayland client owned by this Xwayland server instead.
     [[nodiscard]] bool ownsSurface(const wlr_surface* surface) const;
@@ -81,14 +75,7 @@ namespace andromeda {
     [[nodiscard]] bool advertiseOutputManager(const wl_client* client, const wl_global* global) const;
     // Republishes the X screen and moves every X11 window to match it.
     void handleOutputLayoutChange();
-    // An Xwayland surface just yielded the keyboard, to a native Wayland client or to nothing. Clear both X focus
-    // channels after the Wayland enter has reached the client, so a native client holds keyboard focus first.
-    void scheduleFocusClear();
-    // Every wlr_xwayland_surface_activate call goes through here so the XWM focus record can be mirrored: wlroots
-    // parks X core focus at PointerRoot when the record is retired, and keeps the record private.
-    void activateSurface(wlr_xwayland_surface* xsurface, bool activated);
-    // Whether the window lists _NET_WM_PING in WM_PROTOCOLS; EWMH allows a ping only then.
-    [[nodiscard]] bool supportsPing(const wlr_xwayland_surface* xsurface) const;
+    void scheduleFocusClear() override;
 
   private:
     static void onServerStart(wl_listener* listener, void* data);
@@ -109,7 +96,7 @@ namespace andromeda {
     // Rewrites the settings property when the values announced to X11 clients changed.
     void publishXsettings();
 
-    Server& m_server;
+    const PolicyContext& m_context;
     wlr_xwayland* m_wlr = nullptr;
     bool m_gamesOnly = false;
     bool m_xsettingsEnabled = true;

@@ -22,6 +22,8 @@ total=0
 for task in /proc/"$pid"/task/*; do
   tid=${task##*/}
   name=$(< "$task/comm")
+  # Mesa's software renderer starts two threads per core, llvmpipe-N and an unnamed one.
+  [[ ${WLR_RENDERER_FORCE_SOFTWARE:-} == 1 && $tid != "$pid" && ($name == llvmpipe-* || $name == andromeda) ]] && continue
   total=$((total + 1))
   [[ $tid == "$pid" || $name == *:* || $name != andro* ]] && continue
   seen[$name]=$((${seen[$name]:-0} + 1))

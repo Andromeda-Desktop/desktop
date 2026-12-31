@@ -9,6 +9,7 @@
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_group.h"
 #include "shell/settings/settings_registry.h"
+#include "tokens/settings.h"
 #include "ui/builders.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/select.h"
@@ -29,7 +30,7 @@ namespace settings {
     using gestures::Use;
 
     constexpr std::string_view kNaturalSwipe = "input.touchpad.natural_swipe";
-    constexpr float kMenuWidth = 240.0F;
+    constexpr const float& kMenuWidth = Tokens::componentSettingsControl;
 
     std::string text(std::string_view key) { return i18n::tr("settings.gestures." + std::string(key)); }
 

@@ -1,7 +1,9 @@
 #include "app/main_loop.h"
 
 #include "app/application.h"
+#include "app/deferred_call_poll_source.h"
 #include "app/frozen_end.h"
+#include "app/timer_poll_source.h"
 #include "core/poll_source.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
@@ -24,6 +26,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <typeindex>
 #include <typeinfo>
 #include <unordered_map>
 #include <utility>
@@ -111,6 +114,11 @@ namespace {
       return demangled.get();
     }
     return name != nullptr ? std::string(name) : std::string("<unknown>");
+  }
+
+  std::unordered_map<std::type_index, std::uint64_t>& sourceWakes() {
+    static std::unordered_map<std::type_index, std::uint64_t> wakes;
+    return wakes;
   }
 
   MainLoopIdleProfile& idleProfile() {
@@ -266,12 +274,10 @@ namespace {
     throw std::runtime_error(std::format("{}: {}", operation, wayland.describeDisplayError(operationErrno)));
   }
 
-  // EPIPE/ECONNRESET: the compositor closed the display (log out or crash). andromeda-shell.service restarts on this
-  // exit code, so after a compositor restart the shell reconnects to the same socket.
-  bool isWaylandDisconnectErrno(int operationErrno) { return operationErrno == EPIPE || operationErrno == ECONNRESET; }
-
+  // andromeda-shell.service restarts on this exit code, so after a compositor restart the shell reconnects to the same
+  // socket.
   bool handleWaylandDisconnect(const WaylandConnection& wayland, std::string_view operation, int operationErrno) {
-    if (!isWaylandDisconnectErrno(operationErrno)) {
+    if (!WaylandConnection::displayClosed(operationErrno)) {
       return false;
     }
     kLog.info(
@@ -308,6 +314,16 @@ namespace {
   std::unique_ptr<andromeda::stall::Watch> gStallWatch;
   bool gDeveloperDiagnostics = false;
 } // namespace
+
+std::vector<MainLoop::SourceUse> MainLoop::sourceUses() {
+  std::vector<SourceUse> uses;
+  for (const auto& [type, wakes] : sourceWakes()) {
+    if (type != typeid(TimerPollSource) && type != typeid(DeferredCallPollSource)) {
+      uses.push_back({demangleTypeName(type.name()), wakes});
+    }
+  }
+  return uses;
+}
 
 void MainLoop::setDeveloperDiagnostics(bool on) {
   gDeveloperDiagnostics = on;
@@ -605,6 +621,8 @@ void MainLoop::run() {
       PollSource* source = &sourceRef;
       const bool fdReady = wake.fd;
       const bool timeoutWake = wake.timeout;
+      const std::type_info& type = typeid(*source);
+      ++sourceWakes()[type];
       opStart = std::chrono::steady_clock::now();
       source->dispatch(pollFds, start);
       ms = elapsedSince(opStart);
@@ -624,7 +642,7 @@ void MainLoop::run() {
         }
         idleProfile().sourceDispatchMs += ms;
       }
-      logSlowMainLoopOperation(ms, "poll source {} dispatch took {:.1F}ms", typeid(*source).name(), ms);
+      logSlowMainLoopOperation(ms, "poll source {} dispatch took {:.1F}ms", type.name(), ms);
     });
 
     const bool hadFrameWork = Surface::hasPendingFrameWork();

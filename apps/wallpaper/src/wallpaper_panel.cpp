@@ -3,17 +3,24 @@
 #include "app/app_loop.h"
 #include "app/app_window.h"
 #include "app/command_table.h"
+#include "app/file_chooser.h"
+#include "core/blocking_pool.h"
 #include "core/deferred_call.h"
 #include "core/input/cursor_shape.h"
 #include "core/input/key_modifiers.h"
 #include "core/input/keybind_matcher.h"
 #include "core/log.h"
 #include "i18n/i18n.h"
+#include "protocols/uri.h"
+#include "platform/drop_target.h"
 #include "platform/input_events.h"
 #include "render/core/renderer.h"
 #include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
+#include "tokens/button.h"
+#include "tokens/grid.h"
 #include "ui/builders.h"
+#include "ui/controls/alert.h"
 #include "ui/controls/box.h"
 #include "ui/controls/color_picker.h"
 #include "ui/controls/glyph.h"
@@ -22,8 +29,10 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "ui/tooltip/tooltip_manager.h"
+#include "util/file_utils.h"
 #include "util/string_utils.h"
 
+#include <gio/gio.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 #include <algorithm>
@@ -38,6 +47,7 @@ namespace {
 
   namespace wire = wallpaper_wire;
   using wallpaper_model::SortMode;
+  using wallpaper_model::Source;
 
   [[nodiscard]] bool isDescendantOf(const Node* node, const Node* ancestor) {
     if (node == nullptr || ancestor == nullptr)
@@ -109,6 +119,18 @@ namespace {
     return "wallpaper.panel.sort-name-asc";
   }
 
+  bool moveToTrash(const std::string& path) {
+    GFile* file = g_file_new_for_path(path.c_str());
+    GError* error = nullptr;
+    const bool moved = g_file_trash(file, nullptr, &error) != FALSE;
+    g_object_unref(file);
+    if (!moved) {
+      kLog.warn("cannot move {} to the trash: {}", path, error != nullptr ? error->message : "?");
+      g_clear_error(&error);
+    }
+    return moved;
+  }
+
   [[nodiscard]] std::uint64_t newSeed() {
     std::random_device device;
     return (static_cast<std::uint64_t>(device()) << 32U) | device();
@@ -145,6 +167,12 @@ public:
   [[nodiscard]] std::unique_ptr<Node> createTile() override {
     auto tile = std::make_unique<WallpaperTile>(0.0F, 0.0F, m_scale);
     tile->setThumbnailService(&m_thumbnails);
+    // The grid takes the pointer; this is a screen reader's press.
+    tile->setOnTileClick([this](const WallpaperEntry& entry) {
+      if (m_onActivate) {
+        m_onActivate(entry);
+      }
+    });
     tile->setOnStarClick([this](const WallpaperEntry& entry) {
       if (m_onStarToggle) {
         m_onStarToggle(entry);
@@ -237,10 +265,10 @@ private:
 
 WallpaperPanel::WallpaperPanel(
     AppWindow& window, AppLoop& loop, ThumbnailService& thumbnails, WallpaperScanner& scanner, WallpaperClient* client,
-    std::function<void()> openSettings
+    desk::FileChooser& chooser, std::function<void()> openSettings
 )
     : m_window(window), m_loop(loop), m_thumbnails(thumbnails), m_scanner(scanner), m_client(client),
-      m_openSettings(std::move(openSettings)), m_randomSeed(newSeed()) {
+      m_chooser(chooser), m_openSettings(std::move(openSettings)), m_randomSeed(newSeed()) {
   m_scanner.setOnComplete([this] { onScanComplete(); });
   m_thumbnailPendingSub = m_thumbnails.subscribePendingUpload([this] {
     if (m_rootLayout == nullptr) {
@@ -258,9 +286,17 @@ WallpaperPanel::WallpaperPanel(
 
 WallpaperPanel::~WallpaperPanel() {
   m_scanner.setOnComplete(nullptr);
+  if (m_dropSurface != nullptr && m_dropSurface == m_window.surface()) {
+    m_loop.display().clearDropTarget(*m_dropSurface);
+  }
   if (!m_previewPath.empty() && m_previewPx > 0) {
     m_thumbnails.release(m_previewPath, m_previewPx);
   }
+}
+
+void WallpaperPanel::surfaceLost() {
+  dropNodes();
+  m_dropSurface = nullptr;
 }
 
 void WallpaperPanel::dropNodes() {
@@ -271,6 +307,10 @@ void WallpaperPanel::dropNodes() {
   m_monitorSelect = nullptr;
   m_filterInput = nullptr;
   m_favoriteCurrentButton = nullptr;
+  m_targetSwitch = nullptr;
+  m_followDesktopButton = nullptr;
+  m_removeButton = nullptr;
+  m_folderLabel = nullptr;
   m_sortButton = nullptr;
   m_grid = nullptr;
   m_previewFrame = nullptr;
@@ -322,7 +362,21 @@ std::unique_ptr<Node> WallpaperPanel::build(Renderer& renderer, float width, flo
   });
   root->setSize(width, height);
 
-  // Header: title and close.
+  acceptDrops();
+  const auto textButton = [&](Button** out, std::string text, std::function<void()> onClick) {
+    return ui::button({
+        .out = out,
+        .text = std::move(text),
+        .fontSize = Tokens::typeBody.size * scale,
+        .controlHeight = control,
+        .variant = ButtonVariant::Default,
+        .paddingH = Tokens::componentButtonInsetM * scale,
+        .radius = Style::scaledRadius(Tokens::componentButtonRadius, scale),
+        .onClick = std::move(onClick),
+    });
+  };
+
+  // Header: title, where the pictures come from, and close.
   auto header = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale, .fillWidth = true});
   header->setMinHeight(control);
   header->addChild(ui::label({
@@ -332,12 +386,14 @@ std::unique_ptr<Node> WallpaperPanel::build(Renderer& renderer, float width, flo
       .color = colorSpecFromRole(ColorRole::Label1),
   }));
   header->addChild(ui::spacer());
+  header->addChild(textButton(nullptr, i18n::tr("wallpaper.panel.choose-folder"), [this] { chooseFolder(); }));
+  header->addChild(textButton(nullptr, i18n::tr("wallpaper.panel.add-pictures"), [this] { choosePictures(); }));
   header->addChild(iconButton(nullptr, "close", i18n::tr("wallpaper.panel.close"), [this] {
     (void)m_window.commands().run("window.close");
   }));
   root->addChild(std::move(header));
 
-  // Preview card: the focused wallpaper (or the current one) with its display and fill choices.
+  // Preview card: whose wallpaper it is, and the focused wallpaper (or the current one) with its display and fill choices.
   auto card = ui::row({.out = &m_card, .align = FlexAlign::Center, .gap = Tokens::spaceP16 * scale, .fillWidth = true});
   card->setPadding(Tokens::spaceP12 * scale);
   card->setRadius(Style::scaledRadius(Tokens::radiusR12, scale));
@@ -359,6 +415,22 @@ std::unique_ptr<Node> WallpaperPanel::build(Renderer& renderer, float width, flo
   m_previewImage->setFrameSize(kPreviewWidth * scale, kPreviewHeight * scale);
 
   auto info = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP4 * scale, .flexGrow = 1.0F});
+  {
+    auto targetRow = ui::row({.align = FlexAlign::Center, .fillWidth = true});
+    targetRow->addChild(ui::segmented({
+        .out = &m_targetSwitch,
+        .options =
+            std::vector<ui::SegmentedOption>{
+                {.label = i18n::tr("wallpaper.panel.desktop")},
+                {.label = i18n::tr("wallpaper.panel.lock-screen")},
+            },
+        .selectedIndex = static_cast<std::size_t>(m_lockScreen ? 1 : 0),
+        .scale = scale,
+        .compact = true,
+        .onChange = [this](std::size_t index) { showLockScreen(index == 1); },
+    }));
+    info->addChild(std::move(targetRow));
+  }
   info->addChild(ui::label({
       .out = &m_previewName,
       .fontSize = Tokens::typeHeadline.size * scale,
@@ -385,13 +457,7 @@ std::unique_ptr<Node> WallpaperPanel::build(Renderer& renderer, float width, flo
           [this](std::size_t idx, std::string_view) {
             const auto& outputs = choices().outputs;
             m_monitor = idx == 0 || idx > outputs.size() ? std::string{} : outputs[idx - 1].connector;
-            m_navStack.clear();
-            refreshVisibleEntries();
-            resetSelection();
-            rebindGrid();
-            syncBackButton();
-            syncBrowseChrome();
-            refresh();
+            targetChanged();
           },
   }));
   {
@@ -415,7 +481,16 @@ std::unique_ptr<Node> WallpaperPanel::build(Renderer& renderer, float width, flo
         {.role = AccessibleRole::Button, .name = i18n::tr("settings.schema.wallpaper.fill-mode.label"), .actionName = "press"}
     );
   }
+  choiceRow->addChild(textButton(&m_followDesktopButton, i18n::tr("wallpaper.panel.same-as-desktop"), [this] {
+    if (m_client != nullptr) {
+      resetSelection();
+      m_client->apply(wire::kLockScreen, {}, false);
+    }
+  }));
   choiceRow->addChild(ui::spacer());
+  choiceRow->addChild(iconButton(&m_removeButton, "trash", i18n::tr("wallpaper.panel.remove-added"), [this] {
+    removeAdded(previewWallpaperPath());
+  }));
   choiceRow->addChild(ui::button({
       .out = &m_favoriteCurrentButton,
       .text = i18n::tr("wallpaper.panel.favorite"),
@@ -472,22 +547,29 @@ std::unique_ptr<Node> WallpaperPanel::build(Renderer& renderer, float width, flo
       .options =
           std::vector<ui::SegmentedOption>{
               {.label = i18n::tr("wallpaper.panel.all")},
+              {.label = i18n::tr("wallpaper.panel.andromeda")},
+              {.label = i18n::tr("wallpaper.panel.added")},
               {.label = i18n::tr("wallpaper.panel.favorites")},
           },
-      .selectedIndex = static_cast<std::size_t>(m_favoritesOnly ? 1 : 0),
+      .selectedIndex = static_cast<std::size_t>(m_source),
       .scale = scale,
       .compact = true,
       .onChange =
           [this](std::size_t index) {
-            m_favoritesOnly = index == 1;
-            refreshVisibleEntries();
-            resetSelection();
-            rebindGrid();
-            syncBrowseChrome();
-            refresh();
+            showSource(static_cast<Source>(index));
           },
   }));
-  toolbar->addChild(ui::spacer());
+  // Which folder the pictures come from.
+  auto place = ui::row({.align = FlexAlign::Center, .flexGrow = 1.0F});
+  place->addChild(ui::label({
+      .out = &m_folderLabel,
+      .fontSize = Tokens::typeFootnote.size * scale,
+      .color = colorSpecFromRole(ColorRole::Label2),
+      .maxLines = 1,
+      .flexGrow = 1.0F,
+  }));
+  m_folderLabel->setEllipsize(TextEllipsize::Middle);
+  toolbar->addChild(std::move(place));
   toolbar->addChild(ui::button({
       .out = &m_flattenButton,
       .glyph = "folders",
@@ -643,8 +725,7 @@ std::unique_ptr<Node> WallpaperPanel::build(Renderer& renderer, float width, flo
       })
   ));
 
-  populateMonitorChoices();
-  syncFillSelect();
+  syncTarget();
   syncFlattenButton();
   refreshVisibleEntries();
   rebindGrid();
@@ -679,8 +760,7 @@ void WallpaperPanel::clientChanged() {
     m_monitor.clear();
     m_navStack.clear();
   }
-  populateMonitorChoices();
-  syncFillSelect();
+  syncTarget();
   syncFlattenButton();
   syncSortButtonGlyph();
   refreshVisibleEntries();
@@ -741,8 +821,8 @@ void WallpaperPanel::populateMonitorChoices() {
     }
     labels.push_back(output.label);
   }
-  // One display: "All Displays" and the display itself are the same choice.
-  m_monitorSelect->setVisible(labels.size() > 2);
+  // One display: "All Displays" and the display itself are the same choice. The lock screen's is for every display.
+  m_monitorSelect->setVisible(!m_lockScreen && labels.size() > 2);
   m_monitorSelect->setOptions(std::move(labels));
   m_monitorSelect->setSelectedIndexSilently(selected);
 }
@@ -757,7 +837,7 @@ void WallpaperPanel::syncFillSelect() {
   }
 }
 
-std::filesystem::path WallpaperPanel::rootDirectoryForSelection() const { return choices().folder(m_monitor); }
+std::filesystem::path WallpaperPanel::rootDirectoryForSelection() const { return choices().folder(target()); }
 
 std::filesystem::path WallpaperPanel::activeDirectoryForSelection() const {
   if (!m_navStack.empty()) {
@@ -767,7 +847,7 @@ std::filesystem::path WallpaperPanel::activeDirectoryForSelection() const {
 }
 
 std::string WallpaperPanel::currentWallpaperPathForSelection() const {
-  return choices().selection(m_monitor).wallpaper;
+  return choices().shown(target());
 }
 
 void WallpaperPanel::syncBrowseChrome() {
@@ -780,6 +860,22 @@ void WallpaperPanel::syncBrowseChrome() {
     m_favoriteCurrentButton->setEnabled(!path.empty());
     m_favoriteCurrentButton->setGlyph(favorite ? "star-filled" : "star");
     m_favoriteCurrentButton->setText(i18n::tr(favorite ? "wallpaper.panel.favorited" : "wallpaper.panel.favorite"));
+  }
+  if (m_removeButton != nullptr) {
+    m_removeButton->setVisible(canRemove(previewWallpaperPath()));
+  }
+  if (m_followDesktopButton != nullptr) {
+    m_followDesktopButton->setVisible(m_lockScreen);
+    m_followDesktopButton->setEnabled(!choices().selection(target()).wallpaper.empty());
+  }
+  if (m_folderLabel != nullptr) {
+    const auto dir = activeDirectoryForSelection();
+    std::error_code ec;
+    const bool gone = !dir.empty() && !std::filesystem::is_directory(dir, ec);
+    const bool shown = m_source == Source::All && !dir.empty();
+    const std::string path = shown ? FileUtils::contractUserPath(dir) : std::string{};
+    m_folderLabel->setText(shown && gone ? i18n::tr("wallpaper.panel.folder-gone", "folder", path) : path);
+    m_folderLabel->setColor(colorSpecFromRole(gone ? ColorRole::WarningText : ColorRole::Label2));
   }
   syncStateView();
 }
@@ -810,8 +906,10 @@ void WallpaperPanel::syncPreview(Renderer& renderer) {
   const std::string path = previewWallpaperPath();
   if (m_previewName != nullptr) {
     // Until the shell answers there is no "none" to claim.
+    const bool follows = m_lockScreen && selectedWallpaperPath().empty() && choices().selection(target()).wallpaper.empty();
     m_previewName->setText(
-        !path.empty() ? wallpaper_model::displayName(path)
+        follows && link() == WallpaperClient::Link::Ready ? i18n::tr("wallpaper.panel.same-as-desktop")
+        : !path.empty() ? wallpaper_model::displayName(path)
         : link() == WallpaperClient::Link::Ready ? i18n::tr("wallpaper.panel.none")
                                                  : std::string{}
     );
@@ -819,7 +917,9 @@ void WallpaperPanel::syncPreview(Renderer& renderer) {
   if (m_previewFolder != nullptr) {
     m_previewFolder->setText(
         path.empty() || path.starts_with(wire::kColorPrefix) ? std::string{}
-                                                             : std::filesystem::path(path).parent_path().string()
+            : wallpaper_library::isOurs(path)
+            ? i18n::tr("wallpaper.panel.comes-with")
+            : FileUtils::contractUserPath(std::filesystem::path(path).parent_path())
     );
   }
 
@@ -865,8 +965,10 @@ void WallpaperPanel::syncStateView() {
   const bool scanning = waiting || (m_scanPending && !m_loadingShown);
   const auto dir = activeDirectoryForSelection();
   std::error_code ec;
-  const bool missing = !m_favoritesOnly && !dir.empty() && !std::filesystem::is_directory(dir, ec);
   const bool empty = !m_scanPending && m_visibleEntries.empty();
+  // Andromeda's own and the added pictures show also while the folder is gone.
+  const bool missing = m_source == Source::All && !dir.empty() && !std::filesystem::is_directory(dir, ec)
+      && (empty || !m_navStack.empty());
   const bool showState = absent || loading || (!scanning && (missing || empty));
 
   m_grid->setVisible(!showState && !scanning);
@@ -900,20 +1002,24 @@ void WallpaperPanel::syncStateView() {
   } else if (missing) {
     key = "missing-folder";
     glyph = "folder-off";
-    actionKey = "wallpaper.panel.open-settings";
-    action = [this] { m_openSettings(); };
+    actionKey = "wallpaper.panel.choose-folder";
+    action = [this] { chooseFolder(); };
   } else if (!m_filterQuery.empty()) {
     key = "no-matches";
     glyph = "search";
     actionKey = "wallpaper.panel.clear-search";
     action = [this] { clearSearch(); };
-  } else if (m_favoritesOnly) {
+  } else if (m_source == Source::Favorites) {
     key = "no-favorites";
     glyph = "star";
+  } else if (m_source == Source::Added) {
+    key = "none-added";
+    actionKey = "wallpaper.panel.add-pictures";
+    action = [this] { choosePictures(); };
   } else {
     key = "empty-folder";
-    actionKey = "wallpaper.panel.open-settings";
-    action = [this] { m_openSettings(); };
+    actionKey = "wallpaper.panel.choose-folder";
+    action = [this] { chooseFolder(); };
   }
   if (m_stateGlyph != nullptr) {
     m_stateGlyph->setGlyph(glyph);
@@ -961,14 +1067,8 @@ std::string WallpaperPanel::selectedWallpaperPath() const {
 }
 
 void WallpaperPanel::refreshScan() {
-  const auto dir = activeDirectoryForSelection();
-  if (dir.empty()) {
-    m_scanPending = false;
-    return;
-  }
-  // requestScan() returns false when a worker scan was queued; the entries
-  // arrive later via onScanComplete(). A cached/fresh dir returns true.
-  m_scanPending = !m_scanner.requestScan(dir, choices().flatten);
+  // False when a worker scan was queued: the entries arrive later via onScanComplete().
+  m_scanPending = !wallpaper_library::request(m_scanner, activeDirectoryForSelection(), choices().flatten);
 }
 
 void WallpaperPanel::refreshVisibleEntries() {
@@ -983,9 +1083,9 @@ void WallpaperPanel::onScanComplete() {
   }
   const auto dir = activeDirectoryForSelection();
   const bool flatten = choices().flatten;
-  m_scanPending = !dir.empty() && m_scanner.scanning(dir, flatten);
+  m_scanPending = wallpaper_library::pending(m_scanner, dir, flatten);
   // Another folder's late result can push the shown one out of the scanner's cache.
-  if (!m_scanPending && m_scanner.cached(dir, flatten) == nullptr) {
+  if (!m_scanPending && !dir.empty() && m_scanner.cached(dir, flatten) == nullptr) {
     refreshScan();
   }
 
@@ -1015,16 +1115,14 @@ void WallpaperPanel::syncLoadingState() {
 
 void WallpaperPanel::applyFilter() {
   const auto dir = activeDirectoryForSelection();
-  const WallpaperScanResult* scan =
-      (m_favoritesOnly || dir.empty()) ? nullptr : m_scanner.cached(dir, choices().flatten);
   m_visibleEntries = wallpaper_model::visibleEntries(
       choices(),
       {.folder = dir,
        .root = rootDirectoryForSelection(),
-       .favoritesOnly = m_favoritesOnly,
+       .source = m_source,
        .filter = m_filterQuery,
        .randomSeed = m_randomSeed},
-      scan
+      wallpaper_library::shelf(m_scanner, dir, choices().flatten)
   );
   if (m_selectedVisibleIndex >= m_visibleEntries.size()) {
     resetSelection();
@@ -1061,7 +1159,7 @@ void WallpaperPanel::toggleFavoriteForPath(const std::string& path) {
   if (choices().favorite(path) != nullptr) {
     m_client->removeFavorite(path);
   } else {
-    m_client->addFavorite(m_monitor, path);
+    m_client->addFavorite(m_lockScreen ? std::string{} : m_monitor, path);
   }
 }
 
@@ -1228,7 +1326,7 @@ void WallpaperPanel::applyWallpaperFromEntry(const WallpaperEntry& entry) {
   if (entry.isDir || m_client == nullptr) {
     return;
   }
-  m_client->apply(m_monitor, entry.absPath.string(), true);
+  m_client->apply(target(), entry.absPath.string(), true);
 }
 
 void WallpaperPanel::applyColorWallpaper() {
@@ -1238,7 +1336,7 @@ void WallpaperPanel::applyColorWallpaper() {
 
   Color fill;
   const std::optional<Color> initial =
-      tryParseHexColor(choices().selection(m_monitor).fillColor, fill) ? std::optional<Color>(fill) : m_lastColor;
+      tryParseHexColor(choices().selection(target()).fillColor, fill) ? std::optional<Color>(fill) : m_lastColor;
 
   const auto cancel = [this] { m_window.dismissSheet(); };
   m_window.presentSheet(
@@ -1257,7 +1355,7 @@ void WallpaperPanel::applyColorWallpaper() {
           DeferredCall::callLaterIfAlive(m_alive, [this, rgb] {
             m_window.dismissSheet();
             m_lastColor = rgb;
-            m_client->apply(m_monitor, colorWallpaperPath(rgb), false);
+            m_client->apply(target(), colorWallpaperPath(rgb), false);
             kLog.info("applied color wallpaper {}", colorWallpaperPath(rgb));
           });
         });
@@ -1268,4 +1366,209 @@ void WallpaperPanel::applyColorWallpaper() {
       },
       cancel
   );
+}
+
+std::string WallpaperPanel::target() const { return m_lockScreen ? std::string(wire::kLockScreen) : m_monitor; }
+
+void WallpaperPanel::showLockScreen(bool lock) {
+  if (m_lockScreen == lock) {
+    return;
+  }
+  m_lockScreen = lock;
+  if (m_rootLayout != nullptr) {
+    syncTarget();
+    targetChanged();
+  }
+}
+
+void WallpaperPanel::targetChanged() {
+  m_navStack.clear();
+  refreshVisibleEntries();
+  resetSelection();
+  rebindGrid();
+  syncBackButton();
+  syncBrowseChrome();
+  refresh();
+}
+
+void WallpaperPanel::syncTarget() {
+  // The shell's first answer says whether it offers the lock screen; a request for it waits until then.
+  if (link() == WallpaperClient::Link::Ready && !canPickLockScreen()) {
+    m_lockScreen = false;
+  }
+  if (m_targetSwitch != nullptr) {
+    m_targetSwitch->setVisible(canPickLockScreen());
+    if (m_targetSwitch->selectedIndex() != (m_lockScreen ? 1U : 0U)) {
+      m_targetSwitch->setSelectedIndex(m_lockScreen ? 1 : 0);
+    }
+  }
+  populateMonitorChoices();
+  if (m_fillSelect != nullptr) {
+    m_fillSelect->setVisible(!m_lockScreen);
+  }
+  syncFillSelect();
+}
+
+void WallpaperPanel::showSource(Source source) {
+  m_source = source;
+  if (m_sourceChips != nullptr && m_sourceChips->selectedIndex() != static_cast<std::size_t>(source)) {
+    m_sourceChips->setSelectedIndex(static_cast<std::size_t>(source));
+  }
+  m_navStack.clear();
+  refreshVisibleEntries();
+  resetSelection();
+  rebindGrid(true);
+  syncBackButton();
+  syncBrowseChrome();
+  refresh();
+}
+
+void WallpaperPanel::chooseFolder() {
+  if (!canPickLockScreen()) {
+    // A shell older than this app takes no folder from it.
+    m_openSettings();
+    return;
+  }
+  m_window.exportHandle([this, alive = std::weak_ptr<int>(m_alive)](const std::string& handle) {
+    if (alive.expired()) {
+      return;
+    }
+    m_chooser.chooseFolder(
+        handle, i18n::tr("wallpaper.panel.choose-folder-title"),
+        [this, alive](const std::optional<std::filesystem::path>& folder) {
+          if (!alive.expired() && folder.has_value()) {
+            setFolder(*folder);
+          }
+        }
+    );
+  });
+}
+
+void WallpaperPanel::setFolder(const std::filesystem::path& folder) {
+  if (m_client == nullptr) {
+    return;
+  }
+  // The shell's change signal brings the new list.
+  m_client->setFolder(target(), folder.string());
+  showSource(Source::All);
+}
+
+void WallpaperPanel::choosePictures() {
+  m_window.exportHandle([this, alive = std::weak_ptr<int>(m_alive)](const std::string& handle) {
+    if (alive.expired()) {
+      return;
+    }
+    m_chooser.openImages(
+        handle, i18n::tr("wallpaper.panel.add-pictures-title"), i18n::tr("wallpaper.panel.pictures-type"),
+        [this, alive](std::vector<std::filesystem::path> picked) {
+          if (!alive.expired()) {
+            addPictures(std::move(picked));
+          }
+        }
+    );
+  });
+}
+
+void WallpaperPanel::addPictures(std::vector<std::filesystem::path> files) {
+  if (files.empty() || m_client == nullptr) {
+    return;
+  }
+  BlockingPool::instance().run<wallpaper_library::Added>(
+      m_alive, [files = std::move(files), folder = rootDirectoryForSelection()] {
+        return wallpaper_library::add(files, folder);
+      },
+      [this](const wallpaper_library::Added& added) { picturesAdded(added); }
+  );
+}
+
+void WallpaperPanel::picturesAdded(const wallpaper_library::Added& added) {
+  if (added.files.size() == 1) {
+    m_client->apply(target(), added.files.front().string(), true);
+  }
+  if (m_rootLayout == nullptr) {
+    return;
+  }
+  if (added.files.size() > 1) {
+    showSource(std::ranges::any_of(added.files, wallpaper_library::isAdded) ? Source::Added : Source::All);
+  } else {
+    refreshVisibleEntries();
+    resetSelection();
+    rebindGrid(true);
+    syncBrowseChrome();
+    refresh();
+  }
+  if (!added.failed.empty()) {
+    const std::function<void()> close = [this] { m_window.dismissSheet(); };
+    m_window.presentAlert(
+        {.title = i18n::tr("wallpaper.panel.not-added.title"),
+         .body = i18n::tr("wallpaper.panel.not-added.body", "name", added.failed.front().filename().string()),
+         .buttons = {{i18n::tr("wallpaper.panel.not-added.ok"), ButtonVariant::Primary, close}},
+         .scale = m_scale},
+        close
+    );
+  }
+}
+
+bool WallpaperPanel::canRemove(const std::string& path) const {
+  if (path.empty() || !wallpaper_library::isAdded(path)) {
+    return false;
+  }
+  const auto uses = [&path](const wallpaper_model::Selection& selection) {
+    return !selection.wallpaper.empty() && wallpaper_model::samePicture(selection.wallpaper, path);
+  };
+  return !uses(choices().all) && !std::ranges::any_of(choices().outputs, uses)
+      && !(choices().lock.has_value() && uses(*choices().lock));
+}
+
+void WallpaperPanel::removeAdded(const std::string& path) {
+  if (!canRemove(path) || !moveToTrash(path)) {
+    return;
+  }
+  if (choices().favorite(path) != nullptr) {
+    m_client->removeFavorite(path);
+  }
+  refreshVisibleEntries();
+  resetSelection();
+  rebindGrid();
+  syncBrowseChrome();
+  refresh();
+}
+
+// Pictures dropped on the window are added; a folder becomes the one it lists.
+void WallpaperPanel::acceptDrops() {
+  Toplevel* surface = m_window.surface();
+  if (surface == nullptr || surface == m_dropSurface) {
+    return;
+  }
+  const bool registered = m_loop.display().setDropTarget(
+      *surface, {uri::kUriListMime},
+      {
+          .enter = [](const std::vector<std::string>& mimes) {
+            return std::ranges::contains(mimes, std::string(uri::kUriListMime));
+          },
+          .motion = [](float, float) -> std::uint32_t { return DropCopy; },
+          .leave = [] {},
+          .drop = [this](float, float, std::uint32_t, const std::string&, std::string data, DropTarget::Done done) {
+            if (!done.take()) {
+              return;
+            }
+            std::vector<std::filesystem::path> files;
+            for (const std::string& item : uri::parseUriList(data)) {
+              if (auto path = uri::pathFromFileUri(item)) {
+                files.emplace_back(std::move(*path));
+              }
+            }
+            done(!files.empty());
+            std::error_code ec;
+            if (files.size() == 1 && std::filesystem::is_directory(files.front(), ec)) {
+              if (canPickLockScreen()) {
+                setFolder(files.front());
+              }
+              return;
+            }
+            addPictures(std::move(files));
+          },
+      }
+  );
+  m_dropSurface = registered ? surface : nullptr;
 }

@@ -464,6 +464,28 @@ namespace andromeda::config::schema {
     return Field<Struct>{key, std::move(read), std::move(write), nullptr, std::move(row)};
   }
 
+  // Plain string, but emitted only when non-empty (shell.lang).
+  template <typename Struct>
+  Field<Struct>
+  stringIfNonEmptyField(std::string Struct::* member, std::string_view key, std::optional<RowSpec> row = std::nullopt) {
+    return custom<Struct>(
+        key,
+        [member, key](const toml::table& tbl, Struct& out, std::string_view parentPath, Diagnostics& diag) {
+          if (auto v = tbl[key].value<std::string>()) {
+            out.*member = *v;
+          } else {
+            warnWrongType(tbl, key, parentPath, diag, "a string");
+          }
+        },
+        [member, key](toml::table& tbl, const Struct& in) {
+          if (!(in.*member).empty()) {
+            tbl.insert_or_assign(key, in.*member);
+          }
+        },
+        std::move(row)
+    );
+  }
+
   template <typename Struct>
   Field<Struct> optionalBoolField(std::optional<bool> Struct::* member, std::string_view key) {
     return custom<Struct>(

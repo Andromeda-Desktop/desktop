@@ -11,6 +11,7 @@
 #include "shell/settings/settings_content_agents.h"
 #include "shell/settings/settings_control_factory.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/flex.h"
@@ -383,7 +384,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(settings_agents) {
   i18n::Service::instance().init("en");
   GlSharedContext shared;
   shared.initializeSurfaceless();

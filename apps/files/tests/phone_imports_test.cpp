@@ -1,13 +1,16 @@
 #include "phone_imports.h"
+#include "protocols/async_file_writer.h"
+#include "tests/test_main.h"
 
 #include <cstdlib>
 #include <filesystem>
+#include <future>
 #include <print>
 #include <set>
 #include <string>
 #include <unistd.h>
 
-int main() {
+TEST_MAIN(phone_imports) {
   int failures = 0;
   const auto expect = [&](bool ok, const char* what) {
     if (!ok) {
@@ -34,6 +37,14 @@ int main() {
   expect(a.destination == "/home/me/Trip", "the folder is lost");
   expect(phone_imports::load("b").photos == Photos{"DCIM/1.jpg"} && phone_imports::load("b").destination.empty(),
          "two phones share an import");
+
+  // The writes run on another thread: the folder goes once they are done.
+  std::promise<void> written;
+  andromeda::runFileOpAsync([&written] {
+    written.set_value();
+    return true;
+  });
+  written.get_future().wait();
 
   std::filesystem::remove_all(root);
   if (failures == 0) {

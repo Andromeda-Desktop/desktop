@@ -17,28 +17,27 @@
 #include <optional>
 #include <utility>
 
-namespace {
-
-  // The id an app's windows carry. An open window knows; else StartupWMClass is the app's own word for it.
-  std::string windowAppId(const DesktopEntry& entry, const CompositorPlatform* platform) {
-    if (platform != nullptr) {
-      const auto windows = platform->windowsForApp(StringUtils::toLower(entry.id), entry.startupWmClassLower);
-      if (!windows.empty() && !windows.front().appId.empty()) {
-        return windows.front().appId;
-      }
+// The id an app's windows carry. An open window knows; else StartupWMClass is the app's own word for it.
+std::string SettingsWindow::windowAppId(const DesktopEntry& entry) const {
+  if (m_platform != nullptr) {
+    const auto windows = m_platform->windowsForApp(StringUtils::toLower(entry.id), entry.startupWmClassLower);
+    if (!windows.empty() && !windows.front().appId.empty()) {
+      return windows.front().appId;
     }
-    return entry.startupWmClass.empty() ? entry.id : entry.startupWmClass;
   }
-
-} // namespace
+  return entry.startupWmClass.empty() ? entry.id : entry.startupWmClass;
+}
 
 void SettingsWindow::setWindowRules(WindowRulesService* rules) {
   m_windowRules = rules;
   if (rules != nullptr) {
     // Rules come from the compositor, so the token is never taken back: the service goes with the application.
     (void)rules->addListener([this] {
-      if (isOpen() && pageHasPart("windows")) {
+      if (isOpen() && (pageHasPart("windows") || pageHasPart("games"))) {
         requestContentRebuild();
+      }
+      if (m_ruleSheetOpen) {
+        m_editorSheetModal->rebuildBody();
       }
     });
   }
@@ -64,7 +63,7 @@ void SettingsWindow::addWindowRulesContent(float scale) {
                   const auto entries = desktopEntriesSnapshot();
                   const auto entry = std::ranges::find(*entries, id, &DesktopEntry::id);
                   if (entry != entries->end()) {
-                    openWindowRuleSheet(windowAppId(*entry, m_platform));
+                    openWindowRuleSheet(windowAppId(*entry));
                   }
                 }
             ));
@@ -105,6 +104,7 @@ void SettingsWindow::openWindowRuleSheet(std::string appId) {
           [this, entry](float scale) { return entry ? appIcon(*entry, Tokens::sizeControlM * scale) : nullptr; },
       .populateSheetBody =
           [this, appId, draft, change](Flex& body, float scale) {
+            *draft = m_windowRules->own(appId); // the game tools and the window menu write the same rule
             const auto screens = availableOutputs();
             settings::WindowRuleSheetContext ctx{
                 .scale = scale,
@@ -146,6 +146,11 @@ void SettingsWindow::openWindowRuleSheet(std::string appId) {
           },
       .minWidth = 480.0F,
       .maxWidth = 560.0F,
-      .onClosed = [token]() mutable { token.reset(); },
+      .onClosed =
+          [this, token]() mutable {
+            token.reset();
+            m_ruleSheetOpen = false;
+          },
   });
+  m_ruleSheetOpen = true;
 }

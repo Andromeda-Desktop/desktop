@@ -2,6 +2,8 @@
 
 #include "bar/bar_settings.h"
 #include "config/config_types.h"
+#include "config/override_stash.h"
+#include "config/override_value.h"
 #include "dock/dock_settings.h"
 
 #include <array>
@@ -81,5 +83,8 @@ namespace desktop_layout {
   bool apply(std::string_view preset, ConfigService& config, SettingsControl* compositor);
   // The preset whose parts all match, kCustom when none does, or empty while the compositor's settings are not known.
   [[nodiscard]] std::string current(const Config& cfg, const SettingsControl* compositor);
+  // current() over the values a compositor reports, by key.
+  using CompositorValue = std::function<std::string(std::string_view)>;
+  [[nodiscard]] std::string named(const Config& cfg, const CompositorValue& compositor);
 
 } // namespace desktop_layout

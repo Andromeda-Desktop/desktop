@@ -11,7 +11,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/files-phone}
 source "$(dirname "$0")/lib.sh"
-FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
 POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 APP=dev.andromeda.Files
 HOME_DIR=$RUNTIME/home
@@ -98,10 +97,20 @@ WX=$(jq .x <<< "$w"); WY=$(jq .y <<< "$w")
 at() { local line; line=$(grep -E "geometry $1( |$)" "$OUT/files.log" | tail -n 1); [[ -n $line ]] || fail "no geometry for $1"
   read -r x y <<< "$(awk '{print $(NF-1), $NF}' <<< "$line")"; echo "$((WX + x)) $((WY + y))"; }
 from=($(at "item note.txt")); to=($(at "place Pixel E2E"))
+# The button stays pressed until Files has started the drag, and then until it has the row as its drop target.
+mkfifo "$RUNTIME/pointer"
 run "$POINTER" 1280 720 move "${from[0]}" "${from[1]}" pause 450 press 272 \
   move $((from[0] + 6)) $((from[1] + 6)) move $((from[0] + 20)) $((from[1] + 20)) \
   move $(((from[0] + to[0]) / 2)) $(((from[1] + to[1]) / 2)) move "${to[0]}" "${to[1]}" \
-  pause 150 move $((to[0] + 1)) "${to[1]}" pause 50 release 272 > /dev/null
+  hold move $((to[0] + 1)) "${to[1]}" hold release 272 < "$RUNTIME/pointer" > /dev/null &
+POINTER_PID=$!
+exec 9> "$RUNTIME/pointer"
+wait_for "the drag of note.txt did not start" logged "drag 1 items"
+echo >&9
+wait_for "the phone row did not become the drop target" logged "drop target phone:e2e-phone"
+echo >&9
+wait "$POINTER_PID"
+exec 9>&-
 wait_for "the drop onto the phone row did not run" logged "drop 1 items onto phone:e2e-phone"
 wait_for "the phone did not get note.txt ($NOTE_SIZE bytes)" link_logged "^SEND e2e-phone note.txt:$NOTE_SIZE\$"
 wait_for "the transfer got no job pill row" logged "job pill 1"

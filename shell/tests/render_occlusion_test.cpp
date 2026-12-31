@@ -1,19 +1,24 @@
 // Model test: a damage repaint (repaint passes, occlusion cull, rounded clips skipped away from corners) must give the
 // same pixels as a full repaint of the same scene, for random scenes and random edits.
 #include "render/core/color.h"
+#include "render/core/texture_manager.h"
 #include "render/gl_shared_context.h"
 #include "render/render_context.h"
 #include "render/render_target.h"
+#include "render/scene/image_node.h"
 #include "render/scene/node.h"
 #include "render/scene/rect_node.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdlib>
 #include <memory>
 #include <print>
 #include <random>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -37,12 +42,22 @@ namespace {
   float pick(std::mt19937& rng, float lo, float hi) { return std::uniform_real_distribution<float>(lo, hi)(rng); }
   bool chance(std::mt19937& rng, float p) { return pick(rng, 0.0F, 1.0F) < p; }
 
+  // One number per statement, here and below: compilers draw the arguments of one call in different orders, and the same
+  // seed would give each its own scenes.
+  Color randomColor(std::mt19937& rng, float alpha) {
+    const float b = pick(rng, 0, 1);
+    const float g = pick(rng, 0, 1);
+    const float r = pick(rng, 0, 1);
+    return rgba(r, g, b, alpha);
+  }
+
   RoundedRectStyle randomStyle(std::mt19937& rng) {
     const bool opaque = chance(rng, 0.6F);
-    RoundedRectStyle style{
-        .fill = rgba(pick(rng, 0, 1), pick(rng, 0, 1), pick(rng, 0, 1), opaque ? 1.0F : pick(rng, 0.2F, 0.9F)),
-        .border = rgba(pick(rng, 0, 1), pick(rng, 0, 1), pick(rng, 0, 1), pick(rng, 0.0F, 1.0F)),
-    };
+    RoundedRectStyle style;
+    const float fillAlpha = opaque ? 1.0F : pick(rng, 0.2F, 0.9F);
+    style.fill = randomColor(rng, fillAlpha);
+    const float borderAlpha = pick(rng, 0.0F, 1.0F);
+    style.border = randomColor(rng, borderAlpha);
     const float r = chance(rng, 0.5F) ? pick(rng, 0.0F, 24.0F) : 0.0F;
     style.radius = Radii(r, r, r, r);
     style.softness = chance(rng, 0.5F) ? 1.0F : 0.0F;
@@ -55,15 +70,21 @@ namespace {
   }
 
   void placeRandomly(std::mt19937& rng, Node& node) {
-    node.setPosition(kS * pick(rng, -16.0F, 80.0F), kS * pick(rng, -16.0F, 80.0F));
-    node.setSize(kS * pick(rng, 8.0F, 96.0F), kS * pick(rng, 8.0F, 96.0F));
+    const float y = kS * pick(rng, -16.0F, 80.0F);
+    const float x = kS * pick(rng, -16.0F, 80.0F);
+    node.setPosition(x, y);
+    const float height = kS * pick(rng, 8.0F, 96.0F);
+    const float width = kS * pick(rng, 8.0F, 96.0F);
+    node.setSize(width, height);
   }
 
   void addRect(std::mt19937& rng, Scene& scene, Node& parent, bool small) {
     auto rect = std::make_unique<RectNode>();
     placeRandomly(rng, *rect);
     if (small) {
-      rect->setSize(pick(rng, 3.0F, 32.0F), pick(rng, 3.0F, 32.0F));
+      const float height = pick(rng, 3.0F, 32.0F);
+      const float width = pick(rng, 3.0F, 32.0F);
+      rect->setSize(width, height);
     }
     rect->setStyle(randomStyle(rng));
     if (chance(rng, 0.15F)) {
@@ -93,7 +114,9 @@ namespace {
     const RectNode* cardNode = card.get();
     parent.addChild(std::move(card));
     auto edge = std::make_unique<RectNode>();
-    edge->setSize(pick(rng, 2.0F, 12.0F), pick(rng, 2.0F, 12.0F));
+    const float height = pick(rng, 2.0F, 12.0F);
+    const float width = pick(rng, 2.0F, 12.0F);
+    edge->setSize(width, height);
     edge->setStyle(randomStyle(rng));
     scene.edgeRects.emplace_back(edge.get(), cardNode);
     parent.addChild(std::move(edge));
@@ -120,7 +143,9 @@ namespace {
         group->setOpacity(pick(rng, 0.4F, 1.0F));
       }
       if (group->clipChildren() && chance(rng, 0.25F)) {
-        group->setEdgeFade(chance(rng, 0.5F) ? pick(rng, 2.0F, 60.0F) : 0.0F, pick(rng, 2.0F, 60.0F));
+        const float bottom = pick(rng, 2.0F, 60.0F);
+        const float top = chance(rng, 0.5F) ? pick(rng, 2.0F, 60.0F) : 0.0F;
+        group->setEdgeFade(top, bottom);
         scene.faded.push_back(group.get());
       }
       if (chance(rng, 0.7F)) {
@@ -135,7 +160,9 @@ namespace {
       placeRandomly(rng, *viewport);
       viewport->setClipChildren(true);
       if (chance(rng, 0.5F)) {
-        viewport->setEdgeFade(pick(rng, 0.0F, 96.0F), pick(rng, 4.0F, 96.0F));
+        const float bottom = pick(rng, 4.0F, 96.0F);
+        const float top = pick(rng, 0.0F, 96.0F);
+        viewport->setEdgeFade(top, bottom);
         scene.faded.push_back(viewport.get());
       }
       auto content = std::make_unique<Node>();
@@ -165,7 +192,9 @@ namespace {
     if (!scene.faded.empty() && chance(rng, 0.1F)) {
       // A scroll reaches or leaves an end: the fade at that edge grows, shrinks or goes.
       Node* node = scene.faded[std::uniform_int_distribution<std::size_t>(0, scene.faded.size() - 1)(rng)];
-      node->setEdgeFade(chance(rng, 0.3F) ? 0.0F : pick(rng, 0.0F, 96.0F), chance(rng, 0.3F) ? 0.0F : pick(rng, 0.0F, 96.0F));
+      const float bottom = chance(rng, 0.3F) ? 0.0F : pick(rng, 0.0F, 96.0F);
+      const float top = chance(rng, 0.3F) ? 0.0F : pick(rng, 0.0F, 96.0F);
+      node->setEdgeFade(top, bottom);
       return;
     }
     if (scene.content != nullptr && chance(rng, 0.35F)) {
@@ -217,16 +246,19 @@ namespace {
       const float inY = y == card->y() ? 1.0F : -1.0F;
       const float w = rect->width();
       const float h = rect->height();
-      rect->setPosition(alongX ? card->x() + pick(rng, 0.0F, card->width())
-                               : x + (inX > 0 ? pick(rng, -4.0F, 40.0F) : -w - pick(rng, -4.0F, 40.0F)),
-                        alongY ? card->y() + pick(rng, 0.0F, card->height())
-                               : y + (inY > 0 ? pick(rng, -4.0F, 40.0F) : -h - pick(rng, -4.0F, 40.0F)));
+      const float toY = alongY ? card->y() + pick(rng, 0.0F, card->height())
+                               : y + (inY > 0 ? pick(rng, -4.0F, 40.0F) : -h - pick(rng, -4.0F, 40.0F));
+      const float toX = alongX ? card->x() + pick(rng, 0.0F, card->width())
+                               : x + (inX > 0 ? pick(rng, -4.0F, 40.0F) : -w - pick(rng, -4.0F, 40.0F));
+      rect->setPosition(toX, toY);
       return;
     }
     if (scene.groups.size() > 1 && chance(rng, 0.1F)) {
       // A layout resizes a group in place: its children keep their pixels, but the clip shows more or less of them.
       Node* group = scene.groups[std::uniform_int_distribution<std::size_t>(1, scene.groups.size() - 1)(rng)];
-      group->setSize(group->width() * pick(rng, 0.4F, 1.6F), group->height() * pick(rng, 0.4F, 1.6F));
+      const float height = group->height() * pick(rng, 0.4F, 1.6F);
+      const float width = group->width() * pick(rng, 0.4F, 1.6F);
+      group->setSize(width, height);
       return;
     }
     if (scene.groups.size() > 1 && chance(rng, 0.15F)) {
@@ -236,9 +268,19 @@ namespace {
     }
     RectNode* rect = scene.rects[std::uniform_int_distribution<std::size_t>(0, scene.rects.size() - 1)(rng)];
     switch (std::uniform_int_distribution(0, 4)(rng)) {
-    case 0: rect->setPosition(kS * pick(rng, -8.0F, 96.0F), kS * pick(rng, -8.0F, 96.0F)); break;
+    case 0: {
+      const float y = kS * pick(rng, -8.0F, 96.0F);
+      const float x = kS * pick(rng, -8.0F, 96.0F);
+      rect->setPosition(x, y);
+      break;
+    }
     case 1: rect->setStyle(randomStyle(rng)); break;
-    case 2: rect->setSize(pick(rng, 2.0F, 32.0F), pick(rng, 2.0F, 32.0F)); break;
+    case 2: {
+      const float height = pick(rng, 2.0F, 32.0F);
+      const float width = pick(rng, 2.0F, 32.0F);
+      rect->setSize(width, height);
+      break;
+    }
     case 3: rect->setOpacity(chance(rng, 0.5F) ? 1.0F : pick(rng, 0.2F, 1.0F)); break;
     default: rect->setVisible(!rect->visible()); break;
     }
@@ -276,20 +318,181 @@ namespace {
     target.resize(kSize, kSize);
   }
 
+  // An opaque child that reaches past its parent's rounded clip hides nothing there: what lies behind still repaints.
+  void checkRoundedOccluder(RenderContext& context, RenderTarget& partial, RenderTarget& full) {
+    for (const bool outset : {false, true}) {
+      for (const float x : {72.0F, 112.0F}) {
+        // x=72 straddles the original clip edge, x=112 is entirely exterior.
+        Node root;
+        root.setSize(kSize, kSize);
+        auto backing = std::make_unique<RectNode>();
+        backing->setPosition(x, 48.0F);
+        backing->setSize(16.0F, 16.0F);
+        backing->setStyle(RoundedRectStyle{.fill = rgba(1, 0, 0, 1), .softness = 0.0F});
+        RectNode* tile = backing.get();
+        root.addChild(std::move(backing));
+        auto parent = std::make_unique<Node>();
+        parent->setPosition(32.0F, 32.0F);
+        parent->setSize(48.0F, 64.0F);
+        parent->setClipRadii(Radii(8.0F));
+        if (outset) {
+          parent->setClipChildren(true);
+          parent->setClipOutset(0.0F, 64.0F, 0.0F, 0.0F);
+        }
+        auto child = std::make_unique<RectNode>();
+        child->setSize(128.0F, 64.0F);
+        child->setStyle(RoundedRectStyle{.fill = rgba(0, 0, 1, 1), .softness = 0.0F});
+        parent->addChild(std::move(child));
+        root.addChild(std::move(parent));
+        partial.forgetPixels();
+        const auto before = render(context, partial, root);
+        const auto outside = (static_cast<std::size_t>(56) * kSize + static_cast<std::size_t>(x + 12)) * 4;
+        TEST_CHECK(before[outside] == 255 && before[outside + 1] == 0);
+        tile->setStyle(RoundedRectStyle{.fill = rgba(0, 1, 0, 1), .softness = 0.0F});
+        root.clearDirty();
+        tile->markPaintDirty(DamageRect{0, 0, 16, 16});
+        const auto got = render(context, partial, root);
+        full.forgetPixels();
+        const auto want = render(context, full, root);
+        TEST_CHECK(want[outside] == 0 && want[outside + 1] == 255);
+        TEST_CHECK(got == want);
+      }
+    }
+  }
+
+  // A picture drawn as a plain copy looks as the image shader draws it. The monochrome tint changes no pixel of a white
+  // picture and forces that shader.
+  void checkPlainImages(RenderContext& context, RenderTarget& target) {
+    TEST_CHECK(context.makeCurrent(target));
+    auto& textures = context.textureManager();
+    const std::array<std::uint8_t, 4> white{255, 255, 255, 255};
+    auto texture = textures.loadFromRgba(white.data(), 1, 1);
+    TEST_CHECK(texture.valid());
+    struct Case {
+      float x, y, sx, sy;
+      std::array<float, 4> uv;
+    };
+    const std::array<Case, 6> cases{{
+        {20.0F, 20.0F, 1.0F, 1.0F, {0.0F, 0.0F, 1.0F, 1.0F}},
+        {20.0F, 20.0F, 0.5F, 2.0F, {0.0F, 0.0F, 1.0F, 1.0F}},
+        {20.0F, 20.0F, 1.0F, 0.5F, {0.0F, 0.0F, 1.0F, 1.0F}},
+        {20.0F, 20.0F, 1.0F, 1.0F, {0.0F, 1.0F, 1.0F, -1.0F}},
+        {20.0F, 20.0F, 1.0F, 1.0F, {0.0F, 1.25F, 1.0F, -1.0F}},
+        {20.0F, 20.0F, 1.0F, 1.0F, {0.0F, 0.75F, 1.0F, -1.0F}},
+    }};
+    for (bool premultiplied : {false, true}) {
+      for (const auto& test : cases) {
+        Node root;
+        root.setSize(kSize, kSize);
+        auto image = std::make_unique<ImageNode>();
+        image->setTextureId(texture.id);
+        image->setTextureSize(1, 1);
+        image->setSize(80.0F, 40.0F);
+        image->setPosition(test.x, test.y);
+        image->setTransformOrigin(0.0F, 0.0F);
+        image->setScale(test.sx, test.sy);
+        image->setUvRect(test.uv);
+        image->setPremultiplied(premultiplied);
+        image->setAlphaMaskTint(true);
+        auto* item = image.get();
+        root.addChild(std::move(image));
+        target.forgetPixels();
+        const auto fast = render(context, target, root);
+        item->setMonochromeTint(true);
+        const auto partial = render(context, target, root);
+        target.forgetPixels();
+        const auto direct = render(context, target, root);
+        TEST_CHECK(fast == direct);
+        TEST_CHECK(partial == direct);
+      }
+    }
+    textures.unload(texture);
+  }
+
+  // A stretched or strongly shrunk rect looks as the rect shader draws it. A dash without a border changes no pixel and
+  // forces that shader.
+  void checkStretchedRects(RenderContext& context, RenderTarget& target) {
+    struct Case {
+      float x, y, w, h, sx, sy;
+      Radii radii;
+    };
+    const std::array<Case, 4> cases{{
+        {9.0F, 29.0F, 9.5F, 39.0F, 2.0F, 1.0F, Radii(0.0F)},
+        {6.3F, 11.3F, 17750.0F, 360.0F, 0.004F, 0.1F, Radii(0.0F, 0.0F, 0.1F, 8.0F)},
+        {20.009F, 25.3F, 190.0F, 7400.0F, 0.1F, 0.01F, Radii(4.0F, 0.1F, 4.0F, 8.0F)},
+        {37.009F, 9.3F, 100.0F, 19000.0F, 0.1F, 0.004F, Radii(4.0F, 0.1F, 4.0F, 1.0F)},
+    }};
+    for (const auto& test : cases) {
+      Node root;
+      root.setSize(kSize, kSize);
+      auto rect = std::make_unique<RectNode>();
+      rect->setPosition(test.x, test.y);
+      rect->setSize(test.w, test.h);
+      rect->setTransformOrigin(0.0F, 0.0F);
+      rect->setScale(test.sx, test.sy);
+      RoundedRectStyle style{.fill = rgba(1, 1, 1, 1), .radius = test.radii, .softness = 0.0F};
+      rect->setStyle(style);
+      auto* item = rect.get();
+      root.addChild(std::move(rect));
+      target.forgetPixels();
+      const auto fast = render(context, target, root);
+      style.borderDash = 1.0F;
+      item->setStyle(style);
+      const auto partial = render(context, target, root);
+      target.forgetPixels();
+      const auto direct = render(context, target, root);
+      for (std::size_t i = 0; i < direct.size(); ++i) {
+        TEST_CHECK(std::abs(int{fast[i]} - int{direct[i]}) <= 1);
+        TEST_CHECK(std::abs(int{partial[i]} - int{direct[i]}) <= 1);
+      }
+    }
+  }
+
+  // A card that grows from nothing or shrinks to it leaves no pixel behind.
+  void checkCollapsedRect(RenderContext& context, RenderTarget& partial, RenderTarget& full) {
+    Node empty;
+    empty.setSize(kSize, kSize);
+    full.forgetPixels();
+    const auto transparent = render(context, full, empty);
+    for (const auto& [sx, sy] : {std::pair{0.004F, 0.004F}, std::pair{0.004F, 1.0F}, std::pair{1.0F, 0.004F}}) {
+      Node root;
+      root.setSize(kSize, kSize);
+      auto rect = std::make_unique<RectNode>();
+      rect->setPosition(0.05F, 0.05F);
+      rect->setSize(64.0F, 64.0F);
+      rect->setTransformOrigin(0.0F, 0.0F);
+      rect->setStyle(RoundedRectStyle{.fill = rgba(1, 0, 0, 1), .radius = Radii(4.0F), .softness = 0.0F});
+      RectNode* item = rect.get();
+      root.addChild(std::move(rect));
+      partial.forgetPixels();
+      const auto before = render(context, partial, root);
+      TEST_CHECK(before != transparent);
+      item->setScale(sx, sy);
+      TEST_CHECK(render(context, partial, root) == transparent);
+      full.forgetPixels();
+      TEST_CHECK(render(context, full, root) == transparent);
+      item->setScale(1.0F);
+      const auto after = render(context, partial, root);
+      for (std::size_t i = 0; i < before.size(); ++i) {
+        TEST_CHECK(std::abs(int{after[i]} - int{before[i]}) <= 1); // a repainted edge may round once more
+      }
+    }
+  }
+
+  // The same seed and edit count always give the same scene.
+  std::unique_ptr<Scene> makeScene(int seed, int edits) {
+    std::mt19937 rng(static_cast<std::uint32_t>(seed));
+    auto scene = std::make_unique<Scene>();
+    build(rng, *scene);
+    for (int i = 0; i < edits; ++i) {
+      edit(rng, *scene);
+    }
+    return scene;
+  }
+
 } // namespace
 
-// The same seed and edit count always give the same scene.
-std::unique_ptr<Scene> makeScene(int seed, int edits) {
-  std::mt19937 rng(static_cast<std::uint32_t>(seed));
-  auto scene = std::make_unique<Scene>();
-  build(rng, *scene);
-  for (int i = 0; i < edits; ++i) {
-    edit(rng, *scene);
-  }
-  return scene;
-}
-
-int main() {
+TEST_MAIN(render_occlusion) {
   GlSharedContext shared;
   shared.initializeSurfaceless();
   RenderContext context;
@@ -299,6 +502,11 @@ int main() {
   prepare(context, partial);
   RenderTarget full;
   prepare(context, full);
+
+  checkRoundedOccluder(context, partial, full);
+  checkPlainImages(context, full);
+  checkStretchedRects(context, full);
+  checkCollapsedRect(context, partial, full);
 
   std::unique_ptr<Scene> reference;
   std::unique_ptr<Scene> current;
@@ -336,4 +544,5 @@ int main() {
   full.destroy();
   context.cleanup();
   shared.cleanup();
+  return 0;
 }

@@ -9,6 +9,8 @@
 #include "protocols/xdg_dirs.h"
 #include "render/core/codec_libraries.h"
 #include "render/core/image_decoder.h"
+#include "render/core/image_file_loader.h"
+#include "render/core/image_orientation.h"
 #include "render/core/raw_preview.h"
 #include "util/file_utils.h"
 
@@ -17,8 +19,10 @@
 #include <cctype>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdlib>
 #include <filesystem>
+#include <mutex>
 #include <stb/stb_image_resize2.h>
 #include <system_error>
 #include <unistd.h>
@@ -118,7 +122,8 @@ namespace thumbnail_pipeline {
       return rgba;
     }
 
-    bool resizeThumbnail(std::vector<std::uint8_t>& pixels, int& width, int& height, int targetPx) {
+    // Each channel by itself, alpha too: the RGB is what a resize without the alpha gives.
+    bool resizeThumbnail(std::vector<std::uint8_t>& rgba, int& width, int& height, int targetPx) {
       const int maxDim = std::max(width, height);
       if (maxDim <= targetPx || width <= 0 || height <= 0) {
         return true;
@@ -126,19 +131,56 @@ namespace thumbnail_pipeline {
       const float scale = static_cast<float>(targetPx) / static_cast<float>(maxDim);
       const int resizedW = std::max(1, static_cast<int>(std::lround(static_cast<float>(width) * scale)));
       const int resizedH = std::max(1, static_cast<int>(std::lround(static_cast<float>(height) * scale)));
-      std::vector<std::uint8_t> out(static_cast<std::size_t>(resizedW) * static_cast<std::size_t>(resizedH) * 3);
-      if (stbir_resize_uint8_linear(pixels.data(), width, height, 0, out.data(), resizedW, resizedH, 0, STBIR_RGB)
+      std::vector<std::uint8_t> out(static_cast<std::size_t>(resizedW) * static_cast<std::size_t>(resizedH) * 4);
+      if (stbir_resize_uint8_linear(rgba.data(), width, height, 0, out.data(), resizedW, resizedH, 0, STBIR_4CHANNEL)
           == nullptr) {
         return false;
       }
-      pixels = std::move(out);
+      rgba = std::move(out);
       width = resizedW;
       height = resizedH;
       return true;
     }
 
+    // Full-size pixels in memory at once, over all threads: four 12 megapixel photos. A larger picture waits until it is
+    // the only one; a small one never waits.
+    class DecodeRoom {
+    public:
+      DecodeRoom() = default;
+      ~DecodeRoom() {
+        if (m_taken > 0) {
+          {
+            const std::scoped_lock lock(s_mutex);
+            s_used -= m_taken;
+          }
+          s_freed.notify_all();
+        }
+      }
+      DecodeRoom(const DecodeRoom&) = delete;
+      DecodeRoom& operator=(const DecodeRoom&) = delete;
+
+      void take(std::uint64_t pixels) {
+        if (pixels <= kSmall || m_taken > 0) {
+          return;
+        }
+        std::unique_lock lock(s_mutex);
+        s_freed.wait(lock, [pixels] { return s_used == 0 || s_used + pixels <= kMost; });
+        s_used += pixels;
+        m_taken = pixels;
+      }
+
+    private:
+      static constexpr std::uint64_t kMost = 50'000'000;
+      static constexpr std::uint64_t kSmall = 1'000'000;
+      static inline std::mutex s_mutex;
+      static inline std::condition_variable s_freed;
+      static inline std::uint64_t s_used = 0;
+      std::uint64_t m_taken = 0;
+    };
+
     // Decodes and fits to targetPx; the RGB pass drops alpha, as the WebP cache does.
-    using Decoder = std::expected<DecodedRasterImage, std::string> (*)(const std::uint8_t*, std::size_t);
+    using Decoder =
+        std::expected<DecodedRasterImage, std::string> (*)(const std::uint8_t*, std::size_t, const DecodeOptions&);
 
     std::optional<std::vector<std::uint8_t>> decodeFitted(
         const std::vector<std::uint8_t>& bytes, int targetPx, int& width, int& height, Decoder decode = decodeWuffsImage,
@@ -147,17 +189,30 @@ namespace thumbnail_pipeline {
       if (bytes.empty()) {
         return std::nullopt;
       }
-      auto decoded = decode(bytes.data(), bytes.size());
-      if (!decoded) {
-        return std::nullopt;
+      std::vector<std::uint8_t> rgba;
+      {
+        DecodeRoom room;
+        // Twice the size: the resize to the exact size decides how the thumbnail looks.
+        auto decoded = decodeLargeJpegReduced(bytes.data(), bytes.size(), targetPx * 2);
+        if (!decoded) {
+          auto whole = decode(
+              bytes.data(), bytes.size(),
+              {.applyOrientation = false, .beforePixels = [&room](std::uint64_t pixels) { room.take(pixels); }}
+          );
+          if (whole) {
+            decoded = std::move(*whole);
+          }
+        }
+        if (!decoded || !resizeThumbnail(decoded->pixels, decoded->width, decoded->height, targetPx)) {
+          return std::nullopt;
+        }
+        rgba = std::move(decoded->pixels);
+        width = decoded->width;
+        height = decoded->height;
       }
-      applyImageOrientation(decoded->pixels, decoded->width, decoded->height, still);
-      width = decoded->width;
-      height = decoded->height;
-      auto rgb = rgbaToRgb(decoded->pixels);
-      if (!resizeThumbnail(rgb, width, height, targetPx)) {
-        return std::nullopt;
-      }
+      applyImageOrientation(rgba, width, height, exifOrientation(bytes.data(), bytes.size()));
+      applyImageOrientation(rgba, width, height, still);
+      auto rgb = rgbaToRgb(rgba);
       convertToSrgb(bytes.data(), bytes.size(), rgb, 3); // small by now, so it costs next to nothing
       return rgb;
     }
@@ -220,9 +275,15 @@ namespace thumbnail_pipeline {
   }
 
   std::optional<Pixels> generate(const std::string& path, int targetPx) {
+    bool none = false;
+    return generateOrNone(path, targetPx, none);
+  }
+
+  std::optional<Pixels> generateOrNone(const std::string& path, int targetPx, bool& noThumbnailer) {
     return generateWith(path, targetPx, [](const std::string& file, int px) {
-      return !freedesktop_thumbnails::knownFailure(file) && freedesktop_thumbnails::generate(file, px);
-    });
+      return freedesktop_thumbnails::knownFailure(file) ? freedesktop_thumbnails::Answer::Failed
+                                                        : freedesktop_thumbnails::generate(file, px);
+    }, &noThumbnailer);
   }
 
   std::optional<Pixels> generateHere(const std::string& path, int targetPx) {
@@ -238,19 +299,32 @@ namespace thumbnail_pipeline {
     return rgb ? std::optional(finished(path, targetPx, *rgb, std::move(out))) : std::nullopt;
   }
 
-  std::optional<Pixels> generateWith(const std::string& path, int targetPx, const Thumbnailer& thumbnailer) {
+  std::optional<Pixels> generateWith(const std::string& path, int targetPx, const Thumbnailer& thumbnailer, bool* noThumbnailer) {
     if (auto here = generateHere(path, targetPx)) {
       return here;
     }
-    if (thumbnailer && thumbnailer(path, targetPx)) {
+    using freedesktop_thumbnails::Answer;
+    const Answer answer = thumbnailer ? thumbnailer(path, targetPx) : Answer::None;
+    if (noThumbnailer != nullptr) {
+      *noThumbnailer = answer == Answer::None;
+    }
+    if (answer == Answer::Ready) {
       const auto made = freedesktop_thumbnails::lookup(path, targetPx);
       return made ? fromFile(*made, targetPx) : std::nullopt;
     }
-    // Without a working Thumbnailer1 a WebP (common for wallpapers) still decodes in process, by libwebp only.
-    if (lowerExtension(path) != ".webp") {
+    // librsvg draws an SVG wallpaper in process as it is, so its tile does not need a thumbnailer either.
+    if (lowerExtension(path) == ".svg") {
+      auto drawn = loadImageFile(path, targetPx);
+      return drawn ? std::optional(finished(
+                         path, targetPx, rgbaToRgb(drawn->rgba), {.rgba = {}, .width = drawn->width, .height = drawn->height}
+                     ))
+                   : std::nullopt;
+    }
+    // Without a Thumbnailer1 a WebP (common for wallpapers) still decodes in process, by libwebp only.
+    if (answer == Answer::Failed || lowerExtension(path) != ".webp") {
       return std::nullopt;
     }
-    kLog.info("no thumbnailer result for {}; decoding the WebP in process", path);
+    kLog.info("no thumbnailer for {}; decoding the WebP in process", path);
     Pixels out;
     const auto rgb = decodeFitted(FileUtils::readBinaryFile(path), targetPx, out.width, out.height, decodeWebPImage);
     return rgb ? std::optional(finished(path, targetPx, *rgb, std::move(out))) : std::nullopt;

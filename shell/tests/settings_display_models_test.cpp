@@ -1,4 +1,5 @@
 #include "shell/settings/settings_display_models.h"
+#include "tests/test_main.h"
 
 #include <print>
 #include <string_view>
@@ -44,7 +45,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(settings_display_models) {
   for (const bool laptop : {false, true}) {
     for (const auto& [w, h] : {std::pair{140.0F, 80.0F}, std::pair{48.0F, 30.0F}, std::pair{50.0F, 96.0F}}) {
       const DisplayModelSpec rest = model(laptop, w, h);

@@ -20,12 +20,21 @@ use andromeda_rt::logged::Logged;
 
 use crate::guard;
 use crate::helper::{CallError, Helper, LoginProxy, authorize_for};
+use crate::named::{self, Named};
 use crate::transaction;
 
 pub const PATH: &str = "/org/andromeda/UpdateHelper1/Apps";
 const EMIT_INTERVAL: Duration = Duration::from_millis(100);
 /// What Progress calls the install of a downloaded file.
 const FILE: &str = "file";
+
+/// The file that the person looked at and agreed to, and what the password question called it.
+#[cfg_attr(feature = "arch", allow(dead_code))] // read by the deb installer alone
+pub struct Wanted {
+    pub sha256: String,
+    pub accepted: Vec<String>,
+    pub named: Named,
+}
 
 /// (bytes here, bytes in all) of the download.
 pub type Report = Rc<dyn Fn(u64, u64)>;
@@ -59,10 +68,61 @@ fn failed(e: &anyhow::Error) -> CallError {
 
 pub struct Apps {
     helper: Helper,
-    /// The person took back the install from a file that runs.
+    asks: Asks,
+}
+
+/// The open calls of `InstallFile`, from before the password until the answer.
+#[derive(Clone, Default)]
+struct Asks(Arc<Mutex<Vec<Ask>>>);
+
+struct Ask {
+    /// The caller's name on the bus.
+    sender: String,
+    /// Known once the bus told it.
+    uid: Option<u32>,
+    /// The person took it back.
     stop: Arc<AtomicBool>,
-    /// Who asked for it, by their name on the bus.
-    asker: Arc<Mutex<String>>,
+}
+
+/// One entry of `Asks`; gone with its call.
+struct Asked(Asks, Arc<AtomicBool>);
+
+/// Each has a reader of its file and a question on somebody's screen.
+const MAX_ASKS: usize = 4;
+
+impl Asks {
+    fn list(&self) -> std::sync::MutexGuard<'_, Vec<Ask>> {
+        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn add(&self, sender: &str) -> Asked {
+        let stop = Arc::new(AtomicBool::new(false));
+        self.list().push(Ask { sender: sender.to_owned(), uid: None, stop: stop.clone() });
+        Asked(self.clone(), stop)
+    }
+
+    /// Everything that `sender` asked for, and nothing of anybody else.
+    fn stop(&self, sender: &str) {
+        self.list().iter().filter(|ask| ask.sender == sender).for_each(|ask| ask.stop.store(true, Ordering::SeqCst));
+    }
+}
+
+impl Asked {
+    /// False when that person has too many open already.
+    fn is_of(&self, uid: u32) -> bool {
+        let mut list = self.0.list();
+        let open = list.iter().filter(|ask| ask.uid == Some(uid)).count();
+        if let Some(ask) = list.iter_mut().find(|ask| Arc::ptr_eq(&ask.stop, &self.1)) {
+            ask.uid = Some(uid);
+        }
+        open < MAX_ASKS
+    }
+}
+
+impl Drop for Asked {
+    fn drop(&mut self) {
+        self.0.list().retain(|ask| !Arc::ptr_eq(&ask.stop, &self.1));
+    }
 }
 
 /// One change of the system: what the password question says, and the work.
@@ -81,23 +141,13 @@ struct Task {
 type Commit<'a> = &'a mut dyn FnMut(&[String]) -> Result<guard::Journal>;
 type Work = Box<dyn FnOnce(&Path, &Report, Commit) -> Result<()> + Send>;
 
-/// Gives the turn back also when the call is dropped.
-struct Turn(Arc<AtomicBool>, Arc<AtomicBool>);
-
-impl Drop for Turn {
-    fn drop(&mut self) {
-        self.1.store(false, Ordering::SeqCst);
-        self.0.store(false, Ordering::SeqCst);
-    }
-}
-
 fn busy() -> anyhow::Error {
     Stop::error("busy", "another change of the system runs")
 }
 
 impl Apps {
     pub fn new(helper: Helper) -> Self {
-        Self { helper, stop: Arc::default(), asker: Arc::default() }
+        Self { helper, asks: Asks::default() }
     }
 
     async fn change(
@@ -137,10 +187,6 @@ impl Apps {
         if self.helper.running.load(Ordering::SeqCst) { Err(failed(&busy())) } else { Ok(()) }
     }
 
-    fn asked_by(&self) -> std::sync::MutexGuard<'_, String> {
-        self.asker.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-
     async fn run(
         &self,
         task: Task,
@@ -151,11 +197,7 @@ impl Apps {
         self.free()?;
         let details = HashMap::from([("polkit.message", task.message.as_str())]);
         authorize_for(conn, header, task.action, &details, &task.stop).await?;
-        if self.helper.running.swap(true, Ordering::SeqCst) {
-            return Err(failed(&busy()));
-        }
-        self.helper.app.store(true, Ordering::SeqCst);
-        let turn = Turn(self.helper.running.clone(), self.helper.app.clone());
+        let turn = self.helper.quiet_change().ok_or_else(|| failed(&busy()))?;
         let login = LoginProxy::new(conn).await.map_err(zbus::fdo::Error::from)?;
         let inhibitor =
             login.inhibit("shutdown:sleep", "Andromeda", task.why, "block").await.map_err(zbus::fdo::Error::from)?;
@@ -250,14 +292,19 @@ impl Apps {
         if !hash || accepted.len() > 256 || accepted.iter().any(|a| a.len() > 256) {
             return Err(zbus::fdo::Error::InvalidArgs("a hash and at most 256 answers".into()).into());
         }
-        self.stop.store(false, Ordering::SeqCst);
-        header.sender().map(ToString::to_string).unwrap_or_default().clone_into(&mut self.asked_by());
-        let (stop, stopped, sha256) = (self.stop.clone(), self.stop.clone(), sha256.to_ascii_lowercase());
+        // Before the first wait: a cancel can come right behind.
+        let asked = self.asks.add(header.sender().map_or("", |sender| sender.as_str()));
+        if !asked.is_of(andromeda_rt::bus::caller(conn, &header).await?.uid) {
+            return Err(failed(&busy()));
+        }
+        let (stop, stopped, sha256) = (asked.1.clone(), asked.1.clone(), sha256.to_ascii_lowercase());
         let file = std::fs::File::from(std::os::fd::OwnedFd::from(file));
+        let named = named::of(&file).await.map_err(|e| failed(&e))?;
+        let message = format!("Authentication is required to install {} {} from a file", named.package, named.version);
+        let wanted = Wanted { sha256, accepted, named };
         let work: Work = Box::new(move |state_dir, report, commit| {
-            transaction::file::install(file, &sha256, &accepted, state_dir, &stopped, report, commit)
+            transaction::file::install(file, &wanted, state_dir, &stopped, report, commit)
         });
-        let message = "Authentication is required to install a downloaded app".to_owned();
         let action = "org.andromeda.store.install-file";
         let task = Task { action, message, why: "Installing an app", id: FILE.to_owned(), stop, work };
         self.run(task, &header, conn, &emitter).await
@@ -268,8 +315,8 @@ impl Apps {
     #[allow(clippy::needless_pass_by_value)] // zbus hands the header by value
     fn cancel_file(&self, #[zbus(header)] header: Header<'_>) {
         let _call = self.helper.call();
-        if header.sender().is_some_and(|sender| *self.asked_by() == sender.as_str()) {
-            self.stop.store(true, Ordering::SeqCst);
+        if let Some(sender) = header.sender() {
+            self.asks.stop(sender);
         }
     }
 
@@ -298,4 +345,37 @@ impl Apps {
     /// Bytes of the running install that are here, and in all.
     #[zbus(signal)]
     async fn progress(emitter: &SignalEmitter<'_>, id: &str, done: u64, total: u64) -> zbus::Result<()>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_caller_takes_back_only_what_it_asked_for() {
+        let asks = Asks::default();
+        let stopped = |asked: &Asked| asked.1.load(Ordering::SeqCst);
+        let (mine, other) = (asks.add(":1.7"), asks.add(":1.8"));
+        asks.stop(":1.8");
+        assert!(stopped(&other) && !stopped(&mine));
+        // Nor does somebody's later question put an end to a cancel, or take its place.
+        let again = asks.add(":1.8");
+        assert!(stopped(&other) && !stopped(&again));
+        asks.stop(":1.7");
+        assert!(stopped(&mine) && !stopped(&again));
+        drop((mine, other, again));
+        assert!(asks.list().is_empty());
+    }
+
+    #[test]
+    fn one_person_can_have_only_so_many_open() {
+        let asks = Asks::default();
+        let held: Vec<Asked> = (0..MAX_ASKS).map(|n| asks.add(&format!(":1.{n}"))).collect();
+        assert!(held.iter().all(|asked| asked.is_of(1000)));
+        let more = asks.add(":1.90");
+        assert!(!more.is_of(1000));
+        assert!(asks.add(":1.91").is_of(1001));
+        drop((held, more));
+        assert!(asks.add(":1.92").is_of(1000));
+    }
 }

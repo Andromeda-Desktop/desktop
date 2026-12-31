@@ -1,7 +1,8 @@
 #include "speech/read_aloud.h"
 
 #include "fake_speech_client.h"
-#include "test_check.h"
+#include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <optional>
@@ -218,7 +219,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(read_aloud) {
   nothingSelected();
   readsGivenTextInPlaceOfTheSelection();
   readsPausesAndStops();
@@ -229,4 +230,5 @@ int main() {
   lockStops();
   stopBeforeTheReplyStopsTheSession();
   longTextGoesInPieces();
+  return 0;
 }

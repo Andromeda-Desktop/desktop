@@ -1,7 +1,8 @@
 #pragma once
 
 #include "config/enum_option.h"
-#include "ui/style.h"
+#include "design_tokens.h"
+#include "tokens/lock.h"
 
 #include <cstdint>
 #include <string>
@@ -22,6 +23,19 @@ enum class LockscreenTransition : std::uint8_t {
   Diamond = 8,
   Golden = 9,
   Melt = 10,
+};
+
+// [lockscreen.screensaver]: the lock screen left alone fades to a picture and the clock
+// (shell/lockscreen/lock_saver.h). How a moving picture plays is [wallpaper.live]'s.
+struct LockSaverConfig {
+  enum class Play : std::uint8_t { Always = 0, PluggedIn = 1, Never = 2 };
+  Play play = Play::PluggedIn;
+  // How long it plays before the screen goes off.
+  int minutes = 5;
+  std::string picture; // empty = the lock screen's wallpaper
+  bool clock = true;
+
+  bool operator==(const LockSaverConfig&) const = default;
 };
 
 // [lockscreen]
@@ -46,15 +60,22 @@ struct LockscreenConfig {
   bool faceOnRequest = true;
   // "andromeda" (rulebook 9.15) or "ryoku" (the greeter's look, so login and unlock match).
   std::string theme = "andromeda";
-  // centered | glance | split | minimal | custom
-  std::string layout = "centered";
+  // picture | centered | glance | split | minimal | custom (centered with the placed widgets, as saved before `placed`)
+  std::string layout = "picture";
+  // The widgets the user placed freely show, in any layout.
+  bool placed = false;
   // hidden: app + count only, and "Incoming call" without the caller; shown: full content.
   std::string notificationContent = "hidden";
   // Shown under the account, for example a phone number to call if found.
   std::string ownerMessage;
-  // The Andromeda logo above the clock (shell/auth/logo_mark.h). It comes to life on the login screen and after waking
-  // from sleep, and is still on every other lock.
-  bool logo = true;
+  // The Andromeda logo above the clock (shell/auth/logo_mark.h). It comes to life after waking from sleep, and is still
+  // on every other lock.
+  bool logo = false;
+  // The same logo on the login screen, where it plays once.
+  bool logoOnLogin = true;
+  // The logo's eye alone (shell/auth/lock_eye.h): it peeks over the edges of the lock screen and answers what the user
+  // does. Not while the whole logo shows.
+  bool eye = true;
   // Greeting line under the clock (shell/auth/greeting_style.h): the user's text, at most 24 characters, played once
   // with an animation at the moments switched on below.
   bool greeting = false;
@@ -70,7 +91,7 @@ struct LockscreenConfig {
   bool greetingOnWake = true;
   bool greetingOnLock = false;
   // Clock style id (shell/auth/clock_style.h); s | m | l | xl | fill, empty = the layout's size.
-  std::string clockStyle = "classic";
+  std::string clockStyle = "flex";
   std::string clockSize;
   bool clockSeconds = false;
   // Font axes of the clock (clock_style.h ClockAxisValues): 0 (round -1) = the style's own value; slant in degrees.
@@ -79,9 +100,13 @@ struct LockscreenConfig {
   int clockRound = -1;
   int clockSlant = 0;
   // solid | glass | tint
-  std::string clockMaterial = "solid";
-  // white | accent | wallpaper | gradient
+  std::string clockMaterial = "glass";
+  // The glass of the clock from 0, clear, to 100, frosted.
+  int clockFrost = 0;
+  // white | accent | wallpaper | gradient | #rrggbb
   std::string clockColor = "white";
+  // Looks the user kept in the editor (editor::keptText), the oldest first.
+  std::vector<std::string> looks;
   // Motion styles animate (morph, breathing width, caret blink); off under Reduce Motion and power saver as well.
   bool clockMotion = true;
   // Small widgets in the widget row (weather | battery | phone | notifications), <= 4; empty = the layout's own row.
@@ -98,10 +123,19 @@ struct LockscreenConfig {
   float blurIntensity = 0.5F;
   float tintIntensity = Tokens::componentLockDim;
   std::string wallpaper;
+  // The folder that the pickers list for the lock screen. Empty: the desktop's wallpaper folder.
+  std::string wallpaperDirectory;
   // Per display: connector name -> image path; wins over `wallpaper` on that display.
   std::unordered_map<std::string, std::string> wallpaperOutputs;
+  LockSaverConfig screensaver;
 
   bool operator==(const LockscreenConfig&) const = default;
+};
+
+constexpr EnumOption<LockSaverConfig::Play> kLockSaverPlays[] = {
+    {LockSaverConfig::Play::Always, "always", "settings.options.lockscreen.screensaver.always"},
+    {LockSaverConfig::Play::PluggedIn, "plugged-in", "settings.options.lockscreen.screensaver.plugged-in"},
+    {LockSaverConfig::Play::Never, "never", "settings.options.lockscreen.screensaver.never"},
 };
 
 constexpr EnumOption<LockscreenTransition> kLockscreenTransitions[] = {
@@ -121,6 +155,17 @@ constexpr EnumOption<LockscreenTransition> kLockscreenTransitions[] = {
 // The lock screen settings in a loaded config. A reload or a write of any setting ends the reference: do not store it.
 [[nodiscard]] const LockscreenConfig& lockscreenSettings(const Config& config);
 
+// Whether the lock draws the widgets the user placed freely.
+[[nodiscard]] bool showsPlacedWidgets(const LockscreenConfig& lock);
+// Whether the screensaver comes now, by the power source and the power saver.
+[[nodiscard]] constexpr bool lockSaverPlays(const LockSaverConfig& config, bool onBattery, bool powerSaver) noexcept {
+  return !powerSaver
+      && (config.play == LockSaverConfig::Play::Always
+          || (config.play == LockSaverConfig::Play::PluggedIn && !onBattery));
+}
 [[nodiscard]] bool isLockScreenEnabled(const Config& config);
 [[nodiscard]] bool shouldLockBeforeSuspend(const Config& config);
+// The unlock fades into the desktop unless someone chose effects of their own: those play backwards on unlock. None
+// chosen: no animation at all.
+[[nodiscard]] bool unlockFades(const LockscreenConfig& config);
 [[nodiscard]] bool shouldLockAfterScreenOff(const Config& config);

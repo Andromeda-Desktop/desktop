@@ -8,7 +8,6 @@ set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/store-files}
 E2E_DIR=$(cd "$(dirname "$0")" && pwd)
 source "$E2E_DIR/lib.sh"
-STORE=${STORE:-$ROOT/apps/store/build/andromeda-app-store}
 [[ -x $STORE ]] || { echo "skip: no $STORE"; exit 77; }
 STUB=$RUNTIME/store
 H=$RUNTIME/home

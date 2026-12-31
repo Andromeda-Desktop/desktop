@@ -2,6 +2,7 @@
 # Imported examples, source replacement during an active transition, frozen
 # close-during-open effects, and cancellation through the master switch.
 set -euo pipefail
+source "$ANDROMEDA_HARNESS_LIB"
 cat > "$ANDROMEDA_RUNTIME_DIR/fixture-1.glsl" <<'GLSL'
 vec4 animation(vec2 uv) { vec4 c = andromeda_sample(uv); return vec4(0.0, c.r * c.b, 0.0, c.a); }
 GLSL
@@ -96,7 +97,7 @@ if ! (( red > 220 && green < 30 && blue > 220 )); then
   echo "source reload replaced a program during its active transition: $red $green $blue"
   exit 1
 fi
-"$ANDROMEDA" msg "window-close:$window_id" > /dev/null
+close_window "$window_id"
 "$ANDROMEDA" clock-advance 120
 sample
 if ! (( red < 30 && green > 220 && blue < 30 )); then

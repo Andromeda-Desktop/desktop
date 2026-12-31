@@ -7,6 +7,8 @@
 #include "compositors/compositor_platform.h"
 #include "config/accessibility_settings.h"
 #include "config/config_service.h"
+#include "config/locale_settings.h"
+#include "config/shadow_settings.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "core/process/process.h"
@@ -41,6 +43,7 @@
 #include "ui/style.h"
 #include "util/string_utils.h"
 #include "wayland/wayland_connection.h"
+#include "tokens/island_center.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -123,8 +126,8 @@ namespace {
   // rebuilt — avoiding the screen-shift caused by destroying and recreating
   // the exclusive zone.
   bool barConfigSurfaceFieldsEqual(
-      const BarConfig& a, const BarConfig& b, const ShellConfig::ShadowConfig& previousShadow,
-      const ShellConfig::ShadowConfig& nextShadow
+      const BarConfig& a, const BarConfig& b, const ShadowStyle&previousShadow,
+      const ShadowStyle&nextShadow
   ) {
     const bool sameShadowSurface =
         (!a.shadow && !b.shadow) || ui::surface_shadow::sameSurfaceMetrics(previousShadow, nextShadow);
@@ -207,7 +210,7 @@ bool Bar::initialize(const BarServices& services) {
   m_widgetFactory = std::make_unique<WidgetFactory>(*m_services);
 
   m_lastBars = bars(m_config->config());
-  m_lastShadow = m_config->config().shell.shadow;
+  m_lastShadow = shadowSettings(m_config->config());
   m_config->addReloadCallback(
       [](const ConfigChangeSet& change) {
         // The time and date format are for clocks without their own; a plugin turned on or off changes which widget
@@ -219,7 +222,7 @@ bool Bar::initialize(const BarServices& services) {
             || change.changed<settings::PluginSettings>()
             || change.changed([](const Config& config) {
                  return std::tie(
-                     config.shell.shadow, config.shell.timeFormat, config.shell.dateFormat,
+                     shadowSettings(config), localeSettings(config).timeFormat, localeSettings(config).dateFormat,
                      accessibilitySettings(config).uiScale
                  );
                });
@@ -274,7 +277,7 @@ void Bar::reload() {
   const auto previousShadow = m_lastShadow;
   const bool recreateForOrder = barSurfaceOrderRequiresRecreate(previousBars, bars(m_config->config()));
   m_lastBars = bars(m_config->config());
-  m_lastShadow = m_config->config().shell.shadow;
+  m_lastShadow = shadowSettings(m_config->config());
   m_widgetFactory = std::make_unique<WidgetFactory>(*m_services);
 
   if (recreateForOrder) {
@@ -425,7 +428,7 @@ void Bar::closeAllInstances() {
 void Bar::onOutputChange() { syncInstances(); }
 
 void Bar::onWorkspaceChanged() {
-  if (m_platform == nullptr || m_overlayDisplaySuppressed) {
+  if (m_platform == nullptr) {
     return;
   }
 
@@ -438,7 +441,12 @@ void Bar::onWorkspaceChanged() {
 
     auto& last = m_lastActiveWorkspaceByOutput[output.name];
     if (!last.empty() && last != activeId) {
-      m_pendingWorkspaceRevealOutputs.insert(output.name);
+      for (const auto& instance : m_instances) {
+        if (instance->outputName == output.name && instance->barConfig.enabled
+            && barSupportsSlideBehavior(instance->barConfig)) {
+          instance->look.due();
+        }
+      }
       anyChanged = true;
     }
     last = activeId;
@@ -466,14 +474,9 @@ void Bar::applyPendingWorkspaceReveal() {
     return;
   }
 
-  const auto pendingOutputs = std::move(m_pendingWorkspaceRevealOutputs);
-  m_pendingWorkspaceRevealOutputs.clear();
-
   bool peeked = false;
   for (const auto& instance : m_instances) {
-    if (instance != nullptr && pendingOutputs.contains(instance->outputName) && instance->barConfig.enabled
-        && barSupportsSlideBehavior(instance->barConfig)) {
-      instance->peeking = true;
+    if (instance->look.begin()) {
       updateHiding(*instance);
       peeked = true;
     }
@@ -486,8 +489,7 @@ void Bar::applyPendingWorkspaceReveal() {
 void Bar::startPeekEnd() {
   m_workspacePeekHideTimer.start(kWorkspacePeekHold, [this] {
     for (const auto& instance : m_instances) {
-      if (instance->peeking) {
-        instance->peeking = false;
+      if (instance->look.end()) {
         updateHiding(*instance);
       }
     }
@@ -775,6 +777,43 @@ std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const
   };
 }
 
+std::optional<CenterIslandSpace> Bar::bannerSpace(wl_output* output) const {
+  const std::optional<CenterIslandSpace> island = centerIslandSpace(output);
+  if (!island.has_value() || island->end) {
+    return std::nullopt;
+  }
+  // A bar that hides counts too: the place is the same whether it is there or not, and a bar that comes back covers
+  // nothing.
+  float edge = 0.0F;
+  float end = 0.0F;
+  for (const auto& instance : m_instances) {
+    const BarConfig& cfg = instance->barConfig;
+    if (instance->output != output) {
+      continue;
+    }
+    const bool row = cfg.position == "top" || cfg.position == "bottom";
+    const float islands = instance->bg == nullptr ? 0.0F : row ? instance->bg->height() : instance->bg->width();
+    const float depth = static_cast<float>(cfg.marginEdge) + (cfg.islands ? islands : static_cast<float>(cfg.thickness));
+    if (cfg.position == (island->bottom ? "bottom" : "top")) {
+      edge = std::max(edge, depth);
+    } else if (cfg.position == "right") {
+      end = std::max(end, depth);
+    }
+  }
+  return CenterIslandSpace{
+      .edgeMargin = static_cast<std::int32_t>(std::ceil(edge) + Tokens::spaceChromeGap),
+      .height = island->height > 0.0F ? Tokens::spaceP32 : 0.0F, // 0: the bar is not laid out yet
+      .width = Tokens::componentIslandCenterExpandedWidth * island->scale,
+      .bottom = island->bottom,
+      .end = true,
+      .endMargin = static_cast<std::int32_t>(std::ceil(end)),
+      .restless = true,
+      .scale = island->scale,
+      .border = island->border,
+      .borderWidth = island->borderWidth,
+  };
+}
+
 void Bar::notifyCenterIslandSpace(BarInstance& instance) {
   const auto space = centerIslandSpace(instance.output);
   std::array<float, 9> key{-1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
@@ -852,23 +891,12 @@ bool Bar::instanceEffectivelyVisible(const BarInstance& instance) const noexcept
   return instance.slideRoot == nullptr || instance.hideOpacity > 0.5F;
 }
 
-float Bar::bottomReserved(wl_output* output) const {
+float Bar::reservedAt(wl_output* output, std::string_view position) const {
   std::int32_t reserved = 0;
   for (const auto& instance : m_instances) {
-    if (instance->output == output && instance->barConfig.position == "bottom" && shouldReserveExclusiveZone(*instance)
+    if (instance->output == output && instance->barConfig.position == position && shouldReserveExclusiveZone(*instance)
         && instanceEffectivelyVisible(*instance)) {
-      reserved += reservedBarEdgeDistance(instance->barConfig, m_config->config().shell.shadow);
-    }
-  }
-  return static_cast<float>(reserved);
-}
-
-float Bar::rightReserved(wl_output* output) const {
-  std::int32_t reserved = 0;
-  for (const auto& instance : m_instances) {
-    if (instance->output == output && instance->barConfig.position == "right" && shouldReserveExclusiveZone(*instance)
-        && instanceEffectivelyVisible(*instance)) {
-      reserved += reservedBarEdgeDistance(instance->barConfig, m_config->config().shell.shadow);
+      reserved += reservedBarEdgeDistance(instance->barConfig, shadowSettings(m_config->config()));
     }
   }
   return static_cast<float>(reserved);
@@ -896,7 +924,11 @@ void Bar::setInstanceIpcVisible(BarInstance& instance, bool visible) {
   }
   if (barSupportsSlideBehavior(instance.barConfig)) {
     instance.forcedHidden = !visible;
-    instance.peeking = visible;
+    if (visible) {
+      instance.look.start();
+    } else {
+      instance.look.end();
+    }
     updateHiding(instance);
     if (visible) {
       startPeekEnd();
@@ -965,7 +997,7 @@ void Bar::syncBarExclusiveZone(BarInstance& instance) {
     return;
   }
   const std::int32_t zone = shouldReserveExclusiveZone(instance)
-      ? reservedBarExclusiveZone(instance.barConfig, m_config->config().shell.shadow)
+      ? reservedBarExclusiveZone(instance.barConfig, shadowSettings(m_config->config()))
       : shell::chromeReservesEdge(instance.barConfig.hide) ? 0
                                                            : kBarPlacedFromScreenEdge;
   instance.surface->setExclusiveZone(zone);
@@ -1465,7 +1497,7 @@ void Bar::setAttachedPanelGeometry(
   instance->attachedPanelGeometry = geometry;
   if (instance->surface != nullptr && instance->surface->width() > 0 && instance->surface->height() > 0) {
     applyBarShadowStyle(
-        *instance, m_config->config().shell.shadow, static_cast<float>(instance->surface->width()),
+        *instance, shadowSettings(m_config->config()), static_cast<float>(instance->surface->width()),
         static_cast<float>(instance->surface->height())
     );
     instance->surface->requestRedraw();
@@ -1530,27 +1562,6 @@ void Bar::hide() {
     }
   }
   applyIpcVisibility(false);
-}
-
-void Bar::suppressDisplay() {
-  if (m_overlayDisplaySuppressed) {
-    return;
-  }
-  m_overlayDisplaySuppressed = true;
-  m_wasVisibleBeforeOverlaySuppress = isVisible();
-  hide();
-}
-
-void Bar::unsuppressDisplay() {
-  if (!m_overlayDisplaySuppressed) {
-    return;
-  }
-  m_overlayDisplaySuppressed = false;
-  if (m_wasVisibleBeforeOverlaySuppress) {
-    show();
-  }
-  // The overview may have opened or closed while suppressed.
-  scheduleHidingUpdate();
 }
 
 void Bar::toggle() {

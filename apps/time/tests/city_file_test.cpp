@@ -79,7 +79,7 @@ int main() {
   ::setenv("XDG_CONFIG_HOME", root.c_str(), 1);
   andromeda::setFileWriteDonePoster([](std::function<void()> fn) { DeferredCall::callLater(std::move(fn)); });
   const fs::path file = root / "andromeda" / "time.toml";
-  const fs::path bad = root / "andromeda" / "time.toml.bad";
+  const fs::path kept = root / "andromeda" / "time.toml.broken";
   fs::create_directories(file.parent_path());
   const std::string good = "[[city]]\nname = \"Tokyo\"\nzone = \"Asia/Tokyo\"\n[[city]]\nzone = \"Europe/London\"\n";
   const std::string broken = good + "[[city]\nzone = \"Asia/Dubai\"\n";
@@ -107,25 +107,31 @@ int main() {
     data.setCities(newYork(data.cities()));
     expect(pump(dirs, [&] { return textOf(file).contains("New York"); }), "the new city is not written");
     expect(textOf(file).contains("Asia/Tokyo"), "the other cities are not written");
-    expect(textOf(bad) == broken, "the text with the error is not kept");
+    expect(textOf(kept) == broken, "the text with the error is not kept");
     expect(names(data) == "Tokyo London New York ", "the list is not the new one: " + names(data));
 
     // With nothing left out, a write keeps no copy.
-    fs::remove(bad);
+    fs::remove(kept);
     data.setCities({data.cities().front()});
     expect(pump(dirs, [&] { return !textOf(file).contains("New York"); }), "a second change is not written");
-    expect(!fs::exists(bad), "a file without errors is kept as .bad");
+    expect(!fs::exists(kept), "a file without errors is kept as .broken");
   }
-  {
-    // The app starts with the error in place, and the copy cannot be made: the file stays.
+  if (::geteuid() != 0) {
+    // The app starts with the error in place, and the copy cannot be made: the file stays, and so does the new list.
     put(broken);
-    fs::create_directories(bad / "in-the-way");
     DirectoryWatcher dirs;
     TimeData data(bus, dirs, state, [] {});
+    fs::permissions(file.parent_path(), fs::perms::owner_read | fs::perms::owner_exec);
     data.setCities(newYork(data.cities()));
     expect(written(dirs), "the writes do not end");
     expect(textOf(file) == broken, "a file that cannot be kept is overwritten");
-    fs::remove_all(bad);
+    // Nothing could be read from that file, so the list holds the one added city.
+    expect(names(data) == "New York ", "the new list is dropped: " + names(data));
+    fs::permissions(file.parent_path(), fs::perms::owner_all);
+    data.setCities(data.cities());
+    expect(pump(dirs, [&] { return textOf(file).contains("New York"); }), "a later change is not written");
+    expect(textOf(kept) == broken, "the text with the error is not kept later");
+    fs::remove(kept);
   }
   {
     // A zone that this computer does not know is left out of the list, not out of what is kept.
@@ -135,7 +141,7 @@ int main() {
     TimeData data(bus, dirs, state, [] {});
     data.setCities(newYork(data.cities()));
     expect(pump(dirs, [&] { return textOf(file).contains("New York"); }), "a city is not written beside a strange one");
-    expect(textOf(bad) == strange, "the strange city is not kept");
+    expect(textOf(kept) == strange, "the strange city is not kept");
   }
 
   fs::remove_all(root);

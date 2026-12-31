@@ -11,6 +11,7 @@
 #include "shell/settings/settings_pieces.h"
 #include "shell/settings/settings_row_pieces.h"
 #include "shell/settings/settings_selection_style.h"
+#include "tokens/settings.h"
 #include "ui/builders.h"
 #include "ui/palette.h"
 #include "ui/style.h"
@@ -22,7 +23,7 @@
 namespace settings {
   namespace {
 
-    constexpr float kIconSizeSliderWidth = 240.0F;
+    constexpr const float& kIconSizeSliderWidth = Tokens::componentSettingsControl;
 
     std::string label(std::string_view key) { return i18n::tr(std::string(key)); }
 

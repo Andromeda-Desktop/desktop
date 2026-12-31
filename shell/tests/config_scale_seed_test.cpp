@@ -2,9 +2,11 @@
 // shell key that no config file sets takes the compositor's value once, clamped to the shell range.
 #include "config/accessibility_settings.h"
 #include "config/config_service.h"
+#include "config/look_settings.h"
 #include "config/config_types.h"
 #include "protocols/async_file_writer.h"
 #include "tests/async_file_wait.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <cmath>
@@ -68,7 +70,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(config_scale_seed) {
   const std::filesystem::path root =
       std::filesystem::temp_directory_path() / ("noctalia-scale-seed-" + std::to_string(::getpid()));
   removeTree(root);
@@ -86,7 +88,7 @@ int main() {
     expect(
         near(accessibilitySettings(config.config()).uiScale, 1.25F), "an unset ui_scale did not take the compositor value"
     );
-    expect(near(config.config().shell.cornerRadiusScale, 0.5F), "an unset corner scale did not take the compositor value");
+    expect(near(lookSettings(config.config()).cornerRadiusScale, 0.5F), "an unset corner scale did not take the compositor value");
     batch(config, "1.4", "1.5");
     expect(
         near(accessibilitySettings(config.config()).uiScale, 1.25F), "a later batch (the shell's own mirror) seeded again"
@@ -101,7 +103,7 @@ int main() {
     expect(
         near(accessibilitySettings(restarted.config()).uiScale, 1.25F), "a seeded key was replaced at the next start"
     );
-    expect(near(restarted.config().shell.cornerRadiusScale, 0.5F), "a seeded corner scale was replaced at the next start");
+    expect(near(lookSettings(restarted.config()).cornerRadiusScale, 0.5F), "a seeded corner scale was replaced at the next start");
   }
 
   std::filesystem::remove(overridesFile);
@@ -110,7 +112,7 @@ int main() {
     ConfigService config;
     batch(config, "1.4", "3");
     expect(near(accessibilitySettings(config.config()).uiScale, 1.1F), "a ui_scale the config file sets was replaced");
-    expect(near(config.config().shell.cornerRadiusScale, 2.0F), "the compositor corner scale was not clamped to the shell range");
+    expect(near(lookSettings(config.config()).cornerRadiusScale, 2.0F), "the compositor corner scale was not clamped to the shell range");
     if (!waitForWrite(overridesFile)) {
       return 1;
     }

@@ -1,5 +1,8 @@
-#include "input/event_time.h"
-#include "server/server.h"
+#include "core/event_time.h"
+#include "model/model_context.h"
+#include "model/model_events.h"
+#include "model/model_ports.h"
+#include "view/windows.h"
 #include "view/view.h"
 #include "wlr.h"
 
@@ -74,7 +77,7 @@ namespace andromeda {
 
   void View::noteDialogs() {
     std::vector<const View*> dialogs;
-    for (const auto& view : m_server->views()) {
+    for (const auto& view : m_model.windows.all()) {
       if (view->mapped() && view->shellParent() == this) {
         dialogs.push_back(view.get());
       }
@@ -199,7 +202,7 @@ namespace andromeda {
     }
     if (m_observed->map.rev() != before) {
       m_observed->changedNs = now;
-      m_server->observedWindowChanged(*this);
+      m_model.ports.events->observedWindowChanged(*this);
     }
   }
 

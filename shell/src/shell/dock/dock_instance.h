@@ -11,7 +11,7 @@
 #include "dock/dock_geometry.h"
 #include "render/scene/input_dispatcher.h"
 #include "shell/dock/dock_items.h"
-#include "shell/dock/dock_model.h"
+#include "dock/dock_model.h"
 #include "shell/dock/dock_state.h"
 #include "ui/style.h"
 #include "wayland/glass_surface.h"
@@ -38,6 +38,7 @@ class LayerSurface;
 class Node;
 class RenderContext;
 struct wl_output;
+struct wl_surface;
 
 namespace shelf {
   class Store;
@@ -113,6 +114,9 @@ namespace shell::dock {
     DockSnapshot snapshot;
     std::uint64_t fanRevision = 0;
     bool pointerInside = false;
+    // The surface of the bar, or of its clock, that the pointer is on, and whether it holds the dock (barPointerHoldsDock).
+    wl_surface* pointerBar = nullptr;
+    bool heldFromBar = false;
     float hoverPointerMain = 0.0F;
     bool hoverPointerValid = false;
     // 0 at rest, 1 fully zoomed: springs the zoom in on the first enter and out on the last leave.
@@ -218,7 +222,7 @@ namespace shell::dock {
       bool needsLayout
   );
   void buildScene(DockInstance& instance, DockInstanceDependencies deps, const DockInstanceCallbacks& callbacks);
-  void resizeSurface(DockInstance& instance, const DockSettings& cfg, const ShellConfig::ShadowConfig& shadowConfig);
+  void resizeSurface(DockInstance& instance, const DockSettings& cfg, const ShadowStyle&shadowConfig);
   void applyPanelPalette(DockInstance& instance, const DockSettings& cfg);
   void syncDockSlideLayerTransform(DockInstance& instance, const DockSettings& cfg);
   void applyDockCompositorBlur(DockInstance& instance, const DockSettings& cfg);
@@ -234,10 +238,10 @@ namespace shell::dock {
   void setOverviewSteppedAside(DockInstance& instance, bool aside);
 
   [[nodiscard]] ChromeRect
-  dockRestPanelRect(const DockInstance& instance, const ShellConfig::ShadowConfig& shadowConfig);
+  dockRestPanelRect(const DockInstance& instance, const ShadowStyle&shadowConfig);
   [[nodiscard]] bool dockShouldShow(
       const DockInstance& instance, const CompositorPlatform& platform,
-      const ShellConfig::ShadowConfig& shadowConfig, bool held
+      const ShadowStyle&shadowConfig, bool held
   );
 
 } // namespace shell::dock

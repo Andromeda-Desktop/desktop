@@ -10,14 +10,14 @@ struct wlr_seat_client;
 
 namespace andromeda {
 
-  class Server;
+  struct PolicyContext;
 
   // What an agent copied in the user's windows. The user's clipboard and its history never see it, and the windows an
   // agent works in are offered this one instead of the user's.
   class AgentClipboard {
   public:
     // `replaced` runs when the window the agent is in has to be offered it anew.
-    AgentClipboard(Server& server, std::function<void()> replaced);
+    AgentClipboard(const PolicyContext& context, std::function<void()> replaced);
     ~AgentClipboard();
     AgentClipboard(const AgentClipboard&) = delete;
     AgentClipboard& operator=(const AgentClipboard&) = delete;
@@ -39,7 +39,7 @@ namespace andromeda {
     void dropPending();
     void shareWithX11();
 
-    Server& m_server;
+    const PolicyContext& m_context;
     std::function<void()> m_replaced;
     wlr_data_source* m_source = nullptr;
     bool m_own = true; // the source is a copy of the compositor's

@@ -1,10 +1,11 @@
 #include "system/ambient_brightness.h"
+#include "tests/test_main.h"
 
 #include <cmath>
 #include <cstdio>
 #include <print>
 
-int main() {
+TEST_MAIN(ambient_brightness) {
   bool ok = true;
   AmbientBrightnessModel model;
   if (!(model.target(0) < model.target(300) && model.target(300) < model.target(10000))) {

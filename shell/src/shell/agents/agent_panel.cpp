@@ -64,7 +64,7 @@ void AgentPanel::create() {
       {.align = FlexAlign::Center, .gap = Tokens::spaceP12 * scale},
       ui::row(
           {.align = FlexAlign::Center, .justify = FlexJustify::Center, .fill = colorSpecFromRole(ColorRole::Fill2),
-           .radius = Tokens::radiusR12 * scale, .width = icon, .height = icon},
+           .radius = Style::scaledRadius(Tokens::radiusR12, scale), .width = icon, .height = icon},
           ui::glyph({
               .glyph = "pointer-plus",
               .glyphSize = Tokens::sizeSymbolL * scale,
@@ -79,14 +79,14 @@ void AgentPanel::create() {
   ));
   auto frame = ui::row(
       {.out = &m_frame, .align = FlexAlign::Center, .justify = FlexJustify::Center,
-       .fill = colorSpecFromRole(ColorRole::Fill1), .radius = Tokens::radiusR12 * scale, .height = pictureHeight()},
+       .fill = colorSpecFromRole(ColorRole::Fill1), .radius = Style::scaledRadius(Tokens::radiusR12, scale), .height = pictureHeight()},
       words(&m_noPicture, i18n::tr("agents.card.no-picture"), Tokens::typeFootnote, FontWeight::Medium, ColorRole::Label2,
             scale)
   );
   frame->addChild(ui::image({
       .out = &m_picture,
       .fit = ImageFit::Contain,
-      .radius = Tokens::radiusR12 * scale,
+      .radius = Style::scaledRadius(Tokens::radiusR12, scale),
       .visible = false,
       .participatesInLayout = false,
   }));
@@ -227,7 +227,7 @@ void AgentPanel::fillOthers() {
   for (const agents::Agent& agent : m_shownOthers) {
     m_others->addChild(ui::column(
         {.align = FlexAlign::Stretch, .justify = FlexJustify::Center, .paddingH = Tokens::spaceP12 * scale,
-         .fill = colorSpecFromRole(ColorRole::Fill1), .radius = Tokens::radiusR12 * scale,
+         .fill = colorSpecFromRole(ColorRole::Fill1), .radius = Style::scaledRadius(Tokens::radiusR12, scale),
          .height = Tokens::sizeRowTwoCompact * scale,
          .onClick = [this, id = agent.id] { DeferredCall::callLaterIfAlive(m_alive, [this, id] { select(id); }); },
          .hoverFill = colorSpecFromRole(ColorRole::Fill2)},

@@ -8,12 +8,24 @@ VERSION=${1:-26.04}
 # CI pulls the copy that mirror-images.yml keeps, so a Docker Hub outage cannot fail it.
 [[ -z ${CI:-} ]] || BASE=ghcr.io/andromeda-desktop/desktop-ci/$BASE
 TAG=v0.8.3
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+name=$(python3 "$ROOT/tools/app_definition.py" packages deb xwayland-satellite)
+runtime=$(python3 "$ROOT/tools/app_definition.py" runtime deb xwayland-satellite)
 OUT=${XDG_CACHE_HOME:-$HOME/.cache}/andromeda-ubuntu/xwayland-satellite-$VERSION
 mkdir -p "$OUT"
 docker run --rm -v "$OUT:/o" "$BASE" sh -c 'rm -rf /o/*'
 status=0
-ROOT=$(cd "$(dirname "$0")/.." && pwd)
-docker run --rm --cpus "${UBUNTU_BUILD_CPUS:-6}" -v "$OUT:/o" -v "$ROOT:/desktop:ro" "$BASE" bash -c '
+# UBUNTU_DEB_CHECK=1 (check-ubuntu): the deb of this script and this week is kept in the compiler cache that the check
+# saves. A release builds its own.
+KEPT=
+[[ -z ${UBUNTU_DEB_CHECK:-} ]] ||
+  KEPT=$(dirname "$OUT")/ccache-deb-$VERSION/xwayland-satellite/$(date -u +%G.%V)-$(cat "$0" "$ROOT/tools/rust-notices.py" "$ROOT/packaging/units/xwayland-satellite.toml" | sha256sum | cut -c 1-16)
+if [[ -n $KEPT && -d $KEPT ]]; then
+  cp "$KEPT"/*.deb "$OUT/"
+  echo "PASS (kept): $(ls "$OUT"/*.deb)"
+  exit 0
+fi
+docker run --rm --cpus "${UBUNTU_BUILD_CPUS:-6}" -v "$OUT:/o" -v "$ROOT:/desktop:ro" -e "PACKAGE=$name" -e "RUNTIME=$runtime" "$BASE" bash -c '
   set -e
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq
@@ -28,20 +40,25 @@ docker run --rm --cpus "${UBUNTU_BUILD_CPUS:-6}" -v "$OUT:/o" -v "$ROOT:/desktop
   mkdir -p $d/usr/share/licenses/xwayland-satellite $d/DEBIAN
   python3 /desktop/tools/rust-notices.py $d/usr/share/licenses/xwayland-satellite/rust-crates.txt Cargo.toml
   cat > $d/DEBIAN/control <<CONTROL
-Package: xwayland-satellite
+Package: $PACKAGE
 Version: '"${TAG#v}"'-1andromeda1
 Architecture: amd64
 Maintainer: sitish <sitish@akintechnologies.com>
-Depends: libc6, libgcc-s1, libxcb1, libxcb-cursor0, xwayland
+Depends: libc6, libgcc-s1, libxcb1, libxcb-cursor0${RUNTIME:+, $RUNTIME}
 Homepage: https://github.com/Supreeeme/xwayland-satellite
 Description: Xwayland outside the Wayland compositor
  Runs X11 applications on the Andromeda compositor.
 CONTROL
-  dpkg-deb --root-owner-group -b $d /o/xwayland-satellite_'"${TAG#v}"'-1andromeda1_amd64.deb
+  dpkg-deb --root-owner-group -b $d /o/"${PACKAGE}"_'"${TAG#v}"'-1andromeda1_amd64.deb
 ' > "$OUT/build.log" 2>&1 || status=$?
 docker run --rm -v "$OUT:/o" "$BASE" chown -R "$(id -u):$(id -g)" /o
 if [[ $status -eq 0 ]]; then
   echo "PASS: $(ls "$OUT"/*.deb)"
+  if [[ -n $KEPT ]]; then
+    rm -rf "${KEPT%/*}"
+    mkdir -p "$KEPT"
+    cp "$OUT"/*.deb "$KEPT/"
+  fi
 else
   echo "FAIL: $(tail -n 3 "$OUT/build.log")"
 fi

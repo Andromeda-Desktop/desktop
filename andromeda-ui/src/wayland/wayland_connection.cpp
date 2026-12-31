@@ -127,6 +127,13 @@ namespace {
       .capabilities = &backgroundEffectCapabilities,
   };
 
+  const dsk_surface_manager_v1_listener kDskSurfaceManagerListener = {
+      .interface_scale =
+          [](void* data, dsk_surface_manager_v1* /*manager*/, std::uint32_t scale) {
+            static_cast<WaylandConnection*>(data)->onInterfaceScale(scale / 10000.0);
+          },
+  };
+
   void outputGeometry(
       void* data, wl_output* wlOut, int32_t /*x*/, int32_t /*y*/, int32_t /*physW*/, int32_t /*physH*/,
       int32_t /*subpixel*/, const char* /*make*/, const char* /*model*/, int32_t transform
@@ -718,21 +725,64 @@ bool WaylandConnection::setupDisplay(wl_display* display, std::string& error) {
   return true;
 }
 
-bool WaylandConnection::connect(std::optional<std::chrono::steady_clock::time_point> deadline) {
+bool WaylandConnection::displayClosed(int operationErrno) noexcept {
+  return operationErrno == EPIPE || operationErrno == ECONNRESET;
+}
+
+bool WaylandConnection::displayGone() const noexcept {
+  return m_gone || (m_display != nullptr && displayClosed(wl_display_get_error(m_display)));
+}
+
+bool WaylandConnection::openDisplay() {
   if (m_display != nullptr) {
     return true;
   }
+  m_gone = false;
   if (m_purpose != Purpose::Shell) {
     throw std::runtime_error("screencopy Wayland connections require a bounded primary connection");
   }
 
+  wl_display* display = wl_display_connect(nullptr);
+  if (const int connectErrno = errno;
+      display == nullptr && (connectErrno == ENOENT || connectErrno == ECONNREFUSED || displayClosed(connectErrno))) {
+    m_gone = true;
+    kLog.warn("no compositor answers on the Wayland socket: {}", errnoText(connectErrno));
+    return false;
+  }
   std::string setupError;
-  if (!setupDisplay(wl_display_connect(nullptr), setupError)) {
+  if (!setupDisplay(display, setupError)) {
     throw std::runtime_error(setupError);
   }
   if (m_displayHooks.opened) {
     m_displayHooks.opened(m_display);
   }
+  m_openOnly = true;
+  return true;
+}
+
+bool WaylandConnection::connect(std::optional<std::chrono::steady_clock::time_point> deadline) {
+  if (m_display != nullptr && !m_openOnly) {
+    return true;
+  }
+  if (!openDisplay()) {
+    return false;
+  }
+  m_openOnly = false;
+
+  const auto roundtrip = [this](std::string_view phase) {
+    if (wl_display_roundtrip(m_display) >= 0) {
+      return true;
+    }
+    const int roundtripErrno = errno;
+    const std::string detail = describeDisplayError(roundtripErrno);
+    cleanup();
+    if (!displayClosed(roundtripErrno)) {
+      throw std::runtime_error(std::format("failed during Wayland {} roundtrip: {}", phase, detail));
+    }
+    m_gone = true;
+    kLog.warn("the compositor closed the display during the {} roundtrip: {}", phase, detail);
+    return false;
+  };
 
   if (deadline) {
     std::string error;
@@ -741,18 +791,8 @@ bool WaylandConnection::connect(std::optional<std::chrono::steady_clock::time_po
       cleanup();
       throw std::runtime_error(error);
     }
-  } else if (wl_display_roundtrip(m_display) < 0) {
-    const int roundtripErrno = errno;
-    const std::string detail = describeDisplayError(roundtripErrno);
-    cleanup();
-    throw std::runtime_error(std::format("failed during Wayland registry roundtrip: {}", detail));
-  }
-
-  if (!deadline && wl_display_roundtrip(m_display) < 0) {
-    const int roundtripErrno = errno;
-    const std::string detail = describeDisplayError(roundtripErrno);
-    cleanup();
-    throw std::runtime_error(std::format("failed during Wayland output discovery roundtrip: {}", detail));
+  } else if (!roundtrip("registry") || !roundtrip("output discovery")) {
+    return false;
   }
 
   if (m_purpose == Purpose::Shell) {
@@ -1342,6 +1382,12 @@ void WaylandConnection::onBackgroundEffectCapabilities(std::uint32_t capabilitie
   m_backgroundEffectBlurSupported = (capabilities & kExtBackgroundEffectBlurCapabilityMask) != 0U;
 }
 
+void WaylandConnection::onInterfaceScale(double scale) {
+  if (std::exchange(m_interfaceScale, scale) != scale && m_interfaceScaleChanged) {
+    m_interfaceScaleChanged(scale);
+  }
+}
+
 void WaylandConnection::onOutputManagerHead(zwlr_output_head_v1* head) { m_outputHeads.try_emplace(head); }
 
 void WaylandConnection::onOutputHeadName(zwlr_output_head_v1* head, const char* name) {
@@ -1816,8 +1862,9 @@ void WaylandConnection::bindGlobal(
   }
   if (interfaceName == dsk_surface_manager_v1_interface.name) {
     m_dskSurfaceManager = static_cast<dsk_surface_manager_v1*>(
-        wl_registry_bind(registry, name, &dsk_surface_manager_v1_interface, std::min(version, 38U))
+        wl_registry_bind(registry, name, &dsk_surface_manager_v1_interface, std::min(version, 41U))
     );
+    dsk_surface_manager_v1_add_listener(m_dskSurfaceManager, &kDskSurfaceManagerListener, this);
     return;
   }
 

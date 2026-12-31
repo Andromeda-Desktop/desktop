@@ -3,36 +3,37 @@ pkgname=(andromeda andromeda-compositor-git andromeda-shell-git xdg-desktop-port
   andromeda-power-git andromeda-greeter-git andromeda-system-git andromeda-greetd andromeda-preview-git
   andromeda-files-git andromeda-player-git andromeda-viewer-git andromeda-calculator-git andromeda-editor-git andromeda-time-git andromeda-store-git andromeda-notes-git andromeda-markup-git
   andromeda-wallpaper-git andromeda-terminal-git andromeda-kit-git andromeda-libdesk-git)
-# ANDROMEDA_APP=libdesk|files|terminal|player|viewer|calculator|editor|time|store|notes|markup|wallpaper (app release CI) builds only that release unit. libdesk is libdesk
-# with every app that links it; one app alone depends on the libdesk ABI already published. The preview releases with
-# the core.
+# Release selectors use the registry in the checkout beside this PKGBUILD.
+_registry() { python3 "$(dirname "${BASH_SOURCE[0]}")/../tools/app_definition.py" "$@"; }
 _app_units=()
 if [[ -n ${ANDROMEDA_APP:-} ]]; then
-  case $ANDROMEDA_APP in
-    libdesk) _app_units=(files terminal player viewer calculator editor time store notes markup wallpaper)
-      pkgname=(andromeda-kit-git andromeda-libdesk-git andromeda-files-git andromeda-terminal-git andromeda-player-git andromeda-viewer-git
-        andromeda-calculator-git andromeda-editor-git andromeda-time-git andromeda-store-git andromeda-notes-git andromeda-markup-git
-        andromeda-wallpaper-git) ;;
-    *) _app_units=("$ANDROMEDA_APP") pkgname=(andromeda-$ANDROMEDA_APP-git) ;;
-  esac
+  if [[ $ANDROMEDA_APP == libdesk ]]; then
+    _selection=$(_registry build-apps libdesk) || return 1
+    read -ra _app_units <<< "$_selection"
+    _selection=$(_registry packages arch group:libdesk) || return 1
+  else
+    _app_units=("$ANDROMEDA_APP")
+    _selection=$(_registry packages arch --group libdesk "$ANDROMEDA_APP") || return 1
+  fi
+  read -ra pkgname <<< "$_selection"
 fi
 # libghostty-vt has no Arch package: andromeda-term (Terminal, the Files pane) links the pinned build statically.
 _needs_libghostty() { [[ -z ${ANDROMEDA_APP:-} || " ${_app_units[*]} " == *" files "* || " ${_app_units[*]} " == *" terminal "* ]]; }
 # ANDROMEDA_CORE=1 (core release CI): no app packages; the apps release on their own tags (release-apps).
-if [[ -n ${ANDROMEDA_CORE:-} ]]; then
-  for _app in files player viewer calculator editor time store notes markup wallpaper terminal kit libdesk; do pkgname=(${pkgname[@]/andromeda-$_app-git}); done
+if [[ -n ${ANDROMEDA_CORE:-} && -z ${ANDROMEDA_ONLY:-} ]]; then
+  _selection=$(_registry packages arch group:core) || return 1
+  _keep=()
+  for _package in "${pkgname[@]}"; do
+    [[ " $_selection " != *" $_package "* ]] || _keep+=("$_package")
+  done
+  pkgname=("${_keep[@]}")
 fi
 # ANDROMEDA_ONLY="compositor shell" (a unit release, or a test install of changed parts): builds and packages only
 # those units.
 if [[ -n ${ANDROMEDA_ONLY:-} ]]; then
-  declare -A _unit_pkg=([compositor]=andromeda-compositor-git [shell]=andromeda-shell-git
-    [portal]=xdg-desktop-portal-andromeda-git [greeter]=andromeda-greeter-git [preview]=andromeda-preview-git
-    [system]=andromeda-system-git [greetd]=andromeda-greetd [power]=andromeda-power-git)
-  pkgname=()
-  for _part in $ANDROMEDA_ONLY; do pkgname+=("${_unit_pkg[$_part]:?unknown unit $_part}"); done
+  _selection=$(_registry packages arch --group core $ANDROMEDA_ONLY) || return 1
+  read -ra pkgname <<< "$_selection"
 fi
-_apps=(files viewer player calculator editor time store notes markup wallpaper terminal)
-[[ -z ${ANDROMEDA_CORE:-} ]] || _apps=()
 # Epoch keeps the monorepo revision newer than the per-fork versions it replaces.
 epoch=1
 pkgver=2026.12.14.r18527
@@ -47,7 +48,7 @@ makedepends=(git python meson ninja wayland-protocols xorg-xwayland poppler-glib
   wlroots0.20 wayland libinput libei libxkbcommon libdrm pixman mesa cairo pango lcms2 jemalloc tomlplusplus
   curl fontconfig freetype2 glib2 harfbuzz libglvnd libical libjxl libpipewire libqalculate librsvg
   libsndfile libsodium libwebp libwireplumber libxml2 md4c pam polkit qrencode sdbus-cpp xdg-desktop-portal gtk4 cargo protobuf
-  gstreamer gst-plugins-base-libs sqlite mpv ffmpeg zig tree-sitter flatpak zxing-cpp)
+  gstreamer gst-plugins-base-libs sqlite mpv ffmpeg zig tree-sitter flatpak zxing-cpp vulkan-headers)
 url=https://github.com/Andromeda-Desktop/desktop
 # `just package` and the release workflow build a local checkout; anyone else builds the published repository.
 # greetd base for andromeda-greetd; our patches are in desktop/session/greetd/patches.
@@ -83,6 +84,26 @@ _build_dir() {
   ln -sfn "$1/build-pkg" "$2"
 }
 
+# _compile BUILD_DIR [TARGET]: one cargo target dir, so the preview's Rust programs, which two projects hold, compile
+# once. The job count is that of the tools/build.sh slot a local build runs in, ninja's own elsewhere.
+_compile() {
+  CARGO_TARGET_DIR=$srcdir/build-cargo meson compile -C "$@"
+}
+
+# _setup_apps APP...: the apps configure as one project (the root meson.build), so what they share compiles once.
+_setup_apps() {
+  local wrap=()
+  # The editor's tree-sitter grammars are wraps (apps/editor/subprojects); --wrap-mode overrides arch-meson's nodownload.
+  [[ " $* " != *" editor "* ]] || wrap=(--wrap-mode=default)
+  arch-meson desktop build-apps -Dparts="$(IFS=,; echo "$*")" -Dcpp_std=c++23 -Dtests=disabled -Db_lto=true \
+    -Dandromeda-ui:dev_tokens=false "${wrap[@]}"
+}
+_compile_apps() {
+  _compile build-apps
+  local app
+  for app; do _app_crates "$app"; done
+}
+
 # The licence texts of the Rust crates that a unit links, written after its cargo build: _crates UNIT Cargo.toml...
 _crates() { python3 desktop/tools/rust-notices.py "crates-$1.txt" "${@:2}"; }
 _app_crates() { [[ $1 != terminal ]] || _crates terminal desktop/apps/terminal/Cargo.toml desktop/apps/terminal/agentd/Cargo.toml; }
@@ -106,6 +127,7 @@ _notices() {
 }
 
 build() {
+  [[ -z ${DESKTOP_BUILD_MAKEFLAGS:-} ]] || export MAKEFLAGS=$DESKTOP_BUILD_MAKEFLAGS
   # The host makepkg.conf (CachyOS) sets -march=native and -O3; packages must run on any x86-64 CPU and match the
   # release builds (Arch makepkg.conf: -O2; -O3 adds 11 % shell code and no measured speed).
   CFLAGS="${CFLAGS//-march=native/-march=x86-64 -mtune=generic}" CXXFLAGS="${CXXFLAGS//-march=native/-march=x86-64 -mtune=generic}"
@@ -115,27 +137,20 @@ build() {
   [[ -z ${ANDROMEDA_SYMBOLS:-} ]] || export CARGO_PROFILE_RELEASE_DEBUG=2 CARGO_PROFILE_RELEASE_STRIP=none
   # Incremental: build dirs stay in srcdir between runs. default_options apply only on the first configure, so a
   # change to any meson file or wrap starts the build dirs over.
-  local stamp
+  local stamp apps _apps=()
   stamp=$(git -C desktop ls-files -s -- ':(glob)**/meson.build' ':(glob)**/meson.options' ':(glob)**/meson_options.txt' \
     ':(glob)**/*.wrap' ':(glob)**/packagefiles/**' | sha256sum)
   # Meson applies a wrap's diff_files only on download: drop the patched checkouts too, so new patches apply.
   [[ ! -f meson.stamp || $(<meson.stamp) == "$stamp" ]] ||
-    rm -rf build-* desktop/{,apps/}*/build-pkg desktop/compositor/subprojects/{wlroots,libliftoff} desktop/apps/editor/subprojects/tree-sitter-*/
+    rm -rf build-* desktop/build-pkg desktop/{,apps/}*/build-pkg desktop/compositor/subprojects/{wlroots,libliftoff} \
+      desktop/subprojects/tree-sitter-* desktop/apps/editor/subprojects/tree-sitter-*/
   arch-meson() {
     _build_dir "$1" "$2"
     if [[ -f $2/build.ninja ]]; then command arch-meson "$@" --reconfigure; else command arch-meson "$@"; fi
   }
-  # The editor's tree-sitter grammars are wraps (apps/editor/subprojects); --wrap-mode overrides arch-meson's nodownload.
-  _app_wrap() { [[ $1 != editor ]] || echo --wrap-mode=default; }
-  # The job count of the tools/build.sh slot a local build runs in; ninja's own elsewhere.
-  _compile() { meson compile ${DESKTOP_BUILD_JOBS:+-j "$DESKTOP_BUILD_JOBS"} -C "$@"; }
   if [[ -n ${ANDROMEDA_APP:-} ]]; then
-    local app
-    for app in "${_app_units[@]}"; do
-      arch-meson "desktop/apps/$app" "build-$app" -Dcpp_std=c++23 -Dtests=disabled -Db_lto=true -Dandromeda-ui:dev_tokens=false $(_app_wrap "$app")
-      _compile "build-$app"
-      _app_crates "$app"
-    done
+    _setup_apps "${_app_units[@]}"
+    _compile_apps "${_app_units[@]}"
     return
   fi
   # The wlroots and libliftoff wraps carry our patches (compositor/subprojects/packagefiles). libliftoff is shared so
@@ -151,13 +166,15 @@ build() {
   _want preview && arch-meson desktop/andromeda-preview build-preview -Dcpp_std=c++23 -Dtests=disabled -Db_lto=true -Dandromeda-ui:dev_tokens=false
   # The indexer ships in the meta package, which only a full release builds.
   [[ -n ${ANDROMEDA_ONLY:-} ]] || arch-meson desktop/indexer build-indexer -Dtests=disabled -Db_lto=true
-  for app in "${_apps[@]}"; do
-    arch-meson desktop/apps/$app build-$app -Dcpp_std=c++23 -Dtests=disabled -Db_lto=true -Dandromeda-ui:dev_tokens=false $(_app_wrap "$app")
-  done
+  if [[ -z ${ANDROMEDA_CORE:-} ]]; then
+    apps=$(python3 desktop/tools/app_definition.py build-apps) || return 1
+    read -ra _apps <<< "$apps"
+    _setup_apps "${_apps[@]}"
+  fi
   for part in compositor shell portal preview; do _want $part && _compile build-$part; done
   _want shell || ! _want greeter || _compile build-shell tools/greeter-apply-appearance/andromeda-greeter-apply-appearance
   [[ -n ${ANDROMEDA_ONLY:-} ]] || _compile build-indexer
-  for app in "${_apps[@]}"; do _compile build-$app; _app_crates $app; done
+  [[ -n ${ANDROMEDA_CORE:-} ]] || _compile_apps "${_apps[@]}"
   _want preview && _crates preview desktop/andromeda-preview/helper/Cargo.toml desktop/andromeda-preview/pdf/Cargo.toml desktop/andromeda-preview/thumbnailer/Cargo.toml
   [[ -n ${ANDROMEDA_ONLY:-} ]] || _crates index desktop/indexer/extract/Cargo.toml
   [[ -n ${ANDROMEDA_ONLY:-} ]] || echo "$stamp" > meson.stamp
@@ -221,7 +238,9 @@ package_andromeda-system-git() {
   # NetworkManager connection sharing (the hotspot) starts dnsmasq for DHCP and DNS.
   # andromeda-speech loads espeak-ng at run time and plays and records with PipeWire's pw-cat, pw-dump and pw-link.
   # andromeda-raw loads LibRaw at run time.
-  depends=(dbus polkit upower power-profiles-daemon pacman-contrib fakeroot dnsmasq flatpak espeak-ng libraw pipewire-audio)
+  depends=(
+    dbus polkit upower power-profiles-daemon pacman-contrib fakeroot dnsmasq flatpak espeak-ng libraw pipewire-audio # registry
+  )
   backup=(etc/UPower/UPower.conf.d/50-andromeda.conf)
   optdepends=('networkmanager: network state' 'networkmanager-vpn-plugin-openvpn: OpenVPN files' 'fwupd: firmware updates')
   install=andromeda-system.install
@@ -352,10 +371,15 @@ package_andromeda-system-git() {
 package_andromeda() {
   pkgdesc='Andromeda desktop: the Andromeda compositor, shell, portal, and Link phone continuity'
   # Everything the desktop offers works out of the box; the power policy changes kernel defaults, so it stays opt-in.
-  depends=(andromeda-compositor-git andromeda-shell-git xdg-desktop-portal-andromeda-git
-    andromeda-greeter-git andromeda-preview-git andromeda-files-git andromeda-player-git andromeda-viewer-git
-    andromeda-calculator-git andromeda-editor-git andromeda-time-git andromeda-store-git andromeda-notes-git andromeda-markup-git andromeda-wallpaper-git andromeda-terminal-git andromeda-link andromeda-link-window gnome-keyring scrcpy android-tools gst-plugin-va gst-libav libpulse pipewire-pulse sqlite
-    poppler-glib glycin sdbus-cpp mpv ffmpeg andromeda-picture-text-models andromeda-depth-model)
+  depends=(
+    andromeda-compositor-git andromeda-shell-git xdg-desktop-portal-andromeda-git # registry
+    andromeda-greeter-git andromeda-preview-git andromeda-files-git andromeda-player-git andromeda-viewer-git # registry
+    andromeda-calculator-git andromeda-editor-git andromeda-time-git andromeda-store-git andromeda-notes-git # registry
+    andromeda-markup-git andromeda-wallpaper-git andromeda-terminal-git andromeda-link andromeda-link-window # registry
+    gnome-keyring scrcpy android-tools gst-plugin-va gst-libav libpulse pipewire-pulse # registry
+    sqlite poppler-glib
+    glycin sdbus-cpp mpv ffmpeg andromeda-picture-text-models andromeda-depth-model # registry
+  )
   optdepends=('andromeda-power-git: laptop power saving (PCIe ASPM, runtime PM, USB autosuspend); can upset some devices')
   backup=(etc/mpv/mpv.conf)
   install -Dm644 desktop/session/mpv/mpv.conf "$pkgdir/etc/mpv/mpv.conf"
@@ -379,8 +403,13 @@ _app_libs=(cairo pango fontconfig freetype2 glib2 harfbuzz libglvnd libjxl librs
 
 package_andromeda-preview-git() {
   pkgdesc='Andromeda Quick Look: previews, thumbnailers and the sandboxed media helper used by Files and Viewer'
-  depends=("${_app_libs[@]}" glycin gstreamer gst-plugin-va gst-libav libpulse poppler-glib qpdf gnutls mpv
-    ffmpeg gsfonts)
+  depends=("${_app_libs[@]}"
+    bubblewrap glycin # registry
+    gstreamer
+    gst-plugin-va gst-libav # registry
+    libpulse poppler-glib qpdf gnutls
+    mpv ffmpeg gsfonts # registry
+  )
   optdepends=('libreoffice-fresh: Quick Look for Office documents, and PDFs of them in the Viewer')
   # Quick Look serves org.gnome.NautilusPreviewer, the bus name sushi owns.
   conflicts=(sushi)
@@ -406,9 +435,7 @@ package_andromeda-kit-git() {
   pkgdesc='Andromeda Kit: the shared app toolkit and the app zygote (andromeda-appd)'
   depends=("${_app_libs[@]}")
   provides=("andromeda-kit-abi=$_libdesk_abi")
-  local dir
-  for dir in build-files build-terminal; do [[ -f $dir/build.ninja ]] && break; done
-  meson install --no-rebuild -C "$dir" --destdir "$pkgdir" --tags libdesk
+  meson install --no-rebuild -C build-apps --destdir "$pkgdir" --tags libdesk
   install -d "$pkgdir/usr/lib/systemd/user/andromeda-session.target.wants"
   ln -s ../andromeda-appd.service \
     "$pkgdir/usr/lib/systemd/user/andromeda-session.target.wants/andromeda-appd.service"
@@ -422,11 +449,26 @@ package_andromeda-libdesk-git() {
   depends=("andromeda-kit-git=$epoch:$pkgver-$pkgrel")
 }
 
-# --skip-subprojects: libdesk ships in andromeda-kit-git and the preview in andromeda-preview-git.
+# For --skip-subprojects, all of build-apps but the app: libdesk and the preview ship in packages of their own.
+_other_subprojects() {
+  meson introspect --projectinfo build-apps | python3 -c 'import json, sys
+names = [s["name"] for s in json.load(sys.stdin)["subprojects"]]
+names.remove(sys.argv[1])
+print(",".join(names))' "$1"
+}
+_install_app() {
+  local skip
+  skip=$(_other_subprojects "$1") || return 1
+  meson install --no-rebuild -C build-apps --destdir "$pkgdir" --skip-subprojects "$skip"
+}
 package_andromeda-files-git() {
   _check_libdesk_abi || return 1
   pkgdesc='Andromeda Files: file manager, file pickers and FileManager1'
-  depends=("${_app_libs[@]}" "andromeda-kit-abi=$_libdesk_abi" andromeda-preview-git andromeda-terminal-git libcups xdg-utils ttf-fira-code)
+  depends=("${_app_libs[@]}" "andromeda-kit-abi=$_libdesk_abi"
+    andromeda-preview-git andromeda-terminal-git # registry
+    libcups
+    xdg-utils ttf-fira-code # registry
+  )
   optdepends=('cups: printing (the Print portal)'
     'gocryptfs: Files vaults'
               'gvfs-mtp: Files phones over MTP'
@@ -434,7 +476,7 @@ package_andromeda-files-git() {
               'exfatprogs: Files Erase Drive as ExFAT'
               'dosfstools: Files Erase Drive as FAT32'
               'ntfs-3g: Files Erase Drive as NTFS')
-  meson install --no-rebuild -C build-files --destdir "$pkgdir" --skip-subprojects
+  _install_app files
   install -Dm644 desktop/andromeda-term/libghostty-vt/prefix/LICENSE \
     "$pkgdir/usr/share/licenses/$pkgname/libghostty-vt-LICENSE"
   install -d "$pkgdir/usr/lib/systemd/user/andromeda-session.target.wants"
@@ -447,8 +489,13 @@ package_andromeda-files-git() {
 package_andromeda-player-git() {
   _check_libdesk_abi || return 1
   pkgdesc='Andromeda Player: media player and library'
-  depends=("${_app_libs[@]}" "andromeda-kit-abi=$_libdesk_abi" mpv ffmpeg icu curl)
-  python3 desktop/tools/stage-app.py player build-player "$pkgdir" "$_libdesk_abi" "$pkgname" || return 1
+  depends=("${_app_libs[@]}" "andromeda-kit-abi=$_libdesk_abi"
+    mpv # registry
+    ffmpeg icu curl
+  )
+  local skip
+  skip=$(_other_subprojects player) || return 1
+  python3 desktop/tools/stage-app.py player build-apps "$pkgdir" "$_libdesk_abi" "$pkgname" "$skip" || return 1
   _notices
   _pin_depends
 }
@@ -456,8 +503,11 @@ package_andromeda-player-git() {
 package_andromeda-viewer-git() {
   _check_libdesk_abi || return 1
   pkgdesc='Andromeda Viewer: image and PDF viewer'
-  depends=("${_app_libs[@]}" "andromeda-kit-abi=$_libdesk_abi" andromeda-preview-git glycin gnutls)
-  meson install --no-rebuild -C build-viewer --destdir "$pkgdir" --skip-subprojects
+  depends=("${_app_libs[@]}" "andromeda-kit-abi=$_libdesk_abi"
+    andromeda-preview-git glycin # registry
+    gnutls
+  )
+  _install_app viewer
   _notices
   _pin_depends
 }
@@ -466,7 +516,7 @@ package_andromeda-calculator-git() {
   _check_libdesk_abi || return 1
   pkgdesc='Andromeda Calculator: calculator with live preview, history and the launcher math'
   depends=("${_app_libs[@]}" "andromeda-kit-abi=$_libdesk_abi")
-  meson install --no-rebuild -C build-calculator --destdir "$pkgdir" --skip-subprojects
+  _install_app calculator
   _notices
   _pin_depends
 }
@@ -475,7 +525,7 @@ package_andromeda-wallpaper-git() {
   _check_libdesk_abi || return 1
   pkgdesc='Andromeda Wallpaper: the wallpaper picker'
   depends=("${_app_libs[@]}" "andromeda-kit-abi=$_libdesk_abi")
-  meson install --no-rebuild -C build-wallpaper --destdir "$pkgdir" --skip-subprojects
+  _install_app wallpaper
   _notices
   _pin_depends
 }
@@ -483,8 +533,10 @@ package_andromeda-wallpaper-git() {
 package_andromeda-time-git() {
   _check_libdesk_abi || return 1
   pkgdesc='Andromeda Time: your day, and the time where your people are'
-  depends=("${_app_libs[@]}" "andromeda-kit-abi=$_libdesk_abi" tzdata)
-  meson install --no-rebuild -C build-time --destdir "$pkgdir" --skip-subprojects
+  depends=("${_app_libs[@]}" "andromeda-kit-abi=$_libdesk_abi"
+    tzdata # registry
+  )
+  _install_app time
   _notices
   _pin_depends
 }
@@ -493,8 +545,10 @@ package_andromeda-store-git() {
   _check_libdesk_abi || return 1
   pkgdesc='Andromeda App Store: find, compare and install apps'
   # The appstream data tells which of Arch's packages holds which app.
-  depends=("${_app_libs[@]}" "andromeda-kit-abi=$_libdesk_abi" andromeda-system-git archlinux-appstream-data)
-  meson install --no-rebuild -C build-store --destdir "$pkgdir" --skip-subprojects
+  depends=("${_app_libs[@]}" "andromeda-kit-abi=$_libdesk_abi"
+    andromeda-system-git archlinux-appstream-data # registry
+  )
+  _install_app store
   _notices
   _pin_depends
 }
@@ -503,14 +557,17 @@ package_andromeda-editor-git() {
   _check_libdesk_abi || return 1
   pkgdesc='Andromeda Text Editor: text and code editor with drafts that survive a crash'
   depends=("${_app_libs[@]}" "andromeda-kit-abi=$_libdesk_abi" tree-sitter)
-  meson install --no-rebuild -C build-editor --destdir "$pkgdir" --skip-subprojects
-  local lang
-  for lang in c cpp python rust json toml yaml bash javascript typescript html css markdown go make diff ini; do
-    install -Dm644 desktop/apps/editor/subprojects/tree-sitter-$lang-*/LICENSE \
-      "$pkgdir/usr/share/licenses/$pkgname/tree-sitter-$lang-LICENSE"
+  _install_app editor
+  local lang dir file
+  for lang in c cpp python rust json toml yaml bash javascript typescript html css markdown go make diff ini lua; do
+    dir=$(sed -n 's/^directory = //p' "desktop/apps/editor/subprojects/tree-sitter-$lang.wrap")
+    # Meson takes a grammar that is in the editor's own subprojects dir, and downloads it into the root's otherwise.
+    if [[ -d desktop/apps/editor/subprojects/$dir ]]; then dir=desktop/apps/editor/subprojects/$dir
+    else dir=desktop/subprojects/$dir; fi
+    file=LICENSE
+    [[ $lang != lua ]] || file=LICENSE.md
+    install -Dm644 "$dir/$file" "$pkgdir/usr/share/licenses/$pkgname/tree-sitter-$lang-LICENSE"
   done
-  install -Dm644 desktop/apps/editor/subprojects/tree-sitter-lua-*/LICENSE.md \
-    "$pkgdir/usr/share/licenses/$pkgname/tree-sitter-lua-LICENSE"
   _notices
   _pin_depends
 }
@@ -519,7 +576,7 @@ package_andromeda-notes-git() {
   _check_libdesk_abi || return 1
   pkgdesc='Andromeda Notes: notes kept as Markdown files'
   depends=("${_app_libs[@]}" "andromeda-kit-abi=$_libdesk_abi")
-  meson install --no-rebuild -C build-notes --destdir "$pkgdir" --skip-subprojects
+  _install_app notes
   _pin_depends
 }
 
@@ -528,15 +585,17 @@ package_andromeda-markup-git() {
   _check_libdesk_abi || return 1
   pkgdesc='Andromeda Mark-up: arrows, text, blur and backgrounds on a screenshot'
   depends=("${_app_libs[@]}" "andromeda-kit-abi=$_libdesk_abi")
-  meson install --no-rebuild -C build-markup --destdir "$pkgdir" --skip-subprojects
+  _install_app markup
   _pin_depends
 }
 
 package_andromeda-terminal-git() {
   _check_libdesk_abi || return 1
   pkgdesc='Andromeda Terminal: terminal emulator on libghostty-vt'
-  depends=("${_app_libs[@]}" "andromeda-kit-abi=$_libdesk_abi" ttf-fira-code) # the mono token font (design-tokens.toml font.mono)
-  meson install --no-rebuild -C build-terminal --destdir "$pkgdir" --skip-subprojects
+  depends=("${_app_libs[@]}" "andromeda-kit-abi=$_libdesk_abi"
+    ttf-fira-code # registry
+  ) # the mono token font (design-tokens.toml font.mono)
+  _install_app terminal
   install -Dm644 desktop/andromeda-term/libghostty-vt/prefix/LICENSE \
     "$pkgdir/usr/share/licenses/$pkgname/libghostty-vt-LICENSE"
   install -Dm644 desktop/apps/terminal/agentd/LICENSE \
@@ -549,7 +608,8 @@ package_andromeda-compositor-git() {
   pkgdesc='Andromeda Wayland compositor'
   install=andromeda-compositor.install
   depends=(libcap wlroots0.20 wayland libinput libei libxkbcommon libdrm pixman mesa cairo pango librsvg lcms2 jemalloc tomlplusplus
-    xwayland-satellite)
+    xwayland-satellite # registry
+  )
   optdepends=('orca: screen reader')
   provides=(andromeda-compositor)
   conflicts=(andromeda-compositor umbriel umbriel-desktop-git)
@@ -592,10 +652,18 @@ package_andromeda-compositor-git() {
 
 package_andromeda-shell-git() {
   pkgdesc='Andromeda desktop shell'
-  depends=(bash cairo curl fontconfig freetype2 git glib2 glibc harfbuzz hicolor-icon-theme jemalloc libgcc libglvnd
-    libical libjxl libpipewire libqalculate librsvg libsndfile libsodium openssl libstdc++ libwebp libwireplumber
-    libxkbcommon libxml2 md4c pam polkit pango qrencode sdbus-cpp sound-theme-freedesktop tomlplusplus wayland zxing-cpp
-    gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugin-pipewire gst-plugin-va andromeda-system-git andromeda-markup-git)
+  depends=(
+    bash # registry
+    cairo curl fontconfig freetype2
+    git # registry
+    glib2 glibc harfbuzz
+    hicolor-icon-theme # registry
+    jemalloc libgcc libglvnd libical libjxl libpipewire libqalculate librsvg libsndfile libsodium openssl libstdc++ libwebp
+    libwireplumber libxkbcommon libxml2 md4c pam polkit pango qrencode sdbus-cpp
+    sound-theme-freedesktop # registry
+    tomlplusplus wayland zxing-cpp gstreamer
+    gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugin-pipewire gst-plugin-va andromeda-system-git andromeda-markup-git # registry
+  )
   optdepends=('ddcutil: monitor brightness control' 'fprintd: fingerprint unlock and fingerprint for admin prompts'
     'intel-media-driver: GPU decoding of video lock wallpapers on Intel graphics from 2014 on'
     'libva-intel-driver: GPU decoding of video lock wallpapers on older Intel graphics'
@@ -635,7 +703,10 @@ package_andromeda-shell-git() {
 
 package_xdg-desktop-portal-andromeda-git() {
   pkgdesc='xdg-desktop-portal backend for Andromeda (ScreenCast, Screenshot)'
-  depends=(xdg-desktop-portal sdbus-cpp libpipewire wayland libdrm mesa cairo tomlplusplus)
+  depends=(
+    xdg-desktop-portal # registry
+    sdbus-cpp libpipewire wayland libdrm mesa cairo tomlplusplus
+  )
   provides=(xdg-desktop-portal-andromeda xdg-desktop-portal-impl)
   conflicts=(xdg-desktop-portal-andromeda xdg-desktop-portal-umbriel-git)
   replaces=(xdg-desktop-portal-umbriel-git)
@@ -647,7 +718,9 @@ package_xdg-desktop-portal-andromeda-git() {
 
 package_andromeda-power-git() {
   pkgdesc='Andromeda static kernel power policy: PCIe ASPM, runtime PM, USB autosuspend, HDA power save, Intel lpmd'
-  depends=(systemd)
+  depends=(
+    systemd # registry
+  )
   optdepends=('intel-lpmd: Intel Low Power Mode Daemon on the laptop CPUs Intel tunes it for')
   install=andromeda-power.install
   conflicts=(umbriel-power-git)
@@ -665,7 +738,10 @@ package_andromeda-power-git() {
 
 package_andromeda-greeter-git() {
   pkgdesc="greetd login for Andromeda: the greetd config and drop-in that run the shell's greeter mode"
-  depends=(andromeda-greetd andromeda-shell-git andromeda-compositor-git libxml2 tomlplusplus)
+  depends=(
+    andromeda-greetd andromeda-shell-git andromeda-compositor-git # registry
+    libxml2 tomlplusplus
+  )
   optdepends=('gaze-bin: face login; needs the marker-host change until it is upstream (tools/gaze-patched.sh)')
   provides=(noctalia-greeter)
   conflicts=(noctalia-greeter noctalia-greeter-desktop-git)

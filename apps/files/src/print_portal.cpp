@@ -31,7 +31,8 @@ namespace {
   PrintOptions loadRemembered(const std::filesystem::path& file, const std::string& appId) {
     PrintOptions o;
     GKeyFile* kf = g_key_file_new();
-    if (g_key_file_load_from_file(kf, file.c_str(), G_KEY_FILE_NONE, nullptr)) {
+    const auto text = readStateFile(file);
+    if (text && g_key_file_load_from_data(kf, text->data(), text->size(), G_KEY_FILE_NONE, nullptr)) {
       const auto str = [&](const std::string& group, const char* key) {
         gchar* v = g_key_file_get_string(kf, group.c_str(), key, nullptr);
         std::string out = v ? v : "";
@@ -77,7 +78,9 @@ namespace {
 
   void saveRemembered(const std::filesystem::path& file, const std::string& appId, const PrintOptions& o) {
     GKeyFile* kf = g_key_file_new();
-    g_key_file_load_from_file(kf, file.c_str(), G_KEY_FILE_KEEP_COMMENTS, nullptr);
+    if (const auto text = readStateFile(file)) {
+      g_key_file_load_from_data(kf, text->data(), text->size(), G_KEY_FILE_KEEP_COMMENTS, nullptr);
+    }
     const std::string g = appId + "/" + o.printer;
     g_key_file_set_string(kf, appId.c_str(), "printer", o.printer.c_str());
     g_key_file_set_integer(kf, g.c_str(), "copies", o.copies);
@@ -98,10 +101,7 @@ namespace {
     g_key_file_set_string(kf, g.c_str(), "printer-options", own.c_str());
     gsize size = 0;
     gchar* data = g_key_file_to_data(kf, &size, nullptr);
-    std::error_code ec;
-    std::filesystem::create_directories(file.parent_path(), ec);
-    if (!writeStateFile(file, std::string_view(data, size)))
-      kLog.warn("could not save print settings to {}", file.string());
+    saveStateFile(file, std::string(data, size));
     g_free(data);
     g_key_file_free(kf);
   }

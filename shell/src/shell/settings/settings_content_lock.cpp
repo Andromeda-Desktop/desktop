@@ -6,10 +6,11 @@
 #include "shell/auth/auth_column.h"
 #include "shell/auth/auth_layout.h"
 #include "shell/auth/clock_style.h"
-#include "shell/lockscreen/lock_screen.h"
+#include "lockscreen/lock_wallpaper.h"
 #include "shell/lockscreen/lock_surface.h"
 #include "shell/lockscreen/lock_thumbnail.h"
 #include "shell/settings/settings_control_factory.h"
+#include "shell/settings/settings_content_wallpaper.h"
 #include "shell/settings/settings_group.h"
 #include "shell/settings/settings_picture.h"
 #include "shell/settings/settings_pieces.h"
@@ -18,6 +19,7 @@
 #include "ui/builders.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "tokens/settings.h"
 
 #include <algorithm>
 #include <array>
@@ -44,7 +46,7 @@ namespace settings {
       if (own.empty()) {
         return ctx.wallpaper;
       }
-      if (LockScreen::liveWallpaperType(own).empty()) {
+      if (lock_wallpaper::liveType(own).empty()) {
         return own;
       }
       std::error_code error;
@@ -82,12 +84,13 @@ namespace settings {
       LockPreview(const SettingsLockContext& ctx, float width) : m_scale(width / kScreenWidth) {
         const LockscreenConfig& lock = ctx.lock;
         setFill(colorSpecFromRole(ColorRole::Fill2));
-        setRadius(14.0F * ctx.factory->context().scale);
+        setRadius(metrics::kGroupRadius * ctx.factory->context().scale);
         setClipChildren(true);
         setSize(width, kScreenHeight * m_scale);
         setMinWidth(width);
         setMinHeight(kScreenHeight * m_scale);
 
+        const Style::PlainDefaults plain; // the stage scales it all
         auto stage = std::make_unique<Node>();
         stage->setParticipatesInLayout(false);
         stage->setHitTestVisible(false);
@@ -180,7 +183,7 @@ namespace settings {
     }
 
     std::unique_ptr<Flex> preview(const SettingsLockContext& ctx, float scale) {
-      constexpr float kMostWidth = 560.0F;
+      constexpr const float& kMostWidth = Tokens::componentSettingsLockPreview;
       const float width = std::min(metrics::liveContentWidth(), kMostWidth) * scale;
       auto row = ui::row({.justify = FlexJustify::Center, .fillWidth = true});
       if (ctx.lock.theme == "ryoku" || ctx.animations == nullptr) {
@@ -207,10 +210,12 @@ namespace settings {
       const auto* dim = page.row("idle.behavior.dim");
       const auto* quiet = page.row("lockscreen.dnd");
       const auto* clock = page.row("lockscreen.clock_style");
+      const auto* eye = page.row("lockscreen.eye");
       const auto* logo = page.row("lockscreen.logo");
+      const auto* loginLogo = page.row("lockscreen.logo_on_login");
       const auto* widgets = page.row("lockscreen_widgets.enabled");
       const auto* theme = page.row("lockscreen.theme");
-      const bool more = page.opened(parts, "when-more", {off, dim, quiet, theme, clock, logo, widgets});
+      const bool more = page.opened(parts, "when-more", {off, dim, quiet, theme, clock, eye, logo, loginLogo, widgets});
       Flex& card = group::add(content, text("when"), scale, page.more(parts, "when-more", text("when-more")));
       addTimers(card, page);
       page.control(card, page.row("lockscreen.lock_before_suspend"), text("before-sleep"));
@@ -221,7 +226,9 @@ namespace settings {
         page.control(card, quiet, text("quiet"));
         page.words(card, theme, text("look"), {"andromeda", "ryoku"});
         page.control(card, clock, text("clock"));
+        page.control(card, eye, text("eye"));
         page.control(card, logo, text("logo"));
+        page.control(card, loginLogo, text("logo-login"));
         page.control(card, widgets, text("widgets"));
       }
       group::rule(card, scale);
@@ -267,10 +274,31 @@ namespace settings {
       );
     }
 
+    // What plays once nobody uses the lock screen.
+    void addSaver(Flex& card, const SettingsLockContext& ctx, const RowPieces& page) {
+      const auto* play = page.row("lockscreen.screensaver.play");
+      const auto* minutes = page.row("lockscreen.screensaver.minutes");
+      const auto* picture = page.row("lockscreen.screensaver.picture");
+      const auto* clock = page.row("lockscreen.screensaver.clock");
+      const auto when = std::string(enumToKey(kLockSaverPlays, ctx.lock.screensaver.play));
+      page.part(
+          card, ctx.parts, "saver", text("saver"), i18n::tr("settings.options.lockscreen.screensaver." + when),
+          {play, minutes, picture, clock},
+          [&](Flex& into) {
+            page.control(into, play, text("saver-play"));
+            page.control(into, minutes, text("saver-minutes"));
+            page.control(into, picture, text("saver-picture"));
+            page.control(into, clock, text("saver-clock"));
+          },
+          "moon"
+      );
+    }
+
     // What stands behind the clock, and what shows on the screen as it unlocks or is lost.
     void addBehind(Flex& card, const SettingsLockContext& ctx, const RowPieces& page) {
       const float scale = page.scale();
       const auto* picture = page.row("lockscreen.wallpaper");
+      const auto* folder = page.row("lockscreen.wallpaper_directory");
       const auto* blur = page.row("lockscreen.blur_intensity");
       const auto* dim = page.row("lockscreen.tint_intensity");
       const auto* effects = page.row("lockscreen.transition");
@@ -287,9 +315,10 @@ namespace settings {
       page.part(
           card, ctx.parts, "behind", text("behind"),
           text(ctx.lock.wallpaper.empty() ? "picture-desktop" : "picture-own"),
-          {picture, blur, dim, effects, message},
+          {picture, folder, blur, dim, effects, message},
           [&](Flex& into) {
             page.control(into, picture, text("picture"));
+            page.control(into, folder, text("picture-folder"));
             amount(into, blur, "blur");
             amount(into, dim, "dim");
             if (effects != nullptr) {
@@ -330,12 +359,15 @@ namespace settings {
     const auto word = [](const SelectOption& option) { return text("look-" + option.value); };
     // "Your own" is offered only once there is an arrangement of your own.
     if (lock.layout == "custom") {
-      page.words(*look, layout, text("layout"), {"centered", "split", "glance", "minimal", "custom"}, word);
+      page.words(*look, layout, text("layout"), {"picture", "centered", "split", "glance", "minimal", "custom"}, word);
     } else {
-      page.words(*look, layout, text("layout"), {"centered", "split", "glance", "minimal"}, word);
+      page.words(*look, layout, text("layout"), {"picture", "centered", "split", "glance", "minimal"}, word);
     }
     if (ctx.edit != nullptr) {
       page.add(*look, group::row(text("edit"), page.factory().makeEntryControl(*ctx.edit), scale), {ctx.edit});
+    }
+    if (ctx.openWallpaper) {
+      look->addChild(group::link(text("wallpaper"), lockWallpaperName(lock.wallpaper), scale, ctx.openWallpaper));
     }
     if (group::hasRows(*look)) {
       group::rule(*look, scale);
@@ -349,6 +381,7 @@ namespace settings {
     page.words(*rest, page.row("lockscreen.notification_content"), text("notifications"));
     addWays(*rest, ctx, scale);
     addGreeting(*rest, ctx, page);
+    addSaver(*rest, ctx, page);
     addBehind(*rest, ctx, page);
     group::rule(*rest, scale);
     content.addChild(std::move(rest));

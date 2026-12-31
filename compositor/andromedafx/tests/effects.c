@@ -1893,6 +1893,49 @@ static bool test_capture_policy(struct fixture* fixture) {
   return ok;
 }
 
+// A change that comes while the render thread holds a frame is missing from it: the frame's commit leaves it pending.
+static bool test_damage_behind_built_frame(struct fixture* fixture) {
+  struct wlr_scene* scene = wlr_scene_create();
+  struct wlr_scene_output* scene_output = wlr_scene_output_create(scene, fixture->output);
+  const float red[4] = {1, 0, 0, 1}, green[4] = {0, 1, 0, 1}, blue[4] = {0, 0, 1, 1};
+  struct wlr_scene_rect* rect = wlr_scene_rect_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT, red);
+  struct wlr_scene_blur* blur = wlr_scene_blur_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT);
+  wlr_scene_set_blur_data(scene, 1, 1, 0, 1, 1, 1);
+  struct wlr_swapchain* swapchain = create_swapchain(fixture);
+  bool ok = check(blur != NULL && swapchain != NULL, "live blur and swapchain") && warm_up(scene_output, swapchain);
+  struct wlr_scene_output_state_options options = {.swapchain = swapchain};
+  for (int frame = 0; ok && frame < 2; frame++) {
+    const bool changed = frame == 0;
+    if (changed) {
+      wlr_scene_rect_set_color(rect, green);
+    }
+    struct wlr_output_state state;
+    wlr_output_state_init(&state);
+    ok = check(wlr_scene_output_build_state(scene_output, &state, &options) && state.buffer != NULL, "renders");
+    if (changed) {
+      wlr_scene_rect_set_color(rect, blue);
+    }
+    uint8_t shown[4] = {0};
+    ok = ok && fixture_read_display_pixel(fixture, state.buffer, 5, 5, shown);
+    // B G R A byte order.
+    ok = ok && check(shown[changed ? 1 : 0] > 250, changed ? "the first frame is green" : "the next frame is blue");
+    wlr_scene_output_acknowledge_damage_for_test(scene_output, &state);
+    wlr_output_state_finish(&state);
+    ok = ok
+        && check(
+            pixman_region32_not_empty(&scene_output->pending_commit_damage) == changed,
+            changed ? "a change behind a built frame stays pending" : "a shown change is no longer pending"
+        )
+        && check(
+            pixman_region32_not_empty(&scene_output->pending_backdrop_damage) == changed,
+            changed ? "a change under a blur behind a built frame stays pending" : "a shown blur is no longer pending"
+        );
+  }
+  wlr_swapchain_destroy(swapchain);
+  wlr_scene_node_destroy(&scene->tree.node);
+  return ok;
+}
+
 // Builds a frame over the scene of test_capture_exclusion: the display must show the red panel, and an import of the
 // buffer what lies under it when `left_out`.
 static bool exclusion_frame(
@@ -3281,6 +3324,43 @@ static bool test_glass_beside_window(struct fixture* fixture) {
   return true;
 }
 
+// An output's layout serial follows what is visible on that output only.
+static bool test_output_layout_serial(struct fixture* fixture) {
+  static const float red[4] = {1, 0, 0, 1}, green[4] = {0, 1, 0, 1};
+  struct wlr_scene* scene = wlr_scene_create();
+  struct wlr_scene_output* output = wlr_scene_output_create(scene, fixture->output);
+  struct wlr_buffer* first = painted_buffer(fixture, red);
+  struct wlr_buffer* second = painted_buffer(fixture, green);
+  bool ok = check(output != NULL && first != NULL && second != NULL, "buffers paint");
+  if (ok) {
+    struct wlr_scene_buffer* window = wlr_scene_buffer_create(&scene->tree, first);
+    struct wlr_scene_tree* hidden = wlr_scene_tree_create(&scene->tree);
+    wlr_scene_node_set_enabled(&hidden->node, false);
+    const uint64_t shown = wlr_scene_output_layout_serial(output);
+    wlr_scene_buffer_set_buffer_with_damage(window, second, NULL);
+    ok = check(wlr_scene_output_layout_serial(output) == shown, "new content leaves the layout serial");
+    struct wlr_scene_buffer* other = wlr_scene_buffer_create(hidden, first);
+    wlr_scene_node_set_position(&other->node, 3, 0);
+    ok = check(wlr_scene_output_layout_serial(output) == shown, "a window in a hidden tree leaves the layout serial") && ok;
+    wlr_scene_node_set_position(&other->node, 100000, 0);
+    wlr_scene_node_set_enabled(&hidden->node, true);
+    ok = check(wlr_scene_output_layout_serial(output) == shown, "a window outside the output leaves its layout serial") && ok;
+    wlr_scene_node_set_position(&other->node, 3, 0);
+    const uint64_t entered = wlr_scene_output_layout_serial(output);
+    ok = check(entered != shown, "a window that enters the output changes its layout serial") && ok;
+    wlr_scene_node_set_enabled(&hidden->node, false);
+    ok = check(wlr_scene_output_layout_serial(output) != entered, "a window that hides changes the layout serial") && ok;
+  }
+  wlr_scene_node_destroy(&scene->tree.node);
+  if (first != NULL) {
+    wlr_buffer_drop(first);
+  }
+  if (second != NULL) {
+    wlr_buffer_drop(second);
+  }
+  return ok;
+}
+
 // What lies at a point stays the same through new content of the same size, and changes with a move.
 static bool test_scene_hit_serial(struct fixture* fixture) {
   static const float red[4] = {1, 0, 0, 1}, green[4] = {0, 1, 0, 1};
@@ -4025,8 +4105,9 @@ static bool planes_model_seed(struct fixture* fixture, uint32_t seed, int layout
 
 // A playing window with something above it has a plane, also right after a capture had a frame drawn again. Once it is
 // all the output shows, it scans out by itself and leaves no plane state that would wake the output later. `off` turns
-// the output off instead, and the window's buffers go back at once.
-static bool planes_end(struct fixture* fixture, bool off) {
+// the output off instead, and the window's buffers go back at once. `cache_due`: a blur cache under the window, which no
+// glass shows, is due from the moment the window is alone.
+static bool planes_end(struct fixture* fixture, bool off, bool cache_due) {
   enum { SIZE = 64 };
   // Beside the controls the window's own buffer is on the plane above the picture, under them it is on the primary one.
   const int height = off ? SIZE - 8 : SIZE;
@@ -4065,6 +4146,8 @@ static bool planes_end(struct fixture* fixture, bool off) {
   wlr_scene_output_set_planes_for_test(scene_output, true);
   wlr_scene_output_set_overlay_planes_enabled(scene_output, true);
   wlr_scene_rect_create(&scene->tree, SIZE, SIZE, base);
+  struct wlr_scene_optimized_blur* cache =
+      cache_due ? wlr_scene_optimized_blur_create(&scene->tree, SIZE, SIZE) : NULL;
   struct wlr_scene_buffer* video = wlr_scene_buffer_create(&scene->tree, frames[0]);
   struct wlr_scene_rect* controls = wlr_scene_rect_create(&scene->tree, 12, 6, light);
   wlr_scene_node_set_position(&controls->node, 26, off ? height + 1 : 40);
@@ -4075,6 +4158,9 @@ static bool planes_end(struct fixture* fixture, bool off) {
         break;
       }
       wlr_scene_node_set_enabled(&controls->node, false);
+      if (cache != NULL) {
+        wlr_scene_optimized_blur_mark_dirty(cache);
+      }
     }
     wlr_scene_buffer_set_buffer(video, frames[i % 2]);
     struct wlr_output_state state;
@@ -4118,7 +4204,7 @@ static bool planes_end(struct fixture* fixture, bool off) {
 }
 
 static bool test_planes_model(struct fixture* fixture) {
-  bool ok = planes_end(fixture, false) & planes_end(fixture, true);
+  bool ok = planes_end(fixture, false, false) & planes_end(fixture, false, true) & planes_end(fixture, true, false);
   int layouts[3] = {0};
   for (uint32_t seed = 1; seed <= 24; seed++) {
     ok &= planes_model_seed(fixture, seed * 2654435761u, layouts);
@@ -6776,6 +6862,8 @@ int main(int argc, char* argv[]) {
     ok = test_in_place(&fixture);
   } else if (strcmp(argv[1], "damage-expansion") == 0) {
     ok = test_damage_expansion(&fixture);
+  } else if (strcmp(argv[1], "damage-behind-built-frame") == 0) {
+    ok = test_damage_behind_built_frame(&fixture);
   } else if (strcmp(argv[1], "capture-exclusion") == 0) {
     ok = test_capture_exclusion(&fixture);
   } else if (strcmp(argv[1], "capture-policy") == 0) {
@@ -6814,6 +6902,7 @@ int main(int argc, char* argv[]) {
     ok = test_glass_beside_window(&fixture);
   } else if (strcmp(argv[1], "scene-hit-serial") == 0) {
     ok = test_scene_hit_serial(&fixture);
+    ok = test_output_layout_serial(&fixture) && ok;
   } else if (strcmp(argv[1], "blur-strength-model") == 0) {
     ok = test_blur_strength_model(&fixture);
   } else if (strcmp(argv[1], "blur-covered-node") == 0) {

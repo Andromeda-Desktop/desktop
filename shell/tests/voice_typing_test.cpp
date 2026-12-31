@@ -1,7 +1,8 @@
 #include "speech/voice_typing.h"
 
 #include "fake_speech_client.h"
-#include "test_check.h"
+#include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <string>
@@ -300,7 +301,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(voice_typing) {
   cancelKeepsOnlyWhatIsFinal();
   typesWhatIsHeard();
   onlyFieldsThatTakeWords();
@@ -313,4 +314,5 @@ int main() {
   anOldAnswerLeavesTheNextOneRunning();
   missingDyingAndNoLanguage();
   lockEndsItWithoutTyping();
+  return 0;
 }

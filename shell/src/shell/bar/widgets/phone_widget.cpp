@@ -3,10 +3,11 @@
 #include "dbus/link/link_service.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
-#include "shell/phone/phone_state.h"
+#include "phone/phone_state.h"
 #include "ui/builders.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "tokens/bar.h"
 
 #include <algorithm>
 #include <cmath>

@@ -46,6 +46,9 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "util/string_utils.h"
+#include "tokens/command_palette.h"
+#include "tokens/terminal.h"
+#include "tokens/window.h"
 
 #include "core/input/cursor_shape.h"
 
@@ -287,7 +290,10 @@ namespace term {
           data.status = held.program;
         }
         row->setData(data);
-        row->setOnClick([this, id = held.id] { attachHeld(id); });
+        row->setOnClick([this, id = held.id] {
+          m_window.sidebarChosen();
+          attachHeld(id);
+        });
         m_unheldRows.emplace_back(std::move(held), row.get());
         list->addChild(std::move(row));
       }
@@ -1305,8 +1311,8 @@ namespace term {
         }
         return true;
       case Action::SearchSessions:
-        if (m_search != nullptr) {
-          m_window.revealSidebarForFocus();
+        if (m_window.sidebarOverlays()) {
+          m_window.revealSidebar(); // it makes the field, which a strip has none of
         }
         if (m_search != nullptr && m_window.sidebarVisible()) {
           m_window.input().setFocus(m_search->inputArea());
@@ -1437,6 +1443,7 @@ namespace term {
         return;
       }
       apply(session_event::Show{id});
+      m_window.sidebarChosen();
       focusGrid();
     });
     row->setOnSecondaryClick([this, id](float x, float y) { openRowMenu(id, x, y); });
@@ -1762,14 +1769,25 @@ fi)", {path, prompt})});
     if (view == nullptr || !m_chooseSaveFile) {
       return;
     }
-    m_chooseSaveFile("scrollback.txt", [text = view->scrollbackText()](std::optional<std::filesystem::path> path) {
+    m_chooseSaveFile("scrollback.txt", [this, alive = std::weak_ptr<bool>(m_alive),
+                                        text = view->scrollbackText()](std::optional<std::filesystem::path> path) {
       if (!path) {
         return;
       }
-      andromeda::writeFileAsync(*path, text, {}, [file = path->string()](bool ok) {
-        if (!ok) {
-          kLog.warn("cannot save scrollback to {}", file);
+      andromeda::writeFileAsync(*path, text, andromeda::writeSynced, [this, alive, file = *path](bool ok) {
+        if (ok) {
+          return;
         }
+        kLog.warn("cannot save scrollback to {}", file.string());
+        if (alive.expired()) {
+          return;
+        }
+        m_window.presentAlert(
+            {.title = i18n::tr("terminal.session.scrollback-failed-title"),
+             .body = i18n::tr("terminal.session.scrollback-failed", "name", file.filename().string()),
+             .buttons = {{.text = i18n::tr("terminal.common.close"), .onClick = [this] { m_window.dismissSheet(); }}}},
+            [this] { m_window.dismissSheet(); }
+        );
       });
     });
   }
@@ -2276,6 +2294,7 @@ fi)", {path, prompt})});
     }
     applyFilter();
     focusGrid();
+    m_window.sidebarChosen();
     m_window.invalidate();
   }
 
@@ -2774,13 +2793,17 @@ fi)", {path, prompt})});
     if (const auto* cd = std::get_if<browse::effect::Cd>(&effect)) {
       if (shell != nullptr) {
         // Ctrl+E Ctrl+U clears a half-typed line; the leading space keeps the cd out of the history (ignorespace).
-        shell->sendText("\x05\x15 cd -- " + StringUtils::shellQuote(cd->dir.string()) + "\r", false);
+        if (const auto dir = StringUtils::quoteForTyping(cd->dir.string())) {
+          shell->sendText("\x05\x15 cd -- " + *dir + "\r", false);
+        } else {
+          kLog.warn("no cd to a folder whose name has control characters");
+        }
       }
     } else if (const auto* insert = std::get_if<browse::effect::Insert>(&effect)) {
       if (shell != nullptr) {
         std::string text;
         for (const auto& path : insert->paths) {
-          text += StringUtils::shellQuote(path.string()) + " ";
+          text += StringUtils::quoteForTyping(path.string()).value_or(StringUtils::shellQuote(path.string())) + " ";
         }
         shell->sendText(text, true);
       }

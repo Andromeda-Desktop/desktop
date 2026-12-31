@@ -18,6 +18,7 @@
 #include "ui/files/file_icon.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "tokens/files.h"
 
 #include <chrono>
 #include <cmath>
@@ -519,5 +520,5 @@ void FileColumns::scrollToCurrent(bool revealCurrent) {
           m_scroll->setScrollOffset(v);
         }
       },
-      [this] { m_scrollAnim = 0; }, m_scroll);
+      [this] { m_scrollAnim = 0; }, m_scroll, 0.0F, Unit::Px);
 }

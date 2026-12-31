@@ -7,9 +7,10 @@
 #include "i18n/i18n.h"
 #include "notification/notification_manager.h"
 #include "render/core/renderer.h"
+#include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
-#include "shell/control_center/sheet/calendar_page.h"
+#include "shell/calendar/calendar_page.h"
 #include "shell/control_center/sheet/power_menu_page.h"
 #include "shell/control_center/sheet/quick_page.h"
 #include "shell/control_center/sheet/weather_page.h"
@@ -27,6 +28,7 @@
 #include "ui/scroll_into_view.h"
 #include "ui/split_pane_focus.h"
 #include "ui/style.h"
+#include "tokens/sheet.h"
 
 #include <algorithm>
 #include <chrono>
@@ -315,7 +317,11 @@ void ControlCenterPanel::create() {
       .out = &m_backButton,
       .glyph = "chevron-left",
       .onClick = [this] { selectTab(backTarget(m_activeTab), /*animated=*/true); },
-      .configure = [scale](Button& button) { panel_button_style::configureGlassIconButton(button, scale); },
+      .configure =
+          [scale](Button& button) {
+            panel_button_style::configureGlassIconButton(button, scale);
+            button.accessibleState().name = i18n::tr("settings.window.back");
+          },
   }));
   // The row gives the title column the width the back button and actions leave (flexGrow); both lines ellipsize there.
   auto titleColumn = ui::column({.align = FlexAlign::Stretch, .justify = FlexJustify::Center, .flexGrow = 1.0F});
@@ -385,6 +391,12 @@ void ControlCenterPanel::buildPage(TabId tab) {
   SheetPage& page = pageFor(tab);
   if (auto actions = page.createHeaderActions(); actions != nullptr) {
     actions->setVisible(false);
+    // The switch beside a page's title turns on what the title says.
+    for (const auto& action : actions->children()) {
+      if (action->accessible() != nullptr && action->accessible()->role == AccessibleRole::ToggleButton) {
+        action->accessibleState().nameSource = [this] { return std::string(m_contentTitle->text()); };
+      }
+    }
     m_tabHeaderActions[idx] = static_cast<Flex*>(m_contentHeaderActions->addChild(std::move(actions)));
   }
   auto container = page.create();

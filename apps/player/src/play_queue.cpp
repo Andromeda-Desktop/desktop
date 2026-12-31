@@ -1,5 +1,7 @@
 #include "play_queue.h"
 
+#include "protocols/json_unknown_keys.h"
+
 #include <algorithm>
 #include <iterator>
 #include <utility>
@@ -23,6 +25,7 @@ namespace {
 } // namespace
 
 void PlayQueue::start(std::vector<std::string> paths, std::string source) {
+  m_more.clear();
   m_items.clear();
   m_items.reserve(paths.size());
   for (std::string& path : paths) {
@@ -177,7 +180,12 @@ nlohmann::json PlayQueue::save(std::size_t current) const {
       order.push_back(item.original);
     }
   }
-  return out;
+  return andromeda::withKeys(m_more, std::move(out));
+}
+
+bool PlayQueue::isNewer(const nlohmann::json& in) {
+  const auto version = in.is_object() ? in.find("version") : in.end();
+  return version != in.end() && version->is_number_integer() && version->get<std::int64_t>() > kVersion;
 }
 
 PlayQueue PlayQueue::load(const nlohmann::json& in, std::size_t& current) {
@@ -188,6 +196,10 @@ PlayQueue PlayQueue::load(const nlohmann::json& in, std::size_t& current) {
       return out;
     }
     out.start(in.at("items").get<std::vector<std::string>>(), in.value("source", std::string()));
+    // "album-gain" is the window's, written beside the queue's own keys.
+    out.m_more = andromeda::unknownKeys(
+        in, {"version", "source", "shuffled", "current", "items", "added", "order", "album-gain"}
+    );
     for (const std::size_t index : in.at("added").get<std::vector<std::size_t>>()) {
       if (index < out.m_items.size()) {
         out.m_items[index].added = true;

@@ -193,16 +193,28 @@ void WaylandSeat::setCursorShape(std::uint32_t serial, std::uint32_t shape) {
   }
   m_lastCursorShapeSerial = effectiveSerial;
   m_lastCursorShape = shape;
-  wp_cursor_shape_device_v1_set_shape(m_cursorShapeDevice, effectiveSerial, shape);
+  if (!m_cursorHidden) {
+    wp_cursor_shape_device_v1_set_shape(m_cursorShapeDevice, effectiveSerial, shape);
+  }
 }
 
-void WaylandSeat::hideCursor() {
+void WaylandSeat::setCursorHidden(bool hidden) {
+  if (m_cursorShapeDevice == nullptr || m_cursorHidden == hidden) {
+    return; // without the device a hidden cursor could not come back
+  }
+  m_cursorHidden = hidden;
   if (m_pointer == nullptr || m_pointerEnterSerial == 0) {
     return;
   }
-  m_lastCursorShape = 0;
-  m_lastCursorShapeSerial = 0;
-  wl_pointer_set_cursor(m_pointer, m_pointerEnterSerial, nullptr, 0, 0);
+  if (hidden) {
+    wl_pointer_set_cursor(m_pointer, m_pointerEnterSerial, nullptr, 0, 0);
+  } else {
+    wp_cursor_shape_device_v1_set_shape(
+        m_cursorShapeDevice, m_pointerEnterSerial,
+        m_lastCursorShape != 0 ? m_lastCursorShape
+                               : static_cast<std::uint32_t>(WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT)
+    );
+  }
 }
 
 void WaylandSeat::forgetSurface(wl_surface* surface) noexcept {

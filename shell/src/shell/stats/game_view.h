@@ -90,6 +90,7 @@ private:
   Flex* m_leave = nullptr;
   Flex* m_left = nullptr;
   Flex* m_sound = nullptr;
+  Flex* m_own = nullptr;
   Flex* m_limit = nullptr;
   Flex* m_tools = nullptr;
   std::array<Reading, 3> m_readings; // graphics, processor, memory

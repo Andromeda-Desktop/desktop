@@ -121,6 +121,48 @@ ANDROMEDA_TEST(anAbortSaysWhy) {
   CHECK(!reportOf([] { std::abort(); }).contains("message:"));
 }
 
+// At a soft limit of 1 the kernel starts no systemd-coredump; at 0 systemd-coredump writes its journal entry and stores
+// nothing.
+ANDROMEDA_TEST(aSkippedCoreLowersTheLimitOnlyAtTheCrash) {
+  char pattern[] = "/tmp/crash-capture-XXXXXX";
+  const std::string writable = mkdtemp(pattern);
+  constexpr int kUnchanged = 10;
+  const auto limitAfterCrash = [](const std::string& state, andromeda::crash::Core core, const char* keep) {
+    const pid_t pid = fork();
+    if (pid == 0) {
+      setenv("XDG_STATE_HOME", state.c_str(), 1);
+      keep != nullptr ? setenv("ANDROMEDA_CORE_DUMPS", keep, 1) : unsetenv("ANDROMEDA_CORE_DUMPS");
+      rlimit limit{};
+      getrlimit(RLIMIT_CORE, &limit);
+      limit.rlim_cur = std::min<rlim_t>(limit.rlim_max, 4096);
+      setrlimit(RLIMIT_CORE, &limit);
+      const rlim_t before = limit.rlim_cur;
+      andromeda::crash::install("crash-test", "1", core);
+      getrlimit(RLIMIT_CORE, &limit);
+      if (limit.rlim_cur != before) {
+        _exit(3);
+      }
+      // Blocked, so the raise of the handler stays pending and the limit can be read.
+      sigset_t blocked;
+      sigemptyset(&blocked);
+      sigaddset(&blocked, SIGABRT);
+      sigprocmask(SIG_BLOCK, &blocked, nullptr);
+      andromeda::crash::detail::onFatalSignal(SIGABRT, nullptr, nullptr);
+      getrlimit(RLIMIT_CORE, &limit);
+      _exit(limit.rlim_cur == before ? kUnchanged : static_cast<int>(limit.rlim_cur));
+    }
+    int status = 0;
+    waitpid(pid, &status, 0);
+    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+  };
+  using enum andromeda::crash::Core;
+  CHECK_EQ(limitAfterCrash(writable, Skip, nullptr), 1);
+  CHECK_EQ(limitAfterCrash("/proc/no-such-dir", Skip, nullptr), 0);
+  CHECK_EQ(limitAfterCrash(writable, Skip, "1"), kUnchanged);
+  CHECK_EQ(limitAfterCrash(writable, Keep, nullptr), kUnchanged);
+  std::filesystem::remove_all(writable);
+}
+
 ANDROMEDA_TEST(theCoreLeavesOutOnlyMemoryWithoutContent) {
   constexpr std::size_t kSize = 64 * 1024 * 1024;
   constexpr std::size_t kMiddle = kSize / 2;

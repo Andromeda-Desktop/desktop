@@ -1,211 +1,249 @@
 #include "shell/osk/osk_board.h"
 
 #include "design_tokens.h"
+#include "tokens/osk.h"
 
 #include <algorithm>
 #include <array>
-#include <initializer_list>
+#include <iterator>
 #include <limits>
 #include <linux/input-event-codes.h>
 #include <span>
 
 namespace {
 
-  constexpr const float& kGap = Tokens::spaceP4;
-  constexpr float kKeyH = 48.0F;
   // A tap this far outside the outermost keys still counts for them.
   constexpr float kReach = 8.0F;
 
-  constexpr const float& kDeckUnit = Tokens::componentOskDeckUnit;
-  constexpr const float& kDeckPad = Tokens::componentOskDeckPadding;
-  constexpr const float& kDeckWidth = Tokens::componentOskDeckWidth;
-  // Pocket's row of shortcuts on Backlit.
-  constexpr float kChipTop = 10.0F;
-  constexpr float kChipH = 32.0F;
+  // The measures of one design in one look. A unit is one letter key with its gap.
+  struct Measures {
+    float unit = 0.0F;
+    float gap = 0.0F;
+    float keyH = 0.0F;
+    float keyRadius = 0.0F;
+    float padding = 0.0F;
+    // Above the first row: Pocket's handle, or Deck's padding.
+    float head = 0.0F;
+    float radius = 0.0F;
+    // A row of letters, in units.
+    float columns = 0.0F;
 
-  float pocketUnit(bool clear) { return clear ? 52.0F : 54.0F; }
-  float pocketSide(bool clear) { return clear ? 16.0F : 10.0F; }
-  float pocketWidth(bool clear) { return 10.0F * pocketUnit(clear) - kGap + 2.0F * pocketSide(clear); }
+    [[nodiscard]] float width(float units) const { return units * unit - gap + 2.0F * padding; }
+    [[nodiscard]] float height(float rows) const { return head + rows * (keyH + gap) - gap + padding; }
+  };
+
+  Measures measures(OskDesign design, OskLook look) {
+    const bool deck = design == OskDesign::Deck;
+    Measures out;
+    switch (look) {
+    case OskLook::Soft:
+      out = {
+          .unit = deck ? Tokens::componentOskSoftDeckUnit : Tokens::componentOskSoftPocketUnit,
+          .gap = Tokens::componentOskSoftGap,
+          .keyH = Tokens::componentOskSoftKey,
+          .keyRadius = Tokens::componentOskSoftKeyRadius,
+          .padding = deck ? Tokens::componentOskSoftDeckPadding : Tokens::componentOskSoftPocketPadding,
+          .radius = Tokens::componentOskSoftRadius,
+          .columns = deck ? 15.0F : 10.0F,
+      };
+      break;
+    case OskLook::Dots: {
+      const float key = deck ? Tokens::componentOskDotsDeckKey : Tokens::componentOskDotsPocketKey;
+      const float unit = deck ? Tokens::componentOskDotsDeckUnit : Tokens::componentOskDotsPocketUnit;
+      out = {
+          .unit = unit,
+          .gap = unit - key,
+          .keyH = key,
+          .keyRadius = key * 0.5F,
+          .padding = deck ? Tokens::componentOskDotsDeckPadding : Tokens::componentOskDotsPocketPadding,
+          .columns = deck ? 14.0F : 10.0F,
+      };
+      // The case's corner runs around the round key in it.
+      out.radius = out.padding + out.keyRadius;
+      break;
+    }
+    }
+    out.head = deck ? out.padding : Tokens::componentOskPocketHead;
+    return out;
+  }
 
   struct Cell {
     float units = 1.0F;
     OskKey key;
   };
 
-  OskKey letter(std::uint32_t code, bool stacked = false) { return {.code = code, .stacked = stacked}; }
+  OskKey letter(std::uint32_t code) { return {.code = code}; }
 
-  OskKey named(std::uint32_t code, std::string_view text, OskAlign align = OskAlign::Center) {
-    return {.kind = OskKeyKind::Modifier, .align = align, .code = code, .text = text};
+  OskKey named(std::uint32_t code, std::string_view text) {
+    return {.kind = OskKeyKind::Modifier, .code = code, .text = text};
   }
 
-  OskKey pictured(std::uint32_t code, std::string_view glyph, OskAlign align = OskAlign::Center) {
-    return {.kind = OskKeyKind::Modifier, .align = align, .code = code, .glyph = glyph};
+  OskKey pictured(std::uint32_t code, std::string_view glyph) {
+    return {.kind = OskKeyKind::Modifier, .code = code, .glyph = glyph};
   }
 
-  OskKey act(OskAction action, std::string_view glyph, std::string_view text = {}, OskAlign align = OskAlign::Center) {
-    return {.kind = OskKeyKind::Modifier, .align = align, .action = action, .glyph = glyph, .text = text};
+  OskKey act(OskAction action, std::string_view glyph, std::string_view text = {}) {
+    return {.kind = OskKeyKind::Modifier, .action = action, .glyph = glyph, .text = text};
   }
 
-  OskKey enter(OskPlace place, bool wide) {
-    if (place == OskPlace::App) {
-      return {
-          .kind = OskKeyKind::Modifier,
-          .align = wide ? OskAlign::Right : OskAlign::Center,
-          .code = KEY_ENTER,
-          .glyph = "corner-down-left",
-          .text = wide ? std::string_view("Enter") : std::string_view(),
-      };
+  // On the lock and login screens it goes on, in an app it is a line's end.
+  OskKey enter(OskPlace place) {
+    return pictured(KEY_ENTER, place == OskPlace::App ? "corner-down-left" : "arrow-right");
+  }
+
+  OskKey shiftKey() { return act(OskAction::Shift, "andromeda-key-shift"); }
+  OskKey backspaceKey() { return pictured(KEY_BACKSPACE, "andromeda-key-backspace"); }
+  OskKey spaceKey() { return {.kind = OskKeyKind::Space, .code = KEY_SPACE}; }
+
+  float unitsOf(std::span<const Cell> cells) {
+    float units = 0.0F;
+    for (const Cell& cell : cells) {
+      units += cell.units;
     }
-    return {
-        .kind = OskKeyKind::Go,
-        .align = wide ? OskAlign::Right : OskAlign::Center,
-        .code = KEY_ENTER,
-        .glyph = "arrow-right",
-        .label = !wide                ? std::string_view()
-            : place == OskPlace::Lock ? std::string_view("osk.unlock")
-                                      : std::string_view("osk.sign-in"),
-    };
+    return units;
   }
 
   class Rows {
   public:
-    Rows(OskBoard& board, float unit, float top, float radius)
-        : m_board(board), m_unit(unit), m_y(top), m_radius(radius) {}
+    Rows(OskBoard& board, const Measures& measures) : m_board(board), m_measures(measures), m_y(measures.head) {}
 
-    // `centred`: the row sits in the middle of the keyboard; otherwise it starts at `left`.
-    void row(std::span<const Cell> cells, float left, bool centred, float height = kKeyH) {
-      float x = left;
-      if (centred) {
-        float units = 0.0F;
-        for (const Cell& cell : cells) {
-          units += cell.units;
-        }
-        x = (m_board.w - (units * m_unit - kGap)) * 0.5F;
-      }
+    // `centred`: a shorter row sits in the middle; otherwise it starts at the left.
+    void row(std::span<const Cell> cells, bool centred = true) {
+      const Measures& m = m_measures;
+      float x = centred ? (m_board.w - (unitsOf(cells) * m.unit - m.gap)) * 0.5F : m.padding;
       for (const Cell& cell : cells) {
         OskKey key = cell.key;
         key.x = x;
         key.y = m_y;
-        key.w = cell.units * m_unit - kGap;
-        key.h = height;
-        key.radius = m_radius;
+        key.w = cell.units * m.unit - m.gap;
+        key.h = m.keyH;
+        key.radius = m.keyRadius;
         m_board.keys.push_back(key);
-        x += cell.units * m_unit;
+        x += cell.units * m.unit;
       }
-      m_y += height + kGap;
+      m_y += m.keyH + m.gap;
     }
-    void space(float height) { m_y += height; }
 
   private:
     OskBoard& m_board;
-    float m_unit;
+    const Measures& m_measures;
     float m_y;
-    float m_radius;
   };
 
-  void letters(std::vector<Cell>& out, std::uint32_t from, std::uint32_t to, bool stacked = false) {
+  void letters(std::vector<Cell>& out, std::uint32_t from, std::uint32_t to) {
     for (std::uint32_t code = from; code <= to; ++code) {
-      out.push_back({1.0F, letter(code, stacked)});
+      out.push_back({1.0F, letter(code)});
     }
   }
 
-  // A key of the row above Pocket's letters; returns where the next one starts.
-  float chip(OskBoard& board, float x, float w, OskKey key) {
-    key.x = x;
-    key.y = kChipTop;
-    key.w = w;
-    key.h = kChipH;
-    key.radius = Tokens::componentOskKeyRadius;
-    board.keys.push_back(key);
-    return x + w + kGap;
+  // Pocket's top: the handle that moves the keyboard, and the x that hides it.
+  void pocketHead(OskBoard& board, const Measures& m) {
+    constexpr float kHandle = 120.0F;
+    constexpr float kMark = 36.0F;
+    board.keys.push_back({
+        .x = (board.w - kHandle) * 0.5F,
+        .w = kHandle,
+        .h = m.head,
+        .kind = OskKeyKind::Modifier,
+        .action = OskAction::Move,
+    });
+    board.keys.push_back({
+        .x = board.w - m.padding - kMark,
+        .w = kMark,
+        .h = m.head,
+        .kind = OskKeyKind::Mark,
+        .action = OskAction::Hide,
+        .glyph = "x",
+    });
   }
 
-  // Pocket's handle, which moves the keyboard.
-  void handle(OskBoard& board, float x, float y, float w, float h) {
-    board.keys.push_back({.x = x, .y = y, .w = w, .h = h, .kind = OskKeyKind::Modifier, .action = OskAction::Move});
-  }
-
-  OskBoard deck(const OskBoardInput& in) {
-    constexpr const float& kUnit = kDeckUnit;
-    constexpr const float& kPad = kDeckPad;
-    constexpr float kFnH = 32.0F;
-    constexpr const float& kFnRadius = Tokens::componentOskKeyRadius;
-    constexpr const float& kRadius = Tokens::componentOskKeyRadiusSoft;
+  // The row above Deck's letters. Fn brings the function keys, and the key left of 1 where Esc is.
+  std::vector<Cell> digits(const OskBoardInput& in, float backspace) {
+    static constexpr std::array<std::string_view, 12> kNames{"F1", "F2", "F3", "F4",  "F5",  "F6",
+                                                             "F7", "F8", "F9", "F10", "F11", "F12"};
     const bool app = in.place == OskPlace::App;
-    OskBoard board{
-        .w = kDeckWidth,
-        .h = (app ? kFnH + 2.0F * kGap : 0.0F) + 5.0F * (kKeyH + kGap) - kGap + 2.0F * kPad,
-        .radius = Tokens::componentOskDeckRadius,
-        .room = kDeckWidth,
-        .keys = {},
-    };
-    board.keys.reserve(80);
-    float top = kPad;
-    if (app) {
-      static constexpr std::array<std::string_view, 12> kNames{"F1", "F2", "F3", "F4",  "F5",  "F6",
-                                                               "F7", "F8", "F9", "F10", "F11", "F12"};
-      Rows fn(board, kUnit, top, kFnRadius);
-      std::vector<Cell> cells{{1.5F, named(KEY_ESC, "Esc", OskAlign::Left)}};
+    std::vector<Cell> cells{{1.0F, app && !in.function ? named(KEY_ESC, "Esc") : letter(KEY_GRAVE)}};
+    if (app && in.function) {
       for (std::size_t i = 0; i < kNames.size(); ++i) {
         // F11 and F12 do not follow F10 in evdev.
         const std::uint32_t code = i < 10 ? KEY_F1 + static_cast<std::uint32_t>(i) : i == 10 ? KEY_F11 : KEY_F12;
-        cells.push_back({1.0F, {.kind = OskKeyKind::Function, .code = code, .text = kNames[i]}});
+        cells.push_back({1.0F, named(code, kNames[i])});
       }
-      cells.push_back({1.5F, named(KEY_DELETE, "Del", OskAlign::Right)});
-      fn.row(cells, kPad, false, kFnH);
-      top += kFnH + 2.0F * kGap;
-    }
-    Rows rows(board, kUnit, top, kRadius);
-    std::vector<Cell> cells;
-
-    cells = {{1.0F, letter(KEY_GRAVE, true)}};
-    letters(cells, KEY_1, KEY_EQUAL, true);
-    cells.push_back({2.0F, pictured(KEY_BACKSPACE, "backspace", OskAlign::Right)});
-    rows.row(cells, kPad, false);
-
-    cells = {{1.5F, named(KEY_TAB, "Tab", OskAlign::Left)}};
-    letters(cells, KEY_Q, KEY_P);
-    letters(cells, KEY_LEFTBRACE, KEY_RIGHTBRACE, true);
-    cells.push_back({1.5F, letter(KEY_BACKSLASH, true)});
-    rows.row(cells, kPad, false);
-
-    cells = {{1.75F, act(OskAction::Caps, {}, "Caps", OskAlign::Left)}};
-    letters(cells, KEY_A, KEY_L);
-    letters(cells, KEY_SEMICOLON, KEY_APOSTROPHE, true);
-    cells.push_back({2.25F, enter(in.place, true)});
-    rows.row(cells, kPad, false);
-
-    cells = {{2.0F, act(OskAction::Shift, "andromeda-key-shift", "Shift", OskAlign::Left)}};
-    letters(cells, KEY_Z, KEY_M);
-    letters(cells, KEY_COMMA, KEY_SLASH, true);
-    cells.push_back({1.0F, named(KEY_HOME, "Home")});
-    cells.push_back({1.0F, pictured(KEY_UP, "arrow-up")});
-    cells.push_back({1.0F, named(KEY_END, "End")});
-    rows.row(cells, kPad, false);
-
-    const OskKey space{.kind = OskKeyKind::Space, .code = KEY_SPACE};
-    if (app) {
-      cells = {
-          {1.25F, act(OskAction::Ctrl, {}, "Ctrl", OskAlign::Left)},
-          {1.0F, act(OskAction::Super, "layout-grid")},
-          {1.25F, act(OskAction::Alt, {}, "Alt", OskAlign::Left)},
-          {in.languages ? 5.5F : 6.5F, space},
-      };
-      if (in.languages) {
-        cells.push_back({1.0F, act(OskAction::Language, "world")});
-      }
-      cells.push_back({1.0F, act(OskAction::Emoji, "mood-smile")});
-    } else if (in.languages) {
-      // Its label is the layout's own name, so it reads which language the password is typed in.
-      cells = {{2.0F, act(OskAction::Language, "world", {}, OskAlign::Left)}, {9.0F, space}};
     } else {
-      cells = {{11.0F, space}};
+      letters(cells, KEY_1, KEY_EQUAL);
     }
-    cells.push_back({1.0F, act(OskAction::Hide, "chevron-down")});
-    cells.push_back({1.0F, pictured(KEY_LEFT, "arrow-left")});
-    cells.push_back({1.0F, pictured(KEY_DOWN, "arrow-down")});
-    cells.push_back({1.0F, pictured(KEY_RIGHT, "arrow-right")});
-    rows.row(cells, kPad, false);
+    cells.push_back({backspace, in.function ? named(KEY_DELETE, "Del") : backspaceKey()});
+    return cells;
+  }
+
+  OskBoard deck(const OskBoardInput& in) {
+    const Measures m = measures(OskDesign::Deck, in.look);
+    const bool app = in.place == OskPlace::App;
+    const bool dots = in.look == OskLook::Dots;
+    OskBoard board{
+        .w = m.width(m.columns),
+        .h = m.height(5.0F),
+        .radius = m.radius,
+        .roomW = m.width(m.columns),
+        .roomH = m.height(5.0F),
+        .keys = {},
+    };
+    board.keys.reserve(72);
+    Rows rows(board, m);
+    std::vector<Cell> cells = digits(in, dots ? 1.0F : 2.0F);
+    rows.row(cells);
+
+    cells = {{dots ? 1.0F : 1.5F, pictured(KEY_TAB, "andromeda-key-tab")}};
+    letters(cells, KEY_Q, KEY_P);
+    letters(cells, KEY_LEFTBRACE, KEY_RIGHTBRACE);
+    cells.push_back({dots ? 1.0F : 1.5F, letter(KEY_BACKSLASH)});
+    rows.row(cells);
+
+    cells = {{dots ? 1.0F : 1.75F, act(OskAction::Caps, "andromeda-key-caps-off")}};
+    letters(cells, KEY_A, KEY_APOSTROPHE);
+    cells.push_back({dots ? 2.0F : 2.25F, enter(in.place)});
+    rows.row(cells);
+
+    const Cell hide{1.0F, act(OskAction::Hide, "chevron-down")};
+    const Cell up{1.0F, pictured(KEY_UP, "arrow-up")};
+    cells = {{dots ? 2.0F : 2.25F, shiftKey()}};
+    letters(cells, KEY_Z, KEY_SLASH);
+    if (dots) {
+      cells.push_back(up);
+      cells.push_back(hide);
+    } else {
+      cells.push_back({2.75F, shiftKey()});
+    }
+    rows.row(cells);
+
+    cells = {{1.0F, act(OskAction::Function, {}, "Fn")}};
+    std::vector<Cell> after;
+    if (app) {
+      cells.push_back({1.0F, act(OskAction::Ctrl, {}, "Ctrl")});
+      cells.push_back({1.0F, act(OskAction::Super, "layout-grid")});
+      cells.push_back({1.0F, act(OskAction::Alt, {}, "Alt")});
+      if (in.languages) {
+        after.push_back({1.0F, act(OskAction::Language, "world")});
+      }
+      after.push_back({1.0F, act(OskAction::Emoji, "mood-smile")});
+    } else if (in.languages) {
+      // It says which language the password is typed in.
+      OskKey language = act(OskAction::Language, "world");
+      language.named = true;
+      cells.push_back({2.0F, language});
+    }
+    if (!dots) {
+      after.push_back(hide);
+    }
+    after.push_back({1.0F, in.function ? named(KEY_HOME, "Home") : pictured(KEY_LEFT, "arrow-left")});
+    if (!dots) {
+      after.push_back(up);
+    }
+    after.push_back({1.0F, pictured(KEY_DOWN, "arrow-down")});
+    after.push_back({1.0F, in.function ? named(KEY_END, "End") : pictured(KEY_RIGHT, "arrow-right")});
+    cells.push_back({m.columns - unitsOf(cells) - unitsOf(after), spaceKey()});
+    std::ranges::copy(after, std::back_inserter(cells));
+    rows.row(cells);
     return board;
   }
 
@@ -220,56 +258,44 @@ namespace {
   }
 
   OskBoard pocket(const OskBoardInput& in) {
-    const bool clear = in.look == OskLook::Clear;
+    const Measures m = measures(OskDesign::Pocket, in.look);
     const bool app = in.place == OskPlace::App;
     const bool symbols = in.page == OskPage::Symbols;
-    const float unit = pocketUnit(clear);
-    const float pad = pocketSide(clear);
-    const float radius = clear ? kKeyH * 0.5F : 12.0F;
-    const float head = clear ? 22.0F : 46.0F;
+    // Over apps the symbols page has a row more, for the keys that Deck has around its letters.
+    const float rowsMost = app ? 5.0F : 4.0F;
     OskBoard board{
-        .w = pocketWidth(clear),
-        .h = head + 4.0F * (kKeyH + kGap) - kGap + pad,
-        .radius = clear ? Tokens::componentOskPocketClearRadius : Tokens::componentOskPocketRadius,
-        .room = pocketWidth(clear),
+        .w = m.width(m.columns),
+        .h = m.height(symbols ? rowsMost : 4.0F),
+        .radius = m.radius,
+        .roomW = m.width(m.columns),
+        .roomH = m.height(rowsMost),
         .keys = {},
     };
     board.keys.reserve(48);
+    pocketHead(board, m);
 
-    // The top row: shortcuts on Backlit, and the handle that moves the keyboard on both.
-    float handleX = board.w * 0.5F - 60.0F;
-    float handleW = 120.0F;
-    if (!clear) {
-      float right = board.w - pad - kChipH;
-      chip(board, right, kChipH, act(OskAction::Hide, "x"));
-      if (app) {
-        float x = pad;
-        x = chip(board, x, 46.0F, named(KEY_ESC, "Esc"));
-        x = chip(board, x, 46.0F, named(KEY_TAB, "Tab"));
-        x = chip(board, x, 48.0F, act(OskAction::Ctrl, {}, "Ctrl"));
-        x = chip(board, x, 46.0F, act(OskAction::Alt, {}, "Alt"));
-        right -= 4.0F * 40.0F;
-        float at = right;
-        at = chip(board, at, 36.0F, pictured(KEY_LEFT, "arrow-left"));
-        at = chip(board, at, 36.0F, pictured(KEY_UP, "arrow-up"));
-        at = chip(board, at, 36.0F, pictured(KEY_DOWN, "arrow-down"));
-        chip(board, at, 36.0F, pictured(KEY_RIGHT, "arrow-right"));
-        handleX = x;
-        handleW = right - kGap - x;
-      }
-      handle(board, handleX, kChipTop, handleW, kChipH);
-    } else {
-      handle(board, handleX, 0.0F, handleW, head);
-    }
-
-    Rows rows(board, unit, head, radius);
+    Rows rows(board, m);
     std::vector<Cell> cells;
+    if (symbols && app) {
+      cells = {
+          {1.5F, named(KEY_ESC, "Esc")},
+          {1.5F, pictured(KEY_TAB, "andromeda-key-tab")},
+          {1.5F, act(OskAction::Ctrl, {}, "Ctrl")},
+          {1.5F, act(OskAction::Alt, {}, "Alt")},
+          {1.0F, pictured(KEY_LEFT, "arrow-left")},
+          {1.0F, pictured(KEY_UP, "arrow-up")},
+          {1.0F, pictured(KEY_DOWN, "arrow-down")},
+          {1.0F, pictured(KEY_RIGHT, "arrow-right")},
+      };
+      rows.row(cells);
+      cells.clear();
+    }
     if (symbols) {
       cells = symbolRow(0);
     } else {
       letters(cells, KEY_Q, KEY_P);
     }
-    rows.row(cells, 0.0F, true);
+    rows.row(cells);
 
     cells.clear();
     if (symbols) {
@@ -280,108 +306,90 @@ namespace {
         cells.push_back({1.0F, letter(KEY_SLASH)});
       }
     }
-    rows.row(cells, 0.0F, true);
+    rows.row(cells);
 
-    cells = {{1.5F, act(OskAction::Shift, "andromeda-key-shift")}};
+    cells = {{1.5F, shiftKey()}};
     if (symbols) {
       std::ranges::copy(symbolRow(2), std::back_inserter(cells));
     } else {
       letters(cells, KEY_Z, KEY_M);
     }
-    cells.push_back({1.5F, pictured(KEY_BACKSPACE, "backspace")});
-    rows.row(cells, 0.0F, true);
+    cells.push_back({1.5F, backspaceKey()});
+    rows.row(cells);
 
-    const OskKey space{.kind = OskKeyKind::Space, .code = KEY_SPACE};
-    const std::string_view page = symbols ? "abc" : "123";
-    float used = 0.0F;
-    cells.clear();
-    if (clear) {
-      cells.push_back({1.0F, act(OskAction::Symbols, {}, page)});
-      cells.push_back(app ? Cell{1.0F, act(OskAction::Ctrl, {}, "Ctrl")} : Cell{1.0F, {.character = U'-'}});
-      used = 6.0F - 0.5F;
-    } else {
-      cells.push_back({1.5F, act(OskAction::Symbols, {}, page)});
-      used = 4.0F;
-    }
+    cells = {{1.5F, act(OskAction::Symbols, {}, symbols ? "abc" : "123")}};
     if (in.languages) {
       cells.push_back({1.0F, act(OskAction::Language, "world")});
-      used += 1.0F;
     }
-    cells.push_back({10.0F - used, space});
-    cells.push_back({1.0F, letter(KEY_DOT)});
-    if (clear) {
-      cells.push_back({1.0F, act(OskAction::Hide, "chevron-down")});
+    if (app) {
+      cells.push_back({1.0F, act(OskAction::Emoji, "mood-smile")});
     }
-    cells.push_back({1.5F, enter(in.place, false)});
-    rows.row(cells, 0.0F, true);
+    const std::array<Cell, 2> after{{{1.0F, letter(KEY_DOT)}, {1.5F, enter(in.place)}}};
+    cells.push_back({m.columns - unitsOf(cells) - unitsOf(after), spaceKey()});
+    std::ranges::copy(after, std::back_inserter(cells));
+    rows.row(cells);
     return board;
   }
 
-  // A number, phone or PIN field: four by four, over apps only.
+  // A number, phone or PIN field: four by four in the height of the letters, over apps only.
   OskBoard keypad(const OskBoardInput& in) {
     const bool deckSize = in.design == OskDesign::Deck;
-    const bool clear = !deckSize && in.look == OskLook::Clear;
-    const bool backlit = !deckSize && !clear;
     const bool phone = in.page == OskPage::Phone;
     const bool pin = in.page == OskPage::Pin;
-    const float unit = deckSize ? 124.0F : 84.0F;
-    const float keyH = deckSize ? 71.0F : kKeyH;
-    const float side = clear ? 16.0F : 12.0F;
-    const float head = deckSize ? kDeckPad : clear ? 22.0F : 46.0F;
-    const float foot = deckSize ? kDeckPad : clear ? 16.0F : 10.0F;
+    const OskBoard whole = deckSize ? deck({.design = in.design, .look = in.look})
+                                    : pocket({.design = in.design, .look = in.look});
+    Measures m = measures(in.design, in.look);
+    m.columns = 4.0F;
+    m.keyH = (whole.h - m.head - m.padding - 3.0F * m.gap) / 4.0F;
+    switch (in.look) {
+    case OskLook::Soft:
+      m.unit = deckSize ? Tokens::componentOskSoftPadDeckUnit : Tokens::componentOskSoftPadPocketUnit;
+      break;
+    case OskLook::Dots:
+      m.unit = m.keyH + m.gap;
+      m.keyRadius = m.keyH * 0.5F;
+      break;
+    }
     OskBoard board{
-        .w = 4.0F * unit - kGap + 2.0F * side,
-        .h = head + 4.0F * (keyH + kGap) - kGap + foot,
-        .radius = deckSize ? Tokens::componentOskDeckRadius
-            : clear        ? Tokens::componentOskPocketClearRadius
-                           : Tokens::componentOskPocketRadius,
-        .room = deckSize ? kDeckWidth : pocketWidth(clear),
+        .w = m.width(m.columns),
+        .h = whole.h,
+        .radius = m.radius,
+        .roomW = whole.roomW,
+        .roomH = whole.roomH,
         .keys = {},
     };
     board.keys.reserve(20);
-    if (backlit) {
-      const float x = chip(board, kChipTop, 46.0F, named(KEY_ESC, "Esc"));
-      const float left = chip(board, x, 46.0F, named(KEY_TAB, "Tab"));
-      const float close = board.w - kChipTop - kChipH;
-      chip(board, close, kChipH, act(OskAction::Hide, "x"));
-      // Centred between the chips.
-      handle(board, left, kChipTop, board.w - 2.0F * left, kChipH);
-    } else if (clear) {
-      handle(board, board.w * 0.5F - 60.0F, 0.0F, 120.0F, head);
+    if (!deckSize) {
+      pocketHead(board, m);
     }
 
-    Rows rows(board, unit, head, clear ? keyH * 0.5F : Tokens::componentOskKeyRadiusSoft);
+    Rows rows(board, m);
     const auto sign = [](char32_t character, std::string_view text = {}) {
       return Cell{1.0F, {.character = character, .text = text}};
     };
-    // A row without its fourth or third key shares the width among the ones it has.
-    const auto put = [&](std::vector<Cell> cells) {
-      for (Cell& cell : cells) {
-        cell.units = 4.0F / static_cast<float>(cells.size());
-      }
-      rows.row(cells, 0.0F, true, keyH);
-    };
+    std::vector<Cell> cells{sign(U'1'), sign(U'2'), sign(U'3'), {1.0F, backspaceKey()}};
+    rows.row(cells);
 
-    put({sign(U'1'), sign(U'2'), sign(U'3'), {1.0F, pictured(KEY_BACKSPACE, "backspace")}});
-
-    std::vector<Cell> cells{sign(U'4'), sign(U'5'), sign(U'6')};
+    // A PIN has no signs: the place beside 6 stays empty, so the digits keep their columns.
+    cells = {sign(U'4'), sign(U'5'), sign(U'6')};
     if (!pin) {
       cells.push_back(phone ? sign(U'+') : sign(U'-', "\u2212"));
     }
-    put(std::move(cells));
+    rows.row(cells, false);
 
-    // Pocket Backlit has its x in the head, so the hide key's place types.
-    const Cell last = !backlit ? Cell{1.0F, act(OskAction::Hide, "chevron-down")}
+    // Pocket has its x beside the handle, so the hide key's place types.
+    const Cell last = deckSize ? Cell{1.0F, act(OskAction::Hide, "chevron-down")}
         : phone                ? sign(U'*')
-                               : Cell{1.0F, named(KEY_TAB, "Tab")};
-    put({sign(U'7'), sign(U'8'), sign(U'9'), last});
+                               : Cell{1.0F, pictured(KEY_TAB, "andromeda-key-tab")};
+    cells = {sign(U'7'), sign(U'8'), sign(U'9'), last};
+    rows.row(cells);
 
     cells = {{1.0F, act(OskAction::Symbols, {}, "ABC")}, sign(U'0')};
     if (!pin) {
       cells.push_back(sign(phone ? U'#' : in.decimal));
     }
-    cells.push_back({1.0F, enter(in.place, false)});
-    put(std::move(cells));
+    cells.push_back({pin ? 2.0F : 1.0F, enter(in.place)});
+    rows.row(cells);
     return board;
   }
 

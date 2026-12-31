@@ -15,12 +15,14 @@
 #include "core/deferred_call.h"
 #include "core/input/key_chord.h"
 #include "core/input/keybind_matcher.h"
+#include "core/files/wallpaper_library.h"
 #include "core/log.h"
 #include "core/random.h"
 #include "ext-session-lock-v1-client-protocol.h"
 #include "protocols/async_file_writer.h"
 #include "protocols/xdg_dirs.h"
 #include "i18n/i18n.h"
+#include "lockscreen/lock_wallpaper.h"
 #include "lockscreen/lockscreen_settings.h"
 #include "render/render_context.h"
 #include "security/secret_store.h"
@@ -30,7 +32,7 @@
 #include "shell/lockscreen/lock_surface.h"
 #include "shell/lockscreen/lockscreen_session_actions.h"
 #include "shell/osd/accessibility_osd.h"
-#include "shell/session/session_action_runner.h"
+#include "session/session_action_runner.h"
 #include "wallpaper/wallpaper_geometry.h"
 #include "ui/palette.h"
 #include "compositors/shell_wayland_connection.h"
@@ -63,6 +65,8 @@ namespace {
   // For the desktop capture of a requested lock: with the first frame it must fit in the 350 ms that the compositor
   // waits for the lock surfaces (kSurfaceDeadlineMs in its session_lock.cpp).
   constexpr std::chrono::milliseconds kPendingCaptureTimeout{150};
+  // Nobody touched the lock screen for this long: the screensaver comes.
+  constexpr std::chrono::milliseconds kSaverWait{15000};
 
   // CLOCK_BOOTTIME counts suspend time but is monotonic, so realtime adjustments
   // can never push an expired grace deadline back into the future.
@@ -411,15 +415,9 @@ bool LockScreen::startLock(const LockLifecycle::Request& request) {
   }
   syncInstances();
   if (m_instances.empty()) {
-    if (m_lifecycle.relockMode()) {
-      kLog.error("no surface for the lock screen; the session stays locked behind the blank");
-      return true;
-    }
-    // The compositor still answers this request; endLock() fires the abort hook then.
-    kLog.warn("no outputs available for lock screen");
-    abortLockStart();
-    m_transitionSuppressed = false;
-    return false;
+    // Never the desktop: the surface check tries again, then restarts the process.
+    kLog.error("no surface for the lock screen; the session stays locked behind the blank");
+    return true;
   }
   wl_display_flush(m_wayland->display());
   return true;
@@ -460,7 +458,7 @@ void LockScreen::unlock() {
   (void)m_lifecycle.on(LockLifecycle::Event::Unlock);
   for (auto& instance : m_instances) {
     if (instance.surface != nullptr) {
-      instance.surface->startExitTransition();
+      instance.surface->startExitTransition(unlockFades());
     }
   }
   tryFinishAnimatedUnlock();
@@ -496,6 +494,9 @@ void LockScreen::endLock(LockLifecycle::Event event) {
   }
 
   m_unlockTransitionTimer.stop();
+  m_saverTimer.stop();
+  m_wayland->setCursorHidden(false);
+  m_wakePress = false;
   m_surfaceCheckTimer.stop();
   m_unlockFinishQueued = false;
   m_lockRequest.cancel();
@@ -550,6 +551,9 @@ void LockScreen::requestLayout() {
 }
 
 void LockScreen::requestUpdate() {
+  if (saverShown() && wantsAttention()) {
+    (void)wakeSaver();
+  }
   for (auto& inst : m_instances) {
     if (inst.surface != nullptr) {
       inst.surface->requestUpdate();
@@ -586,7 +590,7 @@ void LockScreen::onOutputChange() {
   if (unlocking()) {
     for (auto& instance : m_instances) {
       if (instance.surface != nullptr && !instance.surface->exitTransitionComplete()) {
-        instance.surface->startExitTransition();
+        instance.surface->startExitTransition(unlockFades());
       }
     }
     tryFinishAnimatedUnlock();
@@ -649,6 +653,9 @@ void LockScreen::onConfigChanged() {
   applyOutputRestriction();
   applyWallpaperStyleToSurfaces();
   syncBiometrics();
+  if (!saverAllowed()) {
+    (void)wakeSaver();
+  }
   requestUpdate();
   requestLayout();
 }
@@ -679,10 +686,110 @@ void LockScreen::onWallpaperChanged() {
   requestLayout();
 }
 
+bool LockScreen::saverShown() const noexcept {
+  return std::ranges::any_of(m_instances, [](const Instance& instance) {
+    return instance.surface != nullptr && instance.surface->saverShown();
+  });
+}
+
+bool LockScreen::saverAllowed() const {
+  return m_configService != nullptr && !m_plain && m_lifecycle.locked() && !unlocking()
+      && lockSaverPlays(
+             lockscreenSettings(m_configService->config()).screensaver, m_liveConditions.onBattery,
+             m_liveConditions.powerSaver
+      );
+}
+
+bool LockScreen::wantsAttention() const {
+  if (m_authenticating || m_pamPrompt.has_value() || !m_password.empty()) {
+    return true;
+  }
+  if (m_link != nullptr) {
+    if (const auto call = m_link->activeCall(); call.has_value()) {
+      return true;
+    }
+  }
+  if (m_timers.alarms && !m_timers.alarms().empty()) {
+    return true;
+  }
+  return m_timers.list && std::ranges::any_of(m_timers.list(), [](const countdown::Item& item) {
+           return item.state == countdown::State::Done;
+         });
+}
+
+bool LockScreen::wakeSaver(bool instant) {
+  const bool shown = saverShown();
+  if (shown) {
+    kLog.info("screensaver over");
+    m_wayland->setCursorHidden(false);
+    for (auto& instance : m_instances) {
+      if (instance.surface != nullptr) {
+        instance.surface->hideSaver(instant);
+      }
+    }
+  }
+  waitForSaver();
+  return shown;
+}
+
+void LockScreen::waitForSaver() {
+  m_lastInput = std::chrono::steady_clock::now();
+  if (!saverAllowed()) {
+    m_saverTimer.stop();
+  } else if (!m_saverTimer.active()) {
+    m_saverTimer.start(kSaverWait, [this] { showSaver(); });
+  }
+}
+
+void LockScreen::showSaver() {
+  if (!saverAllowed() || saverShown()) {
+    return;
+  }
+  // Input does not restart the timer, as a moving pointer would do so all the time.
+  const auto left =
+      std::chrono::ceil<std::chrono::milliseconds>(m_lastInput + kSaverWait - std::chrono::steady_clock::now());
+  if (left.count() > 0) {
+    m_saverTimer.start(left, [this] { showSaver(); });
+    return;
+  }
+  if (m_compositorPlatform != nullptr && m_compositorPlatform->allOutputsOff()) {
+    return; // onOutputPowerChanged() waits anew
+  }
+  if (wantsAttention() || std::ranges::any_of(m_instances, [](const Instance& instance) {
+        return instance.surface != nullptr && !instance.surface->isBlackout() && !instance.surface->restsForSaver();
+      })) {
+    m_saverTimer.start(kSaverWait, [this] { showSaver(); });
+    return;
+  }
+  kLog.info("screensaver on");
+  const auto& saver = lockscreenSettings(m_configService->config()).screensaver;
+  for (auto& instance : m_instances) {
+    if (instance.surface != nullptr) {
+      instance.surface->showSaver(wallpaper_library::themed(saver.picture, isLightPalette()), saver.clock);
+    }
+  }
+  m_wayland->setCursorHidden(true);
+}
+
 void LockScreen::onPointerEvent(const PointerEvent& event) {
   wl_surface* const eventSurface = WaylandSurface::wlOf(event.surface);
   if (!isActive() || !m_lifecycle.locked() || unlocking()) {
     return;
+  }
+  // The surface under a pointer that rests gets Enter too; only what a hand does counts.
+  if (event.type != PointerEvent::Type::Enter && event.type != PointerEvent::Type::Leave) {
+    const bool woke = wakeSaver();
+    if (event.type == PointerEvent::Type::Button) {
+      if (event.pressed) {
+        m_wakePress = woke;
+      }
+      // What it would press was not in sight.
+      if (m_wakePress && !isInGracePeriod()) {
+        m_wakePress = event.pressed;
+        m_pointerSurface = eventSurface != nullptr ? eventSurface : m_pointerSurface;
+        return;
+      }
+    }
   }
 
   if (event.type == PointerEvent::Type::Enter && event.surface != nullptr) {
@@ -730,6 +837,9 @@ bool LockScreen::onTouchEvent(const TouchEvent& event) {
   if (!isActive() || !m_lifecycle.locked() || unlocking() || isInGracePeriod()) {
     return false;
   }
+  if (const bool woke = wakeSaver(); woke && event.phase == TouchEvent::Phase::Down) {
+    return true; // only that
+  }
   for (auto& instance : m_instances) {
     if (instance.surface->wlSurface() == static_cast<wl_surface*>(event.nativeSurface)) {
       if (event.phase == TouchEvent::Phase::Down && !instance.surface->transitionInputReady()) {
@@ -754,14 +864,24 @@ void LockScreen::onKeyboardEvent(const KeyboardEvent& event) {
     return;
   }
   if (!event.pressed) {
+    for (auto& instance : m_instances) {
+      if (instance.surface != nullptr) {
+        instance.surface->onKeyReleased(event.key);
+      }
+    }
     return;
   }
   if (m_face != nullptr && faceEnabled() && !faceOnRequest()) {
     m_face->onUserActivity();
   }
 
+  const bool woke = wakeSaver();
   if (isInGracePeriod()) {
     tryGraceUnlock();
+    return;
+  }
+  // A letter starts the password; Space, Enter, Escape and the like only bring the lock screen back.
+  if (woke && (event.utf32 == U' ' || !isPlainPrintableKey(event.utf32, event.modifiers, event.preedit))) {
     return;
   }
 
@@ -796,6 +916,9 @@ void LockScreen::onKeyboardEvent(const KeyboardEvent& event) {
     return;
   }
   replayPendingKeys();
+  if (targetSurface->onChromeKey(event)) {
+    return;
+  }
 
   // The password field always owns plain printable keys; Space is a Validate
   // chord but must type a space, not submit (passwords may contain spaces).
@@ -996,7 +1119,7 @@ LockIntro LockScreen::wakeIntro() const {
     return {};
   }
   const LockscreenConfig& lock = lockscreenSettings(m_configService->config());
-  return {.greeting = lock.greeting && lock.greetingOnWake, .logo = lock.logo};
+  return {.greeting = lock.greeting && lock.greetingOnWake, .logo = lock.logo, .eye = lockEyeShown(lock)};
 }
 
 LockIntro LockScreen::lockIntro() const {
@@ -1004,7 +1127,7 @@ LockIntro LockScreen::lockIntro() const {
     return {};
   }
   const LockscreenConfig& lock = lockscreenSettings(m_configService->config());
-  return {.greeting = lock.greeting && lock.greetingOnLock};
+  return {.greeting = lock.greeting && lock.greetingOnLock, .eye = lockEyeShown(lock)};
 }
 
 void LockScreen::setStatus(AuthColumn::Status status) {
@@ -1155,6 +1278,7 @@ void LockScreen::prepareForSleep() {
     return;
   }
   resetGracePeriod();
+  endPeeks();
   // Nobody sees the enter transition before sleep; waiting for it holds the suspend for its full length. With no lock
   // held or on its way there is nothing to suppress: the flag would only strip the transition from the next lock.
   if (!isReadyForSleep() && m_lifecycle.lockAhead()) {
@@ -1164,6 +1288,14 @@ void LockScreen::prepareForSleep() {
     handleSleepReady();
   } else if (m_lifecycle.locked()) {
     armSleepReadyTimeout();
+  }
+}
+
+void LockScreen::endPeeks() {
+  for (auto& instance : m_instances) {
+    if (instance.surface != nullptr) {
+      instance.surface->endPeek();
+    }
   }
 }
 
@@ -1182,9 +1314,43 @@ void LockScreen::suppressEntryTransition() {
   kLog.debug("desktop lock transition suppressed for powered-off outputs");
 }
 
+void LockScreen::setLiveConditions(const LiveConditions& now) {
+  m_liveConditions = now;
+  applyLivePace();
+  if (!isActive()) {
+    return;
+  }
+  if (!saverAllowed()) {
+    (void)wakeSaver();
+  } else if (!saverShown() && !m_saverTimer.active()) {
+    waitForSaver();
+  }
+}
+
+void LockScreen::applyLivePace() {
+  if (m_configService == nullptr || m_instances.empty()) {
+    return;
+  }
+  const auto outputs = m_compositorPlatform != nullptr ? m_compositorPlatform->outputPowerStates()
+                                                       : std::unordered_map<std::string, bool>{};
+  for (const auto& instance : m_instances) {
+    if (instance.surface == nullptr) {
+      continue;
+    }
+    LivePace pace = livePace(wallpaperSettings(m_configService->config()).live, m_liveConditions);
+    const auto power = outputs.find(instance.connectorName);
+    pace.plays = pace.plays && !instance.surface->isBlackout() && (power == outputs.end() || power->second);
+    instance.surface->setLivePace(pace);
+  }
+}
+
 void LockScreen::onOutputPowerChanged() {
   if (m_compositorPlatform == nullptr) {
     return;
+  }
+  if (isActive()) {
+    // The screen wakes to the lock screen, not to what played before it went off.
+    (void)wakeSaver(m_compositorPlatform->allOutputsOff());
   }
   if (!m_compositorPlatform->shouldSuppressLockTransition()) {
     markOutputsWoke();
@@ -1193,6 +1359,7 @@ void LockScreen::onOutputPowerChanged() {
     }
     return;
   }
+  endPeeks();
   if (isActive() || starting()) {
     suppressEntryTransition();
   } else {
@@ -1218,6 +1385,7 @@ void LockScreen::prepareForOutputPowerOff(std::function<void(bool)> done) {
     done(true);
     return;
   }
+  endPeeks();
   m_pendingOutputPowerOff = std::move(done);
   suppressEntryTransition();
   armOutputPowerOffTimeout();
@@ -1465,6 +1633,7 @@ void LockScreen::handleLocked(void* data, ext_session_lock_v1* /*lock*/) {
   self->m_accountNotice.clear();
   self->m_statusKind = StatusKind::Info;
   self->m_rejectedPasswords = 0;
+  self->m_passwordPause.clear();
   if (self->passwordOnly()) {
     self->m_status = i18n::tr("lockscreen.password-required");
   }
@@ -1495,6 +1664,7 @@ void LockScreen::handleLocked(void* data, ext_session_lock_v1* /*lock*/) {
     }
   }
 
+  self->waitForSaver();
   self->armSleepReadyTimeout();
 
   // A new lock: no glyph carries a scan or a verdict from the last one.
@@ -1589,6 +1759,10 @@ void LockScreen::checkSurfaces() {
     return;
   }
   armSurfaceCheck();
+}
+
+bool LockScreen::unlockFades() const {
+  return m_configService != nullptr && ::unlockFades(lockscreenSettings(m_configService->config()));
 }
 
 bool LockScreen::shouldCaptureDesktop() const {
@@ -1864,11 +2038,11 @@ std::string LockScreen::wallpaperPathForOutput(const std::string& connectorName)
   const auto& config = m_configService->config();
   const LockscreenConfig& lock = lockscreenSettings(config);
   if (const auto it = lock.wallpaperOutputs.find(connectorName);
-      it != lock.wallpaperOutputs.end() && !it->second.empty() && it->second != kDesktopWallpaper) {
+      it != lock.wallpaperOutputs.end() && !it->second.empty() && it->second != lock_wallpaper::kDesktop) {
     return it->second;
   }
   const bool desktop = lock.wallpaperOutputs.contains(connectorName)
-      && lock.wallpaperOutputs.at(connectorName) == kDesktopWallpaper;
+      && lock.wallpaperOutputs.at(connectorName) == lock_wallpaper::kDesktop;
   const std::string& customWallpaper = lock.wallpaper;
   if (!customWallpaper.empty() && !desktop) {
     return customWallpaper;
@@ -1879,30 +2053,19 @@ std::string LockScreen::wallpaperPathForOutput(const std::string& connectorName)
   return wallpaperChoices(*m_configService).getWallpaperPath(connectorName);
 }
 
-std::string LockScreen::liveWallpaperType(const std::string& path) {
-  std::string extension = std::filesystem::path(path).extension().string();
-  std::ranges::transform(extension, extension.begin(), [](unsigned char c) { return std::tolower(c); });
-  if (extension == ".mp4" || extension == ".webm" || extension == ".mkv" || extension == ".mov" || extension == ".m4v") {
-    return "video";
-  }
-  if (extension == ".frag" || extension == ".glsl") {
-    return "shader";
-  }
-  return {};
-}
-
 void LockScreen::applyWallpaperPath(LockSurface& surface, const std::string& connectorName) const {
   const std::string path = wallpaperPathForOutput(connectorName);
-  surface.setLiveWallpaper(!liveWallpaperType(path).empty());
-  if (liveWallpaperType(path).empty()) {
-    surface.setWallpaperPath(path);
+  surface.setLiveWallpaper(!lock_wallpaper::liveType(path).empty());
+  if (lock_wallpaper::liveType(path).empty()) {
+    surface.setWallpaperPath(wallpaper_library::themed(path, isLightPalette()));
     return;
   }
   // The helper draws a live wallpaper above this one; until its first frame the desktop look shows.
   const auto& config = m_configService->config();
   surface.setWallpaperPath(
-      wallpaperSettings(config).enabled ? wallpaperChoices(*m_configService).getWallpaperPath(connectorName)
-                                        : std::string{}
+      wallpaperSettings(config).enabled
+          ? wallpaper_library::themed(wallpaperChoices(*m_configService).getWallpaperPath(connectorName), isLightPalette())
+          : std::string{}
   );
 }
 
@@ -1928,6 +2091,7 @@ void LockScreen::applyWallpaperStyleToSurfaces() {
     );
     instance.surface->setWallpaperFillColor(fillColor);
   }
+  applyLivePace();
 }
 
 void LockScreen::createInstance(const WaylandOutput& output) {
@@ -1936,6 +2100,7 @@ void LockScreen::createInstance(const WaylandOutput& output) {
     return;
   }
   auto surface = std::make_unique<LockSurface>(*m_wayland, m_configService);
+  surface->setOwner();
   surface->setRenderContext(m_renderContext);
   surface->setTextureCache(m_textureCache);
   surface->setPlain(m_plain);
@@ -1993,6 +2158,7 @@ void LockScreen::createInstance(const WaylandOutput& output) {
           .surface = std::move(surface),
       }
   );
+  applyLivePace();
 }
 
 void LockScreen::notifyLockAborted() {
@@ -2170,6 +2336,15 @@ void LockScreen::tryAuthenticate() {
   if (m_password.empty() && !allowEmptyPassword) {
     return;
   }
+  if (const auto left = m_passwordPause.left(std::chrono::milliseconds(bootTimeMillis())); left.count() > 0) {
+    m_password.clear();
+    const auto minutes = std::chrono::ceil<std::chrono::minutes>(left);
+    m_status = left < std::chrono::minutes(1) ? i18n::trp("lockscreen.try-again-seconds", static_cast<long>(left.count()))
+                                              : i18n::trp("lockscreen.try-again-minutes", static_cast<long>(minutes.count()));
+    m_statusKind = StatusKind::PasswordError;
+    updatePromptOnSurfaces();
+    return;
+  }
 
   // The wrong-password line offers the sensor only if it was listening when the password went in.
   m_fingerprintListened = m_fingerprint != nullptr && fingerprintEnabled() && m_fingerprint->available();
@@ -2286,6 +2461,11 @@ void LockScreen::handleAuthResult(LatestRequest::Ticket request, const PamAuthen
     if (++m_rejectedPasswords == kMaxRejectedPasswords) {
       kLog.info("{} wrong passwords", m_rejectedPasswords);
       requirePassword(PasswordRequirement::Reason::Attempts);
+    } else if (m_rejectedPasswords > kMaxRejectedPasswords && result.message.empty()) {
+      kLog.warn("pam_faillock does not limit wrong passwords; the lock screen does");
+      m_passwordPause.rejected(
+          std::chrono::milliseconds(bootTimeMillis()), m_rejectedPasswords - kMaxRejectedPasswords
+      );
     }
   }
   updatePromptOnSurfaces();
@@ -2382,6 +2562,11 @@ void LockScreen::handleBiometricActivity(bool face, BiometricActivity activity) 
   (face ? m_faceActivity : m_fingerprintActivity) = activity;
   if (activity == BiometricActivity::Miss) {
     ++(face ? m_faceMisses : m_fingerprintMisses);
+  }
+  // A camera may look for a face all the time; a finger or a judged face is somebody.
+  if (m_lifecycle.locked()
+      && (activity == BiometricActivity::Miss || (!face && activity == BiometricActivity::Active))) {
+    (void)wakeSaver();
   }
   if (isActive()) {
     updatePromptOnSurfaces();

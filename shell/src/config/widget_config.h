@@ -12,4 +12,9 @@ namespace andromeda::config {
 
   void insertWidgetSettingValue(toml::table& table, std::string_view key, const WidgetSettingValue& value);
 
+  // The types that round their own pills and groups with `widget.<name>.capsule_radius`.
+  [[nodiscard]] constexpr bool widgetTypeReadsCapsuleRadius(std::string_view type) {
+    return type == "taskbar" || type == "workspaces";
+  }
+
 } // namespace andromeda::config

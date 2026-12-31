@@ -4,6 +4,7 @@
 #include "core/input/key_modifiers.h"
 #include "dbus/notification/notification_service.h"
 #include "i18n/i18n_service.h"
+#include "notification/notification_image.h"
 #include "notification/notification_manager.h"
 #include "render/animation/animation_manager.h"
 #include "render/core/renderer.h"
@@ -13,9 +14,10 @@
 #include "render/scene/input_dispatcher.h"
 #include "render/text/glyph_registry.h"
 #include "shell/notification_center/notification_center_panel.h"
-#include "shell/notification_center/notification_icon.h"
+#include "shell/notifications/notification_icon.h"
 #include "shell/panel/panel_manager.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "ui/controls/box.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/glyph.h"
@@ -175,7 +177,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(notification_center_panel) {
   const auto dir = std::filesystem::temp_directory_path() / std::format("notification-center-{}", getpid());
   std::filesystem::create_directories(dir);
   ::setenv("ANDROMEDA_CONFIG_HOME", (dir / "config").c_str(), 1);

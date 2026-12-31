@@ -2,12 +2,14 @@
 
 #include "auth/biometric_enrollment.h"
 #include "i18n/i18n.h"
+#include "render/scene/accessible.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_group.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_pieces.h"
 #include "shell/settings/settings_row_pieces.h"
+#include "tokens/list.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/flex.h"
@@ -69,6 +71,12 @@ namespace settings {
       });
     }
 
+    // Rows that repeat a button: its name says which of them it acts on.
+    std::unique_ptr<Node> actsOn(std::unique_ptr<Node> button, const std::string& text, const std::string& what) {
+      button->accessibleState().name = text + ", " + what;
+      return button;
+    }
+
     void addStatus(Flex& content, const SettingsPrivacyContext& ctx) {
       if (ctx.status.empty()) {
         return;
@@ -92,15 +100,20 @@ namespace settings {
           )
       );
       auto faces = pieces::pairs(scale);
+      const std::string rename = i18n::tr("settings.privacy.rename");
+      const std::string remove = i18n::tr("settings.privacy.remove");
       for (const auto& face : ctx.faces) {
         auto acts = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale});
-        acts->addChild(plainButton(
-            i18n::tr("settings.privacy.rename"), ButtonVariant::Default, scale,
-            [open = ctx.openDetail, face] { open("privacy:" + face + "\trename"); }
+        acts->addChild(actsOn(
+            plainButton(
+                rename, ButtonVariant::Default, scale,
+                [open = ctx.openDetail, face] { open("privacy:" + face + "\trename"); }
+            ),
+            rename, face
         ));
-        acts->addChild(dangerTextButton(i18n::tr("settings.privacy.remove"), scale, [remove = ctx.removeFace, face] {
-          remove(face);
-        }));
+        acts->addChild(actsOn(
+            dangerTextButton(remove, scale, [removeFace = ctx.removeFace, face] { removeFace(face); }), remove, face
+        ));
         faces->addChild(pieces::line("face-id", face, std::move(acts), scale));
       }
       addPieces(content, std::move(faces), ctx);
@@ -147,12 +160,17 @@ namespace settings {
           )
       );
       auto fingers = pieces::pairs(scale);
+      const std::string remove = i18n::tr("settings.privacy.remove");
       for (const auto& finger : ctx.fingers) {
+        const std::string label = BiometricEnrollment::fingerLabel(finger);
         fingers->addChild(
             pieces::line(
-                "fingerprint", BiometricEnrollment::fingerLabel(finger),
-                dangerTextButton(
-                    i18n::tr("settings.privacy.remove"), scale, [remove = ctx.removeFinger, finger] { remove(finger); }
+                "fingerprint", label,
+                actsOn(
+                    dangerTextButton(
+                        remove, scale, [removeFinger = ctx.removeFinger, finger] { removeFinger(finger); }
+                    ),
+                    remove, label
                 ),
                 scale
             )

@@ -23,6 +23,13 @@ namespace {
   constexpr float kSmoothness = 1e-4F;
   // The filtered mask goes from nothing to full over this much, around one half.
   constexpr float kRamp = 0.3F;
+  // Strands: within this share of the radius from the edge, colour alone tells hair, fur and grass from the picture
+  // behind them, where the two differ by more than the first of these (0..255) and fully from the second.
+  constexpr float kStrandReach = 0.75F;
+  constexpr float kStrandFrom = 24.0F;
+  constexpr float kStrandFull = 64.0F;
+  // What the picture behind differs by from its own mean, in standard deviations, is texture and no strand.
+  constexpr float kStrandNoise = 1.8F;
   // A mask at or below this (10 %) is not there, from this (90 %) on it is solid.
   constexpr int kAbsent = 25;
   constexpr int kSolid = 230;
@@ -36,6 +43,16 @@ namespace {
   constexpr std::uint8_t kInk = 128;
   // A scrap of a part that stays in view but is smaller than this share of it is not read as a piece.
   constexpr std::size_t kPiecePercent = 5;
+  // How much of one digit and of the whole time may be hidden, in percent, in how many pieces a digit may be seen, and
+  // how many digits may be in more than one.
+  constexpr std::uint64_t kDigitHidden = 65;
+  constexpr std::uint64_t kTimeHidden = 45;
+  constexpr int kDigitPieces = 3;
+  // Something thin across a digit, a mast or a wire, hides no more than this of it: it reads whole however it is cut.
+  constexpr std::uint64_t kThinHidden = 20;
+  constexpr int kSplitDigits = 2;
+  // A part lower than this share of the tallest is a mark, such as the dots between the hours and the minutes.
+  constexpr int kMarkPercent = 40;
   // A radius of this many pixels or more per step finds the fit on a coarser grid.
   constexpr int kRadiusPerStep = 7;
   constexpr std::uint32_t kWeightOne = 2048;
@@ -200,6 +217,79 @@ namespace {
         }
     );
     return wash * 100U > some * kMaxWashPercent;
+  }
+
+  // Along the edge of `front`, how much of each pixel is the subject: where its colour lies between the mean colours of
+  // the solid front and of what is behind it nearby. The fit follows the outline; this follows single strands off it.
+  void drawStrands(std::vector<std::uint8_t>& front, std::span<const std::uint8_t> rgb, int width, int height, int radius) {
+    const std::vector<std::uint8_t> outline = front;
+    const auto index = [width](int x, int y) {
+      return static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x);
+    };
+    // Which pixels have both the front and what is behind it close by.
+    const int reach = std::max(1, static_cast<int>(std::lround(static_cast<float>(radius) * kStrandReach)));
+    std::vector<std::uint8_t> edge(front.size(), 0);
+    windowSums<std::int32_t, 2>(
+        width, height, reach,
+        [&](int x, int y) {
+          const int value = outline[index(x, y)];
+          return std::array<std::int32_t, 2>{value <= kAbsent ? 1 : 0, value >= kSolid ? 1 : 0};
+        },
+        [&](int x, int y, const std::array<std::int32_t, 2>& near, int count) {
+          edge[index(x, y)] = near[0] * 20 > count && near[1] * 20 > count ? 1 : 0;
+        }
+    );
+    // Colour sums of the front (0-3), of what is behind (4-7), and the squares of the latter (8).
+    windowSums<std::int64_t, 9>(
+        width, height, 2 * radius,
+        [&](int x, int y) {
+          const std::size_t at = index(x, y);
+          std::array<std::int64_t, 9> out{};
+          // The rim itself is a mix and counts to neither.
+          if (edge[at] != 0 && outline[at] > kAbsent && outline[at] < kSolid) {
+            return out;
+          }
+          const std::int64_t r = rgb[at * 3U];
+          const std::int64_t g = rgb[at * 3U + 1U];
+          const std::int64_t b = rgb[at * 3U + 2U];
+          const std::size_t side = outline[at] >= kInk ? 0U : 4U;
+          out[side] = r;
+          out[side + 1U] = g;
+          out[side + 2U] = b;
+          out[side + 3U] = 1;
+          out[8] = side == 4U ? r * r + g * g + b * b : 0;
+          return out;
+        },
+        [&](int x, int y, const std::array<std::int64_t, 9>& sums, int /*count*/) {
+          const std::size_t at = index(x, y);
+          if (edge[at] == 0 || sums[3] == 0 || sums[7] == 0) {
+            return;
+          }
+          std::array<float, 3> behind{};
+          float apart = 0.0F;
+          float along = 0.0F;
+          float spread = static_cast<float>(sums[8]) / static_cast<float>(sums[7]);
+          for (std::size_t c = 0; c < 3; ++c) {
+            behind[c] = static_cast<float>(sums[4 + c]) / static_cast<float>(sums[7]);
+            const float step = static_cast<float>(sums[c]) / static_cast<float>(sums[3]) - behind[c];
+            apart += step * step;
+            along += (static_cast<float>(rgb[at * 3U + c]) - behind[c]) * step;
+            spread -= behind[c] * behind[c];
+          }
+          const float distance = std::sqrt(apart);
+          const float trust = std::clamp((distance - kStrandFrom) / (kStrandFull - kStrandFrom), 0.0F, 1.0F);
+          if (trust <= 0.0F) {
+            return;
+          }
+          const float noise = std::min(kStrandNoise * std::sqrt(std::max(spread, 0.0F) / 3.0F) / distance, 0.8F);
+          const float share = std::clamp((along / apart - noise) / (0.8F - 0.8F * noise), 0.0F, 1.0F);
+          const float was = static_cast<float>(outline[at]) / 255.0F;
+          // The glass is drawn over the picture, so a half covered pixel still shows what is behind the strand: it
+          // counts for a little less than its share, or strands get a rim of the old background.
+          const float seen = std::pow(share, 1.25F);
+          front[at] = static_cast<std::uint8_t>(std::lround((was + (seen - was) * trust) * 255.0F));
+        }
+    );
   }
 
   std::int64_t overlap(const Extent& a, const Extent& b) {
@@ -441,12 +531,21 @@ std::vector<std::uint8_t> refineDepthFront(
       ++at;
     }
   }
+  drawStrands(out, rgb, width, height, radius);
   return out;
 }
 
 std::vector<std::uint8_t> cropDepthFront(const DepthMask& mask, const DepthView& view, const DepthBox& box) {
   if (box.width <= 0 || box.pixelWidth <= 0) {
     return {};
+  }
+  if (mask.exact) {
+    DepthSample sample = sampleDepth(mask, view, box, 0);
+    for (std::size_t at = 0; at < sample.mask.size(); ++at) {
+      sample.mask[at] = sample.inside[at] != 0 ? sample.mask[at] : std::uint8_t{0};
+    }
+    const bool any = std::ranges::any_of(sample.mask, [](std::uint8_t value) { return value > kAbsent; });
+    return any ? std::move(sample.mask) : std::vector<std::uint8_t>{};
   }
   const float boxScale = static_cast<float>(box.pixelWidth) / static_cast<float>(box.width);
   const int radius = std::clamp(
@@ -502,10 +601,10 @@ bool depthFrontReadable(std::span<const GlassCoverage> every, std::span<const st
   // What one face shows at a place.
   struct Shown {
     bool any = false;
-    int split = 0;           // its parts left in two pieces
-    std::int64_t excess = 0; // ink hidden past 35 % of its ink, in hundredths
+    int split = 0;           // its digits left in more than one piece
+    std::int64_t excess = 0; // ink hidden past kTimeHidden of its ink, in hundredths
   };
-  // A digit's or a mark's place in the time, with the worst any face shows there: a time takes one digit per place.
+  // A digit's place in the time, with the worst any face shows there: a time takes one digit per place.
   struct Place {
     Extent extent;
     int split = 0;
@@ -514,10 +613,20 @@ bool depthFrontReadable(std::span<const GlassCoverage> every, std::span<const st
   std::vector<Place> places;
   for (const GlassCoverage& face : every) {
     bool readable = true;
+    int tallest = 0;
+    connectedGroups(
+        face.pixelWidth, face.pixelHeight, true, [&](std::size_t at) { return face.alpha[at] >= kInk; },
+        [&](const std::vector<std::size_t>&, const Extent& extent) {
+          tallest = std::max(tallest, extent.bottom - extent.top);
+        }
+    );
     std::vector<Shown> shown(places.size());
     connectedGroups(
         face.pixelWidth, face.pixelHeight, true, [&](std::size_t at) { return face.alpha[at] >= kInk; },
         [&](const std::vector<std::size_t>& part, const Extent& extent) {
+          if ((extent.bottom - extent.top) * 100 < tallest * kMarkPercent) {
+            return;
+          }
           std::uint64_t all = 0;
           std::uint64_t behind = 0;
           for (const std::size_t at : part) {
@@ -525,7 +634,8 @@ bool depthFrontReadable(std::span<const GlassCoverage> every, std::span<const st
             behind += std::uint64_t{face.alpha[at]} * front[at];
           }
           const int pieces = visiblePieces(part, extent, face.pixelWidth, front);
-          readable = readable && behind * 2U <= all && pieces <= 2;
+          const bool cut = behind * 100U > all * kThinHidden && pieces > 1;
+          readable = readable && behind * 100U <= all * kDigitHidden && (!cut || pieces <= kDigitPieces);
           auto place = std::ranges::find_if(places, [&](const Place& known) {
             return overlap(known.extent, extent) * 2 >= std::min(known.extent.area(), extent.area());
           });
@@ -535,8 +645,8 @@ bool depthFrontReadable(std::span<const GlassCoverage> every, std::span<const st
           }
           Shown& here = shown[static_cast<std::size_t>(place - places.begin())];
           here.any = true;
-          here.split += pieces == 2 ? 1 : 0;
-          here.excess += static_cast<std::int64_t>(behind * 100U) - static_cast<std::int64_t>(all * 35U);
+          here.split += cut ? 1 : 0;
+          here.excess += static_cast<std::int64_t>(behind * 100U) - static_cast<std::int64_t>(all * kTimeHidden);
         }
     );
     if (!readable) {
@@ -549,12 +659,36 @@ bool depthFrontReadable(std::span<const GlassCoverage> every, std::span<const st
       }
     }
   }
-  // Over the whole time at most 35 % is hidden, and one part cut in two is depth; more read as damage.
+  // A digit or two cut by the scene is depth; more read as damage.
   int split = 0;
   std::int64_t excess = 0;
   for (const Place& place : places) {
     split += place.split;
     excess += place.excess;
   }
-  return split <= 1 && excess <= 0;
+  return split <= kSplitDigits && excess <= 0;
+}
+
+bool depthReadable(
+    const DepthMask& mask, const DepthView& view, const DepthBox& box, std::span<const GlassCoverage> every,
+    std::span<const std::uint8_t> front
+) {
+  if (!depthFrontReadable(every, front)) {
+    return false;
+  }
+  const int way = static_cast<int>(std::lround(mask.sway * view.screenWidth));
+  if (way <= 0) {
+    return true;
+  }
+  // The picture moves by it one way as the clock moves the other. A bough goes farther aside than up or down.
+  return std::ranges::all_of(
+      std::array<std::array<int, 2>, 4>{{{way, 0}, {-way, 0}, {0, way / 2}, {0, -way / 2}}},
+      [&](const std::array<int, 2>& by) {
+        DepthBox there = box;
+        there.x += by[0];
+        there.y += by[1];
+        const std::vector<std::uint8_t> cut = cropDepthFront(mask, view, there);
+        return cut.empty() || depthFrontReadable(every, cut);
+      }
+  );
 }

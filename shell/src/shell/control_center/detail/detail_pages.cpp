@@ -47,13 +47,14 @@
 #include "shell/control_center/bluetooth_glyph.h"
 #include "shell/panel/panel_button_style.h"
 #include "render/core/color.h"
-#include "shell/notification_center/notification_reply_field.h"
-#include "shell/notification_center/quiet_menu.h"
+#include "render/scene/accessible.h"
+#include "shell/notifications/notification_reply_field.h"
+#include "shell/notifications/quiet_menu.h"
 #include "shell/control_center/charge_limit.h"
 #include "shell/control_center/battery_reading.h"
 #include "ui/controls/progress_bar.h"
 #include "ui/controls/slider.h"
-#include "shell/phone/phone_state.h"
+#include "phone/phone_state.h"
 #include "shell/live_activity.h"
 #include "shell/panel/panel_manager.h"
 #include "ui/builders.h"
@@ -68,6 +69,10 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "util/qr_image.h"
+#include "tokens/button.h"
+#include "tokens/field.h"
+#include "tokens/list.h"
+#include "tokens/share_qr.h"
 
 #include <algorithm>
 #include <array>
@@ -1790,7 +1795,7 @@ namespace control_center {
       addRow(*card, row)->setTooltip(row.title);
       if (choice.current) {
         const auto id = state.defaultSinkId;
-        addSliderRow(*card, {.glyph = "volume", .compact = true,
+        addSliderRow(*card, {.glyph = "volume", .title = tr("settings.widgets.types.volume"), .compact = true,
                              .value = level(id, false),
                              .onChange = [this, id](float v) { m_audio->setSinkVolume(id, v); }});
       }
@@ -1818,7 +1823,7 @@ namespace control_center {
     };
     if (source != nullptr) {
       addInput(*source);
-      addSliderRow(*inputs, {.glyph = "microphone", .compact = true,
+      addSliderRow(*inputs, {.glyph = "microphone", .title = audioDeviceLabel(*source), .compact = true,
                              .value = level(source->id, true),
                              .onChange = [this, id = source->id](float v) { m_audio->setSourceVolume(id, v); }});
     } else if (std::ranges::none_of(state.sources, &AudioNode::available) && state.otherProfileInputs.empty()) {
@@ -2491,9 +2496,7 @@ namespace control_center {
       }
       const bool canReply = hasAction(n, "inline-reply");
       PhoneNotification shown{n.id, n.summary.empty() ? n.appName : n.summary, n.body, canReply, {}, {}};
-      if (n.imageData.has_value()) {
-        shown.image = std::make_shared<const NotificationImageData>(*n.imageData);
-      }
+      shown.image = n.imageData.shared();
       if (n.icon.has_value()) {
         if (std::string icon = uri::normalizeFileUrl(*n.icon); !icon.empty()) {
           shown.icons.push_back(std::move(icon));
@@ -2873,6 +2876,7 @@ namespace control_center {
       for (std::size_t i = 0; i < photos->size() && i < kPhotoCount; ++i) {
         const LinkPhoto& photo = (*photos)[i];
         auto tile = std::make_unique<Button>();
+        tile->accessibleState().name = i18n::tr("control-center.detail.phone.photo-save","name", photo.name);
         tile->setVariant(ButtonVariant::Default);
         tile->setPadding(0.0F);
         tile->setRadius(Style::scaledRadius(Tokens::componentButtonRadius, s));
@@ -3515,9 +3519,10 @@ namespace control_center {
   namespace {
     std::string clockText(std::int64_t us) { return formatClockTime(us / 1'000'000); }
 
-    std::unique_ptr<Button> mediaButton(std::string_view glyphName, float box, float s, bool enabled,
+    std::unique_ptr<Button> mediaButton(std::string_view glyphName, std::string name, float box, float s, bool enabled,
                                         std::function<void()> onClick, bool filled = false) {
       auto b = std::make_unique<Button>();
+      b->accessibleState().name = std::move(name);
       b->setVariant(filled ? ButtonVariant::Default : ButtonVariant::Ghost);
       b->setGlyph(glyphName);
       b->setGlyphSize(Tokens::sizeSymbol * (filled ? 1.25F : 1.0F) * s);
@@ -3699,13 +3704,19 @@ namespace control_center {
 
     auto controls = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::Center, .gap = Tokens::spaceP16 * s});
     const float small = Tokens::spaceP32;
-    controls->addChild(mediaButton("arrows-shuffle", small, s, player->canControl,
+    controls->addChild(mediaButton("arrows-shuffle", tr("control-center.home.media.shuffle"), small, s, player->canControl,
                                    [this, bus, on = player->shuffle] { m_mpris->setShuffle(bus, !on); }));
-    controls->addChild(mediaButton("player-skip-back", small, s, player->canGoPrevious, [this, bus] { m_mpris->previous(bus); }));
-    controls->addChild(mediaButton(player->playbackStatus == PlaybackStatus::Playing ? "player-pause" : "player-play", Tokens::spaceP48, s,
+    controls->addChild(mediaButton("player-skip-back", tr("desktop-widgets.cards.music.previous"), small, s, player->canGoPrevious,
+                                   [this, bus] { m_mpris->previous(bus); }));
+    const bool playing = player->playbackStatus == PlaybackStatus::Playing;
+    controls->addChild(mediaButton(playing ? "player-pause" : "player-play",
+                                   tr(playing ? "desktop-widgets.cards.music.pause" : "desktop-widgets.cards.music.play"), Tokens::spaceP48, s,
                                    player->canPlay || player->canPause, [this, bus] { m_mpris->playPause(bus); }, true));
-    controls->addChild(mediaButton("player-skip-forward", small, s, player->canGoNext, [this, bus] { m_mpris->next(bus); }));
-    controls->addChild(mediaButton(player->loopStatus == "Track" ? "repeat-once" : "repeat", small, s, player->canControl,
+    controls->addChild(mediaButton("player-skip-forward", tr("desktop-widgets.cards.music.next"), small, s, player->canGoNext,
+                                   [this, bus] { m_mpris->next(bus); }));
+    const bool once = player->loopStatus == "Track";
+    controls->addChild(mediaButton(once ? "repeat-once" : "repeat",
+                                   tr(once ? "control-center.home.media.repeat-once" : "control-center.home.media.repeat"), small, s, player->canControl,
                                    [this, bus, loop = player->loopStatus] {
                                      m_mpris->setLoopStatus(bus, loop == "None" ? "Playlist" : (loop == "Playlist" ? "Track" : "None"));
                                    }));

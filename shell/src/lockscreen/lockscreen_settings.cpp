@@ -4,6 +4,7 @@
 #include "config/schema/ranges.h"
 #include "lockscreen/lockscreen_settings_schema.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <optional>
 #include <string_view>
@@ -21,10 +22,51 @@ bool shouldLockBeforeSuspend(const Config& config) {
   return lockscreen.enabled && lockscreen.lockBeforeSuspend;
 }
 
+bool unlockFades(const LockscreenConfig& config) {
+  const std::vector<LockscreenTransition>& chosen = config.transitions;
+  const auto has = [&](LockscreenTransition effect) { return std::ranges::contains(chosen, effect); };
+  return !chosen.empty()
+      && (std::ranges::all_of(chosen, [](LockscreenTransition effect) { return effect == LockscreenTransition::Fade; })
+          || std::ranges::all_of(LockscreenConfig{}.transitions, has));
+}
+
 bool shouldLockAfterScreenOff(const Config& config) {
   const LockscreenConfig& lockscreen = lockscreenSettings(config);
   return lockscreen.enabled && lockscreen.lockAfterScreenOff;
 }
+
+namespace {
+  const Schema<LockSaverConfig>& lockSaverSchema() {
+    const auto row = [](std::string_view label, std::string_view tags, RowSpec::Kind kind = RowSpec::Kind::Toggle) {
+      return RowSpec{.kind = kind, .section = "security", .group = "screensaver", .label = label, .tags = tags};
+    };
+    static const Schema<LockSaverConfig> s = {
+        enumField(
+            &LockSaverConfig::play, "play", kLockSaverPlays,
+            [&] {
+              RowSpec play =
+                  row("lockscreen.screensaver-play", "lock screen saver screensaver idle animated",
+                      RowSpec::Kind::Select);
+              play.segmented = true;
+              return play;
+            }()
+        ),
+        field(
+            &LockSaverConfig::minutes, "minutes", Range<std::int64_t>{1, 60},
+            row("lockscreen.screensaver-minutes", "lock screen saver screensaver time screen off",
+                RowSpec::Kind::Stepper)
+        ),
+        pathStringField(&LockSaverConfig::picture, "picture"),
+        field(
+            &LockSaverConfig::clock, "clock",
+            row("lockscreen.screensaver-clock", "lock screen saver screensaver clock time")
+        ),
+    };
+    return s;
+  }
+} // namespace
+
+const Schema<LockSaverConfig>& lockSaverRowsSchema() { return lockSaverSchema(); }
 
 const Schema<LockscreenConfig>& lockscreenSettingsSchema() {
   const auto lock = [](std::string_view label, std::string_view tags, RowSpec::Kind kind = RowSpec::Kind::Toggle) {
@@ -89,13 +131,15 @@ const Schema<LockscreenConfig>& lockscreenSettingsSchema() {
       field(
           &LockscreenConfig::layout, "layout",
           lockSelect(
-              "lockscreen.layout", "lock screen layout centered glance split minimal",
-              {{"centered", "settings.schema.lockscreen.layout.centered"},
+              "lockscreen.layout", "lock screen layout picture depth centered glance split minimal",
+              {{"picture", "settings.schema.lockscreen.layout.picture"},
+               {"centered", "settings.schema.lockscreen.layout.centered"},
                {"glance", "settings.schema.lockscreen.layout.glance"},
                {"split", "settings.schema.lockscreen.layout.split"},
                {"minimal", "settings.schema.lockscreen.layout.minimal"}}
           )
       ),
+      field(&LockscreenConfig::placed, "placed"),
       field(
           &LockscreenConfig::notificationContent, "notification_content",
           lockSelect(
@@ -110,7 +154,15 @@ const Schema<LockscreenConfig>& lockscreenSettingsSchema() {
       ),
       field(
           &LockscreenConfig::logo, "logo",
-          lock("lockscreen.logo", "lock screen andromeda logo animation eye login startup wake")
+          lock("lockscreen.logo", "lock screen andromeda logo animation wake")
+      ),
+      field(
+          &LockscreenConfig::logoOnLogin, "logo_on_login",
+          lock("lockscreen.logo-on-login", "login screen andromeda logo animation startup boot greeter")
+      ),
+      field(
+          &LockscreenConfig::eye, "eye",
+          lock("lockscreen.eye", "lock screen andromeda eye peek animation mascot password typing")
       ),
       field(
           &LockscreenConfig::greeting, "greeting",
@@ -181,8 +233,10 @@ const Schema<LockscreenConfig>& lockscreenSettingsSchema() {
       field(&LockscreenConfig::clockRound, "clock_round", Range<std::int64_t>{-1, 100}),
       field(&LockscreenConfig::clockSlant, "clock_slant", Range<std::int64_t>{0, 15}),
       field(&LockscreenConfig::clockMaterial, "clock_material"),
+      field(&LockscreenConfig::clockFrost, "clock_frost", Range<std::int64_t>{0, 100}),
       field(&LockscreenConfig::clockColor, "clock_color"),
       field(&LockscreenConfig::clockMotion, "clock_motion"),
+      field(&LockscreenConfig::looks, "looks"),
       field(&LockscreenConfig::widgets, "widgets"),
       field(&LockscreenConfig::bottomSlot, "bottom_slot"),
       field(
@@ -201,7 +255,9 @@ const Schema<LockscreenConfig>& lockscreenSettingsSchema() {
           lock("lockscreen.tint-intensity", "lock screen tint", RowSpec::Kind::Slider)
       ),
       pathStringField(&LockscreenConfig::wallpaper, "wallpaper"),
+      pathStringField(&LockscreenConfig::wallpaperDirectory, "wallpaper_directory"),
       field(&LockscreenConfig::wallpaperOutputs, "wallpaper_outputs"),
+      subTable(&LockscreenConfig::screensaver, "screensaver", lockSaverSchema()),
   };
   return s;
 }
@@ -212,3 +268,5 @@ const andromeda::config::FeatureSettings& lockscreenFeatureSettings() {
   );
   return feature;
 }
+
+bool showsPlacedWidgets(const LockscreenConfig& lock) { return lock.placed || lock.layout == "custom"; }

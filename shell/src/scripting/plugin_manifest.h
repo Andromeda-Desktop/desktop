@@ -1,7 +1,7 @@
 #pragma once
 
 #include "scripting/plugin_permissions.h"
-#include "config/config_types.h"
+#include "config/widget_setting_value.h"
 #include "scripting/plugin_layer_config.h"
 
 #include <cstdint>
@@ -176,7 +176,7 @@ namespace scripting {
     // shared across every entry (widget, shortcut, service). Distinct from a
     // per-entry instance setting; seeded into all of the plugin's runtimes.
     std::vector<ManifestField> settings;
-    // Requested in [permissions]; the plugin runs only once the user has approved all of them.
+    // Requested in [permissions]; the plugin gets only what the user allowed (PluginGrants).
     PluginPermissions permissions;
 
     [[nodiscard]] const PluginEntry* findEntry(std::string_view entryId) const;

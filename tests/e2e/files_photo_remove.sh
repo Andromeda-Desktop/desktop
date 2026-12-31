@@ -9,7 +9,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/files-photo-remove}
 source "$(dirname "$0")/lib.sh"
-FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
 POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 HOME_DIR=$RUNTIME/home
 SRC=$HOME_DIR/Photos
@@ -82,6 +81,8 @@ start() { # HELPER LOG
   wait_log 0 "listed [0-9]+ in" 10 || fail "the folder did not list"
   run "$ANDROMEDA" settle > /dev/null
   keys tap 102                                  # Home
+  # The details pane comes a double-click's time after the selection and moves the photo.
+  wait_log 0 "details pane on mode docked" || fail "the details pane did not open"
   if [[ $2 == brush.log ]]; then                # the second start is in the Gallery again
     m=$(mark); keys mod control tap 5 mod none  # Ctrl+4
     wait_log "$m" "view gallery" || fail "Ctrl+4 did not open the Gallery"

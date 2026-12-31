@@ -16,6 +16,7 @@
 #include "system/screen_on_time.h"
 #include "system/screen_time_service.h"
 #include "time/time_format.h"
+#include "tokens/settings.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/flex.h"
@@ -53,9 +54,9 @@ namespace settings::power_use {
     constexpr float kChargingOpacity = 0.1F;
     constexpr float kIdleOpacity = 0.35F;
     constexpr std::size_t kAppsShown = 4;
-    constexpr float kAppBarWidth = 200.0F;
-    constexpr float kAppBarHeight = 6.0F;
-    constexpr float kAppValueWidth = 56.0F;
+    constexpr const float& kAppBarWidth = Tokens::componentSettingsAppBarWidth;
+    constexpr const float& kAppBarHeight = Tokens::componentSettingsAppBarHeight;
+    constexpr const float& kAppValueWidth = Tokens::componentSettingsAppValueWidth;
 
     std::string text(std::string_view key) { return i18n::tr("settings.power." + std::string(key)); }
 

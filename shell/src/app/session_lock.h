@@ -1,7 +1,7 @@
 #pragma once
 
 #include "shell/lockscreen/lock_screen.h"
-#include "shell/session/session_action_runner.h"
+#include "session/session_action_runner.h"
 
 #include <functional>
 #include <utility>

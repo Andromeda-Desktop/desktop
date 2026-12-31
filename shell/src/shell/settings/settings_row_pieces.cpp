@@ -9,6 +9,7 @@
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_picture.h"
 #include "shell/settings/settings_selection_style.h"
+#include "tokens/settings.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/flex.h"
@@ -192,7 +193,7 @@ namespace settings {
   }
 
   std::unique_ptr<Flex> RowPieces::sliderRow(std::string title, pieces::Amount amount) const {
-    constexpr float kSliderWidth = 400.0F;
+    constexpr const float& kSliderWidth = Tokens::componentSettingsSliderWide;
     auto slot = ui::row({.align = FlexAlign::Center, .width = kSliderWidth * m_scale});
     auto slider = pieces::amount(std::move(amount), m_scale);
     slider->setFlexGrow(1.0F);

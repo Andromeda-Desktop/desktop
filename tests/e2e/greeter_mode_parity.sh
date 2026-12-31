@@ -18,7 +18,7 @@ click() { run "$P" 1280 720 move "$(($1 / 2))" "$2" click 272 > /dev/null 2>&1; 
 # Mean brightness of the clock area on one output (x offset $1): the greeter draws its clock on every output.
 lit() { run grim -g "$(($1 + 560)),190 160x60" -t ppm - | tail -c 28800 | od -An -tu1 -v | awk '{for(i=1;i<=NF;i++){s+=$i;n++}}END{exit !(s/n > 8)}'; }
 
-run wtype -s 3600000 > /dev/null 2>&1 &
+spawn wtype -s 3600000 > /dev/null 2>&1
 sock=$RUNTIME/greetd.sock
 MOCK_SCENARIOS=plain,plain,plain python3 -I "$ROOT/tests/e2e/mock_greetd.py" "$sock" "$OUT/requests.jsonl" > "$OUT/mock.log" 2>&1 &
 wait_for "the mock did not start" grep -q ready "$OUT/mock.log"
@@ -26,8 +26,8 @@ mkdir -p "$RUNTIME/share/wayland-sessions" "$RUNTIME/greeter-state"
 cp "$ROOT/compositor/data/andromeda.desktop" "$RUNTIME/share/wayland-sessions/"
 printf '[Desktop Entry]\nName=Other Desktop\nExec=other-session\nType=Application\n' \
   > "$RUNTIME/share/wayland-sessions/other.desktop"
-run env XDG_DATA_DIRS="$RUNTIME/share" ANDROMEDA_GREETER_STATE_DIR="$RUNTIME/greeter-state" GREETD_SOCK="$sock" \
-  "$NOCTALIA" greeter --user "$USER" > "$OUT/greeter.log" 2>&1 &
+spawn env XDG_DATA_DIRS="$RUNTIME/share" ANDROMEDA_GREETER_STATE_DIR="$RUNTIME/greeter-state" GREETD_SOCK="$sock" \
+  "$NOCTALIA" greeter --user "$USER" > "$OUT/greeter.log" 2>&1
 greeter=$!
 wait_for "no session opened at start" atleast create_session 1
 wait_for "no first frame" grep -q 'first frame at' "$OUT/greeter.log"
@@ -48,7 +48,7 @@ lit 1280 || fail "the second output shows no clock"
 
 # G8: clicks on empty spots keep the keyboard on the password field.
 click 200 600
-click 1100 650
+click 1100 450
 run wtype "wrong" -k Return
 wait_for "typing after clicks did not reach the password" posted wrong
 wait_for "no new session after the wrong password" atleast create_session 2

@@ -2,6 +2,7 @@
 
 #include "cli/schema_msg.h"
 #include "config/config_service.h"
+#include "config/locale_settings.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "i18n/i18n.h"
@@ -204,7 +205,7 @@ bool CountdownService::keepsAwake() const {
 
 std::string CountdownService::endText(const countdown::Item& timer) const {
   return formatLocalUnixTime(
-      std::chrono::floor<std::chrono::seconds>(timer.end.wall).count(), m_config.config().shell.timeFormat
+      std::chrono::floor<std::chrono::seconds>(timer.end.wall).count(), localeSettings(m_config.config()).timeFormat
   );
 }
 

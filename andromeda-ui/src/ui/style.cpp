@@ -1,15 +1,20 @@
 #include "ui/style.h"
 
 #include "design_tokens.h"
+#include "protocols/glass_material.h"
+#include "protocols/glass_role.h"
 #include "render/scene/node.h"
+#include "tokens/menu.h"
 #include "ui/palette.h"
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace {
 
   float g_cornerRadiusScale = 1.0F;
+  float g_interfaceScale = 1.0F;
   bool g_buttonBordersEnabled = true;
   bool g_inputBordersEnabled = true;
   bool g_popupBordersEnabled = true;
@@ -29,6 +34,16 @@ namespace Style {
   float cornerRadiusScale() noexcept { return g_cornerRadiusScale; }
 
   void setCornerRadiusScale(float scale) noexcept { g_cornerRadiusScale = std::clamp(scale, 0.0F, 2.0F); }
+
+  float interfaceScale() noexcept { return g_interfaceScale; }
+
+  void setInterfaceScale(float scale) noexcept { g_interfaceScale = std::max(0.1F, scale); }
+
+  float scaledDefault(float size) noexcept { return size * g_interfaceScale; }
+
+  PlainDefaults::PlainDefaults() noexcept : m_previous(std::exchange(g_interfaceScale, 1.0F)) {}
+
+  PlainDefaults::~PlainDefaults() { g_interfaceScale = m_previous; }
 
   bool buttonBordersEnabled() noexcept { return g_buttonBordersEnabled; }
 

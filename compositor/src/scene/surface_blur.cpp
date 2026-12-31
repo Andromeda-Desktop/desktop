@@ -1,6 +1,6 @@
 #include "scene/surface_blur.h"
 
-#include "scene/appearance_settings.h"
+#include "settings/appearance_settings.h"
 // clang-format off
 #include <cmath> // IWYU pragma: keep
 #include "wlr.h"
@@ -541,13 +541,13 @@ namespace andromeda {
     }
   }
 
-  void SurfaceBlur::copyInto(wlr_scene_tree* parent) const {
+  wlr_scene_blur* SurfaceBlur::copyInto(wlr_scene_tree* parent) const {
     if (!active()) {
-      return;
+      return nullptr;
     }
     wlr_scene_blur* copy = wlr_scene_blur_create(parent, m_node->width, m_node->height);
     if (copy == nullptr) {
-      return;
+      return nullptr;
     }
     wlr_scene_node_lower_to_bottom(&copy->node);
     wlr_scene_blur_set_corner_radii(copy, m_node->corners);
@@ -572,6 +572,7 @@ namespace andromeda {
     wlr_scene_blur_set_liquid_merge(copy, &m_node->liquid_merge);
     wlr_scene_blur_set_strength(copy, m_node->strength);
     wlr_scene_node_set_position(&copy->node, m_node->node.x, m_node->node.y);
+    return copy;
   }
 
   bool SurfaceBlur::active() const { return m_node != nullptr && m_node->node.enabled; }

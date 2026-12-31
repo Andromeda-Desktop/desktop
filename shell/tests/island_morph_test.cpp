@@ -1,5 +1,6 @@
-#include "shell/live_activity/island_morph_driver.h"
+#include "shell/island/island_morph_driver.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -364,7 +365,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(island_morph) {
   osdHideThroughStallSettles();
   staleStartedIsRejected();
   springsSettleBeforeCap();

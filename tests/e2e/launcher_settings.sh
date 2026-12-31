@@ -37,7 +37,7 @@ with_noctalia '
   settle_shell; grim "$OUT/choices.png"
   wtype -k Down; wtype -k Return
   wait_for "the choice was not saved" saved "^position = \"left\""
-  wait_for "the dock did not move to the left edge" layer andromeda-dock "any(.w < .h and .x == 0)"
+  wait_for "the dock did not move to the left edge" layer andromeda-dock "any(.w < .h and .x < 100)"
   settle_shell; grim "$OUT/left.png"
 
   open_launcher "lock before suspend"

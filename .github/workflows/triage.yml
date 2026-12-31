@@ -1,0 +1,41 @@
+# Labels a pull request by the files it changes, and assigns it and the issues it closes to its author. Only for branches
+# of this repository: the token of a fork's run cannot write, and GitHub blocks pull_request_target in public repositories.
+name: Triage
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited]
+
+permissions: {}
+
+jobs:
+  triage:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7.0.0
+      - name: Assign the pull request and the issues it closes
+        if: github.event.pull_request.user.type != 'Bot'
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          assign() {
+            count=$(gh api "repos/$REPO/issues/$1" --jq '.assignees | length')
+            if [ "$count" != 0 ]; then echo "#$1 already has an assignee"; return; fi
+            now=$(gh api -X POST "repos/$REPO/issues/$1/assignees" -f "assignees[]=$AUTHOR" --jq '.assignees[].login')
+            grep -qix -- "$AUTHOR" <<< "$now" ||
+              echo "::notice::GitHub does not let $AUTHOR be assigned to #$1 before they comment on it"
+          }
+          assign "$PR"
+          issues=$(gh pr view "$PR" -R "$REPO" --json closingIssuesReferences \
+            --jq '.closingIssuesReferences[] | select("\(.repository.owner.login)/\(.repository.name)" == env.REPO) | .number')
+          for issue in $issues; do assign "$issue"; done

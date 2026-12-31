@@ -81,12 +81,10 @@ void ClipboardProvider::onLauncherOpened() {
 
 void ClipboardProvider::reset() {
   m_payloadHold = {};
-  if (m_clipboard == nullptr) {
-    return;
-  }
-  const std::vector<std::string> kept = newestImageIds(m_clipboard->history());
-  m_thumbs.eraseIf([&kept](const std::string& id, const std::string&) { return !std::ranges::contains(kept, id); });
-  std::erase_if(m_pendingThumbs, [&kept](const std::string& id) { return !std::ranges::contains(kept, id); });
+  m_thumbTimer.stop();
+  m_pendingThumbs.clear();
+  m_pendingThumbs.shrink_to_fit();
+  m_thumbs.clear();
 }
 
 std::vector<LauncherResult> ClipboardProvider::query(std::string_view text) const {

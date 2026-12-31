@@ -9,6 +9,7 @@
 #include "tests/async_file_wait.h"
 #include "wallpaper/wallpaper_choices.h"
 #include "wallpaper/wallpaper_settings.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <array>
@@ -118,7 +119,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(config_watch_echo) {
   damagedOverridesKeepTheLastGoodSettings();
 
   const std::filesystem::path root =

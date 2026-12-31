@@ -7,7 +7,6 @@ set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/store-updates}
 E2E_DIR=$(cd "$(dirname "$0")" && pwd)
 source "$E2E_DIR/lib.sh"
-STORE=${STORE:-$ROOT/apps/store/build/andromeda-app-store}
 POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 [[ -x $STORE ]] || { echo "skip: no $STORE"; exit 77; }
 STUB=$RUNTIME/store
@@ -59,7 +58,7 @@ BEFORE_NOCTALIA='
   shot updates-light
 
   # Every app by itself. The third wants more than its last version could, so Update all leaves it alone.
-  click -116 88
+  click -116 96
   wait_for "Update all did not take the plain ones" called "UpdateShared"
   called "Update org.blender.Blender" && called "Update org.mozilla.firefox" || fail "Update all left one out"
   called "Update org.inkscape.Inkscape" && fail "an update that wants more came without a yes"
@@ -67,12 +66,12 @@ BEFORE_NOCTALIA='
   touch "$STUB/go"
   sleep 4
   shot done-light
-  click -218 306
+  click -218 314
   wait_for "Keep did not reach the store" called "Keep org.inkscape.Inkscape True"
   shot kept-light
 
   # The system goes through the update helper, and asks for the password there.
-  click -85 468
+  click -85 476
   wait_for "the system update did not start" grep -q "^Upgrade False" "$OUT/system-calls.txt"
   sleep 1.5
   shot system-light

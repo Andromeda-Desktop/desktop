@@ -2,11 +2,14 @@
 
 #include "config/store.h"
 #include "core/log.h"
+#include "core/render_device.h"
 #include "core/process.h"
 #include "core/systemd_units.h"
 #include "protocols/xdg_dirs.h"
-#include "server/client_trust.h"
-#include "server/server.h"
+#include "model/model_context.h"
+#include "policy/policy_context.h"
+#include "policy/server_requests.h"
+#include "shell_link/client_trust.h"
 
 #include <algorithm>
 #include <array>
@@ -89,7 +92,10 @@ namespace andromeda::agent {
     [[nodiscard]] SessionInfo info() const { return {.id = id, .state = state, .pid = pid, .display = displayName(id)}; }
   };
 
-  Sessions::Sessions(Server& server) : m_server(server) { sweep(); }
+  Sessions::Sessions(const PolicyContext& context, SystemdUnits* units, const std::string& socketName)
+      : m_context(context), m_units(units), m_socketName(socketName) {
+    sweep();
+  }
 
   Sessions::~Sessions() {
     while (!m_sessions.empty()) {
@@ -104,18 +110,17 @@ namespace andromeda::agent {
     for (const char c : xdg::runtimeDir()) {
       directory = (directory ^ static_cast<unsigned char>(c)) * 16777619U;
     }
-    return std::format("agent-{:08x}-{}", directory, m_server.socketName());
+    return std::format("agent-{:08x}-{}", directory, m_socketName);
   }
 
   // A compositor that crashed left its sessions in their scopes, stopped ones too.
   void Sessions::sweep() {
-    SystemdUnits* units = m_server.systemdUnits();
-    if (units != nullptr) {
-      units->listUnits({std::format("app-andromeda-{}-*.scope", scopeName())}, [this](const std::string& unit) {
+    if (m_units != nullptr) {
+      m_units->listUnits({std::format("app-andromeda-{}-*.scope", scopeName())}, [this](const std::string& unit) {
         const bool ours = std::ranges::any_of(m_sessions, [&](const auto& session) { return session->unit == unit; });
         if (!ours) {
           kLog.info("ending {}, left by an earlier compositor", unit);
-          m_server.systemdUnits()->killUnit(unit);
+          m_units->killUnit(unit);
         }
       });
     }
@@ -172,7 +177,7 @@ namespace andromeda::agent {
     auto session = std::make_unique<Session>();
     session->owner = this;
     session->id = id;
-    session->pid = m_server.forkInOwnScope(
+    session->pid = m_context.requests.forkInOwnScope(
         scopeName(), "Andromeda agent session",
         [&] {
           if (dup2(life[0], STDIN_FILENO) < 0 || dup2(output[1], STDOUT_FILENO) < 0 || !closeChildFileDescriptors()) {
@@ -197,7 +202,7 @@ namespace andromeda::agent {
       started(std::unexpected("the agent session ended at once"));
       return;
     }
-    wl_event_loop* loop = wl_display_get_event_loop(m_server.display());
+    wl_event_loop* loop = wl_display_get_event_loop(m_context.model.device.display());
     session->outputSource = wl_event_loop_add_fd(loop, session->output, WL_EVENT_READABLE, onOutput, session.get());
     session->exitSource = wl_event_loop_add_fd(loop, session->pidfd, WL_EVENT_READABLE, onExit, session.get());
     session->deadline = wl_event_loop_add_timer(loop, onDeadline, session.get());
@@ -265,7 +270,7 @@ namespace andromeda::agent {
     }
     const SessionState before = std::exchange(session.state, *next);
     kLog.info("agent session {}: {} -> {}", session.id, stateName(before), stateName(*next));
-    SystemdUnits* units = session.unit.empty() ? nullptr : m_server.systemdUnits();
+    SystemdUnits* units = session.unit.empty() ? nullptr : m_units;
     switch (*next) {
     case SessionState::Starting:
       break;
@@ -313,7 +318,7 @@ namespace andromeda::agent {
     }
     const std::unique_ptr<Session> gone = std::move(*it);
     m_sessions.erase(it);
-    if (SystemdUnits* units = m_server.systemdUnits(); units != nullptr && !gone->unit.empty()) {
+    if (SystemdUnits* units = m_units; units != nullptr && !gone->unit.empty()) {
       if (gone->state == SessionState::Frozen) {
         units->killUnit(gone->unit);
       } else {

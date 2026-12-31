@@ -10,6 +10,7 @@
 #include <list>
 #include <mutex>
 #include <optional>
+#include <source_location>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -26,6 +27,7 @@ struct CacheUsage {
   std::size_t bytes;
   std::size_t entryLimit; // std::numeric_limits<std::size_t>::max(): no cap
   std::size_t byteLimit;
+  const char* file; // the source file that made it
 };
 
 enum class CacheRelease : std::uint8_t { ByOwner, UnderPressure };
@@ -66,7 +68,8 @@ public:
   }
 
 protected:
-  BoundedCacheList(CacheName name, CacheRelease release) : m_name(name.text), m_release(release) {}
+  BoundedCacheList(CacheName name, CacheRelease release, std::source_location where)
+      : m_name(name.text), m_file(where.file_name()), m_release(release) {}
   ~BoundedCacheList() = default;
 
   void publish(std::size_t entries, std::size_t bytes) noexcept {
@@ -75,7 +78,7 @@ protected:
   }
   [[nodiscard]] CacheUsage usageWith(std::size_t entryLimit, std::size_t byteLimit) const noexcept {
     return {m_name, m_entryCount.load(std::memory_order_relaxed), m_byteCount.load(std::memory_order_relaxed),
-            entryLimit, byteLimit};
+            entryLimit, byteLimit, m_file};
   }
 
   void link() {
@@ -104,6 +107,7 @@ private:
   BoundedCacheList* m_previous = nullptr;
   BoundedCacheList* m_next = nullptr;
   const char* m_name;
+  const char* m_file;
   std::atomic<std::size_t> m_entryCount{0};
   std::atomic<std::size_t> m_byteCount{0};
   const CacheRelease m_release;
@@ -113,8 +117,8 @@ private:
 // owner reports its size on every change.
 class ReportedCache final : public BoundedCacheList {
 public:
-  ReportedCache(CacheName name, std::size_t byteLimit)
-      : BoundedCacheList(name, CacheRelease::ByOwner), m_byteLimit(byteLimit) {
+  ReportedCache(CacheName name, std::size_t byteLimit, std::source_location where = std::source_location::current())
+      : BoundedCacheList(name, CacheRelease::ByOwner, where), m_byteLimit(byteLimit) {
     link();
   }
   ~ReportedCache() { unlink(); }
@@ -146,8 +150,9 @@ public:
   using Clock = std::chrono::steady_clock;
 
   BoundedCache(CacheName name, Limits limits, SizeFn size, EvictFn evict = {},
-               CacheRelease release = CacheRelease::ByOwner)
-      : BoundedCacheList(name, release), m_limits(limits), m_size(std::move(size)), m_evict(std::move(evict)) {
+               CacheRelease release = CacheRelease::ByOwner,
+               std::source_location where = std::source_location::current())
+      : BoundedCacheList(name, release, where), m_limits(limits), m_size(std::move(size)), m_evict(std::move(evict)) {
     link();
   }
   // Runs no evict callback: an owner with resources to release clears first.

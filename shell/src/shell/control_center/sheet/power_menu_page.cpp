@@ -10,9 +10,9 @@
 #include "shell/control_center/control_center_services.h"
 #include "shell/panel/panel_manager.h"
 #include "shell/profile/avatar_path.h"
-#include "shell/session/people_tile.h"
+#include "shell/profile/people_tile.h"
 #include "session/session_action_meta.h"
-#include "shell/session/session_guard.h"
+#include "session/session_guard.h"
 #include "system/distro_info.h"
 #include "time/time_format.h"
 #include "ui/builders.h"
@@ -22,6 +22,8 @@
 #include "ui/controls/label.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "tokens/round_icon.h"
+#include "tokens/tile.h"
 
 #include <xkbcommon/xkbcommon-keysyms.h>
 

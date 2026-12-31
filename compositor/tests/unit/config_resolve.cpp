@@ -1343,9 +1343,9 @@ ANDROMEDA_TEST(windowVrrRuleOverridesTheOutputPolicy) {
   CHECK(andromeda::effectiveVrrEnabled(VrrMode::Fullscreen, true, std::nullopt, false));
 }
 
-ANDROMEDA_TEST(tearingRequiresTheOutputGateAndUsesTheWindowOverride) {
+ANDROMEDA_TEST(tearingFollowsTheWindowRuleElseTheOutputAndTheClient) {
   CHECK(!andromeda::tearingEnabled(false, std::nullopt, true));
-  CHECK(!andromeda::tearingEnabled(false, true, true));
+  CHECK(andromeda::tearingEnabled(false, true, false));
   CHECK(andromeda::tearingEnabled(true, std::nullopt, true));
   CHECK(!andromeda::tearingEnabled(true, std::nullopt, false));
   CHECK(andromeda::tearingEnabled(true, true, false));

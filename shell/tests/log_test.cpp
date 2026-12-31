@@ -1,4 +1,5 @@
 #include "core/log.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <cstdlib>
@@ -265,7 +266,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(log) {
   // The tests that read titles in logs set it.
   unsetenv("ANDROMEDA_LOG_PRIVATE");
   setenv("HOME", "/home/anna", 1);

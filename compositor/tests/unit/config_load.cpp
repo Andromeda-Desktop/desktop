@@ -1,9 +1,10 @@
 #include "check.h"
 #include "config/fields.h"
-#include "config/keybind_parse.h"
+#include "settings/keybind_parse.h"
 #include "config/managed_settings.h"
 #include "config/overrides.h"
 #include "config/resolve.h"
+#include "config/loader.h"
 #include "config/store.h"
 #include "protocols/async_file_writer.h"
 
@@ -140,14 +141,14 @@ ANDROMEDA_TEST(defaultConfigLookupPrefersUserThenSystem) {
   const ScopedEnvironment configDirs("XDG_CONFIG_DIRS", systemDir.string());
 
   ConfigStore& store = andromeda::configStore();
-  store.load(nullptr);
+  andromeda::configLoader().load(nullptr);
 
   CHECK_EQ(store.rootPath(), systemConfig);
   CHECK_EQ(store.config().layout.gap, 17);
   CHECK(!store.fileMissing());
 
   tree.write("user/andromeda/config.toml", "[layout]\ngap = 19\n");
-  store.load(nullptr);
+  andromeda::configLoader().load(nullptr);
 
   CHECK_EQ(store.rootPath(), userConfig);
   CHECK_EQ(store.config().layout.gap, 19);
@@ -165,20 +166,20 @@ ANDROMEDA_TEST(implicitConfigReloadAdoptsAndReleasesHigherPriorityUserPath) {
   const ScopedEnvironment configDirs("XDG_CONFIG_DIRS", systemDir.string());
 
   ConfigStore& store = andromeda::configStore();
-  store.load(nullptr);
+  andromeda::configLoader().load(nullptr);
 
   CHECK_EQ(store.rootPath(), systemConfig);
   CHECK_EQ(store.config().layout.gap, 17);
 
   tree.write("user/andromeda/config.toml", "[layout]\ngap = 19\n");
-  const andromeda::ConfigReloadResult adopted = store.reload();
+  const andromeda::ConfigReloadResult adopted = andromeda::configLoader().reload();
 
   CHECK(adopted.success);
   CHECK_EQ(store.rootPath(), userConfig);
   CHECK_EQ(store.config().layout.gap, 19);
 
   std::filesystem::remove(userConfig);
-  const andromeda::ConfigReloadResult released = store.reload();
+  const andromeda::ConfigReloadResult released = andromeda::configLoader().reload();
 
   CHECK(released.success);
   CHECK_EQ(store.rootPath(), systemConfig);
@@ -196,11 +197,11 @@ ANDROMEDA_TEST(malformedNewUserConfigKeepsActiveSystemConfigAndRetriesAfterCorre
   const ScopedEnvironment configDirs("XDG_CONFIG_DIRS", systemDir.string());
 
   ConfigStore& store = andromeda::configStore();
-  store.load(nullptr);
+  andromeda::configLoader().load(nullptr);
   const uint64_t generation = store.generation();
 
   tree.write("user/andromeda/config.toml", "[layout\n");
-  const andromeda::ConfigReloadResult malformed = store.reload();
+  const andromeda::ConfigReloadResult malformed = andromeda::configLoader().reload();
 
   CHECK(!malformed.success);
   CHECK_EQ(store.rootPath(), systemConfig);
@@ -210,7 +211,7 @@ ANDROMEDA_TEST(malformedNewUserConfigKeepsActiveSystemConfigAndRetriesAfterCorre
   CHECK(std::ranges::find(store.watchPaths(), systemConfig) != store.watchPaths().end());
 
   tree.write("user/andromeda/config.toml", "[layout]\ngap = 19\n");
-  const andromeda::ConfigReloadResult corrected = store.reload();
+  const andromeda::ConfigReloadResult corrected = andromeda::configLoader().reload();
 
   CHECK(corrected.success);
   CHECK_EQ(store.rootPath(), userConfig);
@@ -230,12 +231,12 @@ ANDROMEDA_TEST(implicitConfigReloadKeepsCandidatesCapturedAtInitialLoad) {
   const ScopedEnvironment configDirs("XDG_CONFIG_DIRS", systemDir.string());
 
   ConfigStore& store = andromeda::configStore();
-  store.load(nullptr);
+  andromeda::configLoader().load(nullptr);
   const std::vector<std::filesystem::path> initialWatchPaths = store.watchPaths();
 
   tree.write("changed-user/andromeda/config.toml", "[layout]\ngap = 29\n");
   const ScopedEnvironment changedConfigHome("XDG_CONFIG_HOME", changedUserHome.string());
-  const andromeda::ConfigReloadResult result = store.reload();
+  const andromeda::ConfigReloadResult result = andromeda::configLoader().reload();
 
   CHECK(result.success);
   CHECK_EQ(store.rootPath(), systemConfig);
@@ -256,13 +257,13 @@ ANDROMEDA_TEST(explicitConfigReloadStaysPinnedWhenUserConfigAppears) {
 
   ConfigStore& store = andromeda::configStore();
   const std::string explicitPath = explicitConfig.string();
-  store.load(explicitPath.c_str());
+  andromeda::configLoader().load(explicitPath.c_str());
 
   CHECK_EQ(store.rootPath(), explicitConfig);
   CHECK_EQ(store.config().layout.gap, 23);
 
   tree.write("user/andromeda/config.toml", "[layout]\ngap = 29\n");
-  const andromeda::ConfigReloadResult result = store.reload();
+  const andromeda::ConfigReloadResult result = andromeda::configLoader().reload();
 
   CHECK(result.success);
   CHECK_EQ(store.rootPath(), explicitConfig);
@@ -308,8 +309,8 @@ preserve_split = false
 )");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  const andromeda::ConfigReloadResult result = store.reload();
+  andromeda::configLoader().setRootPath(file.path(), true);
+  const andromeda::ConfigReloadResult result = andromeda::configLoader().reload();
 
   CHECK(result.success);
   CHECK(store.config().layout.mode == LayoutMode::Dwindle);
@@ -341,8 +342,8 @@ ANDROMEDA_TEST(rejectsRemovedWidthPresetKey) {
   file.write("[layout]\nwidth_presets = [0.75]\n");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  CHECK(store.reload().success);
+  andromeda::configLoader().setRootPath(file.path(), true);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().layout.extentPresets.size(), size_t{3});
   CHECK(containsDiagnostic(store, "unknown key layout.width_presets"));
 }
@@ -363,8 +364,8 @@ name = "music"
 )");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  const andromeda::ConfigReloadResult result = store.reload();
+  andromeda::configLoader().setRootPath(file.path(), true);
+  const andromeda::ConfigReloadResult result = andromeda::configLoader().reload();
 
   CHECK(result.success);
   CHECK_EQ(store.config().scratchpads.size(), size_t{2});
@@ -389,8 +390,8 @@ spawn_when_empty = 7
 )");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  const andromeda::ConfigReloadResult result = store.reload();
+  andromeda::configLoader().setRootPath(file.path(), true);
+  const andromeda::ConfigReloadResult result = andromeda::configLoader().reload();
 
   CHECK(result.success);
   CHECK_EQ(store.config().scratchpads.size(), size_t{3});
@@ -405,8 +406,8 @@ ANDROMEDA_TEST(scratchpadDefinitionsRequireValidUniqueNames) {
   file.write("[[scratchpad]]\nname = \"kept\"\n");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  CHECK(store.reload().success);
+  andromeda::configLoader().setRootPath(file.path(), true);
+  CHECK(andromeda::configLoader().reload().success);
   const andromeda::Config previous = store.config();
 
   const std::array invalid{
@@ -428,7 +429,7 @@ ANDROMEDA_TEST(scratchpadDefinitionsRequireValidUniqueNames) {
 
   for (const auto& [contents, expectedDiagnostic] : invalid) {
     file.write(contents);
-    const andromeda::ConfigReloadResult result = store.reload();
+    const andromeda::ConfigReloadResult result = andromeda::configLoader().reload();
     CHECK(!result.success);
     CHECK(store.config() == previous);
     CHECK(containsDiagnostic(store, expectedDiagnostic));
@@ -444,8 +445,8 @@ output = "DP-1"
 )");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  const andromeda::ConfigReloadResult result = store.reload();
+  andromeda::configLoader().setRootPath(file.path(), true);
+  const andromeda::ConfigReloadResult result = andromeda::configLoader().reload();
 
   CHECK(result.success);
   CHECK_EQ(store.config().scratchpads.size(), size_t{1});
@@ -463,8 +464,8 @@ ANDROMEDA_TEST(implicitScratchpadActionsAcceptOnlyTheDefaultTarget) {
 )");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  const andromeda::ConfigReloadResult result = store.reload();
+  andromeda::configLoader().setRootPath(file.path(), true);
+  const andromeda::ConfigReloadResult result = andromeda::configLoader().reload();
 
   const auto countTarget = [&](std::string_view name) {
     size_t count = 0;
@@ -497,8 +498,8 @@ name = "term"
 )");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  const andromeda::ConfigReloadResult result = store.reload();
+  andromeda::configLoader().setRootPath(file.path(), true);
+  const andromeda::ConfigReloadResult result = andromeda::configLoader().reload();
 
   const auto countTarget = [&](std::string_view name) {
     size_t count = 0;
@@ -524,8 +525,8 @@ ANDROMEDA_TEST(dwindlePreserveSplitDefaultsToFalse) {
   const TempConfig file;
   file.write("[layout]\n");
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  CHECK(store.reload().success);
+  andromeda::configLoader().setRootPath(file.path(), true);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(!store.config().layout.dwindle.preserveSplit);
 }
 
@@ -551,8 +552,8 @@ bottom = -8
 )");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  const andromeda::ConfigReloadResult result = store.reload();
+  andromeda::configLoader().setRootPath(file.path(), true);
+  const andromeda::ConfigReloadResult result = andromeda::configLoader().reload();
 
   CHECK(result.success);
   CHECK_EQ(store.config().layout.struts.left, -12);
@@ -597,8 +598,8 @@ new_becomes_master = false
 )");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  const andromeda::ConfigReloadResult result = store.reload();
+  andromeda::configLoader().setRootPath(file.path(), true);
+  const andromeda::ConfigReloadResult result = andromeda::configLoader().reload();
 
   CHECK(result.success);
   CHECK(store.config().layout.mode == LayoutMode::Master);
@@ -659,8 +660,8 @@ default_column_display = "tabbed"
 )");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  const andromeda::ConfigReloadResult result = store.reload();
+  andromeda::configLoader().setRootPath(file.path(), true);
+  const andromeda::ConfigReloadResult result = andromeda::configLoader().reload();
 
   CHECK(result.success);
   const andromeda::Config& config = store.config();
@@ -699,45 +700,45 @@ default_column_display = "tabbed"
 ANDROMEDA_TEST(masterPositionAcceptsCenterAndRejectsOtherValues) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write("[layout.master]\nposition = \"center\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().layout.master.position == andromeda::MasterPosition::Center);
 
   file.write("[layout.master]\nposition = \"middle\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().layout.master.position == andromeda::MasterPosition::Left);
 }
 
 ANDROMEDA_TEST(scrollingDefaultExtentIsOptional) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write("[layout.scrolling]\ncenter_underfull_strip = false\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(!store.config().layout.scrolling.defaultExtentFraction.has_value());
 
   file.write("[layout.scrolling]\ndefault_extent_fraction = 0.75\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().layout.scrolling.defaultExtentFraction.has_value());
   CHECK_EQ(*store.config().layout.scrolling.defaultExtentFraction, 0.75);
 
   file.write("[layout.scrolling]\ndefault_width_fraction = 0.25\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(!store.config().layout.scrolling.defaultExtentFraction.has_value());
   CHECK(containsDiagnostic(store, "unknown key layout.scrolling.default_width_fraction"));
 
   file.write("[layout.scrolling]\ncenter_underfull_strip = true\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(!store.config().layout.scrolling.defaultExtentFraction.has_value());
 }
 
 ANDROMEDA_TEST(outputScrollingDefaultExtentUsesNarrowLayoutScope) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write(R"(
 [output.DP-1.layout]
@@ -748,7 +749,7 @@ gap = 12
 default_extent_fraction = 0.05
 center_focused = true
 )");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().outputs.size(), size_t{1});
   CHECK(store.config().outputs[0].layout.mode == LayoutMode::Dwindle);
   CHECK(store.config().outputs[0].layout.scrolling.defaultExtentFraction.has_value());
@@ -762,12 +763,12 @@ center_focused = true
   CHECK(containsDiagnostic(store, "unknown key output.DP-1.layout.scrolling.center_focused"));
 
   file.write("[output.DP-1.layout]\nmode = \"tiles\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(!store.config().outputs[0].layout.mode.has_value());
   CHECK(containsDiagnostic(store, "output.DP-1.layout.mode"));
 
   file.write("[output.DP-1]\nenabled = true\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(!store.config().outputs[0].layout.mode.has_value());
   CHECK(!store.config().outputs[0].layout.scrolling.defaultExtentFraction.has_value());
 }
@@ -775,24 +776,24 @@ center_focused = true
 ANDROMEDA_TEST(outputWorkspaceAxisAcceptsOnlyItsTwoNames) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write("[output.DP-1]\nworkspace_axis = \"horizontal\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().outputs.size(), size_t{1});
   CHECK(store.config().outputs[0].workspaceAxis == andromeda::WorkspaceAxis::Horizontal);
   CHECK(!containsDiagnostic(store, "unknown key output.DP-1.workspace_axis"));
 
   file.write("[output.DP-1]\nworkspace_axis = \"sideways\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().outputs[0].workspaceAxis == andromeda::WorkspaceAxis::Vertical);
 
   file.write("[output.DP-1]\nworkspace_axis = true\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().outputs[0].workspaceAxis == andromeda::WorkspaceAxis::Vertical);
 
   file.write("[output.DP-1]\nenabled = true\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().outputs[0].workspaceAxis == andromeda::WorkspaceAxis::Vertical);
 }
 
@@ -800,7 +801,7 @@ ANDROMEDA_TEST(outputWorkspaceAxisAcceptsOnlyItsTwoNames) {
 ANDROMEDA_TEST(scrollingDirectionKeysAreUnknown) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write(R"(
 [layout.scrolling]
@@ -810,7 +811,7 @@ direction = "vertical"
 index = 1
 layout.scrolling.direction = "vertical"
 )");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(containsDiagnostic(store, "unknown key layout.scrolling.direction"));
   CHECK(containsDiagnostic(store, "unknown key workspace[0].layout.scrolling.direction"));
 }
@@ -818,7 +819,7 @@ layout.scrolling.direction = "vertical"
 ANDROMEDA_TEST(centerFocusedReadsItsModeVocabulary) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write(R"(
 [layout.scrolling]
@@ -828,13 +829,13 @@ center_focused = "on_overflow"
 index = 1
 layout.scrolling.center_focused = "always"
 )");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().layout.scrolling.centerFocused == andromeda::CenterFocusedColumn::OnOverflow);
   CHECK_EQ(store.config().workspaceRules.size(), size_t{1});
   CHECK(store.config().workspaceRules[0].layout.scrolling.centerFocused == andromeda::CenterFocusedColumn::Always);
 
   file.write("[layout.scrolling]\ncenter_focused = \"sometimes\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().layout.scrolling.centerFocused == andromeda::CenterFocusedColumn::Never);
   CHECK(!containsDiagnostic(store, "unknown key layout.scrolling.center_focused"));
 }
@@ -842,32 +843,32 @@ layout.scrolling.center_focused = "always"
 ANDROMEDA_TEST(modKeyIsUserConfigurable) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write("[general]\nmod_key = \"Ctrl\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().general.modKey == ModifierKey::Control);
 
   file.write("[general]\nmod_key = \"win\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().general.modKey == ModifierKey::Super);
 
   file.write("[general]\nmod_key = \"Meta\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(!store.config().general.modKey.has_value());
 }
 
 ANDROMEDA_TEST(keybindTableLoadsAllowWhenLocked) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write(
       "[keybinds]\n"
       "\"XF86AudioRaiseVolume\" = { action = \"spawn:volume-up\", allow_when_locked = true }\n"
       "\"XF86AudioLowerVolume\" = \"spawn:volume-down\"\n"
   );
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
 
   // The file's binds sit among the built-ins, so they are found by what they spawn.
   const auto spawned = [&](std::string_view command) {
@@ -892,11 +893,11 @@ ANDROMEDA_TEST(settingsKeybindReplacesConfigChordSpelledDifferently) {
   const TempConfig file;
   const auto settingsPath = andromeda::managedSettingsFile(file.path());
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write("[keybinds]\n\"Mod+T\" = { action = \"spawn:old-terminal\", repeat = false }\n");
   std::ofstream(settingsPath) << "[keybinds]\n'Mod+t' = 'spawn:new-terminal'\n";
-  const bool loaded = store.reload().success;
+  const bool loaded = andromeda::configLoader().reload().success;
   std::filesystem::remove(settingsPath);
   CHECK(loaded);
 
@@ -918,7 +919,7 @@ ANDROMEDA_TEST(aQueuedSettingsWriteAppliesWithoutAConfigFile) {
   const auto settingsPath = andromeda::managedSettingsFile(file.path());
   std::filesystem::remove(settingsPath);
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   std::promise<void> release;
   std::shared_future<void> released = release.get_future().share();
@@ -930,7 +931,7 @@ ANDROMEDA_TEST(aQueuedSettingsWriteAppliesWithoutAConfigFile) {
         return true;
       }
   );
-  (void)store.reload();
+  (void)andromeda::configLoader().reload();
   release.set_value();
   for (int i = 0; i < 500 && andromeda::pendingFileText(settingsPath).has_value(); ++i) {
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -946,14 +947,14 @@ ANDROMEDA_TEST(aQueuedSettingsWriteAppliesWithoutAConfigFile) {
 ANDROMEDA_TEST(keybindTableLoadsAllowWhenInhibited) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write(
       "[keybinds]\n"
       "\"Mod+Escape\" = { action = \"shortcuts-inhibit-toggle\", allow_when_inhibited = true }\n"
       "\"Mod+Return\" = \"spawn:terminal\"\n"
   );
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
 
   const auto& binds = store.config().keybinds;
   const auto toggle = std::ranges::find(binds, andromeda::KeybindAction::ShortcutsInhibitToggle, &andromeda::Keybind::action);
@@ -976,14 +977,14 @@ ANDROMEDA_TEST(keybindTableLoadsAllowWhenInhibited) {
 ANDROMEDA_TEST(keybindTablePreservesWorkspaceReferenceKinds) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write(
       "[keybinds]\n"
       "\"Mod+2\" = \"workspace-switch:2\"\n"
       "\"Mod+Ctrl+2\" = 'workspace-switch:\"2\"'\n"
   );
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
 
   bool foundPosition = false;
   bool foundNumericName = false;
@@ -1006,15 +1007,15 @@ ANDROMEDA_TEST(keybindTablePreservesWorkspaceReferenceKinds) {
 ANDROMEDA_TEST(keybindTableLoadsCooldown) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write("[keybinds]\n\"Mod+Return\" = { action = \"spawn:terminal\", cooldown_ms = 150 }\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(std::ranges::any_of(store.config().keybinds, [](const auto& bind) { return bind.cooldownMs == 150; }));
   CHECK(!containsDiagnostic(store, "cooldown_ms"));
 
   file.write("[keybinds]\n\"Mod+Return\" = { action = \"spawn:terminal\", cooldown_ms = 3600001 }\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(std::ranges::any_of(store.config().keybinds, [](const auto& bind) { return bind.cooldownMs == 3600000; }));
   CHECK(containsDiagnostic(store, "cooldown_ms = 3600001 out of range, clamped to 3600000"));
 }
@@ -1022,7 +1023,7 @@ ANDROMEDA_TEST(keybindTableLoadsCooldown) {
 ANDROMEDA_TEST(keybindTableLoadsPostActionSubmaps) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write(
       "[keybinds]\n"
@@ -1030,7 +1031,7 @@ ANDROMEDA_TEST(keybindTableLoadsPostActionSubmaps) {
       "\"submap[outer],2\" = { action = \"workspace-switch:3\", submap = \"inner\", repeat = true }\n"
       "\"submap[outer],3\" = { action = \"workspace-switch:4\", repeat = true }\n"
   );
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
 
   bool resets = false;
   bool entersInner = false;
@@ -1055,7 +1056,7 @@ ANDROMEDA_TEST(keybindTableLoadsPostActionSubmaps) {
       "\"submap[outer],2\" = { action = \"workspace-switch:3\", submap = \"disable\" }\n"
       "\"submap[outer],3\" = { action = \"workspace-switch:4\", submap = \"invalid]name\" }\n"
   );
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(containsDiagnostic(store, "submap must be a non-empty name"));
   CHECK(std::ranges::none_of(store.config().keybinds, [](const auto& bind) { return bind.submap == "outer"; }));
 }
@@ -1064,7 +1065,7 @@ ANDROMEDA_TEST(gesturesLoadUsesAndActions) {
   using andromeda::GestureUse;
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write(
       "[gestures.three_vertical]\nuse = \"overview\"\n"
@@ -1073,7 +1074,7 @@ ANDROMEDA_TEST(gesturesLoadUsesAndActions) {
       "repeat = true\n"
       "[gestures.four_pinch]\nuse = \"none\"\n"
   );
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.diagnostics().empty());
   const andromeda::GesturesSettings& gestures = store.config().gestures;
   CHECK(gestures.threeHorizontal == andromeda::GestureSettings{});
@@ -1094,7 +1095,7 @@ ANDROMEDA_TEST(gesturesLoadUsesAndActions) {
   // The overview cannot follow a sideways swipe, and a pinch has no left; both keep what was there.
   file.write("[gestures.three_horizontal]\nuse = \"overview\"\n"
              "[gestures.four_pinch]\nleft = \"overview-open\"\nin = \"not-an-action\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().gestures == andromeda::GesturesSettings{});
   CHECK(containsDiagnostic(store, "gestures.three_horizontal.use"));
   CHECK(containsDiagnostic(store, "gestures.four_pinch.in"));
@@ -1103,13 +1104,13 @@ ANDROMEDA_TEST(gesturesLoadUsesAndActions) {
 ANDROMEDA_TEST(hotCornersLoadActionsAndValidate) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write(
       "[hot_corners.top_left]\nenabled = true\ndelay_ms = 750\naction = \"overview-open\"\n"
       "[hot_corners.bottom_right]\nenabled = true\ndelay_ms = 125\naction = \"spawn:notify-send corner\"\n"
   );
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().hotCorners.corners[0].enabled);
   CHECK_EQ(store.config().hotCorners.corners[0].delayMs, 750);
   CHECK(store.config().hotCorners.corners[0].action.has_value());
@@ -1128,7 +1129,7 @@ ANDROMEDA_TEST(hotCornersLoadActionsAndValidate) {
   );
 
   file.write("[hot_corners.top_right]\nenabled = true\ndelay_ms = -1\naction = \"not-an-action\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().hotCorners.corners[1].delayMs, 0);
   CHECK(!store.config().hotCorners.corners[1].action.has_value());
   CHECK(containsDiagnostic(store, "invalid hot_corners.top_right.action \"not-an-action\""));
@@ -1138,7 +1139,7 @@ ANDROMEDA_TEST(hotCornersLoadActionsAndValidate) {
 ANDROMEDA_TEST(implicitScratchpadHotCornersAcceptOnlyTheDefaultTarget) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write(R"(
 [hot_corners.top_left]
@@ -1153,7 +1154,7 @@ action = "window-move-to-scratchpad:default"
 enabled = true
 action = "scratchpad-focus-next:missing"
 )");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
 
   const auto& corners = store.config().hotCorners.corners;
   CHECK(corners[0].action.has_value());
@@ -1172,7 +1173,7 @@ action = "scratchpad-focus-next:missing"
 ANDROMEDA_TEST(namedScratchpadHotCornersRequireAConfiguredName) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write(R"(
 [[scratchpad]]
@@ -1190,7 +1191,7 @@ action = "window-toggle-scratchpad:term"
 enabled = true
 action = "window-restore-from-scratchpad:missing"
 )");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
 
   const auto& corners = store.config().hotCorners.corners;
   CHECK(!corners[0].action.has_value());
@@ -1206,27 +1207,39 @@ action = "window-restore-from-scratchpad:missing"
 ANDROMEDA_TEST(overviewBackgroundBlurLoads) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write("[overview]\nbackground_blur = false\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(!store.config().overview.backgroundBlur);
+}
+
+ANDROMEDA_TEST(overviewStyleIsTheDeckUntilOneIsSaved) {
+  const TempConfig file;
+  ConfigStore& store = andromeda::configStore();
+  andromeda::configLoader().setRootPath(file.path(), true);
+  file.write("[overview]\ntitles = \"hover\"\n");
+  CHECK(andromeda::configLoader().reload().success);
+  CHECK(store.config().overview.style == andromeda::OverviewStyle::Deck);
+  file.write("[overview]\nstyle = \"spaces\"\n");
+  CHECK(andromeda::configLoader().reload().success);
+  CHECK(store.config().overview.style == andromeda::OverviewStyle::Spaces);
 }
 
 ANDROMEDA_TEST(overviewScrollFactorLoadsIndependently) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
   file.write("[overview]\nscroll_factor_horizontal = 0.7\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().overview.scrollFactorHorizontal, 0.7);
   CHECK_EQ(store.config().overview.scrollFactorVertical, 1.0);
   file.write("[overview]\nscroll_factor_horizontal = 1.2\nscroll_factor_vertical = 0.8\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().overview.scrollFactorHorizontal, 1.2);
   CHECK_EQ(store.config().overview.scrollFactorVertical, 0.8);
   file.write("[overview]\nzoom = 0.5\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().overview.scrollFactorHorizontal, 1.0);
   CHECK_EQ(store.config().overview.scrollFactorVertical, 1.0);
 }
@@ -1234,42 +1247,42 @@ ANDROMEDA_TEST(overviewScrollFactorLoadsIndependently) {
 ANDROMEDA_TEST(touchpadScrollFactorLoadsAsScalarOrTable) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
   file.write("[input.touchpad]\nscroll_factor = 1.5\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().input.touchpad.scrollFactor.has_value());
   CHECK_EQ(store.config().input.touchpad.scrollFactor->horizontal, (1.5));
   CHECK_EQ(store.config().input.touchpad.scrollFactor->vertical, (1.5));
   file.write("[input.touchpad]\nscroll_factor = { horizontal = 0.7 }\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().input.touchpad.scrollFactor->horizontal, (0.7));
   CHECK(!store.config().input.touchpad.scrollFactor->vertical.has_value());
   file.write("[input.touchpad]\nscroll_factor = { horizontal = 1.2, vertical = 0.8 }\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().input.touchpad.scrollFactor->horizontal, (1.2));
   CHECK_EQ(store.config().input.touchpad.scrollFactor->vertical, (0.8));
   file.write("[input.touchpad]\ntap = true\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(!store.config().input.touchpad.scrollFactor.has_value());
   file.write("[input.touchpad]\nscroll_factor = \"fast\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(!store.config().input.touchpad.scrollFactor.has_value());
 }
 
 ANDROMEDA_TEST(overviewWorkspaceCurveLoadsAndFallsBackToItsSpring) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
   file.write("[animation.overview]\nworkspace_curve = \"easeout\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().animation.overview.workspaceCurve.easing == andromeda::Easing::EaseOutCubic);
   file.write("[animation.overview]\nworkspace_curve = \"spring:0.6,120\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().animation.overview.workspaceCurve.easing == andromeda::Easing::Spring);
   CHECK_EQ(store.config().animation.overview.workspaceCurve.spring.damping, 0.6);
   CHECK_EQ(store.config().animation.overview.workspaceCurve.spring.stiffness, 120.0);
   file.write("[animation.overview]\nduration_ms = 300\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().animation.overview.workspaceCurve.easing == andromeda::Easing::Spring);
   CHECK_EQ(
       store.config().animation.overview.workspaceCurve.spring.stiffness,
@@ -1280,29 +1293,29 @@ ANDROMEDA_TEST(overviewWorkspaceCurveLoadsAndFallsBackToItsSpring) {
 ANDROMEDA_TEST(durationBesideASpringCurveIsReportedAsInert) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   // A spring derives its own length, so the duration next to it reaches nothing and must not look honoured.
   file.write("[animation.windows_in]\nduration_ms = 200\ncurve = \"spring:1,1000\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(containsDiagnostic(store, "animation.windows_in.duration_ms has no effect"));
 
   // The same duration with a duration-based curve is honoured and silent.
   file.write("[animation.windows_in]\nduration_ms = 200\ncurve = \"easeout\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().animation.windowsIn.durationMs, 200);
   CHECK(!containsDiagnostic(store, "has no effect"));
 
   // A shared spring curve makes every event derive its length, which leaves the shared duration inert too.
   file.write("[animation]\nduration_ms = 200\ncurve = \"spring:1,1000\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(containsDiagnostic(store, "animation.duration_ms has no effect"));
 
   // One duration-based event is enough for the shared duration to reach something.
   file.write(
       "[animation]\nduration_ms = 200\ncurve = \"spring:1,1000\"\n\n[animation.workspaces]\ncurve = \"easeout\"\n"
   );
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(!containsDiagnostic(store, "animation.duration_ms has no effect"));
   CHECK_EQ(store.config().animation.workspaces.durationMs, 200);
 }
@@ -1310,13 +1323,13 @@ ANDROMEDA_TEST(durationBesideASpringCurveIsReportedAsInert) {
 ANDROMEDA_TEST(resizeWaitAppliesOnlyWhileTheSizeDoesNotAnimate) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write(
       "[animation.windows_resize]\nenabled = false\nwait_for_redraw = true\n\n[animation.windows_out]\nenabled = "
       "false\n"
   );
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   const auto& animation = store.config().animation;
   CHECK(animation.windowsResize.waitsForClient(animation.enabled));
   CHECK(animation.holdsClosedTile());
@@ -1324,19 +1337,19 @@ ANDROMEDA_TEST(resizeWaitAppliesOnlyWhileTheSizeDoesNotAnimate) {
 
   // An animated close fills the closed tile's space itself, so it holds no frame.
   file.write("[animation.windows_resize]\nenabled = false\nwait_for_redraw = true\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().animation.windowsResize.waitsForClient(store.config().animation.enabled));
   CHECK(!store.config().animation.holdsClosedTile());
 
   // An animated size has nothing to wait for, so the key is reported as inert.
   file.write("[animation.windows_resize]\nenabled = true\nwait_for_redraw = true\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(containsDiagnostic(store, "animation.windows_resize.wait_for_redraw has no effect"));
   CHECK(!store.config().animation.windowsResize.waitsForClient(store.config().animation.enabled));
 
   // With every animation off, nothing animates the size or the close, so the wait applies and holds closed tiles.
   file.write("[animation]\nenabled = false\n\n[animation.windows_resize]\nwait_for_redraw = true\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().animation.windowsResize.waitsForClient(store.config().animation.enabled));
   CHECK(store.config().animation.holdsClosedTile());
   CHECK(!containsDiagnostic(store, "has no effect"));
@@ -1345,23 +1358,23 @@ ANDROMEDA_TEST(resizeWaitAppliesOnlyWhileTheSizeDoesNotAnimate) {
 ANDROMEDA_TEST(windowCloseDurationsWithoutACurveStillApply) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write("[animation.windows_out]\nduration_ms = 300\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().animation.windowsOut.curve.easing != andromeda::Easing::Spring);
   CHECK_EQ(store.config().animation.windowsOut.durationMs, 300);
   CHECK(!containsDiagnostic(store, "has no effect"));
 
   file.write("[animation]\nduration_ms = 180\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().animation.windowsOut.curve.easing != andromeda::Easing::Spring);
   CHECK_EQ(store.config().animation.windowsOut.durationMs, 180);
   CHECK(!containsDiagnostic(store, "has no effect"));
 
   // A spring curve configured beside the duration still wins, and still reports the duration.
   file.write("[animation.windows_out]\nduration_ms = 300\ncurve = \"spring:1,1000\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().animation.windowsOut.curve.easing == andromeda::Easing::Spring);
   CHECK(containsDiagnostic(store, "animation.windows_out.duration_ms has no effect"));
 }
@@ -1369,27 +1382,27 @@ ANDROMEDA_TEST(windowCloseDurationsWithoutACurveStillApply) {
 ANDROMEDA_TEST(aConfiguredCurveOrDurationDrivesALayerBothWays) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
   const auto& layers = store.config().animation.layers;
 
   file.write("[animation.layers]\ncurve = \"spring:0.6,120\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(layers.curve.spring.stiffness, 120.0);
   CHECK_EQ(layers.hideCurve.spring.stiffness, 120.0);
 
   file.write("[animation.layers]\nduration_ms = 250\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(layers.durationMs, 250);
   CHECK(layers.curve.easing != andromeda::Easing::Spring);
   CHECK(layers.hideCurve.easing != andromeda::Easing::Spring);
   CHECK(!containsDiagnostic(store, "has no effect"));
 
   file.write("[animation]\ncurve = \"linear\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(layers.hideCurve.easing == andromeda::Easing::Linear);
 
   file.write("");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(layers.curve.spring.stiffness, andromeda::tokenCurve(Tokens::springFade).spring.stiffness);
   CHECK_EQ(layers.hideCurve.spring.stiffness, andromeda::tokenCurve(Tokens::springFadeOut).spring.stiffness);
 }
@@ -1397,9 +1410,9 @@ ANDROMEDA_TEST(aConfiguredCurveOrDurationDrivesALayerBothWays) {
 ANDROMEDA_TEST(theDropPreviewFollowsTheAccentUntilTheConfigSetsAColor) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
   file.write("[appearance]\naccent = \"#336699\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   const auto tint = andromeda::insertHintColor(store.config().colors);
   const auto& accent = store.config().colors.accentPrimary;
   CHECK_EQ(tint[0], accent[0]);
@@ -1411,10 +1424,10 @@ ANDROMEDA_TEST(workspaceRevealRequiresAnAnimationShader) {
   const TempConfigTree tree;
   tree.write("wipe.glsl", "vec4 animation(vec2 uv) { return andromeda_sample(uv); }");
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(tree.path("config.toml"), true);
+  andromeda::configLoader().setRootPath(tree.path("config.toml"), true);
   const std::string preset = "[effects.preset.wipe]\nkind = \"animation\"\nshader = \"wipe.glsl\"\n";
   tree.write("config.toml", preset + "[animation.workspaces]\nstyle = \"reveal\"\neffect = \"wipe\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().animation.workspaces.style, "reveal");
   CHECK(!containsDiagnostic(store, "animation.workspaces"));
 
@@ -1427,30 +1440,30 @@ ANDROMEDA_TEST(workspaceRevealRequiresAnAnimationShader) {
            "[animation.workspaces]\nstyle = \"reveal\"\neffect = \"wipe\"\n",
        }) {
     tree.write("config.toml", config);
-    static_cast<void>(store.reload());
+    static_cast<void>(andromeda::configLoader().reload());
     CHECK(containsDiagnostic(store, "reveal requires an animation preset with a shader"));
     CHECK_EQ(store.config().animation.workspaces.style, "slide");
   }
   tree.write("config.toml", "[animation.workspaces]\nstyle = \"invalid\"\n");
-  static_cast<void>(store.reload());
+  static_cast<void>(andromeda::configLoader().reload());
   CHECK(containsDiagnostic(store, "animation.workspaces.style"));
   CHECK(!containsDiagnostic(store, "unknown key"));
   tree.write("config.toml", "[animation.workspaces]\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().animation.workspaces.style, "slide");
 }
 
 ANDROMEDA_TEST(overviewWorkspaceWallpaperLoads) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write("[overview]\nzoom = 0.5\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().overview.workspaceWallpaper);
 
   file.write("[overview]\nworkspace_wallpaper = false\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(!store.config().overview.workspaceWallpaper);
 }
 
@@ -1458,10 +1471,10 @@ ANDROMEDA_TEST(overviewWorkspaceWallpaperLoads) {
 ANDROMEDA_TEST(centerOnOverviewSelectLoads) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write("[layout.scrolling]\ncenter_focused = \"never\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(!store.config().layout.scrolling.centerOnOverviewSelect);
 
   file.write(R"([layout.scrolling]
@@ -1473,7 +1486,7 @@ name = "dev"
 [workspace.layout.scrolling]
 center_on_overview_select = false
 )");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().layout.scrolling.centerOnOverviewSelect);
   CHECK(store.config().workspaceRules[0].layout.scrolling.centerOnOverviewSelect == false);
 }
@@ -1481,7 +1494,7 @@ center_on_overview_select = false
 ANDROMEDA_TEST(colorsSectionOwnsEveryColor) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write(
       "[colors]\ninsert_hint = \"#11223344\"\nbackdrop = \"#55667788\"\nshadow = \"#99AABBCC\"\n"
@@ -1489,7 +1502,7 @@ ANDROMEDA_TEST(colorsSectionOwnsEveryColor) {
       "[colors.overview]\nbackground_tint = \"#15161718\"\nworkspace_background = \"#191A1B1C\"\n"
       "badge = \"#12345678\"\n"
   );
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   const auto& colors = store.config().colors;
   CHECK(colors.insertHint.has_value());
   const auto insertHint = andromeda::insertHintColor(colors);
@@ -1509,7 +1522,7 @@ ANDROMEDA_TEST(colorsSectionOwnsEveryColor) {
 ANDROMEDA_TEST(windowRuleBorderColorsLoad) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write(
       "[[window_rule]]\nmatch.is_scratchpad = true\n"
@@ -1517,7 +1530,7 @@ ANDROMEDA_TEST(windowRuleBorderColorsLoad) {
       "border_color_outer = \"#2A2010FF\"\n"
       "[[window_rule]]\nmatch.app_id = \"^foot$\"\nborder_color_focused = \"#FF6B6BFF\"\n"
   );
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().windowRules.size(), size_t{2});
 
   const auto& scratchpad = store.config().windowRules[0];
@@ -1536,7 +1549,7 @@ ANDROMEDA_TEST(windowRuleBorderColorsLoad) {
 
   // A non-color value is rejected on the same keys.
   file.write("[[window_rule]]\nborder_color_focused = 12\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().windowRules.size(), size_t{1});
   CHECK(!store.config().windowRules[0].borderColorFocused);
 }
@@ -1546,17 +1559,17 @@ ANDROMEDA_TEST(windowRuleBorderColorsLoad) {
 ANDROMEDA_TEST(colorKeysOutsideTheColorsSectionAreUnknown) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   const andromeda::Config defaults;
   file.write("[appearance]\nborder_focused = \"#FFFFFFFF\"\nbackdrop_color = \"#000000FF\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().colors.border.focused[0], defaults.colors.border.focused[0]);
   CHECK(containsDiagnostic(store, "appearance.border_focused"));
   CHECK(containsDiagnostic(store, "appearance.backdrop_color"));
 
   file.write("[overview]\nbadge_color = \"#FFFFFFFF\"\nworkspace_background = \"#FFFFFFFF\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().colors.overview.badge[0], defaults.colors.overview.badge[0]);
   CHECK(containsDiagnostic(store, "overview.badge_color"));
   CHECK(containsDiagnostic(store, "overview.workspace_background"));
@@ -1565,11 +1578,11 @@ ANDROMEDA_TEST(colorKeysOutsideTheColorsSectionAreUnknown) {
 ANDROMEDA_TEST(colorsRejectInvalidValues) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
   const andromeda::Config defaults;
 
   file.write("[colors.overview]\nbadge = \"not-a-color\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().colors.overview.badge[0], defaults.colors.overview.badge[0]);
   CHECK(containsDiagnostic(store, "colors.overview.badge (invalid color"));
 }
@@ -1577,15 +1590,15 @@ ANDROMEDA_TEST(colorsRejectInvalidValues) {
 ANDROMEDA_TEST(cornerRadiusClampsToItsRange) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write("[appearance]\ncorner_radius = 64\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().appearance.cornerRadius, 64);
   CHECK(!containsDiagnostic(store, "corner_radius"));
 
   file.write("[appearance]\ncorner_radius = 500\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().appearance.cornerRadius, 100);
   CHECK(containsDiagnostic(store, "appearance.corner_radius = 500 out of range, clamped to 100"));
 }
@@ -1593,45 +1606,45 @@ ANDROMEDA_TEST(cornerRadiusClampsToItsRange) {
 ANDROMEDA_TEST(middleClickPasteLoadsAndDefaultsEnabled) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write("[input]\nmiddle_click_paste = false\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(!store.config().input.middleClickPaste);
 
   file.write("[input]\nmiddle_click_paste = true\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().input.middleClickPaste);
 
   file.write("[input]\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().input.middleClickPaste);
 }
 
 ANDROMEDA_TEST(windowDragToggleReadsItsVocabularyAndDefaultsOff) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write("[input]\nwindow_drag_toggle = \"floating\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().input.windowDragToggle == WindowDragToggle::Floating);
   CHECK(!containsDiagnostic(store, "unknown key input.window_drag_toggle"));
 
   file.write("[input]\nwindow_drag_toggle = \"pinned\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().input.windowDragToggle == WindowDragToggle::Pinned);
 
   file.write("[input]\nwindow_drag_toggle = \"none\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().input.windowDragToggle == WindowDragToggle::None);
 
   file.write("[input]\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().input.windowDragToggle == WindowDragToggle::None);
 
   file.write("[input]\nwindow_drag_toggle = \"maximized\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().input.windowDragToggle == WindowDragToggle::None);
   CHECK(containsDiagnostic(store, "ignoring input.window_drag_toggle"));
 }
@@ -1639,23 +1652,23 @@ ANDROMEDA_TEST(windowDragToggleReadsItsVocabularyAndDefaultsOff) {
 ANDROMEDA_TEST(modRightDoubleClickReadsItsVocabularyAndDefaultsOff) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write("[input]\nmod_right_double_click = \"maximize\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().input.modRightDoubleClick == ModRightDoubleClick::Maximize);
   CHECK(!containsDiagnostic(store, "unknown key input.mod_right_double_click"));
 
   file.write("[input]\nmod_right_double_click = \"none\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().input.modRightDoubleClick == ModRightDoubleClick::None);
 
   file.write("[input]\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().input.modRightDoubleClick == ModRightDoubleClick::None);
 
   file.write("[input]\nmod_right_double_click = \"toggle\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().input.modRightDoubleClick == ModRightDoubleClick::None);
   CHECK(containsDiagnostic(store, "ignoring input.mod_right_double_click"));
 }
@@ -1663,43 +1676,43 @@ ANDROMEDA_TEST(modRightDoubleClickReadsItsVocabularyAndDefaultsOff) {
 ANDROMEDA_TEST(hoverRaisesLoadsAndDefaultsEnabled) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write("[input.focus]\nhover_raises = false\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(!store.config().input.focus.hoverRaises);
   CHECK(!containsDiagnostic(store, "unknown key input.focus.hover_raises"));
 
   file.write("[input.focus]\nhover_raises = true\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().input.focus.hoverRaises);
 
   file.write("[input.focus]\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().input.focus.hoverRaises);
 }
 
 ANDROMEDA_TEST(followsMouseLoadsModesAndKeepsBooleans) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
   using andromeda::FollowsMouse;
 
   file.write("[input.focus]\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().input.focus.followsMouse == FollowsMouse::Off);
 
   for (const auto& [text, mode] : {std::pair{"\"off\"", FollowsMouse::Off}, std::pair{"\"sloppy\"", FollowsMouse::Sloppy},
                                    std::pair{"\"always\"", FollowsMouse::Always}, std::pair{"true", FollowsMouse::Sloppy},
                                    std::pair{"false", FollowsMouse::Off}}) {
     file.write(std::format("[input.focus]\nfollows_mouse = {}\n", text));
-    CHECK(store.reload().success);
+    CHECK(andromeda::configLoader().reload().success);
     CHECK(store.config().input.focus.followsMouse == mode);
     CHECK(!containsDiagnostic(store, "follows_mouse"));
   }
 
   file.write("[input.focus]\nfollows_mouse = \"everywhere\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(containsDiagnostic(store, "follows_mouse"));
 }
 
@@ -1714,8 +1727,8 @@ scale = 2.0
 )");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  CHECK(store.reload().success);
+  andromeda::configLoader().setRootPath(file.path(), true);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().outputs.size(), size_t{1});
   CHECK(containsDiagnostic(store, "duplicate output section"));
 }
@@ -1723,63 +1736,63 @@ scale = 2.0
 ANDROMEDA_TEST(outputVrrPolicyLoadsAndDefaultsToGames) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write("[output.DP-1]\nvrr = \"fullscreen\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().outputs.size(), size_t{1});
   CHECK(store.config().outputs[0].vrr == VrrMode::Fullscreen);
 
   file.write("[output.DP-1]\nvrr = \"always\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().outputs[0].vrr == VrrMode::Always);
 
   file.write("[output.DP-1]\nvrr = \"fullscreen_any\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().outputs[0].vrr == VrrMode::FullscreenAny);
 
   file.write("[output.DP-1]\nvrr = \"games\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().outputs[0].vrr == VrrMode::Games);
 
   file.write("[output.DP-1]\nenabled = true\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().outputs[0].vrr == VrrMode::Games);
 
   file.write("[output.DP-1]\nvrr = \"disabled\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().outputs[0].vrr == VrrMode::Disabled);
 
   file.write("[output.DP-1]\nvrr = \"sometimes\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().outputs[0].vrr == VrrMode::Games);
   CHECK(containsDiagnostic(store, "ignoring output.DP-1.vrr"));
 
   file.write("[output.DP-1]\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().outputs[0].vrr == VrrMode::Games);
 }
 
 ANDROMEDA_TEST(outputTearingPermissionLoadsAndDefaultsDisabled) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write("[output.DP-1]\ntearing = true\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().outputs.size(), size_t{1});
   CHECK(store.config().outputs[0].allowTearing);
 
   file.write("[output.DP-1]\ntearing = false\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(!store.config().outputs[0].allowTearing);
 
   file.write("[output.DP-1]\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(!store.config().outputs[0].allowTearing);
 
   file.write("[output.DP-1]\ntearing = \"yes\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(!store.config().outputs[0].allowTearing);
   CHECK(containsDiagnostic(store, "ignoring output.DP-1.tearing (expected boolean)"));
 }
@@ -1787,23 +1800,23 @@ ANDROMEDA_TEST(outputTearingPermissionLoadsAndDefaultsDisabled) {
 ANDROMEDA_TEST(outputDirectScanoutPolicyLoadsAndDefaultsEnabled) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write("[output.DP-1]\ndirect_scanout = false\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().outputs.size(), size_t{1});
   CHECK(!store.config().outputs[0].directScanout);
 
   file.write("[output.DP-1]\ndirect_scanout = true\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().outputs[0].directScanout);
 
   file.write("[output.DP-1]\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().outputs[0].directScanout);
 
   file.write("[output.DP-1]\ndirect_scanout = \"no\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().outputs[0].directScanout);
   CHECK(containsDiagnostic(store, "ignoring output.DP-1.direct_scanout (expected boolean)"));
 }
@@ -1811,31 +1824,31 @@ ANDROMEDA_TEST(outputDirectScanoutPolicyLoadsAndDefaultsEnabled) {
 ANDROMEDA_TEST(outputHdrPolicyAndSdrWhiteLoad) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write("[output.DP-1]\nhdr = \"on\"\nsdr_white = 300\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().outputs.size(), size_t{1});
   CHECK(store.config().outputs[0].hdr == HdrMode::On);
   CHECK_EQ(store.config().outputs[0].sdrWhite, 300.0F);
 
   file.write("[output.DP-1]\nhdr = \"off\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().outputs[0].hdr == HdrMode::Off);
   CHECK_EQ(store.config().outputs[0].sdrWhite, 203.0F);
 
   file.write("[output.DP-1]\nhdr = \"auto\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().outputs[0].hdr == HdrMode::Auto);
   CHECK_EQ(store.config().outputs[0].sdrWhite, 203.0F);
 
   file.write("[output.DP-1]\nhdr = \"fullscreen\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().outputs[0].hdr == HdrMode::Fullscreen);
   CHECK_EQ(store.config().outputs[0].sdrWhite, 203.0F);
 
   file.write("[output.DP-1]\nhdr = \"sometimes\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().outputs[0].hdr == HdrMode::Off);
   CHECK(containsDiagnostic(store, "ignoring output.DP-1.hdr"));
 }
@@ -1843,53 +1856,53 @@ ANDROMEDA_TEST(outputHdrPolicyAndSdrWhiteLoad) {
 ANDROMEDA_TEST(outputSdrTransferLoadsAndResetsToGamma22) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write("[output.DP-1]\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().outputs.size(), size_t{1});
   CHECK(store.config().outputs[0].sdrTransfer == SdrTransfer::Gamma22);
 
   file.write("[output.DP-1]\nsdr_transfer = \"srgb\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().outputs[0].sdrTransfer == SdrTransfer::Srgb);
   CHECK(!containsDiagnostic(store, "output.DP-1.sdr_transfer"));
 
   file.write("[output.DP-1]\nsdr_transfer = \"gamma22\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().outputs[0].sdrTransfer == SdrTransfer::Gamma22);
   CHECK(!containsDiagnostic(store, "output.DP-1.sdr_transfer"));
 
   file.write("[output.DP-1]\nsdr_transfer = \"srgb\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().outputs[0].sdrTransfer == SdrTransfer::Srgb);
   file.write("[output.DP-1]\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().outputs[0].sdrTransfer == SdrTransfer::Gamma22);
 
   file.write("[output.DP-1]\nsdr_transfer = \"srgb\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().outputs[0].sdrTransfer == SdrTransfer::Srgb);
   file.write("");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().outputs.empty());
   file.write("[output.DP-1]\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().outputs[0].sdrTransfer == SdrTransfer::Gamma22);
 }
 
 ANDROMEDA_TEST(outputSdrTransferRejectsInvalidValuesWithoutUnknownKeyWarnings) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   for (const char* value : {"true", "1", "1.0", "[]", "{}", "\"gamma2.2\"", "\"sRGB\"", "\"linear\""}) {
     file.write("[output.DP-1]\nsdr_transfer = \"srgb\"\n");
-    CHECK(store.reload().success);
+    CHECK(andromeda::configLoader().reload().success);
     CHECK(store.config().outputs[0].sdrTransfer == SdrTransfer::Srgb);
 
     file.write("[output.DP-1]\nhdr = \"on\"\nsdr_transfer = " + std::string(value) + "\n");
-    CHECK(store.reload().success);
+    CHECK(andromeda::configLoader().reload().success);
     CHECK_EQ(store.config().outputs.size(), size_t{1});
     CHECK(store.config().outputs[0].hdr == HdrMode::On);
     CHECK(store.config().outputs[0].sdrTransfer == SdrTransfer::Gamma22);
@@ -1902,28 +1915,28 @@ ANDROMEDA_TEST(outputSdrTransferRejectsInvalidValuesWithoutUnknownKeyWarnings) {
 ANDROMEDA_TEST(outputBitDepthLoadsAndDefaults8) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write("[output.DP-1]\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().outputs.size(), size_t{1});
   CHECK_EQ(store.config().outputs[0].bitDepth, 8);
 
   file.write("[output.DP-1]\nbit_depth = 10\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().outputs[0].bitDepth, 10);
 
   file.write("[output.DP-1]\nbit_depth = 8\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().outputs[0].bitDepth, 8);
 
   file.write("[output.DP-1]\nbit_depth = 12\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().outputs[0].bitDepth, 8);
   CHECK(containsDiagnostic(store, "ignoring output.DP-1.bit_depth"));
 
   file.write("[output.DP-1]\nbit_depth = \"ten\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().outputs[0].bitDepth, 8);
   CHECK(containsDiagnostic(store, "ignoring output.DP-1.bit_depth"));
 }
@@ -1931,31 +1944,31 @@ ANDROMEDA_TEST(outputBitDepthLoadsAndDefaults8) {
 ANDROMEDA_TEST(windowOutputPoliciesLoadAndRejectInvalidValues) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write("[[window_rule]]\nmatch.app_id = \"^game$\"\nvrr = \"always\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().windowRules.size(), size_t{1});
   CHECK(store.config().windowRules[0].vrr == VrrMode::Always);
 
   file.write("[[window_rule]]\nvrr = \"sometimes\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().windowRules.size(), size_t{1});
   CHECK(!store.config().windowRules[0].vrr);
 
   file.write("[[window_rule]]\nmatch.app_id = \"^game$\"\nhdr = \"fullscreen\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().windowRules.size(), size_t{1});
   CHECK(store.config().windowRules[0].hdr == HdrMode::Fullscreen);
 
   file.write("[[window_rule]]\nhdr = \"sometimes\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().windowRules.size(), size_t{1});
   CHECK(!store.config().windowRules[0].hdr);
 
   // "fullscreen_any" is an output policy only; a window rule rejects it.
   file.write("[[window_rule]]\nvrr = \"fullscreen_any\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().windowRules.size(), size_t{1});
   CHECK(!store.config().windowRules[0].vrr);
   CHECK(containsDiagnostic(store, "ignoring window_rule"));
@@ -1964,10 +1977,10 @@ ANDROMEDA_TEST(windowOutputPoliciesLoadAndRejectInvalidValues) {
 ANDROMEDA_TEST(windowRuleWorkspaceTargetPreservesIntegerAndStringSelectors) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write("[[window_rule]]\ndefault_workspace = 2\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().windowRules.size(), size_t{1});
   const auto& positionTarget = store.config().windowRules[0].defaultWorkspace;
   const auto* position = positionTarget ? std::get_if<andromeda::WorkspaceIndex>(&*positionTarget) : nullptr;
@@ -1976,7 +1989,7 @@ ANDROMEDA_TEST(windowRuleWorkspaceTargetPreservesIntegerAndStringSelectors) {
   CHECK(!containsDiagnostic(store, "unknown key window_rule.default_workspace"));
 
   file.write("[[window_rule]]\ndefault_workspace = 64\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().windowRules.size(), size_t{1});
   const auto& limitTarget = store.config().windowRules[0].defaultWorkspace;
   const auto* limit = limitTarget ? std::get_if<andromeda::WorkspaceIndex>(&*limitTarget) : nullptr;
@@ -1984,7 +1997,7 @@ ANDROMEDA_TEST(windowRuleWorkspaceTargetPreservesIntegerAndStringSelectors) {
   CHECK(limit != nullptr && limit->value == 64);
 
   file.write("[[window_rule]]\ndefault_workspace = \"CHAT\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().windowRules.size(), size_t{1});
   const auto& nameTarget = store.config().windowRules[0].defaultWorkspace;
   const auto* name = nameTarget ? std::get_if<andromeda::WorkspaceName>(&*nameTarget) : nullptr;
@@ -1994,7 +2007,7 @@ ANDROMEDA_TEST(windowRuleWorkspaceTargetPreservesIntegerAndStringSelectors) {
   // A numeric-looking string remains a name. It must not silently become a
   // positional selector during parsing.
   file.write("[[window_rule]]\ndefault_workspace = \"2\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().windowRules.size(), size_t{1});
   const auto& numericNameTarget = store.config().windowRules[0].defaultWorkspace;
   const auto* numericName = numericNameTarget ? std::get_if<andromeda::WorkspaceName>(&*numericNameTarget) : nullptr;
@@ -2002,23 +2015,23 @@ ANDROMEDA_TEST(windowRuleWorkspaceTargetPreservesIntegerAndStringSelectors) {
   CHECK(numericName != nullptr && numericName->value == "2");
 
   file.write("[[window_rule]]\ndefault_workspace = \"\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().windowRules.size(), size_t{1});
   CHECK(!store.config().windowRules[0].defaultWorkspace.has_value());
   CHECK(!containsDiagnostic(store, "unknown key window_rule.default_workspace"));
 
   file.write("[[window_rule]]\ndefault_workspace = false\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().windowRules.size(), size_t{1});
   CHECK(!store.config().windowRules[0].defaultWorkspace.has_value());
 
   file.write("[[window_rule]]\ndefault_workspace = 0\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().windowRules.size(), size_t{1});
   CHECK(!store.config().windowRules[0].defaultWorkspace.has_value());
 
   file.write("[[window_rule]]\ndefault_workspace = 65\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().windowRules.size(), size_t{1});
   CHECK(!store.config().windowRules[0].defaultWorkspace.has_value());
 }
@@ -2026,46 +2039,46 @@ ANDROMEDA_TEST(windowRuleWorkspaceTargetPreservesIntegerAndStringSelectors) {
 ANDROMEDA_TEST(windowRuleDefaultScratchpadTargetsConfiguredInventory) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write("[[window_rule]]\ndefault_scratchpad = \"terminal\"\n[[scratchpad]]\nname = \"terminal\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().windowRules.size(), size_t{1});
   CHECK(store.config().windowRules[0].defaultScratchpad == "terminal");
   CHECK(!containsDiagnostic(store, "unknown key window_rule.default_scratchpad"));
 
   file.write("[[window_rule]]\ndefault_scratchpad = \"default\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().windowRules.size(), size_t{1});
   CHECK(store.config().windowRules[0].defaultScratchpad == "default");
 
   file.write("[[window_rule]]\ndefault_scratchpad = \"terminal\"\nopacity = 0.5\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().windowRules.size(), size_t{1});
   CHECK(!store.config().windowRules[0].defaultScratchpad);
   CHECK(store.config().windowRules[0].opacity == 0.5);
   CHECK(containsDiagnostic(store, "unknown scratchpad 'terminal'"));
 
   file.write("[[scratchpad]]\nname = \"terminal\"\n[[window_rule]]\ndefault_scratchpad = \"default\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().windowRules.size(), size_t{1});
   CHECK(!store.config().windowRules[0].defaultScratchpad);
   CHECK(containsDiagnostic(store, "unknown scratchpad 'default'"));
 
   file.write("[[scratchpad]]\nname = \"terminal\"\n[[window_rule]]\ndefault_scratchpad = \"missing\"\nopacity = 0.5\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().windowRules.size(), size_t{1});
   CHECK(!store.config().windowRules[0].defaultScratchpad);
   CHECK(store.config().windowRules[0].opacity == 0.5);
 
   file.write("[[window_rule]]\ndefault_scratchpad = \"\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().windowRules.size(), size_t{1});
   CHECK(!store.config().windowRules[0].defaultScratchpad);
   CHECK(!containsDiagnostic(store, "unknown key window_rule.default_scratchpad"));
 
   file.write("[[window_rule]]\ndefault_scratchpad = 1\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().windowRules.size(), size_t{1});
   CHECK(!store.config().windowRules[0].defaultScratchpad);
 }
@@ -2073,7 +2086,7 @@ ANDROMEDA_TEST(windowRuleDefaultScratchpadTargetsConfiguredInventory) {
 ANDROMEDA_TEST(securityContextRulesLoadAndKeepTheManagerBlocked) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write(
       "[[security_context_rule]]\n"
@@ -2081,7 +2094,7 @@ ANDROMEDA_TEST(securityContextRulesLoadAndKeepTheManagerBlocked) {
       "match.app_id = '^org\\.example\\.Bar$'\n"
       "allow_globals = [\"zwlr_layer_shell_v1\"]\n"
   );
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().securityContextRules.size(), size_t{1});
   CHECK(
       store.config().securityContextRules[0].sandboxEnginePatterns.patterns
@@ -2093,14 +2106,14 @@ ANDROMEDA_TEST(securityContextRulesLoadAndKeepTheManagerBlocked) {
   CHECK_EQ(store.config().securityContextRules[0].allowGlobals.size(), size_t{1});
 
   file.write("[[security_context_rule]]\nmatch.app_id = '['\nallow_globals = [\"zwlr_layer_shell_v1\"]\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().securityContextRules.empty());
 
   // Listing the manager is stripped with a warning; the rest of the rule loads.
   file.write(
       "[[security_context_rule]]\nallow_globals = [\"wp_security_context_manager_v1\", \"zwlr_layer_shell_v1\"]\n"
   );
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().securityContextRules.size(), size_t{1});
   CHECK_EQ(store.config().securityContextRules[0].allowGlobals.size(), size_t{1});
   CHECK(store.config().securityContextRules[0].allowGlobals[0] == "zwlr_layer_shell_v1");
@@ -2108,31 +2121,31 @@ ANDROMEDA_TEST(securityContextRulesLoadAndKeepTheManagerBlocked) {
 
   // A mistake rejects the rule rather than widening it to every restricted client.
   file.write("[[security_context_rule]]\nmatch.ap_id = 'org.example.Bar'\nallow_globals = [\"zwlr_layer_shell_v1\"]\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().securityContextRules.empty());
   CHECK(containsDiagnostic(store, "ignoring security_context_rule (unknown key in match)"));
 
   file.write("[[security_context_rule]]\nmatch.app_id = 'org.example.Bar'\nallow_glbals = [\"zwlr_layer_shell_v1\"]\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().securityContextRules.empty());
   CHECK(containsDiagnostic(store, "ignoring security_context_rule (unknown key)"));
 
   file.write("[[security_context_rule]]\nmatch.app_id = ''\nallow_globals = [\"zwlr_layer_shell_v1\"]\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().securityContextRules.empty());
 
   file.write("[[security_context_rule]]\nmatch.sandbox_engine = 5\nallow_globals = [\"zwlr_layer_shell_v1\"]\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().securityContextRules.empty());
 
   file.write("[[security_context_rule]]\nmatch.app_id = 'org.example.Bar'\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().securityContextRules.empty());
   CHECK(containsDiagnostic(store, "ignoring security_context_rule (allow_globals is empty)"));
 
   // Only the manager listed leaves nothing to grant.
   file.write("[[security_context_rule]]\nallow_globals = [\"wp_security_context_manager_v1\"]\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().securityContextRules.empty());
   CHECK(containsDiagnostic(store, "ignoring security_context_rule (allow_globals is empty)"));
 }
@@ -2140,11 +2153,11 @@ ANDROMEDA_TEST(securityContextRulesLoadAndKeepTheManagerBlocked) {
 ANDROMEDA_TEST(windowContentTypeMatcherLoadsFixedVocabulary) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   const auto checkValue = [&](const std::string& value, ContentType expected) {
     file.write("[[window_rule]]\nmatch.content_type = \"" + value + "\"\nopacity = 0.9\n");
-    CHECK(store.reload().success);
+    CHECK(andromeda::configLoader().reload().success);
     CHECK_EQ(store.config().windowRules.size(), size_t{1});
     CHECK(store.config().windowRules[0].matchContentType == expected);
     CHECK(!containsDiagnostic(store, "unknown key window_rule.match.content_type"));
@@ -2155,44 +2168,44 @@ ANDROMEDA_TEST(windowContentTypeMatcherLoadsFixedVocabulary) {
   checkValue("game", ContentType::Game);
 
   file.write("[[window_rule]]\nopacity = 0.9\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().windowRules.size(), size_t{1});
   CHECK(!store.config().windowRules[0].matchContentType);
 
   file.write("[[window_rule]]\nmatch.content_type = 42\nopacity = 0.5\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().windowRules.empty());
   CHECK(!containsDiagnostic(store, "unknown key window_rule.opacity"));
 
   file.write("[[window_rule]]\nmatch.content_type = \"stream\"\nmatch.is_focused = true\nopacity = 0.5\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().windowRules.empty());
   CHECK(!containsDiagnostic(store, "unknown key window_rule.match.is_focused"));
   CHECK(!containsDiagnostic(store, "unknown key window_rule.opacity"));
 
   file.write("[[window_rule]]\nmatch.content_type = \"Game\"\nopacity = 0.5\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().windowRules.empty());
 }
 
 ANDROMEDA_TEST(windowStartupMatcherLoadsBoolean) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write("[[window_rule]]\nmatch.at_startup = true\nopacity = 0.9\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().windowRules.size(), size_t{1});
   CHECK(store.config().windowRules[0].matchAtStartup == true);
   CHECK(!containsDiagnostic(store, "unknown key window_rule.match.at_startup"));
 
   file.write("[[window_rule]]\nmatch.at_startup = false\nopacity = 0.9\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().windowRules.size(), size_t{1});
   CHECK(store.config().windowRules[0].matchAtStartup == false);
 
   file.write("[[window_rule]]\nmatch.at_startup = \"yes\"\nmatch.is_focused = true\nopacity = 0.9\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().windowRules.empty());
   CHECK(!containsDiagnostic(store, "unknown key window_rule.match.is_focused"));
   CHECK(!containsDiagnostic(store, "unknown key window_rule.opacity"));
@@ -2201,10 +2214,10 @@ ANDROMEDA_TEST(windowStartupMatcherLoadsBoolean) {
 ANDROMEDA_TEST(layerMatchersLoadLayerAndStartup) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write("[[layer_rule]]\nmatch.layer = \"top\"\nmatch.at_startup = true\nblur = true\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().layerRules.size(), size_t{1});
   CHECK(store.config().layerRules[0].matchLayer == andromeda::LayerShellLayer::Top);
   CHECK(store.config().layerRules[0].matchAtStartup == true);
@@ -2213,27 +2226,27 @@ ANDROMEDA_TEST(layerMatchersLoadLayerAndStartup) {
 
   // A layer selector that names no layer rejects the rule, as a wrong value would blur every layer instead.
   file.write("[[layer_rule]]\nmatch.layer = \"sideways\"\nblur = true\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().layerRules.empty());
 }
 
 ANDROMEDA_TEST(windowStateMatchersLoadBooleans) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write(
       "[[window_rule]]\nmatch.is_floating = true\nmatch.is_pinned = false\nmatch.is_scratchpad = true\nopacity = "
       "0.9\n"
   );
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().windowRules.size(), size_t{1});
   CHECK(store.config().windowRules[0].matchFloating == true);
   CHECK(store.config().windowRules[0].matchPinned == false);
   CHECK(store.config().windowRules[0].matchScratchpad == true);
 
   file.write("[[window_rule]]\nmatch.is_floating = \"yes\"\nmatch.is_pinned = 1\nmatch.is_scratchpad = 0.5\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().windowRules.empty());
   CHECK(!containsDiagnostic(store, "unknown key window_rule.match.is_floating"));
   CHECK(!containsDiagnostic(store, "unknown key window_rule.match.is_pinned"));
@@ -2243,17 +2256,17 @@ ANDROMEDA_TEST(windowStateMatchersLoadBooleans) {
 ANDROMEDA_TEST(maximizedToEdgesMatcherLoadsStrictBoolean) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
   file.write("[[window_rule]]\nmatch.is_maximized_to_edges = true\ntitle_bar = \"off\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().windowRules.size(), size_t{1});
   CHECK(store.config().windowRules[0].matchMaximizedToEdges == true);
   file.write("[[window_rule]]\nmatch.is_maximized_to_edges = false\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().windowRules.size(), size_t{1});
   CHECK(store.config().windowRules[0].matchMaximizedToEdges == false);
   file.write("[[window_rule]]\nmatch.is_maximized_to_edges = \"yes\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().windowRules.empty());
   CHECK(!containsDiagnostic(store, "unknown key window_rule.match.is_maximized_to_edges"));
 }
@@ -2261,10 +2274,10 @@ ANDROMEDA_TEST(maximizedToEdgesMatcherLoadsStrictBoolean) {
 ANDROMEDA_TEST(windowXdgTagMatcherLoadsRegexAndRejectsInvalidValues) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write("[[window_rule]]\nmatch.xdg_tag = \"^(game-launcher|game-running)$\"\nopacity = 0.9\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().windowRules.size(), size_t{1});
   const andromeda::RegexPatterns& tag = store.config().windowRules[0].xdgTagPatterns;
   CHECK(tag.patterns == std::vector<std::string>{"^(game-launcher|game-running)$"});
@@ -2275,7 +2288,7 @@ ANDROMEDA_TEST(windowXdgTagMatcherLoadsRegexAndRejectsInvalidValues) {
 
   // An array of patterns is the same selector: any one of them matching is enough.
   file.write("[[window_rule]]\nmatch.xdg_tag = [\"^game-launcher$\", \"^game-running$\"]\nopacity = 0.9\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().windowRules.size(), size_t{1});
   CHECK_EQ(
       store.config().windowRules[0].xdgTagPatterns.patterns,
@@ -2285,35 +2298,35 @@ ANDROMEDA_TEST(windowXdgTagMatcherLoadsRegexAndRejectsInvalidValues) {
 
   // An empty array places no constraint, like leaving the key out.
   file.write("[[window_rule]]\nmatch.app_id = []\nopacity = 0.9\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().windowRules.size(), size_t{1});
   CHECK(store.config().windowRules[0].appIdPatterns.patterns.empty());
 
   file.write("[[window_rule]]\nopacity = 0.9\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().windowRules.size(), size_t{1});
   CHECK(store.config().windowRules[0].xdgTagPatterns.patterns.empty());
 
   file.write("[[window_rule]]\nmatch.xdg_tag = 42\nmatch.is_focused = true\nopacity = 0.5\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().windowRules.empty());
   CHECK(!containsDiagnostic(store, "unknown key window_rule.match.is_focused"));
   CHECK(!containsDiagnostic(store, "unknown key window_rule.opacity"));
 
   file.write("[[window_rule]]\nmatch.xdg_tag = \"[\"\nopacity = 0.5\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().windowRules.empty());
   CHECK(!containsDiagnostic(store, "unknown key window_rule.opacity"));
 
   // One pattern that does not compile drops the whole rule rather than the rest of the array.
   file.write("[[window_rule]]\nmatch.app_id = [\"^foot$\", \"[\"]\nopacity = 0.5\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().windowRules.empty());
   CHECK(!containsDiagnostic(store, "unknown key window_rule.opacity"));
 
   // An element that is not a string rejects the rule just as a bad regex does.
   file.write("[[window_rule]]\nmatch.app_id = [\"^foot$\", 42]\nopacity = 0.5\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().windowRules.empty());
   CHECK(containsDiagnostic(store, "ignoring window_rule[0].match.app_id (expected array of strings)"));
 }
@@ -2321,30 +2334,30 @@ ANDROMEDA_TEST(windowXdgTagMatcherLoadsRegexAndRejectsInvalidValues) {
 ANDROMEDA_TEST(windowTearingOverrideLoadsAsAnOptionalBoolean) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write("[[window_rule]]\nmatch.app_id = \"^game$\"\ntearing = true\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().windowRules.size(), size_t{1});
   CHECK(store.config().windowRules[0].allowTearing && *store.config().windowRules[0].allowTearing);
 
   file.write("[[window_rule]]\ntearing = false\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().windowRules[0].allowTearing && !*store.config().windowRules[0].allowTearing);
 
   file.write("[[window_rule]]\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(!store.config().windowRules[0].allowTearing);
 
   file.write("[[window_rule]]\ntearing = \"yes\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(!store.config().windowRules[0].allowTearing);
 }
 
 ANDROMEDA_TEST(windowRuleFloatingSizeTablesLoadIndependentAxesAndClamp) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write(
       "[[window_rule]]\n"
@@ -2353,7 +2366,7 @@ ANDROMEDA_TEST(windowRuleFloatingSizeTablesLoadIndependentAxesAndClamp) {
       "default_floating_size = { width = 0.5, height = 0.6 }\n"
       "default_floating_size_px = { width = 640, height = 480 }\n"
   );
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().windowRules.size(), size_t{1});
   const auto& rule = store.config().windowRules[0];
   CHECK(rule.defaultFloatingWidth && *rule.defaultFloatingWidth == 0.5);
@@ -2363,7 +2376,7 @@ ANDROMEDA_TEST(windowRuleFloatingSizeTablesLoadIndependentAxesAndClamp) {
 
   // Each axis is optional, and out-of-range fractions clamp independently.
   file.write("[[window_rule]]\ndefault_floating_size = { width = 3.0, height = 0.01 }\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(
       store.config().windowRules[0].defaultFloatingWidth && *store.config().windowRules[0].defaultFloatingWidth == 1.0
   );
@@ -2372,45 +2385,45 @@ ANDROMEDA_TEST(windowRuleFloatingSizeTablesLoadIndependentAxesAndClamp) {
   );
 
   file.write("[[window_rule]]\ndefault_floating_size = { width = 0.5 }\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().windowRules[0].defaultFloatingWidth);
   CHECK(!store.config().windowRules[0].defaultFloatingHeight);
 
   file.write("[[window_rule]]\ndefault_floating_size = [0.5, 0.6]\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(!store.config().windowRules[0].defaultFloatingWidth);
   CHECK(!store.config().windowRules[0].defaultFloatingHeight);
 
   file.write("[[window_rule]]\ndefault_floating_width = 0.5\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(!store.config().windowRules[0].defaultFloatingWidth);
 
   // Non-numeric values are ignored with a diagnostic.
   file.write("[[window_rule]]\ndefault_scrolling_extent = \"half\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(!store.config().windowRules[0].defaultScrollingExtent);
 }
 
 ANDROMEDA_TEST(outputEnabledFlagParsesAndDefaultsTrue) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write("[output.DP-1]\nenabled = false\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().outputs.size(), size_t{1});
   CHECK(!store.config().outputs[0].enabled);
 
   file.write("[output.DP-1]\nenabled = true\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().outputs[0].enabled);
 
   file.write("[output.DP-1]\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().outputs[0].enabled);
 
   file.write("[output.DP-1]\nenabled = \"yes\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().outputs[0].enabled);
   CHECK(containsDiagnostic(store, "ignoring output.DP-1.enabled"));
 }
@@ -2418,10 +2431,10 @@ ANDROMEDA_TEST(outputEnabledFlagParsesAndDefaultsTrue) {
 ANDROMEDA_TEST(outputWorkspaceInventoryPreservesCountAndNames) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write("[output.DP-1]\nworkspaces = 9\n[output.DP-2]\nworkspaces = [\"3\", \"CHAT\"]\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().outputs.size(), size_t{2});
   if (store.config().outputs.size() == 2) {
     const auto& count = store.config().outputs[0].workspaces;
@@ -2439,28 +2452,28 @@ ANDROMEDA_TEST(outputWorkspaceInventoryPreservesCountAndNames) {
 ANDROMEDA_TEST(outputMinWorkspacesLoadsAndRequiresDynamicWorkspaces) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write("[output.DP-1]\nmin_workspaces = 4\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().outputs.size(), size_t{1});
   CHECK_EQ(store.config().outputs[0].minWorkspaces, 4);
 
   file.write("[output.DP-1]\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().outputs[0].minWorkspaces, 1);
 
   file.write("[output.DP-1]\nworkspaces = \"dynamic\"\nmin_workspaces = 3\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().outputs[0].minWorkspaces, 3);
 
   file.write("[output.DP-1]\nmin_workspaces = 99\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().outputs[0].minWorkspaces, 64);
   CHECK(containsDiagnostic(store, "output.DP-1.min_workspaces = 99 out of range, clamped to 64"));
 
   file.write("[output.DP-1]\nworkspaces = [\"dev\", \"web\"]\nmin_workspaces = 3\n");
-  CHECK(!store.reload().success);
+  CHECK(!andromeda::configLoader().reload().success);
   CHECK(containsDiagnostic(store, "output.DP-1.min_workspaces requires dynamic workspaces"));
   CHECK(!containsDiagnostic(store, "unknown key output.DP-1.min_workspaces"));
 }
@@ -2470,23 +2483,23 @@ ANDROMEDA_TEST(outputMinWorkspacesLoadsAndRequiresDynamicWorkspaces) {
 ANDROMEDA_TEST(outputCyclicWorkspacesLoadsAndDefaultsOff) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write("[output.DP-1]\ncyclic_workspaces = true\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().outputs.size(), size_t{1});
   CHECK(store.config().outputs[0].cyclicWorkspaces);
 
   file.write("[output.DP-1]\ncyclic_workspaces = false\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(!store.config().outputs[0].cyclicWorkspaces);
 
   file.write("[output.DP-1]\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(!store.config().outputs[0].cyclicWorkspaces);
 
   file.write("[output.DP-1]\ncyclic_workspaces = \"yes\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(!store.config().outputs[0].cyclicWorkspaces);
   CHECK(containsDiagnostic(store, "ignoring output.DP-1.cyclic_workspaces (expected boolean)"));
 }
@@ -2494,23 +2507,23 @@ ANDROMEDA_TEST(outputCyclicWorkspacesLoadsAndDefaultsOff) {
 ANDROMEDA_TEST(outputFocusAtStartupLoadsAndDefaultsOff) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write("[output.DP-1]\nfocus_at_startup = true\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().outputs.size(), size_t{1});
   CHECK(store.config().outputs[0].focusAtStartup);
 
   file.write("[output.DP-1]\nfocus_at_startup = false\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(!store.config().outputs[0].focusAtStartup);
 
   file.write("[output.DP-1]\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(!store.config().outputs[0].focusAtStartup);
 
   file.write("[output.DP-1]\nfocus_at_startup = \"yes\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(!store.config().outputs[0].focusAtStartup);
   CHECK(containsDiagnostic(store, "ignoring output.DP-1.focus_at_startup (expected boolean)"));
 }
@@ -2518,7 +2531,7 @@ ANDROMEDA_TEST(outputFocusAtStartupLoadsAndDefaultsOff) {
 ANDROMEDA_TEST(dynamicNamedWorkspaceDeclarationsReserveEmptySentinelCapacity) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   const auto declarations = [](size_t count, std::string_view prefix, std::string_view output = {}) {
     std::string text;
@@ -2532,22 +2545,22 @@ ANDROMEDA_TEST(dynamicNamedWorkspaceDeclarationsReserveEmptySentinelCapacity) {
   };
 
   file.write("[output.DP-1]\nworkspaces = \"dynamic\"\n\n[[workspace]]\nname = \"chat\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().workspaceRules.size(), size_t{1});
 
   file.write(declarations(63, "global-"));
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
 
   file.write(declarations(64, "global-"));
-  CHECK(!store.reload().success);
+  CHECK(!andromeda::configLoader().reload().success);
   CHECK(containsDiagnostic(store, "exceeds the limit of 63 named workspaces for unscoped dynamic outputs"));
 
   file.write("[workspaces]\nempty_above = true\n\n" + declarations(63, "global-"));
-  CHECK(!store.reload().success);
+  CHECK(!andromeda::configLoader().reload().success);
   CHECK(containsDiagnostic(store, "exceeds the limit of 62 named workspaces for unscoped dynamic outputs"));
 
   file.write(declarations(63, "left-", "DP-1") + declarations(63, "right-", "DP-2"));
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
 }
 
 ANDROMEDA_TEST(semanticColorsLoadFromTheirOwnSection) {
@@ -2564,8 +2577,8 @@ error = "#61626364"
 )");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  const andromeda::ConfigReloadResult result = store.reload();
+  andromeda::configLoader().setRootPath(file.path(), true);
+  const andromeda::ConfigReloadResult result = andromeda::configLoader().reload();
   const auto& colors = store.config().colors;
 
   CHECK(result.success);
@@ -2585,15 +2598,15 @@ ANDROMEDA_TEST(missingIncludesRemainPendingUntilTheyLoad) {
   file.write("[include]\nfiles = [\"" + file.includeName() + "\"]\n");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  const andromeda::ConfigReloadResult missing = store.reload();
+  andromeda::configLoader().setRootPath(file.path(), true);
+  const andromeda::ConfigReloadResult missing = andromeda::configLoader().reload();
 
   CHECK(missing.success);
   CHECK(store.missingIncludes());
   CHECK(containsDiagnostic(store, "include not found"));
 
   file.writeInclude("[colors]\naccent_primary = \"#123456FF\"\n");
-  const andromeda::ConfigReloadResult loaded = store.reload();
+  const andromeda::ConfigReloadResult loaded = andromeda::configLoader().reload();
 
   CHECK(loaded.success);
   CHECK(!store.missingIncludes());
@@ -2609,10 +2622,10 @@ ANDROMEDA_TEST(unknownIncludeKeysRejectReload) {
   file.writeInclude("[include]\npaths = []\n");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
   const andromeda::Config previous = store.config();
   const uint64_t generation = store.generation();
-  const andromeda::ConfigReloadResult loaded = store.reload();
+  const andromeda::ConfigReloadResult loaded = andromeda::configLoader().reload();
 
   CHECK(!loaded.success);
   CHECK(store.config() == previous);
@@ -2628,8 +2641,8 @@ ANDROMEDA_TEST(missingOptionalIncludesAreSilentWatchedAndLoadWhenCreated) {
   tree.write("config.toml", "[include.optional]\nfiles = [\"generated/colors.toml\"]\n");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(tree.path("config.toml"), true);
-  const andromeda::ConfigReloadResult missing = store.reload();
+  andromeda::configLoader().setRootPath(tree.path("config.toml"), true);
+  const andromeda::ConfigReloadResult missing = andromeda::configLoader().reload();
 
   CHECK(missing.success);
   CHECK(!store.missingIncludes());
@@ -2637,7 +2650,7 @@ ANDROMEDA_TEST(missingOptionalIncludesAreSilentWatchedAndLoadWhenCreated) {
   CHECK(std::ranges::find(store.watchPaths(), optional) != store.watchPaths().end());
 
   tree.write("generated/colors.toml", "[colors]\naccent_primary = \"#123456FF\"\n");
-  const andromeda::ConfigReloadResult loaded = store.reload();
+  const andromeda::ConfigReloadResult loaded = andromeda::configLoader().reload();
 
   CHECK(loaded.success);
   CHECK(!store.missingIncludes());
@@ -2659,8 +2672,8 @@ ANDROMEDA_TEST(optionalIncludesExpandPathsAndApplyAfterRequiredIncludes) {
   );
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(tree.path("config.toml"), true);
-  const andromeda::ConfigReloadResult loaded = store.reload();
+  andromeda::configLoader().setRootPath(tree.path("config.toml"), true);
+  const andromeda::ConfigReloadResult loaded = andromeda::configLoader().reload();
 
   CHECK(loaded.success);
   CHECK_EQ(store.config().layout.gap, 33);
@@ -2676,12 +2689,12 @@ ANDROMEDA_TEST(malformedOptionalIncludeRejectsReload) {
   );
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(tree.path("config.toml"), true);
-  CHECK(store.reload().success);
+  andromeda::configLoader().setRootPath(tree.path("config.toml"), true);
+  CHECK(andromeda::configLoader().reload().success);
   const uint64_t generation = store.generation();
 
   tree.write("generated.toml", "[layout\n");
-  const andromeda::ConfigReloadResult malformed = store.reload();
+  const andromeda::ConfigReloadResult malformed = andromeda::configLoader().reload();
 
   CHECK(!malformed.success);
   CHECK_EQ(store.generation(), generation);
@@ -2706,8 +2719,8 @@ files = [")"
   file.writeInclude("[colors]\naccent_primary = \"#123456FF\"\nbackground = \"#222222FF\"\n");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  const andromeda::ConfigReloadResult loaded = store.reload();
+  andromeda::configLoader().setRootPath(file.path(), true);
+  const andromeda::ConfigReloadResult loaded = andromeda::configLoader().reload();
 
   CHECK(loaded.success);
   CHECK_EQ(store.config().colors.accentPrimary[0], 171.0F / 255.0F);
@@ -2735,8 +2748,8 @@ ANDROMEDA_TEST(ruleCollectionsAccumulateAcrossIncludesWhilePlainArraysReplace) {
   );
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(tree.path("config.toml"), true);
-  const andromeda::ConfigReloadResult loaded = store.reload();
+  andromeda::configLoader().setRootPath(tree.path("config.toml"), true);
+  const andromeda::ConfigReloadResult loaded = andromeda::configLoader().reload();
 
   std::vector<std::string> patterns;
   for (const andromeda::WindowRule& rule : store.config().windowRules) {
@@ -2781,8 +2794,8 @@ ANDROMEDA_TEST(windowRuleDecorationKeysAreRead) {
   );
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  const andromeda::ConfigReloadResult loaded = store.reload();
+  andromeda::configLoader().setRootPath(file.path(), true);
+  const andromeda::ConfigReloadResult loaded = andromeda::configLoader().reload();
 
   CHECK(loaded.success);
   CHECK_EQ(store.config().windowRules.size(), size_t{1});
@@ -2803,8 +2816,8 @@ ANDROMEDA_TEST(emptyRuleArrayDropsRulesFromIncludes) {
   file.writeInclude("[[window_rule]]\nmatch.app_id = \"^dropped$\"\ndefault_floating = true\n");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  const andromeda::ConfigReloadResult loaded = store.reload();
+  andromeda::configLoader().setRootPath(file.path(), true);
+  const andromeda::ConfigReloadResult loaded = andromeda::configLoader().reload();
 
   CHECK(loaded.success);
   CHECK(store.config().windowRules.empty());
@@ -2823,8 +2836,8 @@ ANDROMEDA_TEST(duplicateDeviceRuleAcrossIncludesIsRejected) {
   );
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(tree.path("config.toml"), true);
-  CHECK(store.reload().success);
+  andromeda::configLoader().setRootPath(tree.path("config.toml"), true);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().input.devices.size(), size_t{2});
   CHECK(store.config().input.findDevice("Acme Keyboard") != nullptr);
   CHECK(store.config().input.findDevice("Acme Mouse") != nullptr);
@@ -2834,7 +2847,7 @@ ANDROMEDA_TEST(duplicateDeviceRuleAcrossIncludesIsRejected) {
       "[include]\nfiles = [\"input.toml\"]\n"
       "[[input.device]]\nname = \"Acme Keyboard\"\nrepeat_rate = 60\n"
   );
-  const andromeda::ConfigReloadResult duplicate = store.reload();
+  const andromeda::ConfigReloadResult duplicate = andromeda::configLoader().reload();
 
   CHECK(!duplicate.success);
   CHECK(containsDiagnostic(store, "duplicates device 'Acme Keyboard'"));
@@ -2862,8 +2875,8 @@ default_position = { x = 0, y = 0 }
 )");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  const andromeda::ConfigReloadResult result = store.reload();
+  andromeda::configLoader().setRootPath(file.path(), true);
+  const andromeda::ConfigReloadResult result = andromeda::configLoader().reload();
 
   CHECK(result.success);
   CHECK(store.config().general.focusOnActivate);
@@ -2887,30 +2900,30 @@ default_position = { x = 0, y = 0 }
 ANDROMEDA_TEST(restoredMaximizePolicyLoadsAndDefaultsOff) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write("[general]\nhonor_restored_maximize = true\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().general.honorRestoredMaximize);
 
   file.write("[general]\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(!store.config().general.honorRestoredMaximize);
 }
 
 ANDROMEDA_TEST(modalDialogAttachmentLoadsGloballyAndPerWindow) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write("[general]\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().general.attachModalDialogs);
 
   file.write(
       "[general]\nattach_modal_dialogs = false\n\n[[window_rule]]\nmatch.is_dialog = true\nattach_to_parent = false\n"
   );
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(!store.config().general.attachModalDialogs);
   CHECK_EQ(store.config().windowRules.size(), 1U);
   CHECK(store.config().windowRules[0].matchDialog == true);
@@ -2918,21 +2931,21 @@ ANDROMEDA_TEST(modalDialogAttachmentLoadsGloballyAndPerWindow) {
 
   // A mistyped match rejects the rule.
   file.write("[[window_rule]]\nmatch.is_dialog = \"yes\"\nattach_to_parent = false\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().windowRules.empty());
 }
 
 ANDROMEDA_TEST(layoutClientMaximizeLoadsGloballyAndPerWorkspace) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write("[layout]\nclient_maximize = \"edges\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().layout.clientMaximize == andromeda::ClientMaximize::Edges);
 
   file.write("[layout]\n\n[[workspace]]\nname = \"dev\"\nlayout.client_maximize = \"edges\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().layout.clientMaximize == andromeda::ClientMaximize::Column);
   CHECK(
       store.config().workspaceRules.size() == 1
@@ -2943,14 +2956,14 @@ ANDROMEDA_TEST(layoutClientMaximizeLoadsGloballyAndPerWorkspace) {
 ANDROMEDA_TEST(screencastDynamicConfirmationDefaultsOnAndCanBeDisabled) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write("[screencast]\ndisable_dynamic_confirmation = true\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().screenCast.disableDynamicConfirmation);
 
   file.write("[screencast]\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(!store.config().screenCast.disableDynamicConfirmation);
 }
 
@@ -3015,8 +3028,8 @@ scroll_button_lock = false
 )");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  const andromeda::ConfigReloadResult result = store.reload();
+  andromeda::configLoader().setRootPath(file.path(), true);
+  const andromeda::ConfigReloadResult result = andromeda::configLoader().reload();
   const auto& input = store.config().input;
 
   CHECK(result.success);
@@ -3128,8 +3141,8 @@ scroll_method = "None"
 )");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  const andromeda::ConfigReloadResult result = store.reload();
+  andromeda::configLoader().setRootPath(file.path(), true);
+  const andromeda::ConfigReloadResult result = andromeda::configLoader().reload();
   CHECK(result.success);
   const auto& input = store.config().input;
   CHECK(input.touchpad.scrollMethod == std::optional(andromeda::ScrollMethod::TwoFinger));
@@ -3176,8 +3189,8 @@ shake_to_find = false
 )");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  const andromeda::ConfigReloadResult result = store.reload();
+  andromeda::configLoader().setRootPath(file.path(), true);
+  const andromeda::ConfigReloadResult result = andromeda::configLoader().reload();
 
   CHECK(result.success);
   CHECK(!store.config().input.cursor.hardwareCursor);
@@ -3198,15 +3211,15 @@ hide_timeout_ms = 1500
 )");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  const andromeda::ConfigReloadResult result = store.reload();
+  andromeda::configLoader().setRootPath(file.path(), true);
+  const andromeda::ConfigReloadResult result = andromeda::configLoader().reload();
 
   CHECK(result.success);
   CHECK_EQ(store.config().input.cursor.hideTimeoutMs, 1500);
   CHECK(!containsDiagnostic(store, "unknown key input.cursor.hide_timeout_ms"));
 
   file.write("[input.cursor]\nhide_timeout = 15\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().input.cursor.hideTimeoutMs, 0);
   CHECK(containsDiagnostic(store, "unknown key input.cursor.hide_timeout"));
 }
@@ -3228,8 +3241,8 @@ max_speed = 900.0
 )");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  const andromeda::ConfigReloadResult result = store.reload();
+  andromeda::configLoader().setRootPath(file.path(), true);
+  const andromeda::ConfigReloadResult result = andromeda::configLoader().reload();
 
   CHECK(result.success);
   CHECK(!store.config().input.dragEdgeScroll.enabled);
@@ -3239,7 +3252,7 @@ max_speed = 900.0
   CHECK(!containsDiagnostic(store, "unknown key input.drag_edge_scroll.trigger_zone"));
 
   file.write("[input.drag_edge_scroll]\ntrigger = 48\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().input.dragEdgeScroll.triggerZone, 30);
   CHECK(containsDiagnostic(store, "unknown key input.drag_edge_scroll.trigger"));
 }
@@ -3252,8 +3265,8 @@ accel_profile = "custom 0.2 1.0"
 )");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  const andromeda::ConfigReloadResult result = store.reload();
+  andromeda::configLoader().setRootPath(file.path(), true);
+  const andromeda::ConfigReloadResult result = andromeda::configLoader().reload();
 
   CHECK(result.success);
   CHECK(!store.config().input.mouse.accelProfile.has_value());
@@ -3268,8 +3281,8 @@ click_method = "button-areas"
 )");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  const andromeda::ConfigReloadResult result = store.reload();
+  andromeda::configLoader().setRootPath(file.path(), true);
+  const andromeda::ConfigReloadResult result = andromeda::configLoader().reload();
 
   CHECK(result.success);
   CHECK(!store.config().input.touchpad.clickMethod.has_value());
@@ -3284,8 +3297,8 @@ tap_button_map = "lmr"
 )");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  const andromeda::ConfigReloadResult result = store.reload();
+  andromeda::configLoader().setRootPath(file.path(), true);
+  const andromeda::ConfigReloadResult result = andromeda::configLoader().reload();
 
   CHECK(result.success);
   CHECK(!store.config().input.touchpad.tapButtonMap.has_value());
@@ -3300,15 +3313,15 @@ scroll_button = 275
 )");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  const andromeda::ConfigReloadResult result = store.reload();
+  andromeda::configLoader().setRootPath(file.path(), true);
+  const andromeda::ConfigReloadResult result = andromeda::configLoader().reload();
 
   CHECK(result.success);
   CHECK(!store.config().input.mouse.scrollButton.has_value());
   CHECK(!containsDiagnostic(store, "unknown key input.mouse.scroll_button"));
 
   file.write("[input.mouse]\nscroll_button = \"button8\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(!store.config().input.mouse.scrollButton.has_value());
 }
 
@@ -3324,8 +3337,8 @@ scroll_button = "MouseBack"
 )");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  const andromeda::ConfigReloadResult result = store.reload();
+  andromeda::configLoader().setRootPath(file.path(), true);
+  const andromeda::ConfigReloadResult result = andromeda::configLoader().reload();
 
   CHECK(result.success);
   CHECK(store.config().input.mouse.scrollButton == std::optional<uint32_t>(BTN_SIDE));
@@ -3338,7 +3351,7 @@ scroll_button = "MouseBack"
 [keybinds]
 "Mod+MouseForward" = "overview-close"
 )");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(!containsDiagnostic(store, "claims MouseBack for scrolling"));
 }
 
@@ -3356,8 +3369,8 @@ options = "grp:win_space_toggle"
 )");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  const andromeda::ConfigReloadResult result = store.reload();
+  andromeda::configLoader().setRootPath(file.path(), true);
+  const andromeda::ConfigReloadResult result = andromeda::configLoader().reload();
   const auto& input = store.config().input;
 
   CHECK(result.success);
@@ -3379,13 +3392,13 @@ ANDROMEDA_TEST(keyboardTrackLayoutLoadsAndRejectsUnknownValues) {
   file.write("[input.keyboard]\ntrack_layout = \"window\"\n");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  CHECK(store.reload().success);
+  andromeda::configLoader().setRootPath(file.path(), true);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().input.keyboard.trackLayout, TrackLayout::Window);
   CHECK(!containsDiagnostic(store, "unknown key input.keyboard.track_layout"));
 
   file.write("[input.keyboard]\ntrack_layout = \"surface\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().input.keyboard.trackLayout, TrackLayout::Global);
 }
 
@@ -3402,8 +3415,8 @@ calibration_matrix = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0]
 )");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  const andromeda::ConfigReloadResult result = store.reload();
+  andromeda::configLoader().setRootPath(file.path(), true);
+  const andromeda::ConfigReloadResult result = andromeda::configLoader().reload();
   const auto& tablet = store.config().input.tablet;
 
   CHECK(result.success);
@@ -3426,8 +3439,8 @@ calibration_matrix = [1.0, 2.0, 3.0, 4.0, 5.0]
 )");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  const andromeda::ConfigReloadResult result = store.reload();
+  andromeda::configLoader().setRootPath(file.path(), true);
+  const andromeda::ConfigReloadResult result = andromeda::configLoader().reload();
 
   CHECK(result.success);
   CHECK(!store.config().input.tablet.calibrationMatrix.has_value());
@@ -3439,8 +3452,8 @@ calibration_matrix = [1.0, 2.0, 3.0, 4.0, 5.0]
 calibration_matrix = [1.0, 2.0, 3.0, "x", 5.0, 6.0]
 )");
 
-  store.setRootPath(stringElement.path(), true);
-  const andromeda::ConfigReloadResult second = store.reload();
+  andromeda::configLoader().setRootPath(stringElement.path(), true);
+  const andromeda::ConfigReloadResult second = andromeda::configLoader().reload();
 
   CHECK(second.success);
   CHECK(!store.config().input.tablet.calibrationMatrix.has_value());
@@ -3471,8 +3484,8 @@ ANDROMEDA_TEST(animationEffectsResolveIncludedPresetsAcrossAllEventsAndTrackCont
   tree.write("theme/effect.glsl", "first shader");
   tree.write("effect.glsl", "wrong source directory");
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(tree.path("config.toml"), true);
-  CHECK(store.reload().success);
+  andromeda::configLoader().setRootPath(tree.path("config.toml"), true);
+  CHECK(andromeda::configLoader().reload().success);
   const auto& animation = store.config().animation;
   const std::array effects{&animation.windowsIn.effect,  &animation.windowsOut.effect,   &animation.windowsMove.effect,
                            &animation.workspaces.effect, &animation.overview.effect,     &animation.scratchpad.effect,
@@ -3490,7 +3503,7 @@ ANDROMEDA_TEST(animationEffectsResolveIncludedPresetsAcrossAllEventsAndTrackCont
   CHECK_EQ(std::ranges::count(store.watchPaths(), tree.path("theme/effect.glsl")), 1);
 
   tree.write("theme/effect.glsl", "edited shader");
-  const auto edited = store.reload();
+  const auto edited = andromeda::configLoader().reload();
   CHECK(edited.success);
   CHECK(edited.effects.effects);
   CHECK(!edited.effects.animation);
@@ -3503,7 +3516,7 @@ ANDROMEDA_TEST(animationEffectsResolveIncludedPresetsAcrossAllEventsAndTrackCont
       "[effects.preset.reveal]\nkind = 'animation'\nshader = 'replacement.glsl'\n[animation.windows_in]\neffect = "
       "'reveal'\n"
   );
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(std::ranges::find(store.watchPaths(), tree.path("theme/effect.glsl")) == store.watchPaths().end());
   CHECK(store.config().animation.layers.effect.empty());
   CHECK_EQ(store.config().animation.windowsIn.effect, std::string("reveal"));
@@ -3514,9 +3527,9 @@ ANDROMEDA_TEST(animationEffectsResolveIncludedPresetsAcrossAllEventsAndTrackCont
 ANDROMEDA_TEST(removedAnimationShaderKeyIsUnknown) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
   file.write("[animation.windows_in]\nshader = \"reveal.glsl\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(containsDiagnostic(store, "unknown key animation.windows_in.shader"));
   CHECK(store.config().animation.windowsIn.effect.empty());
 }
@@ -3558,8 +3571,8 @@ blur = true
 )");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  const andromeda::ConfigReloadResult result = store.reload();
+  andromeda::configLoader().setRootPath(file.path(), true);
+  const andromeda::ConfigReloadResult result = andromeda::configLoader().reload();
   const auto& animation = store.config().animation;
 
   CHECK(result.success);
@@ -3597,7 +3610,7 @@ enabled = false
 [animation.fade]
 enabled = true
 )");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().animation.enabled);
   CHECK(!store.config().animation.layers.enabled);
   CHECK(containsDiagnostic(store, "unknown key appearance.animations"));
@@ -3621,8 +3634,8 @@ WLR_RENDER_DRM_DEVICE = "/dev/dri/renderD128"
 )");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  const andromeda::ConfigReloadResult result = store.reload();
+  andromeda::configLoader().setRootPath(file.path(), true);
+  const andromeda::ConfigReloadResult result = andromeda::configLoader().reload();
 
   CHECK(result.success);
   CHECK_EQ(store.config().environment.variables.size(), size_t{4});
@@ -3668,8 +3681,8 @@ ignored_pci_addresses = ["0000:01:00.0", "0000:01:00.0"]
 )");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  const andromeda::ConfigReloadResult result = store.reload();
+  andromeda::configLoader().setRootPath(file.path(), true);
+  const andromeda::ConfigReloadResult result = andromeda::configLoader().reload();
 
   CHECK(result.success);
   CHECK(store.config().drm.configured());
@@ -3682,7 +3695,7 @@ ignored_pci_addresses = ["0000:01:00.0", "0000:01:00.0"]
 [drm]
 ignored_pci_addresses = ["0000:AB:0C.7"]
 )");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().drm.ignoredPciAddresses, std::vector<std::string>{"0000:ab:0c.7"});
 }
 
@@ -3691,9 +3704,9 @@ ANDROMEDA_TEST(emptyDrmTableKeepsTheCompatibilityPath) {
   file.write("[drm]\n");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(!store.config().drm.configured());
 }
 
@@ -3705,9 +3718,9 @@ ignored_devices = ["/dev/dri/excluded/../card0"]
 )");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().drm.ignoredDevices, std::vector<std::string>{"/dev/dri/excluded/../card0"});
 }
 
@@ -3719,8 +3732,8 @@ ignored_pci_addresses = ["0000:01:00.0"]
 )");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  CHECK(store.reload().success);
+  andromeda::configLoader().setRootPath(file.path(), true);
+  CHECK(andromeda::configLoader().reload().success);
   const andromeda::Config previous = store.config();
 
   file.write(R"(
@@ -3731,7 +3744,7 @@ render_device = "/dev/dri/renderD128"
 surprise = true
 )");
 
-  const andromeda::ConfigReloadResult result = store.reload();
+  const andromeda::ConfigReloadResult result = andromeda::configLoader().reload();
 
   CHECK(!result.success);
   CHECK(store.config() == previous);
@@ -3764,7 +3777,7 @@ ANDROMEDA_TEST(initialConfigErrorsStartWithDefaults) {
     ConfigStore& store = andromeda::configStore();
     const uint64_t generation = store.generation();
 
-    store.load(file.path().c_str());
+    andromeda::configLoader().load(file.path().c_str());
     CHECK_EQ(store.generation(), generation + 1);
     CHECK(!store.config().drm.configured());
     CHECK(containsDiagnostic(store, entry.diagnostic));
@@ -3779,7 +3792,7 @@ ANDROMEDA_TEST(initialIncludedSyntaxErrorsStartWithDefaults) {
   ConfigStore& store = andromeda::configStore();
   const uint64_t generation = store.generation();
 
-  store.load(file.path().c_str());
+  andromeda::configLoader().load(file.path().c_str());
   CHECK_EQ(store.generation(), generation + 1);
   CHECK(!store.config().drm.configured());
   CHECK(containsDiagnostic(store, "Error while parsing array"));
@@ -3792,7 +3805,7 @@ ANDROMEDA_TEST(invalidIncludeDirectivesKeepPreviousConfigOnReload) {
   tree.write("config.toml", "[include]\nfiles = [\"hardware.toml\"]\n");
 
   ConfigStore& store = andromeda::configStore();
-  store.load(root.c_str());
+  andromeda::configLoader().load(root.c_str());
   const andromeda::Config previous = store.config();
   const uint64_t generation = store.generation();
 
@@ -3806,7 +3819,7 @@ ANDROMEDA_TEST(invalidIncludeDirectivesKeepPreviousConfigOnReload) {
   for (const char* include : invalidIncludes) {
     tree.write("config.toml", include);
 
-    CHECK(!store.reload().success);
+    CHECK(!andromeda::configLoader().reload().success);
     CHECK_EQ(store.generation(), generation);
     CHECK(store.config() == previous);
   }
@@ -3821,7 +3834,7 @@ ANDROMEDA_TEST(initialUnreadableConfigStartsWithDefaults) {
   ConfigStore& store = andromeda::configStore();
   const uint64_t generation = store.generation();
 
-  store.load(file.path().c_str());
+  andromeda::configLoader().load(file.path().c_str());
   CHECK_EQ(store.generation(), generation + 1);
   CHECK(!store.config().drm.configured());
   CHECK(containsDiagnostic(store, "File could not be opened for reading"));
@@ -3836,7 +3849,7 @@ ANDROMEDA_TEST(initialInaccessibleConfigStartsWithDefaults) {
 
   ConfigStore& store = andromeda::configStore();
   const uint64_t generation = store.generation();
-  store.load(configPath.c_str());
+  andromeda::configLoader().load(configPath.c_str());
   std::filesystem::permissions(restricted, std::filesystem::perms::owner_all);
   CHECK_EQ(store.generation(), generation + 1);
   CHECK(!store.config().drm.configured());
@@ -3856,7 +3869,7 @@ ANDROMEDA_TEST(defaultConfigLookupDoesNotSkipInaccessibleUserPolicy) {
 
   ConfigStore& store = andromeda::configStore();
   const uint64_t generation = store.generation();
-  store.load(nullptr);
+  andromeda::configLoader().load(nullptr);
   std::filesystem::permissions(userConfig.parent_path(), std::filesystem::perms::owner_all);
   CHECK_EQ(store.rootPath(), userConfig);
   CHECK_EQ(store.generation(), generation + 1);
@@ -3871,7 +3884,7 @@ ANDROMEDA_TEST(missingPolicyIncludeRequiresRootDrmIntentMarker) {
   ConfigStore& store = andromeda::configStore();
   const uint64_t generation = store.generation();
 
-  store.load(file.path().c_str());
+  andromeda::configLoader().load(file.path().c_str());
   CHECK_EQ(store.generation(), generation + 1);
   CHECK(!store.config().drm.configured());
   CHECK(store.missingIncludes());
@@ -3885,7 +3898,7 @@ ANDROMEDA_TEST(missingOptionalPolicyIncludeRequiresRootDrmIntentMarker) {
   ConfigStore& store = andromeda::configStore();
   const uint64_t generation = store.generation();
 
-  store.load(file.path().c_str());
+  andromeda::configLoader().load(file.path().c_str());
   CHECK_EQ(store.generation(), generation + 1);
   CHECK(!store.config().drm.configured());
   CHECK(!store.missingIncludes());
@@ -3901,7 +3914,7 @@ ANDROMEDA_TEST(inaccessibleIncludeCannotBeTreatedAsMissing) {
 
   ConfigStore& store = andromeda::configStore();
   const uint64_t generation = store.generation();
-  store.load(tree.path("config.toml").c_str());
+  andromeda::configLoader().load(tree.path("config.toml").c_str());
   std::filesystem::permissions(restricted, std::filesystem::perms::owner_all);
   CHECK_EQ(store.generation(), generation + 1);
   CHECK(!store.config().drm.configured());
@@ -3916,7 +3929,7 @@ ANDROMEDA_TEST(initialMissingExplicitConfigStartsWithDefaults) {
   ConfigStore& store = andromeda::configStore();
   const uint64_t generation = store.generation();
 
-  store.load(file.path().c_str());
+  andromeda::configLoader().load(file.path().c_str());
   CHECK_EQ(store.generation(), generation + 1);
   CHECK(store.fileMissing());
   CHECK(containsDiagnostic(store, "config file not found"));
@@ -3936,8 +3949,8 @@ color_profile = "panel.icc"
 )");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  CHECK(store.reload().success);
+  andromeda::configLoader().setRootPath(file.path(), true);
+  CHECK(andromeda::configLoader().reload().success);
   const auto profile = [&store](std::string_view name) {
     const auto rule = std::ranges::find(store.config().outputs, name, &andromeda::OutputRule::name);
     return rule != store.config().outputs.end() ? rule->colorProfile : std::string("no rule");
@@ -3958,8 +3971,8 @@ lid_open = "notify-send awake"
 )");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  const andromeda::ConfigReloadResult result = store.reload();
+  andromeda::configLoader().setRootPath(file.path(), true);
+  const andromeda::ConfigReloadResult result = andromeda::configLoader().reload();
 
   CHECK(result.success);
   CHECK_EQ(store.config().events.lidClose, std::string{"systemctl suspend"});
@@ -4000,7 +4013,7 @@ ANDROMEDA_TEST(aLaterFilesChordReplacesOneSpelledWithTheModKey) {
   const TempConfig file;
   const auto settingsPath = andromeda::managedSettingsFile(file.path());
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
   const auto spawns = [&](std::string_view command) {
     return std::ranges::any_of(store.config().keybinds, [command](const auto& bind) {
       const auto* spawn = andromeda::payloadIf<andromeda::SpawnArg>(bind);
@@ -4013,15 +4026,15 @@ ANDROMEDA_TEST(aLaterFilesChordReplacesOneSpelledWithTheModKey) {
       "[include]\nfiles = [\"" + file.includeName() + "\"]\n[general]\nmod_key = \"Alt\"\n"
       "[keybinds]\n\"Alt+J\" = \"spawn:own\"\n\"Super+T\" = \"spawn:old-terminal\"\n"
   );
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(spawns("own"));
   CHECK(!spawns("included"));
 
   std::ofstream(settingsPath) << "[keybinds]\n'Alt+j' = 'spawn:saved'\n'Super+t' = 'spawn:new-terminal'\n";
-  const bool saved = store.reload().success;
+  const bool saved = andromeda::configLoader().reload().success;
   std::ofstream(settingsPath) << "[keybinds]\n'Mod+j' = 'spawn:saved-mod'\n";
   const bool respelled = saved && spawns("saved") && spawns("new-terminal") && !spawns("old-terminal")
-      && store.reload().success;
+      && andromeda::configLoader().reload().success;
   std::filesystem::remove(settingsPath);
   CHECK(respelled);
   CHECK(spawns("saved-mod"));
@@ -4033,7 +4046,7 @@ ANDROMEDA_TEST(aLaterFilesChordReplacesOneSpelledWithTheModKey) {
 ANDROMEDA_TEST(aRetiredLineSpelledWithSuperIsTheUsersOwn) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
   store.setLayeredKeybinds(true);
   const auto actionsOnJ = [&](std::string_view line) {
     andromeda::Config config;
@@ -4067,16 +4080,16 @@ ANDROMEDA_TEST(aUsersModJWinsOverThePackagedQuickCapture) {
     }
     return {};
   };
-  store.setRootPath(ANDROMEDA_EXAMPLE_CONFIG, true);
-  CHECK(store.reload().success);
+  andromeda::configLoader().setRootPath(ANDROMEDA_EXAMPLE_CONFIG, true);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(shellCommandOfModJ(), "panel-toggle quick-capture");
 
   const TempConfig file;
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
   file.write(std::format(
       "[include]\nfiles = [\"{}\"]\n[keybinds]\n\"Mod+J\" = \"spawn:my-jot\"\n", ANDROMEDA_EXAMPLE_CONFIG
   ));
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(shellCommandOfModJ(), "my-jot");
   CHECK_EQ(
       std::ranges::count_if(
@@ -4089,8 +4102,8 @@ ANDROMEDA_TEST(aUsersModJWinsOverThePackagedQuickCapture) {
 
 ANDROMEDA_TEST(packagedAnimationDefaultsMatchCompiledDefaults) {
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(ANDROMEDA_EXAMPLE_CONFIG, true);
-  const andromeda::ConfigReloadResult result = store.reload();
+  andromeda::configLoader().setRootPath(ANDROMEDA_EXAMPLE_CONFIG, true);
+  const andromeda::ConfigReloadResult result = andromeda::configLoader().reload();
 
   CHECK(result.success);
   CHECK(store.config().animation == andromeda::Config{}.animation);
@@ -4110,8 +4123,8 @@ ANDROMEDA_TEST(effectPresetsClaimOnlyTheirKindsKeys) {
       "[effects.preset.glow]\nkind = \"cursor\"\nshader = \"glow.glsl\"\nradius = 96\npadding = 3\n"
   );
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(tree.path("config.toml"), true);
-  CHECK(store.reload().success);
+  andromeda::configLoader().setRootPath(tree.path("config.toml"), true);
+  CHECK(andromeda::configLoader().reload().success);
   const auto& effects = store.config().effects;
   CHECK_EQ(effects.maxFps, 60);
   CHECK(effects.inCapture);
@@ -4146,12 +4159,12 @@ ANDROMEDA_TEST(effectPresetsClaimOnlyTheirKindsKeys) {
 ANDROMEDA_TEST(effectPresetsNeedAKindAndKeepTheirNameWithoutAShader) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
   file.write(
       "[effects.preset.nokind]\nshader = \"x.glsl\"\n[effects.preset.missing]\nkind = \"screen\"\nshader = "
       "\"absent.glsl\"\n[effects.preset.off]\nkind = \"screen\"\n"
   );
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(andromeda::findEffectPreset(store.config().effects, "nokind") == nullptr);
   CHECK(
       containsDiagnostic(store, "ignoring effects.preset.nokind (kind must be animation|border|window|screen|cursor)")
@@ -4185,8 +4198,8 @@ ANDROMEDA_TEST(effectSelectorsLoadAtEveryLevel) {
       "pointer_response = 1.5\nmax_displacement_px = 120.0\nsettle_after_pause_s = 0.4\n"
   );
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(tree.path("config.toml"), true);
-  CHECK(store.reload().success);
+  andromeda::configLoader().setRootPath(tree.path("config.toml"), true);
+  CHECK(andromeda::configLoader().reload().success);
   const auto& config = store.config();
   CHECK_EQ(config.effects.border, std::string("ring"));
   CHECK_EQ(config.effects.window, std::string("lines"));
@@ -4215,8 +4228,8 @@ ANDROMEDA_TEST(windowsDragTuningDefaultsAndBounds) {
     const TempConfigTree tree;
     tree.write("config.toml", "[animation.windows_drag]\nphysics = true\n");
     ConfigStore& store = andromeda::configStore();
-    store.setRootPath(tree.path("config.toml"), true);
-    CHECK(store.reload().success);
+    andromeda::configLoader().setRootPath(tree.path("config.toml"), true);
+    CHECK(andromeda::configLoader().reload().success);
     // The simulation's shipped values.
     CHECK_EQ(store.config().animation.windowsDrag.stiffness, 36.0);
     CHECK_EQ(store.config().animation.windowsDrag.damping, 6.5);
@@ -4234,8 +4247,8 @@ ANDROMEDA_TEST(windowsDragTuningDefaultsAndBounds) {
         "pointer_response = 50.0\nmax_displacement_px = 0.0\nsettle_after_pause_s = 60.0\n"
     );
     ConfigStore& store = andromeda::configStore();
-    store.setRootPath(tree.path("config.toml"), true);
-    CHECK(store.reload().success);
+    andromeda::configLoader().setRootPath(tree.path("config.toml"), true);
+    CHECK(andromeda::configLoader().reload().success);
     const auto& drag = store.config().animation.windowsDrag;
     CHECK_EQ(drag.stiffness, 10000.0);
     CHECK_EQ(drag.damping, 1.0);
@@ -4253,8 +4266,8 @@ ANDROMEDA_TEST(windowsDragTuningDefaultsAndBounds) {
         "config.toml", "[animation.windows_drag]\nstiffness = 0.0\ndamping = 0.0\nsettle_after_pause_s = 0.01\n"
     );
     ConfigStore& store = andromeda::configStore();
-    store.setRootPath(tree.path("config.toml"), true);
-    CHECK(store.reload().success);
+    andromeda::configLoader().setRootPath(tree.path("config.toml"), true);
+    CHECK(andromeda::configLoader().reload().success);
     const auto& drag = store.config().animation.windowsDrag;
     CHECK_EQ(drag.stiffness, 1.0);
     CHECK_EQ(drag.damping, 1.0);
@@ -4281,8 +4294,8 @@ ANDROMEDA_TEST(effectReferencesAreValidatedAfterEverySectionIsRead) {
       "[effects.preset.ring2]\nkind = \"border\"\nshader = \"a.glsl\"\noverlay = \"ring\"\n"
   );
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(tree.path("config.toml"), true);
-  CHECK(store.reload().success);
+  andromeda::configLoader().setRootPath(tree.path("config.toml"), true);
+  CHECK(andromeda::configLoader().reload().success);
   const auto& config = store.config();
   CHECK_EQ(config.effects.border, std::string("ring"));
   CHECK(config.effects.window.empty());
@@ -4336,15 +4349,14 @@ ANDROMEDA_TEST(effectReloadsFlagOnlyEffectDependentState) {
       "[effects.preset.ring]\nkind = \"border\"\nshader = \"a.glsl\"\n[effects]\nborder = \"ring\"\n"
       "[output.\"HEADLESS-1\"]\nenabled = true\n"
   );
-  ConfigStore& store = andromeda::configStore();
-  store.setRootPath(tree.path("config.toml"), true);
-  CHECK(store.reload().success);
-  const auto same = store.reload();
+  andromeda::configLoader().setRootPath(tree.path("config.toml"), true);
+  CHECK(andromeda::configLoader().reload().success);
+  const auto same = andromeda::configLoader().reload();
   CHECK(same.success);
   CHECK(!same.effects.effects);
   CHECK(!same.effects.any());
   tree.write("a.glsl", "vec4 border(vec2 uv) { return andromeda_sample(uv) * 0.5; }");
-  const auto edited = store.reload();
+  const auto edited = andromeda::configLoader().reload();
   CHECK(edited.success);
   CHECK(edited.effects.effects);
   CHECK(edited.change.effects);
@@ -4354,7 +4366,7 @@ ANDROMEDA_TEST(effectReloadsFlagOnlyEffectDependentState) {
       "[effects.preset.ring]\nkind = \"border\"\nshader = \"a.glsl\"\n[effects]\nborder = \"ring\"\n"
       "[output.\"HEADLESS-1\"]\nenabled = true\nscreen_effect = \"off\"\n"
   );
-  const auto output = store.reload();
+  const auto output = andromeda::configLoader().reload();
   CHECK(output.success);
   CHECK(output.effects.effects);
   CHECK(!output.effects.outputState);
@@ -4364,9 +4376,9 @@ ANDROMEDA_TEST(effectReloadsFlagOnlyEffectDependentState) {
 ANDROMEDA_TEST(effectSelectorNonStringValueWarnsAndLeavesSettingUnset) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
   file.write("[[window_rule]]\nmatch.app_id = \"^foot$\"\nborder_effect = 3\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   const auto& config = store.config();
   CHECK_EQ(config.windowRules.size(), size_t{1});
   if (config.windowRules.size() != 1) {
@@ -4378,9 +4390,9 @@ ANDROMEDA_TEST(effectSelectorNonStringValueWarnsAndLeavesSettingUnset) {
 ANDROMEDA_TEST(effectSelectorOnADroppedWindowRuleRecordsNoReference) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
   file.write("[[window_rule]]\nmatch.app_id = \"[\"\nborder_effect = \"off\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   const auto& config = store.config();
   CHECK(config.windowRules.empty());
   CHECK(!containsDiagnostic(store, "border_effect"));
@@ -4397,8 +4409,8 @@ ANDROMEDA_TEST(duplicateOutputSectionDoesNotCorruptASurvivingScreenEffectReferen
       "[output.\"dp-1\"]\nenabled = true\n"
   );
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(tree.path("config.toml"), true);
-  CHECK(store.reload().success);
+  andromeda::configLoader().setRootPath(tree.path("config.toml"), true);
+  CHECK(andromeda::configLoader().reload().success);
   const auto& config = store.config();
   CHECK_EQ(config.outputs.size(), size_t{2});
   const auto hdmi =
@@ -4419,8 +4431,8 @@ ANDROMEDA_TEST(duplicateEffectPresetsAcrossIncludesAreRejected) {
   tree.write("theme.toml", "[effects.preset.ring]\nkind = \"border\"\nshader = \"a.glsl\"\n");
   tree.write("config.toml", "[include]\nfiles = [\"theme.toml\"]\n[effects]\nborder = \"ring\"\n");
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(tree.path("config.toml"), true);
-  CHECK(store.reload().success);
+  andromeda::configLoader().setRootPath(tree.path("config.toml"), true);
+  CHECK(andromeda::configLoader().reload().success);
   const uint64_t generation = store.generation();
   const andromeda::Config previous = store.config();
 
@@ -4429,7 +4441,7 @@ ANDROMEDA_TEST(duplicateEffectPresetsAcrossIncludesAreRejected) {
       "[include]\nfiles = [\"theme.toml\"]\n[effects]\nborder = \"ring\"\n"
       "[effects.preset.ring]\nkind = \"border\"\nshader = \"a.glsl\"\npadding = 4\n"
   );
-  const auto duplicate = store.reload();
+  const auto duplicate = andromeda::configLoader().reload();
   CHECK(!duplicate.success);
   CHECK(containsDiagnostic(store, "effects.preset.ring is also defined in"));
   CHECK(containsDiagnostic(store, "theme.toml"));
@@ -4447,7 +4459,7 @@ ANDROMEDA_TEST(initialDuplicateEffectPresetsKeepCompatibilityDefaults) {
   ConfigStore& store = andromeda::configStore();
   const uint64_t generation = store.generation();
 
-  store.load(tree.path("config.toml").c_str());
+  andromeda::configLoader().load(tree.path("config.toml").c_str());
   CHECK_EQ(store.generation(), generation + 1);
   CHECK(store.config().effects.presets.empty());
   CHECK(std::ranges::any_of(store.diagnostics(), [](const ConfigDiagnostic& diagnostic) {
@@ -4465,8 +4477,8 @@ ANDROMEDA_TEST(duplicateEffectPresetsInSiblingIncludesNameTheFirstSibling) {
   tree.write("config.toml", "[include]\nfiles = [\"first.toml\", \"second.toml\"]\n");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(tree.path("config.toml"), true);
-  CHECK(!store.reload().success);
+  andromeda::configLoader().setRootPath(tree.path("config.toml"), true);
+  CHECK(!andromeda::configLoader().reload().success);
   const auto isDuplicate = [](const ConfigDiagnostic& diagnostic) {
     return diagnostic.message.contains("is also defined in");
   };
@@ -4491,8 +4503,8 @@ ANDROMEDA_TEST(bundledEffectPresetsDefineWithoutSelecting) {
   includes += "]\n";
   tree.write("config.toml", includes);
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(tree.path("config.toml"), true);
-  CHECK(store.reload().success);
+  andromeda::configLoader().setRootPath(tree.path("config.toml"), true);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(!containsDiagnostic(store, "unknown key"));
   CHECK(!containsDiagnostic(store, "cannot read shader"));
   const auto& effects = store.config().effects;
@@ -4554,8 +4566,8 @@ window_effect = 'mpool'
 effect = 'zpool'
 )");
   auto& store = andromeda::configStore();
-  store.setRootPath(tree.path("config.toml"), true);
-  CHECK(store.reload().success);
+  andromeda::configLoader().setRootPath(tree.path("config.toml"), true);
+  CHECK(andromeda::configLoader().reload().success);
   const auto& effects = store.config().effects;
   std::vector<std::string> presets;
   presets.reserve(effects.presets.size());
@@ -4641,8 +4653,8 @@ choose = ['missing', 'off', '', false]
 border = 'invalid_members'
 )");
   auto& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  CHECK(store.reload().success);
+  andromeda::configLoader().setRootPath(file.path(), true);
+  CHECK(andromeda::configLoader().reload().success);
   const auto& effects = store.config().effects;
   CHECK_EQ(effects.pools.size(), size_t{2});
   CHECK(effects.presets.empty());
@@ -4676,8 +4688,8 @@ choose = ['cursor']
 screen_effect = 'screens'
 )");
   auto& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  CHECK(store.reload().success);
+  andromeda::configLoader().setRootPath(file.path(), true);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().effects.screen, std::string("screens"));
   CHECK_EQ(store.config().effects.cursor, std::string("cursors"));
   CHECK(store.config().outputs[0].screenEffect == "screens");
@@ -4688,11 +4700,11 @@ ANDROMEDA_TEST(duplicateEffectPoolsRejectReloadAndNameBothLocations) {
   tree.write("theme.toml", "[effects.pool.shared]\nkind = 'border'\nchoose = []\n");
   tree.write("config.toml", "[include]\nfiles = ['theme.toml']\n");
   auto& store = andromeda::configStore();
-  store.setRootPath(tree.path("config.toml"), true);
-  CHECK(store.reload().success);
+  andromeda::configLoader().setRootPath(tree.path("config.toml"), true);
+  CHECK(andromeda::configLoader().reload().success);
   const auto previous = store.config();
   tree.write("config.toml", "[include]\nfiles = ['theme.toml']\n[effects.pool.shared]\nkind = 'border'\nchoose = []\n");
-  CHECK(!store.reload().success);
+  CHECK(!andromeda::configLoader().reload().success);
   CHECK(store.config() == previous);
   CHECK(std::ranges::any_of(store.diagnostics(), [&](const auto& diagnostic) {
     return diagnostic.severity == ConfigDiagnostic::Severity::Error
@@ -4712,8 +4724,8 @@ ANDROMEDA_TEST(effectPoolCollisionAcrossIncludesKeepsPresetRegardlessOfDeclarati
         "config.toml", "[include]\nfiles = ['theme.toml']\n[effects]\nwindow = 'shared'\n" + (poolFirst ? preset : pool)
     );
     auto& store = andromeda::configStore();
-    store.setRootPath(tree.path("config.toml"), true);
-    CHECK(store.reload().success);
+    andromeda::configLoader().setRootPath(tree.path("config.toml"), true);
+    CHECK(andromeda::configLoader().reload().success);
     CHECK(andromeda::findEffectPreset(store.config().effects, "shared") != nullptr);
     CHECK(andromeda::findEffectPool(store.config().effects, "shared") == nullptr);
     CHECK_EQ(store.config().effects.window, std::string("shared"));
@@ -4751,8 +4763,8 @@ enabled = true
 action = 'effect-window-cycle:windows'
 )");
   auto& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  CHECK(store.reload().success);
+  andromeda::configLoader().setRootPath(file.path(), true);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(containsDiagnostic(store, "ignoring keybind 'Mod+F4'"));
   CHECK(containsDiagnostic(store, "ignoring keybind 'Mod+F5'"));
   CHECK(containsDiagnostic(store, "ignoring keybind 'Mod+F6'"));
@@ -4795,8 +4807,8 @@ enabled = false
 action = 'effect-window-set:window'
 )");
   auto& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  CHECK(store.reload().success);
+  andromeda::configLoader().setRootPath(file.path(), true);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(!containsDiagnostic(store, "missing"));
   CHECK(store.config().hotCorners.corners[0].action.has_value());
   CHECK(andromeda::effectActionReference(*store.config().hotCorners.corners[0].action)->name == "window");
@@ -4808,11 +4820,11 @@ ANDROMEDA_TEST(replaceAdoptsTheNewFileAndPinsLaterReloadsToIt) {
   tree.write("new.toml", "[layout]\ngap = 23\n");
 
   ConfigStore& store = andromeda::configStore();
-  store.load(tree.path("old.toml").c_str());
+  andromeda::configLoader().load(tree.path("old.toml").c_str());
   const uint64_t generation = store.generation();
 
   std::string errors;
-  const andromeda::ConfigReloadResult result = store.replace(tree.path("new.toml"), errors);
+  const andromeda::ConfigReloadResult result = andromeda::configLoader().replace(tree.path("new.toml"), errors);
 
   CHECK(result.success);
   CHECK(errors.empty());
@@ -4824,7 +4836,7 @@ ANDROMEDA_TEST(replaceAdoptsTheNewFileAndPinsLaterReloadsToIt) {
 
   tree.write("new.toml", "[layout]\ngap = 31\n");
   tree.write("old.toml", "[layout]\ngap = 99\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.rootPath(), tree.path("new.toml"));
   CHECK_EQ(store.config().layout.gap, 31);
 }
@@ -4837,12 +4849,12 @@ ANDROMEDA_TEST(replaceMovesTheWatchSetToTheNewFileAndItsIncludes) {
   tree.write("new_config.toml", "[include]\nfiles = [\"new_inc.toml\"]\n");
 
   ConfigStore& store = andromeda::configStore();
-  store.load(tree.path("old_config.toml").c_str());
+  andromeda::configLoader().load(tree.path("old_config.toml").c_str());
   CHECK(std::ranges::find(store.watchPaths(), tree.path("old_config.toml")) != store.watchPaths().end());
   CHECK(std::ranges::find(store.watchPaths(), tree.path("old_inc.toml")) != store.watchPaths().end());
 
   std::string errors;
-  CHECK(store.replace(tree.path("new_config.toml"), errors).success);
+  CHECK(andromeda::configLoader().replace(tree.path("new_config.toml"), errors).success);
 
   CHECK_EQ(store.config().layout.gap, 6);
   CHECK(std::ranges::find(store.watchPaths(), tree.path("new_config.toml")) != store.watchPaths().end());
@@ -4857,10 +4869,10 @@ ANDROMEDA_TEST(replaceAcceptsAFileThatOnlyProducesWarnings) {
   tree.write("warn.toml", "invalid_key = true\n[layout]\ngap = 23\n");
 
   ConfigStore& store = andromeda::configStore();
-  store.load(tree.path("live.toml").c_str());
+  andromeda::configLoader().load(tree.path("live.toml").c_str());
 
   std::string errors;
-  const andromeda::ConfigReloadResult result = store.replace(tree.path("warn.toml"), errors);
+  const andromeda::ConfigReloadResult result = andromeda::configLoader().replace(tree.path("warn.toml"), errors);
 
   CHECK(result.success);
   CHECK(errors.empty());
@@ -4875,11 +4887,11 @@ ANDROMEDA_TEST(replaceRejectsAMissingFileAndLeavesTheLiveStateUntouched) {
   const std::filesystem::path missing = tree.path("missing.toml");
 
   ConfigStore& store = andromeda::configStore();
-  store.load(tree.path("live.toml").c_str());
+  andromeda::configLoader().load(tree.path("live.toml").c_str());
   const uint64_t generation = store.generation();
 
   std::string errors;
-  const andromeda::ConfigReloadResult result = store.replace(missing, errors);
+  const andromeda::ConfigReloadResult result = andromeda::configLoader().replace(missing, errors);
 
   CHECK(!result.success);
   CHECK(errors.contains("config file not found: " + missing.string()));
@@ -4891,7 +4903,7 @@ ANDROMEDA_TEST(replaceRejectsAMissingFileAndLeavesTheLiveStateUntouched) {
 
   // The original file still drives reloads.
   tree.write("live.toml", "[layout]\ngap = 19\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.rootPath(), tree.path("live.toml"));
   CHECK_EQ(store.config().layout.gap, 19);
 }
@@ -4902,11 +4914,11 @@ ANDROMEDA_TEST(replaceRejectsABrokenFileAndLeavesTheLiveStateUntouched) {
   tree.write("broken.toml", "[layout\n");
 
   ConfigStore& store = andromeda::configStore();
-  store.load(tree.path("live.toml").c_str());
+  andromeda::configLoader().load(tree.path("live.toml").c_str());
   const uint64_t generation = store.generation();
 
   std::string errors;
-  const andromeda::ConfigReloadResult malformed = store.replace(tree.path("broken.toml"), errors);
+  const andromeda::ConfigReloadResult malformed = andromeda::configLoader().replace(tree.path("broken.toml"), errors);
 
   CHECK(!malformed.success);
   CHECK(!errors.empty());
@@ -4926,7 +4938,7 @@ ANDROMEDA_TEST(replaceRejectsSemanticErrorsAndPreservesTheLiveState) {
   tree.write("invalid.toml", "[include]\nfiles = [\"rejected_inc.toml\"]\n[[workspace]]\nname = \"chat\"\nindex = 3\n");
 
   ConfigStore& store = andromeda::configStore();
-  store.load(tree.path("live.toml").c_str());
+  andromeda::configLoader().load(tree.path("live.toml").c_str());
   CHECK(store.missingIncludes());
   const auto previousConfig = store.config();
   const auto previousDiagnostics = store.diagnostics();
@@ -4934,7 +4946,7 @@ ANDROMEDA_TEST(replaceRejectsSemanticErrorsAndPreservesTheLiveState) {
   const uint64_t generation = store.generation();
 
   std::string errors;
-  const andromeda::ConfigReloadResult result = store.replace(tree.path("invalid.toml"), errors);
+  const andromeda::ConfigReloadResult result = andromeda::configLoader().replace(tree.path("invalid.toml"), errors);
 
   CHECK(!result.success);
   CHECK(errors.contains(tree.path("invalid.toml").string()));
@@ -4958,7 +4970,7 @@ ANDROMEDA_TEST(replaceRejectsSemanticErrorsAndPreservesTheLiveState) {
   );
 
   tree.write("live.toml", "[layout]\ngap = 19\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.rootPath(), tree.path("live.toml"));
   CHECK_EQ(store.config().layout.gap, 19);
 }
@@ -4968,13 +4980,13 @@ ANDROMEDA_TEST(replaceRejectionRestoresPendingMissingIncludes) {
   file.write("[include]\nfiles = [\"" + file.includeName() + "\"]\n");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  store.load(file.path().c_str());
+  andromeda::configLoader().setRootPath(file.path(), true);
+  andromeda::configLoader().load(file.path().c_str());
   const uint64_t generation = store.generation();
   CHECK(store.missingIncludes());
 
   std::string errors;
-  CHECK(!store.replace(file.path().parent_path() / "no-such-config.toml", errors).success);
+  CHECK(!andromeda::configLoader().replace(file.path().parent_path() / "no-such-config.toml", errors).success);
 
   CHECK(store.missingIncludes());
   CHECK(!errors.empty());
@@ -4991,11 +5003,11 @@ ANDROMEDA_TEST(replaceRejectionDoesNotDisturbAnImplicitStore) {
   const ScopedEnvironment configDirs("XDG_CONFIG_DIRS", systemDir.string());
 
   ConfigStore& store = andromeda::configStore();
-  store.load(nullptr);
+  andromeda::configLoader().load(nullptr);
   const uint64_t generation = store.generation();
 
   std::string errors;
-  CHECK(!store.replace(tree.path("missing.toml"), errors).success);
+  CHECK(!andromeda::configLoader().replace(tree.path("missing.toml"), errors).success);
   CHECK(!errors.empty());
   CHECK_EQ(store.generation(), generation);
   CHECK_EQ(store.missingIncludes(), false);
@@ -5003,7 +5015,7 @@ ANDROMEDA_TEST(replaceRejectionDoesNotDisturbAnImplicitStore) {
   CHECK_EQ(store.rootPath(), tree.path("system/andromeda/config.toml"));
 
   tree.write("user/andromeda/config.toml", "[layout]\ngap = 19\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.rootPath(), userHome / "andromeda/config.toml");
   CHECK_EQ(store.config().layout.gap, 19);
 }
@@ -5026,8 +5038,8 @@ close = "#FFFF00FF"
 maximize = "#00FFFFFF"
 )");
   auto& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  CHECK(store.reload().success);
+  andromeda::configLoader().setRootPath(file.path(), true);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.diagnostics().empty());
   const auto& bar = store.config().appearance.titleBar;
   CHECK_EQ(bar.mode, andromeda::TitleBarMode::Forced);
@@ -5051,8 +5063,8 @@ ANDROMEDA_TEST(titleBarButtonColourLeavesTheSchemeColoursFollowingTheScheme) {
 close = "#FFFF00FF"
 )");
   auto& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  CHECK(store.reload().success);
+  andromeda::configLoader().setRootPath(file.path(), true);
+  CHECK(andromeda::configLoader().reload().success);
   const auto& colors = store.config().colors.titleBar;
   CHECK_EQ(colors.close[1], 1.0F);
   CHECK(!colors.background.has_value());
@@ -5076,8 +5088,8 @@ enabled = true
 enabled = true
 )");
   auto& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  CHECK(store.reload().success);
+  andromeda::configLoader().setRootPath(file.path(), true);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(!store.config().animation.windowsMove.enabled);
   CHECK(!store.config().appearance.blur.enabled);
   CHECK_EQ(andromeda::managedSettingValue(store.resolved(), "animation.windows_move.enabled"), std::string("true"));
@@ -5095,8 +5107,8 @@ button_position = "middle"
 button_corner_radius = 500
 )");
   auto& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  CHECK(store.reload().success);
+  andromeda::configLoader().setRootPath(file.path(), true);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().appearance.titleBar.mode, andromeda::TitleBarMode::Auto);
   CHECK_EQ(store.config().appearance.titleBar.height, 128);
   CHECK_EQ(store.config().appearance.titleBar.buttonPosition, andromeda::TitleBarButtonSide::Right);
@@ -5112,14 +5124,14 @@ button_corner_radius = 500
 ANDROMEDA_TEST(titleBarButtonRadiusHasValidatedBounds) {
   const TempConfig file;
   auto& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
   file.write("[appearance.title_bar]\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().appearance.titleBar.buttonCornerRadius, -1);
   for (const auto& [value, expected] :
        std::array<std::pair<std::string_view, int>, 4>{{{"-1", -1}, {"0", 0}, {"4", 4}, {"-2", -1}}}) {
     file.write(std::format("[appearance.title_bar]\nbutton_corner_radius = {}\n", value));
-    CHECK(store.reload().success);
+    CHECK(andromeda::configLoader().reload().success);
     CHECK_EQ(store.config().appearance.titleBar.buttonCornerRadius, expected);
     CHECK(!containsDiagnostic(store, "unknown key"));
     if (value == "-2")
@@ -5129,7 +5141,7 @@ ANDROMEDA_TEST(titleBarButtonRadiusHasValidatedBounds) {
   }
   for (const std::string_view value : {"\"round\"", "0.5"}) {
     file.write(std::format("[appearance.title_bar]\nbutton_corner_radius = {}\n", value));
-    CHECK(store.reload().success);
+    CHECK(andromeda::configLoader().reload().success);
     CHECK_EQ(store.config().appearance.titleBar.buttonCornerRadius, -1);
     CHECK(containsDiagnostic(store, "appearance.title_bar.button_corner_radius"));
     CHECK(!containsDiagnostic(store, "unknown key"));
@@ -5139,33 +5151,33 @@ ANDROMEDA_TEST(titleBarButtonRadiusHasValidatedBounds) {
 ANDROMEDA_TEST(titleBarModesUseStrictVocabulary) {
   const TempConfig file;
   auto& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
   file.write("");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().appearance.titleBar.mode, andromeda::TitleBarMode::Auto);
   for (const auto& [name, mode] :
        {std::pair{"forced", andromeda::TitleBarMode::Forced}, std::pair{"on", andromeda::TitleBarMode::On},
         std::pair{"off", andromeda::TitleBarMode::Off}, std::pair{"negotiated", andromeda::TitleBarMode::Negotiated},
         std::pair{"auto", andromeda::TitleBarMode::Auto}}) {
     file.write(std::string("[appearance.title_bar]\nmode = \"") + name + "\"\n");
-    CHECK(store.reload().success);
+    CHECK(andromeda::configLoader().reload().success);
     CHECK(store.diagnostics().empty());
     CHECK_EQ(store.config().appearance.titleBar.mode, mode);
   }
   for (const auto name : {"force", "on-demand"}) {
     file.write(std::string("[appearance.title_bar]\nmode = \"") + name + "\"\n");
-    CHECK(store.reload().success);
+    CHECK(andromeda::configLoader().reload().success);
     CHECK_EQ(store.config().appearance.titleBar.mode, andromeda::TitleBarMode::Auto);
     CHECK(containsDiagnostic(store, "appearance.title_bar.mode"));
     CHECK(!containsDiagnostic(store, "unknown key"));
   }
   file.write("[appearance.title_bar]\nmode = true\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().appearance.titleBar.mode, andromeda::TitleBarMode::Auto);
   CHECK(containsDiagnostic(store, "appearance.title_bar.mode"));
   CHECK(!containsDiagnostic(store, "unknown key"));
   file.write("[appearance.title_bar]\nenabled = true\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().appearance.titleBar.mode, andromeda::TitleBarMode::Auto);
   CHECK(containsDiagnostic(store, "unknown key appearance.title_bar.enabled"));
 }
@@ -5184,8 +5196,8 @@ match.layout = []
 opacity = 0.5
 )");
   auto& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  CHECK(store.reload().success);
+  andromeda::configLoader().setRootPath(file.path(), true);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.diagnostics().empty());
   CHECK_EQ(store.config().windowRules.size(), size_t{3});
   CHECK(store.config().windowRules[0].matchLayouts == std::vector{LayoutMode::Floating});
@@ -5214,7 +5226,7 @@ title_bar = "forced"
 match.layout = "Stacking"
 title_bar = "forced"
 )");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().windowRules.empty());
   for (int index = 0; index < 6; ++index) {
     CHECK(containsDiagnostic(store, "window_rule[" + std::to_string(index) + "].match.layout"));
@@ -5235,8 +5247,8 @@ title_bar = "on"
 title_bar = "negotiated"
 )");
   auto& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  CHECK(store.reload().success);
+  andromeda::configLoader().setRootPath(file.path(), true);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.diagnostics().empty());
   CHECK_EQ(store.config().windowRules.size(), size_t{4});
   CHECK_EQ(store.config().windowRules[0].titleBar, andromeda::TitleBarMode::Forced);
@@ -5253,7 +5265,7 @@ title_bar = "auto"
 [[window_rule]]
 title_bar = "force"
 )");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(!store.config().windowRules[0].titleBar.has_value());
   CHECK(!store.config().windowRules[1].titleBar.has_value());
   CHECK(!store.config().windowRules[2].titleBar.has_value());
@@ -5273,25 +5285,25 @@ ANDROMEDA_TEST(titleBarButtonsKeepOrderAndSkipBadEntries) {
   const Buttons cleaned{TitleBarButton::Maximize, TitleBarButton::Close};
   const TempConfig file;
   auto& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
   file.write("");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().appearance.titleBar.buttons == defaults);
   file.write("[appearance.title_bar]\nbuttons = [\"close\", \"minimize\"]\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.diagnostics().empty());
   CHECK(store.config().appearance.titleBar.buttons == reordered);
   file.write("[appearance.title_bar]\nbuttons = []\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.diagnostics().empty());
   CHECK(store.config().appearance.titleBar.buttons.empty());
   file.write("[appearance.title_bar]\nbuttons = [\"maximize\", \"shade\", \"maximize\", 3, \"close\"]\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().appearance.titleBar.buttons == cleaned);
   CHECK(containsDiagnostic(store, "ignoring repeated appearance.title_bar.buttons entry \"maximize\""));
   CHECK(containsDiagnostic(store, "ignoring appearance.title_bar.buttons entry"));
   file.write("[appearance.title_bar]\nbuttons = \"close\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().appearance.titleBar.buttons == defaults);
   CHECK(containsDiagnostic(store, "appearance.title_bar.buttons"));
   CHECK(!containsDiagnostic(store, "unknown key"));
@@ -5315,8 +5327,8 @@ match.app_id = "^dialog$"
 title_bar_buttons = ["close"]
 )");
   auto& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  CHECK(store.reload().success);
+  andromeda::configLoader().setRootPath(file.path(), true);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.diagnostics().empty());
   const auto resolve = [&](const char* appId) {
     return andromeda::resolveWindowRules(store.config(), appId, "title", std::nullopt, andromeda::ContentType::None, {}, 0);
@@ -5337,8 +5349,8 @@ name = "desk"
 layout.mode = "floating"
 )");
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  CHECK(store.reload().success);
+  andromeda::configLoader().setRootPath(file.path(), true);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().layout.mode == LayoutMode::Floating);
   CHECK_EQ(store.config().workspaceRules.size(), size_t{1});
   CHECK(store.config().workspaceRules[0].layout.mode == LayoutMode::Floating);
@@ -5348,14 +5360,14 @@ ANDROMEDA_TEST(windowSnappingDefaultsOnAndRejectsNonBooleans) {
   const TempConfig file;
   file.write("[input]\n");
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  CHECK(store.reload().success);
+  andromeda::configLoader().setRootPath(file.path(), true);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().input.windowSnapping);
   file.write("[input]\nwindow_snapping = false\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(!store.config().input.windowSnapping);
   file.write("[input]\nwindow_snapping = 1\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().input.windowSnapping);
   CHECK(containsDiagnostic(store, "input.window_snapping"));
 }
@@ -5363,30 +5375,30 @@ ANDROMEDA_TEST(windowSnappingDefaultsOnAndRejectsNonBooleans) {
 ANDROMEDA_TEST(wideScrollingExtentsLoadUpToTheWideCeiling) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   // Presets above 1.0 load unclamped: scrolling columns may span several viewports.
   file.write("[layout]\nextent_presets = [0.5, 2.0]\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().layout.extentPresets.size(), size_t{2});
   CHECK(store.config().layout.extentPresets[1] == 2.0);
 
   // Beyond the wide ceiling clamps with the usual diagnostic.
   file.write("[layout]\nextent_presets = [0.5, 9.0]\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().layout.extentPresets[1] == 4.0);
   CHECK(containsDiagnostic(store, "layout.extent_presets"));
 
   file.write("[layout.scrolling]\ndefault_extent_fraction = 2.0\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().layout.scrolling.defaultExtentFraction.value_or(0.0) == 2.0);
 
   file.write("[output.DP-1.layout.scrolling]\ndefault_extent_fraction = 1.5\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().outputs[0].layout.scrolling.defaultExtentFraction.value_or(0.0) == 1.5);
 
   file.write("[[window_rule]]\nmatch.app_id = \"^wide$\"\ndefault_scrolling_extent = 1.5\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().windowRules[0].defaultScrollingExtent.value_or(0.0) == 1.5);
 }
 
@@ -5395,15 +5407,15 @@ int main() { return RUN_TESTS(); }
 ANDROMEDA_TEST(windowRuleTouchpadScrollFactorLoadsInRange) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
 
   file.write("[[window_rule]]\ntouchpad_scroll_factor = 2.5\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().windowRules.size(), size_t{1});
   CHECK(store.config().windowRules[0].touchpadScrollFactor == 2.5);
 
   file.write("[[window_rule]]\ntouchpad_scroll_factor = 20.0\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().windowRules[0].touchpadScrollFactor == 10.0);
   CHECK(containsDiagnostic(store, "out of range"));
 }
@@ -5424,8 +5436,8 @@ hide_when_empty = "true"
 )");
 
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  CHECK(store.reload().success);
+  andromeda::configLoader().setRootPath(file.path(), true);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().scratchpads.size(), size_t{3});
   CHECK(store.config().scratchpads[0].hideWhenEmpty);
   CHECK(!store.config().scratchpads[1].hideWhenEmpty);
@@ -5436,7 +5448,7 @@ hide_when_empty = "true"
 ANDROMEDA_TEST(keybindReleaseActionsLoadAndRejectInvalidPlacements) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
   const auto bindFor = [&](uint32_t keysym) -> const andromeda::Keybind* {
     const auto it = std::ranges::find(store.config().keybinds, keysym, &andromeda::Keybind::keysym);
     return it != store.config().keybinds.end() ? &*it : nullptr;
@@ -5447,7 +5459,7 @@ ANDROMEDA_TEST(keybindReleaseActionsLoadAndRejectInvalidPlacements) {
 "Mod+F8" = { release = "window-kill" }
 "Mod+F9" = { action = "window-close", release_action = "window-kill" }
 )");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   const andromeda::Keybind* both = bindFor(XKB_KEY_F7);
   CHECK(both != nullptr && both->action == andromeda::KeybindAction::WindowClose && both->releaseAction == "window-kill");
   const andromeda::Keybind* releaseOnly = bindFor(XKB_KEY_F8);
@@ -5463,7 +5475,7 @@ ANDROMEDA_TEST(keybindReleaseActionsLoadAndRejectInvalidPlacements) {
 "Mod+F9" = { release = "no-such-action" }
 "Mod+F10" = { repeat = false }
 )");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(bindFor(XKB_KEY_F7) == nullptr || bindFor(XKB_KEY_F7)->releaseAction.empty());
   CHECK(containsDiagnostic(store, "not both"));
   CHECK(containsDiagnostic(store, "release requires a keyboard key or mouse button"));
@@ -5489,27 +5501,28 @@ ANDROMEDA_TEST(runtimeOverrideOutlivesReloadAndUnsetRestoresFile) {
   file.write("[layout]\ngap = 10\n");
   const std::string path = file.path().string();
   ConfigStore& store = andromeda::configStore();
-  store.load(path.c_str());
+  andromeda::configLoader().load(path.c_str());
   CHECK_EQ(store.config().layout.gap, 10);
 
   std::string errors;
-  const andromeda::ConfigReloadResult set = store.applyOverrides(overrideOf("layout.gap", "20"), true, errors);
+  const andromeda::ConfigReloadResult set =
+      andromeda::configLoader().applyOverrides(overrideOf("layout.gap", "20"), true, errors);
   CHECK(set.success);
   CHECK(set.change.layout);
   CHECK(!set.change.input);
   CHECK_EQ(store.config().layout.gap, 20);
 
   file.write("[layout]\ngap = 12\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().layout.gap, 20);
 
-  const andromeda::ConfigReloadResult unset = store.applyOverrides({}, false, errors);
+  const andromeda::ConfigReloadResult unset = andromeda::configLoader().applyOverrides({}, false, errors);
   CHECK(unset.success);
   CHECK_EQ(store.config().layout.gap, 12);
   CHECK(store.overrides().empty());
 
-  CHECK(store.applyOverrides(overrideOf("layout.gap", "30"), true, errors).success);
-  store.load(path.c_str());
+  CHECK(andromeda::configLoader().applyOverrides(overrideOf("layout.gap", "30"), true, errors).success);
+  andromeda::configLoader().load(path.c_str());
   CHECK(store.overrides().empty());
   CHECK_EQ(store.config().layout.gap, 12);
 }
@@ -5519,17 +5532,19 @@ ANDROMEDA_TEST(rejectedOverrideLeavesStoreUntouched) {
   file.write("[layout]\ngap = 10\ngapp = 1\n");
   const std::string path = file.path().string();
   ConfigStore& store = andromeda::configStore();
-  store.load(path.c_str());
+  andromeda::configLoader().load(path.c_str());
   const andromeda::Config before = store.config();
   const uint64_t generation = store.generation();
   const size_t fileWarnings = store.diagnostics().size();
   CHECK_EQ(fileWarnings, size_t{1});
 
   std::string errors;
-  CHECK(!store.applyOverrides(overrideOf("input.touchpad.enabled", "\"yes\""), true, errors).success);
+  CHECK(
+      !andromeda::configLoader().applyOverrides(overrideOf("input.touchpad.enabled", "\"yes\""), true, errors).success
+  );
   CHECK(errors.contains("input.touchpad.enabled"));
   errors.clear();
-  CHECK(!store.applyOverrides(overrideOf("layout.gaps", "1"), true, errors).success);
+  CHECK(!andromeda::configLoader().applyOverrides(overrideOf("layout.gaps", "1"), true, errors).success);
   CHECK(errors.contains("unknown key layout.gaps"));
   CHECK(!errors.contains("layout.gapp"));
   CHECK(store.overrides().empty());
@@ -5539,9 +5554,9 @@ ANDROMEDA_TEST(rejectedOverrideLeavesStoreUntouched) {
 
   // The file's own warning does not refuse an unrelated override.
   errors.clear();
-  CHECK(store.applyOverrides(overrideOf("input.touchpad.enabled", "false"), true, errors).success);
+  CHECK(andromeda::configLoader().applyOverrides(overrideOf("input.touchpad.enabled", "false"), true, errors).success);
   CHECK(!store.config().input.touchpad.enabled);
-  CHECK(store.applyOverrides({}, false, errors).success);
+  CHECK(andromeda::configLoader().applyOverrides({}, false, errors).success);
 }
 
 ANDROMEDA_TEST(overrideAppliesWithoutConfigFile) {
@@ -5550,19 +5565,19 @@ ANDROMEDA_TEST(overrideAppliesWithoutConfigFile) {
   const ScopedEnvironment configHome("XDG_CONFIG_HOME", tree.path("user").string());
   const ScopedEnvironment configDirs("XDG_CONFIG_DIRS", tree.path("system").string());
   ConfigStore& store = andromeda::configStore();
-  store.load(nullptr);
+  andromeda::configLoader().load(nullptr);
   CHECK(store.fileMissing());
   const size_t defaultBinds = store.config().keybinds.size();
   CHECK(defaultBinds > 0);
 
   std::string errors;
-  CHECK(store.applyOverrides(overrideOf("layout.gap", "33"), true, errors).success);
+  CHECK(andromeda::configLoader().applyOverrides(overrideOf("layout.gap", "33"), true, errors).success);
   CHECK_EQ(store.config().layout.gap, 33);
   CHECK(store.fileMissing());
   CHECK_EQ(store.config().keybinds.size(), defaultBinds);
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().layout.gap, 33);
-  CHECK(store.applyOverrides({}, false, errors).success);
+  CHECK(andromeda::configLoader().applyOverrides({}, false, errors).success);
 }
 
 ANDROMEDA_TEST(overrideKeysAndValuesParse) {
@@ -5603,7 +5618,7 @@ ANDROMEDA_TEST(activeDocumentReportsDefaultsAndOverrides) {
   file.write("[output.DP-1]\nscale = 1.5\n");
   const std::string path = file.path().string();
   ConfigStore& store = andromeda::configStore();
-  store.load(path.c_str());
+  andromeda::configLoader().load(path.c_str());
 
   const std::vector<std::string> enabled{"input", "touchpad", "enabled"};
   const std::vector<std::string> scale{"output", "DP-1", "scale"};
@@ -5616,10 +5631,10 @@ ANDROMEDA_TEST(activeDocumentReportsDefaultsAndOverrides) {
   CHECK(overrides::find(initial, std::vector<std::string>{"input", "touchpad", "nope"}) == nullptr);
 
   std::string errors;
-  CHECK(store.applyOverrides(overrideOf("input.touchpad.enabled", "false"), true, errors).success);
+  CHECK(andromeda::configLoader().applyOverrides(overrideOf("input.touchpad.enabled", "false"), true, errors).success);
   CHECK(*overrides::find(document(), enabled) == false);
   CHECK(overrides::contains(store.overrides(), enabled));
-  CHECK(store.applyOverrides({}, false, errors).success);
+  CHECK(andromeda::configLoader().applyOverrides({}, false, errors).success);
 }
 
 ANDROMEDA_TEST(setupInUseReplacesOnlyWhatItNames) {
@@ -5632,7 +5647,7 @@ ANDROMEDA_TEST(setupInUseReplacesOnlyWhatItNames) {
       "kind = \"screen\"\nshader = \"a\"\n"
   );
   ConfigStore& store = andromeda::configStore();
-  store.load(nullptr);
+  andromeda::configLoader().load(nullptr);
   CHECK_EQ(store.config().layout.gap, 7);
   CHECK_EQ(store.config().windowRules.size(), size_t{1});
   const size_t before = store.diagnostics().size();
@@ -5643,7 +5658,7 @@ ANDROMEDA_TEST(setupInUseReplacesOnlyWhatItNames) {
       "[settings.layout]\ngap = 11\n[[settings.window_rule]]\nopacity = 0.8\n[[settings.window_rule]]\nopacity = 0.9\n"
   );
   std::filesystem::create_directory_symlink("1", tree.path("state/andromeda/setups/current"));
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().layout.gap, 11);
   CHECK_EQ(store.config().appearance.borderWidth, 3);
   CHECK_EQ(store.config().windowRules.size(), size_t{2});
@@ -5652,18 +5667,18 @@ ANDROMEDA_TEST(setupInUseReplacesOnlyWhatItNames) {
 
   // The settings file holds what the user changed after the import, so it wins.
   tree.write("user/andromeda/settings.toml", "# Written by Andromeda\n[layout]\ngap = 13\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().layout.gap, 13);
 
   // A damaged setup keeps the configuration in use.
   tree.write("state/andromeda/setups/1/compositor.toml", "drop = [");
-  CHECK(!store.reload().success);
+  CHECK(!andromeda::configLoader().reload().success);
   CHECK_EQ(store.config().layout.gap, 13);
 
   // A config named on the command line is complete as it is.
   const std::string explicitPath = tree.path("user/andromeda/config.toml").string();
   std::filesystem::remove(tree.path("user/andromeda/settings.toml"));
-  store.load(explicitPath.c_str());
+  andromeda::configLoader().load(explicitPath.c_str());
   CHECK_EQ(store.config().layout.gap, 7);
 }
 
@@ -5678,7 +5693,7 @@ ANDROMEDA_TEST(displayChangesAfterAnImportWinOverTheSetup) {
   const auto scale = [&store](std::string_view name) {
     return store.effective()["output"][name]["scale"].value_or(0.0);
   };
-  store.load(nullptr);
+  andromeda::configLoader().load(nullptr);
   CHECK_EQ(scale("DP-1"), 1.25);
   CHECK_EQ(scale("DP-2"), 2.0);
 
@@ -5687,7 +5702,7 @@ ANDROMEDA_TEST(displayChangesAfterAnImportWinOverTheSetup) {
   tree.write("trial/new/config/settings.toml", "[layout]\ngap = 21\n");
   tree.write("user/andromeda/settings.toml", "[layout]\ngap = 13\n");
   const ScopedEnvironment trial("ANDROMEDA_SETUP_DIR", tree.path("trial").string());
-  store.load(nullptr);
+  andromeda::configLoader().load(nullptr);
   CHECK_EQ(scale("DP-1"), 1.75);
   CHECK_EQ(store.config().layout.gap, 21);
 }
@@ -5702,7 +5717,7 @@ ANDROMEDA_TEST(aSetupDropsAShortcutInEverySpelling) {
   );
   tree.write("state/andromeda/setups/current/compositor.toml", "drop = [[\"keybinds\", \"Mod+Shift+Y\"]]\n");
   ConfigStore& store = andromeda::configStore();
-  store.load(nullptr);
+  andromeda::configLoader().load(nullptr);
   const toml::table* binds = store.effective()["keybinds"].as_table();
   CHECK(binds != nullptr && binds->size() == 1 && binds->contains("Mod+u"));
 }
@@ -5715,14 +5730,14 @@ ANDROMEDA_TEST(exportedDocumentLoadsAsTheSameConfig) {
              "app_id = \"a.b\"\n[keybinds]\n\"Super+Q\" = \"window-close\"\n");
   const std::string path = file.path().string();
   ConfigStore& store = andromeda::configStore();
-  store.load(path.c_str());
+  andromeda::configLoader().load(path.c_str());
   const andromeda::Config before = store.config();
   const nlohmann::json document = overrides::activeDocument(store.effective(), store.config());
 
   std::ostringstream text;
   text << overrides::toToml(document);
   file.write(text.str());
-  store.load(path.c_str());
+  andromeda::configLoader().load(path.c_str());
   for (const auto& diagnostic : store.diagnostics()) {
     andromeda::test::reportFailure(__FILE__, __LINE__, diagnostic.message);
   }
@@ -5743,8 +5758,8 @@ broken = "Mod+Nonsense"
 wheel = "Mod+WheelUp"
 )");
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
-  CHECK(store.reload().success);
+  andromeda::configLoader().setRootPath(file.path(), true);
+  CHECK(andromeda::configLoader().reload().success);
   const auto& player = store.config().globalShortcuts.at("org.example.Player");
   CHECK_EQ(player.size(), size_t{2});
   CHECK(player.at("play").has_value());
@@ -5759,9 +5774,9 @@ wheel = "Mod+WheelUp"
 [global_shortcuts."org.example.Player"]
 play = "Ctrl+Alt+P"
 )");
-  const andromeda::ConfigReloadResult changed = store.reload();
+  const andromeda::ConfigReloadResult changed = andromeda::configLoader().reload();
   CHECK(changed.success);
   CHECK(changed.change.globalShortcuts);
   CHECK(!store.config().globalShortcuts.at("org.example.Player").at("play")->useMod);
-  CHECK(!store.reload().change.globalShortcuts);
+  CHECK(!andromeda::configLoader().reload().change.globalShortcuts);
 }

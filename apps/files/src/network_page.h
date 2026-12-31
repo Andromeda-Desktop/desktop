@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <nlohmann/json_fwd.hpp>
 #include <set>
 #include <string>
 #include <vector>
@@ -32,6 +33,7 @@ public:
     std::string name;
     std::string uri;
     bool reconnect = false; // mount again at login (andromeda-files --reconnect)
+    std::string unknown = {}; // the entry's keys this version does not know, as JSON
   };
 
   explicit NetworkPage(Actions actions);
@@ -64,6 +66,8 @@ public:
 
 private:
   struct MountJob;
+  // The servers of a servers.json list; false when a part of it is not taken.
+  static bool parseServers(const nlohmann::json& list, std::vector<Server>& out);
   void enumerate();
   void openPlace(const ThisPcPlace& place);
   void startMount(const ServerUrl& url, const std::string& user, const std::string& password, bool remember,

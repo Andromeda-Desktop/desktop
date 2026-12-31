@@ -1,0 +1,36 @@
+module = "shell"
+platforms = ["linux"]
+release_group = "core"
+requires_session_restart = true
+status = "active"
+
+[package_name]
+arch = "andromeda-shell-git"
+deb = "andromeda-shell"
+
+[runtime]
+arch = [
+  "bash",
+  "git",
+  "hicolor-icon-theme",
+  "sound-theme-freedesktop",
+  "gst-plugins-base",
+  "gst-plugins-good",
+  "gst-plugins-bad",
+  "gst-plugin-pipewire",
+  "gst-plugin-va",
+  "@system",
+  "@markup",
+]
+deb = [
+  "hicolor-icon-theme",
+  "sound-theme-freedesktop",
+  "git",
+  "curl",
+  "gstreamer1.0-plugins-base",
+  "gstreamer1.0-plugins-good",
+  "gstreamer1.0-plugins-bad",
+  "gstreamer1.0-pipewire",
+  "@system",
+  "@markup",
+]

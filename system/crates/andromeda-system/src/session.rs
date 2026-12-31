@@ -759,7 +759,7 @@ fn load_rules() -> (Engine, HashMap<String, Spec>, Vec<(String, String)>) {
     match rules::parse_settings(&text) {
         Ok(settings) => {
             for (id, setting) in settings {
-                if let Err(e) = engine.configure(&id, setting.enabled, &setting.params, now_ms()) {
+                if let Err(e) = engine.restore(&id, setting.enabled, setting.params, now_ms()) {
                     log::warn!("settings: {e}");
                 }
             }
@@ -774,6 +774,8 @@ struct RulesObject {
     shared: Shared,
     system: Connection,
     broken: Vec<(String, String)>,
+    /// Held over one save of the settings file, so that saves follow each other as the calls do.
+    saves: Mutex<()>,
 }
 
 fn param_variant(value: &Value) -> Option<OwnedVariant> {
@@ -818,6 +820,7 @@ impl RulesObject {
                 value.map(|value| (k.clone(), value)).map_err(|_| zbus::fdo::Error::InvalidArgs(format!("{k}: d or b")))
             })
             .collect::<zbus::fdo::Result<_>>()?;
+        let _turn = self.saves.lock().await;
         let mut inner = self.shared.lock().await;
         let changes = inner.engine.configure(id, enabled, &params, now_ms()).map_err(zbus::fdo::Error::InvalidArgs)?;
         let (rule, _) =
@@ -831,25 +834,42 @@ impl RulesObject {
                 Value::Str(_) => None,
             };
         }
-        let saved = settings_path().context("no XDG_CONFIG_HOME or HOME").and_then(|p| save_setting(&p, id, entry));
+        let id = id.to_owned();
+        // It waits for the disk, so it runs off the daemon's thread.
+        let save = tokio::task::spawn_blocking(move || {
+            settings_path().context("no XDG_CONFIG_HOME or HOME").and_then(|p| save_setting(&p, &id, entry))
+        });
         inner.commit(&self.system, session, changes).await;
         inner.wake.notify_one();
+        drop(inner);
+        let saved = save.await.map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?;
         saved.map_err(|e| zbus::fdo::Error::Failed(format!("not saved: {e:#}")))
     }
 }
 
-/// Changes one rule's entry in the settings file. A file that does not read stays as it is, with the other entries.
+/// Changes one rule's entry in the settings file and waits until it is on disk. A file that does not read stays as it
+/// is, with the other entries.
 fn save_setting(path: &Path, id: &str, entry: toml::Table) -> Result<()> {
-    let mut table = match std::fs::read_to_string(path) {
-        Ok(text) => toml::from_str::<toml::Table>(&text).with_context(|| path.display().to_string())?,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => toml::Table::new(),
-        Err(e) => return Err(e).with_context(|| path.display().to_string()),
-    };
-    table.insert(id.to_owned(), toml::Value::Table(entry));
+    let (file, table) = store::StateFile::load(path.to_owned(), |bytes| match store::toml_table(bytes) {
+        Ok(table) => store::Parsed::Whole(table),
+        // A person writes this file: a typo must not turn all their rules off.
+        Err(why) => store::Parsed::Refused(why),
+    });
+    let mut table = table.unwrap_or_default();
+    match table.get_mut(id).and_then(toml::Value::as_table_mut) {
+        Some(known) => known.extend(entry),
+        None => {
+            table.insert(id.to_owned(), toml::Value::Table(entry));
+        }
+    }
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    Ok(store::replace(path, &toml::to_string(&table)?)?)
+    let written = file.replace(toml::to_string(&table)?.into_bytes()).wait();
+    if !written.map_err(anyhow::Error::msg).with_context(|| path.display().to_string())? {
+        anyhow::bail!("{}: it cannot be read", path.display());
+    }
+    Ok(())
 }
 
 pub async fn run(shutdown: andromeda_rt::Shutdown) -> Result<()> {
@@ -877,7 +897,10 @@ pub async fn run(shutdown: andromeda_rt::Shutdown) -> Result<()> {
     let session = zbus::connection::Builder::session()
         .serve_at(explain::PATH, SessionExplain { shared: shared.clone(), system: system.clone(), guard: guard_undo })
         .serve_at(knobs::PATH, SessionKnobs::default())
-        .serve_at(RULES, RulesObject { shared: shared.clone(), system: system.clone(), broken })
+        .serve_at(
+            RULES,
+            RulesObject { shared: shared.clone(), system: system.clone(), broken, saves: Mutex::default() },
+        )
         .name(NAME)
         .build()
         .await?;
@@ -2177,6 +2200,40 @@ mod tests {
         std::fs::write(&path, &broken).unwrap();
         save_setting(&path, "a.rule", off()).unwrap_err();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), broken);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_saved_setting_keeps_a_newer_versions_keys_of_the_rule() {
+        let dir = std::env::temp_dir().join(format!("andromeda-rule-newer-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("system-rules.toml");
+        std::fs::write(&path, "[\"a.rule\"]\nenabled = true\nquiet = \"newer\"\n").unwrap();
+        save_setting(&path, "a.rule", toml::Table::from_iter([("enabled".to_owned(), false.into())])).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[\"a.rule\"]\nenabled = false\nquiet = \"newer\"\n");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_setting_that_cannot_be_written_is_an_error() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = std::env::temp_dir().join(format!("andromeda-rule-unwritable-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("system-rules.toml");
+        let text = "[\"a.rule\"]\nenabled = true\n";
+        std::fs::write(&path, text).unwrap();
+        let mode = |mode| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode)).unwrap();
+        mode(0o500);
+        // Root writes into it all the same.
+        if std::fs::write(dir.join("probe"), "").is_err() {
+            let off = toml::Table::from_iter([("enabled".to_owned(), false.into())]);
+            save_setting(&path, "a.rule", off).unwrap_err();
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        }
+        mode(0o700);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

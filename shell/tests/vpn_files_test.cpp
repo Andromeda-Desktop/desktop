@@ -5,6 +5,7 @@
 #include "dbus/network/vpn_read.h"
 #include "dbus/network/wireguard_config.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -12,6 +13,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -386,6 +388,9 @@ namespace {
     apply({.userName = "me", .password = "new"}, settings, {});
     TEST_CHECK(!details("/p", settings, "me")->savesPassword);
     TEST_CHECK(settings["vpn"]["secrets"].get<StringMap>().empty());
+    while (andromeda::pendingFileText(openvpn_import::storedDirectory(uuid) / "notes.json").has_value()) {
+      std::this_thread::yield();
+    }
     std::filesystem::remove_all(home);
   }
 
@@ -399,7 +404,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(vpn_files) {
   testWireguard();
   testOpenVpn();
   testNamedFiles();

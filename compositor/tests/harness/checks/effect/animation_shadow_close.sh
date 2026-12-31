@@ -2,6 +2,7 @@
 # A descendant-only effect changes the caster too. Freeze it on close so the
 # removed border and its enlarged analytic shadow do not flash back into view.
 set -euo pipefail
+source "$ANDROMEDA_HARNESS_LIB"
 readonly IMAGE="$ANDROMEDA_RUNTIME_DIR/border.png"
 cat > "$ANDROMEDA_RUNTIME_DIR/border.glsl" <<'GLSL'
 vec4 animation(vec2 uv) { return vec4(0.0); }
@@ -81,7 +82,7 @@ assert_shadow() {
 "$ANDROMEDA" msg "window-focus:$id" > /dev/null
 "$ANDROMEDA" clock-advance 200
 assert_shadow focus
-"$ANDROMEDA" msg "window-close:$id" > /dev/null
+close_window "$id"
 "$ANDROMEDA" clock-advance 200
 assert_shadow closing
 echo "descendant-only border silhouette and its closing snapshot shadow verified"

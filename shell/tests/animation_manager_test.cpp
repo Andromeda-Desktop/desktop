@@ -1,6 +1,7 @@
 #include "render/animation/animation_manager.h"
 #include "render/animation/motion_service.h"
 #include "ui/style.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <cmath>
@@ -25,7 +26,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(animation_manager) {
   bool ok = true;
   resetMotion();
 
@@ -167,6 +168,17 @@ int main() {
     float fade = 0.0F;
     manager.animateSpatial(0.0F, 50.0F, spring, [&pos](float v) { pos = v; });
     ok &= check(nearlyEqual(pos, 50.0F), "reduced motion: spatial spring did not jump");
+    for (const Threshold unit : {Threshold(Unit::Px), Threshold(Unit::Scale), Threshold::px(100.0F)}) {
+      float sprung = 0.0F;
+      float driven = 0.0F;
+      manager.animateSpring(0.0F, 1.0F, spring, [&sprung](float v) { sprung = v; }, {}, nullptr, 0.0F, unit);
+      manager.drive(0, 0.0F, 1.0F, spring, [&driven](float v) { driven = v; }, {}, nullptr, 0.0F, unit);
+      ok &= check(sprung == 1.0F && driven == 1.0F, "reduced motion: a spring that moves something ran");
+    }
+    float released = 0.0F;
+    manager.drive(0, 0.0F, 50.0F, spring, [&released](float v) { released = v; }, {}, nullptr, 0.0F, Threshold::release());
+    ok &= check(released == 0.0F && manager.hasActive(), "reduced motion: a released gesture did not settle");
+    manager.cancelAll();
     manager.animateSpring(0.0F, 1.0F, spring, [&fade](float v) { fade = v; });
     manager.tickAt(std::chrono::steady_clock::now() + std::chrono::milliseconds(16));
     ok &= check(fade < 1.0F, "reduced motion: effect spring should still crossfade");
@@ -174,6 +186,26 @@ int main() {
     manager.animateStaggered(5, 0.0F, 1.0F, spring, [&stagger](float v) { stagger = v; });
     manager.tickAt(std::chrono::steady_clock::now() + std::chrono::milliseconds(16));
     ok &= check(stagger > 0.0F, "reduced motion: stagger delayed");
+    manager.cancelAll();
+    MotionService::instance().setReduced(false);
+  }
+
+  {
+    // Turning reduced motion on ends the movement that runs and leaves the fades.
+    AnimationManager manager;
+    const desk::motion::SpringConfig spring{.damping = 0.8, .stiffness = 342.0};
+    float pos = 0.0F;
+    float fade = 0.0F;
+    bool landed = false;
+    const auto t0 = std::chrono::steady_clock::now();
+    manager.animateSpring(0.0F, 50.0F, spring, [&pos](float v) { pos = v; }, [&landed] { landed = true; }, nullptr, 0.0F, Unit::Px);
+    manager.animateSpring(0.0F, 1.0F, spring, [&fade](float v) { fade = v; });
+    manager.tickAt(t0 + std::chrono::milliseconds(16));
+    ok &= check(pos < 50.0F, "the spring ended before reduced motion was on");
+    MotionService::instance().setReduced(true);
+    ok &= check(pos == 50.0F && fade < 1.0F, "reduced motion did not end the running movement alone");
+    manager.tickAt(t0 + std::chrono::milliseconds(32));
+    ok &= check(landed && fade < 1.0F, "the ended movement did not report its end");
     manager.cancelAll();
     MotionService::instance().setReduced(false);
   }

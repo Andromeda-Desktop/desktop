@@ -25,6 +25,46 @@ SKIP = re.compile(r"(^|/)(tests?|subprojects|build[^/]*)/|_test\.|^shell/src/gre
 
 # id: (why and owner, path prefixes, suffixes, pattern, owner paths exempt from the rule)
 RULES = {
+    "model-server": ("windows, screens, workspaces, layer surfaces and the scene stand on model/model_context.h and its "
+                     "ports",
+                     ("compositor/src/chrome/", "compositor/src/layer/", "compositor/src/output/",
+                      "compositor/src/scene/", "compositor/src/surface/", "compositor/src/view/", "compositor/src/workspace/"), CPP,
+                     r"#\s*include \"server/(?:server|toplevel_thumbnail)\.h\"|(?<!friend )\bclass Server;|\bServer\s*[&*]|\bm_server\b",
+                     ()),
+    "policy-server": ("input, overview, lock, Xwayland and the managers stand on policy/policy_context.h and ask Server "
+                      "through policy/server_requests.h; only Server's own files, the actions and the IPC know it",
+                      ("compositor/src/",), CPP,
+                      r"#\s*include \"server/server\.h\"|(?<!friend )\bclass Server;|\bServer\s*[&*]|\bm_server\b",
+                      ("compositor/src/app/front_door.", "compositor/src/app/main.cpp", "compositor/src/server/actions.",
+                       "compositor/src/server/ipc.",
+                       "compositor/src/server/ipc_commands.", "compositor/src/server/server.",
+                       "compositor/src/server/server_events", "compositor/src/server/server_keybinds.",
+                       "compositor/src/server/server_outputs.")),
+    "model-overview": ("windows, screens, workspaces and layer surfaces reach the overview through model/overview_port.h",
+                       ("compositor/src/layer/", "compositor/src/output/", "compositor/src/view/",
+                        "compositor/src/workspace/"), CPP,
+                       r"#\s*include \"overview/|\boverview\(\)", ()),
+    "model-pointer": ("windows, screens, workspaces and layer surfaces reach the pointer through model/pointer_port.h",
+                      ("compositor/src/layer/", "compositor/src/output/", "compositor/src/view/",
+                       "compositor/src/workspace/"), CPP,
+                      r"#\s*include \"input/cursor(?:_internal)?\.h\"|\bcursor\(\)", ()),
+    "model-small": ("windows and screens reach Xwayland, the session lock, still capture, colour management and the "
+                    "magnifier through their ports in model/",
+                    ("compositor/src/layer/", "compositor/src/output/", "compositor/src/view/",
+                     "compositor/src/workspace/"), CPP,
+                    r"#\s*include \"(?:xwayland/|lock/|shell_link/still_capture\.h|shell_link/color_manager\.h|"
+                    r"assist/magnifier\.h)|(?:->|\.)(?:sessionLock|stillCapture|colorManager|magnifier)\(\)|"
+                    r"\b(?:m_server|server|server\(\))(?:->|\.)xwayland\(\)", ()),
+    "model-focus": ("windows, workspaces and layer surfaces move keyboard focus through model/focus_port.h",
+                    ("compositor/src/layer/", "compositor/src/output/", "compositor/src/view/",
+                     "compositor/src/workspace/"), CPP,
+                    r"#\s*include \"seat/focus\.h\"|\b(?:m_server|server|server\(\))(?:->|\.)(?:focusView|refocus\w*|"
+                    r"deactivateViews|clear(?:Keyboard|Normal)Focus|notifyKeyboard(?:Enter|ClearFocus)|"
+                    r"exclusiveKeyboardLayer|viewAt)\(", ()),
+    "model-events": ("windows, screens, workspaces and layer surfaces report through model/model_events.h",
+                     ("compositor/src/layer/", "compositor/src/output/", "compositor/src/view/",
+                      "compositor/src/workspace/"), CPP,
+                     r"#\s*include \"server/ipc\.h\"|\bscheduleIpc\w+\(|(?:->|\.)ipc\(\)", ()),
     "blur-mark": ("the scene keys its blur cache; no hand marks (C1)", ("compositor/src/",), CPP,
                   r"markBlurBackgroundDirty|wlr_scene_optimized_blur_mark_dirty", ()),
     "blur-create": ("blur nodes come from SurfaceBlur (C1b)", ("compositor/src/",), CPP,
@@ -34,7 +74,7 @@ RULES = {
                   ("compositor/src/scene/effect_draw.h",)),
     "shadow-create": ("shadow nodes come from SurfaceShadow and mirrorShadow; HintRect owns the accent glow (C3)",
                       ("compositor/src/",), CPP, r"\bwlr_scene_shadow_create\(",
-                      ("compositor/src/scene/surface_shadow.cpp", "compositor/src/scene/hint_rect.cpp")),
+                      ("compositor/src/scene/surface_shadow.cpp", "compositor/src/chrome/hint_rect.cpp")),
     "comp-bus": ("the compositor talks D-Bus through bus::Client, one async connection per bus on the loop (AR3); "
                  "scanout_keeper is the capped sync hand-off, cli/ runs in its own process", ("compositor/src/",), CPP,
                  r"\bsd_bus_(open\w*|new|default\w*)\s*\(",
@@ -56,8 +96,8 @@ RULES = {
                        ("shell/src/clipboard/",), CPP, r"\.wait(_for|_until)?\(", ()),
     "schedule-frame": ("redraws go through the Output frame owner (C8)", ("compositor/src/",), CPP,
                        r"\bwlr_output_schedule_frame\(", ("compositor/src/output/",)),
-    "output-at": ("output under a point via Server::outputAt (C11)", ("compositor/src/",), CPP,
-                  r"\bwlr_output_layout_output_at\(", ("compositor/src/server/server_outputs.cpp",)),
+    "output-at": ("output under a point via Screens::at (C11)", ("compositor/src/",), CPP,
+                  r"\bwlr_output_layout_output_at\(", ("compositor/src/output/screens.cpp",)),
     "glass-raw": ("shell glass goes through glass_surface.h and WaylandSurface::setGlassCards "
                   "(C6)", ("shell/src/",), CPP,
                   r"\bsetGlassMaterial\(|\bsetPaletteTone\(|\bglassMaterial\(", ()),
@@ -74,10 +114,10 @@ RULES = {
                          r"needsFrameTick\(\)[^{;]*\{\s*return\s+true;", ()),
     "hand-spring": ("springs from tokens via Style::spring, motionSpring in the compositor (C11)", CPP_DIRS, CPP,
                     r"\.damping\s*=\s*[\w.:>-]+\.damping\b",
-                    ("andromeda-ui/src/render/animation/token_spring.h", "compositor/src/scene/animation_settings.h")),
+                    ("andromeda-ui/src/render/animation/token_spring.h", "compositor/src/settings/animation_settings.h")),
     "radius-scale": ("radii through Style::scaledRadius, windowCornerRadius in the compositor (C11)", CPP_DIRS, CPP,
                      r"Tokens::\w*[Rr]adius\w*\s*\*|appearance\.cornerRadius\s*\*",
-                     ("andromeda-ui/src/ui/style.cpp", "compositor/src/scene/appearance_settings.h")),
+                     ("andromeda-ui/src/ui/style.cpp", "compositor/src/settings/appearance_settings.h")),
     "settings-control": ("a toggle or slider that writes config (setOverride) comes from SettingsControlFactory; "
                          "callback controls on live state use ui:: directly", ("shell/src/shell/settings/",), CPP,
                          r"\bui::(?:toggle|slider)\(\{(?:(?!\}\);)[\s\S]){0,1200}?\bsetOverride\b",
@@ -198,21 +238,21 @@ RULES = {
     "protocol-copy": ("a Wayland protocol XML used by more than one module lives once in protocol/; module protocols/ "
                       "dirs link to it", ("",), ("/protocols/",), r"", ()),
     "main-io": ("a file write blocks its thread for 100s of ms under disk load: write through protocol/async_file_writer.h "
-                "(writeFileAsync, runFileOpAsync; the sync owners writeFileReplacing, writeKernelAttribute, writeTextFileAtomic "
+                "(writeFileAsync, runFileOpAsync; the sync owners writeFileReplacing, writeKernelAttribute "
                 "report a disk write on a running loop at run time), or put the raw write inside a runFileOpAsync, "
                 "SharedWorker::post or BlockingPool::run call", ("compositor/src/", "shell/src/", "andromeda-ui/src/", "apps/",
                 "andromeda-app-kit/src/", "andromeda-preview/"),
                 CPP, r"\bstd::ofstream\b|\b(fsync|fdatasync)\s*\(|\bfopen\s*\([^;]*\"[wa]\+?b?x?\"",
                 ("compositor/src/config/generated_file.", "compositor/src/util/private_state_file.",
-                 "shell/src/config/atomic_file.", "shell/src/security/encrypted_file_store.", "apps/files/src/state_file.",
+                 "shell/src/security/encrypted_file_store.", "apps/files/src/state_file.",
                  "andromeda-app-kit/src/app/state_store.", "apps/files/src/exif_date.", "apps/files/src/pdf_save.cpp", "apps/files/src/photo_save.cpp",
                  "apps/player/src/music_library.", "apps/viewer/src/save_file.")),
     "final-path-write": ("a write to the final path leaves a truncated file after a full disk or a crash: replace the file "
-                         "whole (writeFileReplacing / writeFileAsync in protocol/async_file_writer.h, writeTextFileAtomic, "
+                         "whole (writeFileReplacing / writeFileAsync in protocol/async_file_writer.h, "
                          "Files writeStateFile, andromeda-app-kit StateStore); sysfs, markers and debug dumps are allowlisted",
                          CPP_DIRS + ("shell/tools/",), CPP,
                          r"\bstd::ofstream\b(?:\s+\w+)?\s*\((?![^,)]*(?i:tmp|temp|part|\.new))",
-                         ("shell/src/config/atomic_file.", "apps/files/src/state_file.", "andromeda-app-kit/src/app/state_store.")),
+                         ("apps/files/src/state_file.", "andromeda-app-kit/src/app/state_store.")),
     "toml-wrapper": ("toml++ comes in through protocol/toml.h, which silences its warnings under the project flags",
                      CPP_DIRS + ("shell/tools/", "protocol/"), CPP, r"#include\s*<toml\+\+/", ("protocol/toml.h",)),
     "app-desk-ui": ("apps get andromeda-ui only through andromeda-app-kit's desk_app_dep (AR7)",

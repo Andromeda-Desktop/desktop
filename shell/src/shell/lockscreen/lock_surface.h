@@ -17,7 +17,9 @@
 #include "shell/auth/auth_chrome.h"
 #include "shell/auth/auth_clock.h"
 #include "shell/auth/auth_column.h"
+#include "shell/auth/password_peek.h"
 #include "shell/auth/clock_glass_sync.h"
+#include "shell/auth/clock_placer.h"
 #include "shell/auth/clock_style.h"
 #include "shell/auth/ryoku_auth_scene.h"
 #include "shell/lockscreen/lock_alert.h"
@@ -25,13 +27,16 @@
 #include "shell/lockscreen/lock_cards.h"
 #include "shell/lockscreen/lock_intro.h"
 #include "shell/lockscreen/lock_phone_row.h"
+#include "shell/lockscreen/lock_saver.h"
 #include "shell/lockscreen/lock_timer_card.h"
 #include "widgets/lockscreen_login_box.h"
 #include "shell/lockscreen/lockscreen_transition.h"
 #include "shell/lockscreen/password_requirement.h"
 #include "shell/osk/osk_overlay.h"
+#include "wallpaper/live_picture.h"
 #include "wallpaper/wallpaper_depth.h"
 #include "wayland/surface.h"
+#include "tokens/lock.h"
 
 #include <array>
 #include <cstdint>
@@ -69,7 +74,7 @@ struct SessionAction;
 
 class LockscreenWidgetsHost;
 
-inline constexpr float kLockTransitionDurationMs = 1500.0F;
+inline constexpr float kLockTransitionDurationMs = 800.0F;
 // The way back is short: the user is already let in, and the desktop takes no input until it ends.
 inline constexpr float kUnlockTransitionDurationMs = 200.0F;
 inline constexpr float kLockTransitionEdgeSmoothness = 0.3F;
@@ -85,6 +90,10 @@ void setLockClockPowerSaver(bool powerSaver);
 [[nodiscard]] AuthClockOptions lockClockOptions(const LockscreenConfig& lock, bool h24);
 // The Andromeda logo from the config; `play` and `waiting` as in lockGreetingOptions.
 [[nodiscard]] AuthLogoOptions lockLogoOptions(const LockscreenConfig& lock, std::uint32_t play, bool waiting = false);
+// The logo's eye on its own (lockscreen.eye): not beside the whole logo, which has it on the A.
+[[nodiscard]] bool lockEyeShown(const LockscreenConfig& lock) noexcept;
+// The eye fields of the auth column; `arrivals` counts the times the lock screen came up or the computer woke on it.
+void fillLockEye(AuthColumn::State& state, const LockscreenConfig& lock, std::uint32_t arrivals);
 // The lock screen greeting from the config; `play` is the surface's play count (LockSurface::playIntro).
 // `waiting`: a play is on its way, so the greeting stays hidden until it starts.
 [[nodiscard]] AuthGreetingOptions
@@ -155,13 +164,25 @@ public:
   void configureTransition(std::optional<LockscreenTransitionKind> transition, const LockscreenTransitionParams& params);
   void startEnterTransition();
   void suppressEntryTransition();
-  void startExitTransition();
+  // `fades`: fade into the desktop where the compositor can, in place of the transition played backwards.
+  void startExitTransition(bool fades);
   [[nodiscard]] bool transitionInputReady() const noexcept;
   [[nodiscard]] bool exitTransitionComplete() const noexcept;
   void setTransitionCallback(std::function<void()> callback) { m_transitionCallback = std::move(callback); }
   void setBackgroundStyle(float blurIntensity, float tintIntensity);
   // A video or shader plays over the wallpaper: nothing of the still picture stands in front of the clock.
   void setLiveWallpaper(bool live);
+  // An animated SVG plays over its still at this pace.
+  void setLivePace(const LivePace& pace);
+  void tickLivePicture();
+  // The screensaver (lock_saver.h), with a picture of its own or, empty, over the lock's wallpaper.
+  void showSaver(const std::string& picture, bool clock);
+  void hideSaver(bool instant = false);
+  [[nodiscard]] bool saverShown() const noexcept { return m_saver->wanted(); }
+  // Nothing on it is open or in use.
+  [[nodiscard]] bool restsForSaver() const;
+  // The frame ticks of a surface whose widgets need none.
+  void useLiveTicks();
   // A depth mask may have been made for the wallpaper shown.
   void depthMasksChanged();
   void setBlackout(bool blackout);
@@ -202,6 +223,14 @@ public:
   // the receiver takes the key up on the next loop turn.
   void setOnScreenKey(std::function<void(const KeyboardEvent&)> key) { m_onScreenKey = std::move(key); }
   void onKeyboardEvent(const KeyboardEvent& event);
+  // True when the key was for a button or an open menu: Tab, and the keys that work on the focused one. It comes before
+  // every other meaning of the key, so Enter on a button never sends the password.
+  bool onChromeKey(const KeyboardEvent& event);
+  // A key came up: it may have held the button that shows the password.
+  void onKeyReleased(std::uint32_t key) { m_peek.keyReleased(key); }
+  // Hides the password, and does not wait for a frame the display may never ask for: a copy of what the lock screen
+  // showed last (sleep, the fade to the desktop) has no letter of it.
+  void endPeek() { m_peek.end(); }
   [[nodiscard]] wl_output* output() const noexcept { return m_output; }
   void syncOutputScale(std::int32_t bufferScale, std::uint32_t configuredScaleNumerator);
   [[nodiscard]] Node* widgetLayer() noexcept { return m_widgetLayer; }
@@ -267,6 +296,7 @@ private:
   void layoutCoverOnly(std::uint32_t width, std::uint32_t height);
   void layoutTransitionCover();
   void syncTransitionCover();
+  void syncClockShown();
   void cancelTransitionAnimation();
   void beginEnterAnimation();
   void notifyTransitionStateChanged();
@@ -303,15 +333,28 @@ private:
   void layoutRyoku(
       RyokuScene& ryoku, Renderer& renderer, float sw, float sh, const lockscreen_login_box::LoginBoxStyle& style
   );
+  void layoutSaver(Renderer& renderer, float sw, float sh);
   void layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer, float sw, float sh);
-  [[nodiscard]] bool glanceLayout() const;
-  // Any input on the surface: Glance unlocks on it; an unlock that runs stays.
+  // The layout as set; the auth column goes by it.
+  [[nodiscard]] AuthLayout authLayout() const;
+  // The column shows only while the user unlocks (Glance, Picture).
+  [[nodiscard]] bool columnRests() const;
+  // Any input on the surface: a column that rests comes; an unlock that runs stays.
   void noteInput();
   // The column and the blur go in (rulebook 9.15), and out again after 10 s idle with an empty field.
   void startUnlocking();
   void restartUnlockIdle();
   // Pointer press on the session button or its menu; true when the chrome took the press.
   bool handleChromePress(float x, float y);
+  // Does what a press on that control of the chrome does; false = there is none, and no menu closed.
+  bool pressChrome(AuthChrome::Hit hit);
+  void closeChromeMenus();
+  // The controls of the Picture layout's row.
+  void fillChromeRow(AuthChrome::State& chrome, bool chromeShown) const;
+  // The column goes, and what is open beside it in the row's layout.
+  void rest();
+  // The row comes and goes with the column; in the other layouts the chrome stays.
+  void syncChromeShown();
   void attachKeyboard();
   void configureKeyboard();
   // Runs the held key's repeat, and waits for the next one.
@@ -339,8 +382,12 @@ private:
   AnimationManager m_animations;
   Node m_root;
   Node* m_backgroundLayer = nullptr;
+  Node* m_clockHolder = nullptr; // Andromeda's clock and date, which stay in the screensaver
+  Node* m_content = nullptr;     // all but the wallpaper, that clock and the transition's cover
   Node* m_widgetLayer = nullptr;
   Node* m_liveWallpaperLayer = nullptr;
+  std::unique_ptr<LivePicture> m_live; // in m_liveWallpaperLayer
+  std::unique_ptr<LockSaver> m_saver;
   LockscreenTransitionCover* m_transitionCover = nullptr;
   WallpaperNode* m_wallpaper = nullptr;
   Box* m_tintOverlay = nullptr;
@@ -353,6 +400,9 @@ private:
   LockTimerCard m_timerCard;
   // Session button + power menu (rulebook 9.15): Sleep, Restart, Shut down; switch user.
   AuthChrome m_chrome;
+  PasswordPeek m_peek;
+  // The last frame drawn has the password in plain letters.
+  bool m_plainOnScreen = false;
   LockAlert m_alert;
   // Drawn inside the lock surface: nothing of another surface shows over a lock.
   OskOverlay m_keyboard;
@@ -415,6 +465,10 @@ private:
   std::variant<AndromedaScene, RyokuScene> m_scene;
   ClockDepth m_clockDepth{WallpaperDepth::defaultCacheDir()};
   ClockGlassSync m_clockGlass{&m_clockDepth};
+  // Picture layout: where the time goes in the wallpaper.
+  ClockPlacer m_clockPlacer{WallpaperDepth::defaultCacheDir()};
+  // The clock has no place yet, or what stands in front of it there is not cut yet.
+  bool m_clockUnplaced = false;
   bool m_liveWallpaper = false;
   // The wallpaper is sharp until the user unlocks, then blurred along the column's motion (rulebook 9.15).
   bool m_restsSharp = false;
@@ -423,6 +477,7 @@ private:
   // Times the greeting and the logo were asked to play; the auth column plays on each new value.
   std::uint32_t m_greetingPlay = 0;
   std::uint32_t m_logoPlay = 0;
+  std::uint32_t m_eyeArrivals = 0;
   void startIntro(LockIntro intro);
   // A play asked for while the enter transition still covers the column waits for it to end.
   LockIntro m_introAfterEnter;
@@ -463,6 +518,8 @@ private:
   // The black over the wallpaper at rest and unlocked; the overlay moves between them with the column.
   BackdropDim m_restDim;
   BackdropDim m_unlockDim;
+  // The column has something to say that the user must see at rest (a refused password, a locked reader).
+  bool m_columnTells = false;
   // The locked screen has shown a dim made for its picture: later changes glide.
   bool m_dimShown = false;
   float m_regularContentScale = 1.0F;

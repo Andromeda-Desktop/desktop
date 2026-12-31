@@ -1,7 +1,7 @@
 #include "scripting/plugin_ipc.h"
 
 #include "compositors/compositor_platform.h"
-#include "config/config_types.h"
+#include "config/output_selector.h"
 #include "scripting/script_runtime_types.h"
 #include "util/string_utils.h"
 

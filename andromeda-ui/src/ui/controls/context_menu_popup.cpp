@@ -15,6 +15,7 @@
 #include "ui/tooltip/tooltip_manager.h"
 #include "platform/display.h"
 #include "platform/input_events.h"
+#include "tokens/menu.h"
 
 #include <algorithm>
 #include <chrono>
@@ -148,6 +149,7 @@ void ContextMenuPopup::open(ContextMenuPopupRequest request) {
   };
 
   m_surface = m_display.createPopup();
+  m_surface->setOwner();
   m_surface->setRenderContext(&m_renderContext);
   m_surface->setAnimationManager(&m_animations);
   if (request.onFirstPresent) {

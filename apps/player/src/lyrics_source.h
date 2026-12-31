@@ -34,8 +34,8 @@ namespace lyrics_source {
 
   // A file the person gave for the song: a copy in `kept`, found by the song's names also after its file moved.
   [[nodiscard]] std::optional<Words> chosen(const Song& song, const std::filesystem::path& kept);
-  // False when there are no words in `file`, or it cannot be kept.
-  [[nodiscard]] bool choose(const Song& song, const std::filesystem::path& kept, const std::filesystem::path& file);
+  enum class Chose : std::uint8_t { Kept, NoWords, NotKept };
+  [[nodiscard]] Chose choose(const Song& song, const std::filesystem::path& kept, const std::filesystem::path& file);
   void forgetChosen(const Song& song, const std::filesystem::path& kept);
 
   // What an earlier lookup of the song brought; nullopt when it was never asked for, or found nothing long ago.

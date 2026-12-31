@@ -3,9 +3,11 @@
 #include "check.h"
 #include "core/log.h"
 
+#include <format>
 #include <memory>
 #include <random>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <wayland-server-core.h>
 
@@ -55,6 +57,8 @@ namespace {
 } // namespace
 
 namespace detail {
+  std::string formatLine(std::string_view format, std::format_args args) { return std::vformat(format, args); }
+
   void logMessage(LogLevel level, const char* /*section*/, std::string_view /*msg*/) {
     if (level == LogLevel::Error) {
       ++gLoggedErrors;

@@ -2,10 +2,10 @@
 
 #include "core/color.h"
 #include "design_tokens.h"
-#include "scene/appearance_settings.h"
+#include "settings/appearance_settings.h"
 #include "scene/border_rect.h"
 #include "scene/text_buffer.h"
-#include "view/border_ring.h"
+#include "scene/border_ring.h"
 #include "wlr.h"
 
 #include <algorithm>

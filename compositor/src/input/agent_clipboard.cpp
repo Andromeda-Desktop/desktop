@@ -1,6 +1,8 @@
 #include "input/agent_clipboard.h"
 
-#include "server/server.h"
+#include "core/render_device.h"
+#include "model/model_context.h"
+#include "policy/policy_context.h"
 #include "wlr.h"
 #include "xwayland/xwayland.h"
 
@@ -12,8 +14,8 @@ namespace andromeda {
     constexpr int kCopyMs = 5000;
   }
 
-  AgentClipboard::AgentClipboard(Server& server, std::function<void()> replaced)
-      : m_server(server), m_replaced(std::move(replaced)), m_copy(server.display()) {
+  AgentClipboard::AgentClipboard(const PolicyContext& context, std::function<void()> replaced)
+      : m_context(context), m_replaced(std::move(replaced)), m_copy(context.model.device.display()) {
     m_destroy.notify = onDestroy;
     wl_list_init(&m_destroy.link);
   }
@@ -77,7 +79,7 @@ namespace andromeda {
     if (!std::exchange(m_inX11, false)) {
       return;
     }
-    if (Xwayland* xwayland = m_server.xwayland()) {
+    if (Xwayland* xwayland = m_context.parts.xwayland.get()) {
       wlr_xwayland_set_second_clipboard(xwayland->wlr(), nullptr);
     }
   }
@@ -94,7 +96,7 @@ namespace andromeda {
       return;
     }
     const wlr_xwayland_second_clipboard clipboard{.source = m_source, .copied = onX11Copied, .data = this};
-    Xwayland* xwayland = m_server.xwayland();
+    Xwayland* xwayland = m_context.parts.xwayland.get();
     m_inX11 = xwayland != nullptr && wlr_xwayland_set_second_clipboard(xwayland->wlr(), &clipboard);
   }
 

@@ -1,4 +1,5 @@
 #include "system/dconf_read.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <cstdint>
@@ -30,7 +31,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(dconf_read) {
   if (std::system("command -v dconf >/dev/null 2>&1") != 0) {
     std::println("dconf_read_test: dconf binary not found, skipping");
     return 77;

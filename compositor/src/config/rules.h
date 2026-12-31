@@ -1,15 +1,15 @@
 #pragma once
 
-#include "config/keybind_parse.h"
-#include "config/window_position.h"
-#include "layer/layer_rule.h"
 #include "layout/layout_mode.h"
 #include "layout/tab_state.h"
-#include "output/output_settings.h"
 #include "qos/policy.h"
-#include "scene/appearance_settings.h"
-#include "scene/ssd_frame_geometry.h"
-#include "view/window_rule.h"
+#include "settings/appearance_settings.h"
+#include "settings/keybind_parse.h"
+#include "settings/layer_rule.h"
+#include "settings/output_settings.h"
+#include "settings/ssd_frame_geometry.h"
+#include "settings/window_position.h"
+#include "settings/window_rule.h"
 
 #include <algorithm>
 #include <array>
@@ -93,11 +93,12 @@ namespace andromeda {
     // App quality of service while hidden (docs/qos.md §2).
     std::optional<qos::Rule> qos;
     std::optional<VrrMode> vrr;
-    // Overrides the client's tearing-control hint. Omitted follows the hint,
-    // true forces async preference, and false vetoes it.
+    // Omitted: the window tears when its output allows it and the client asks. True tears on any output, false never.
     std::optional<bool> allowTearing;
     // Whether the window is a game. Omitted lets the compositor decide (view/game_identity.h).
     std::optional<bool> game;
+    // Draw the window's own frame rate in its corner.
+    std::optional<bool> showFps;
     // Frames a second the window may draw at most. 0: no limit.
     std::optional<double> frameLimit;
     std::optional<HdrMode> hdr;
@@ -171,6 +172,7 @@ namespace andromeda {
           && vrr == other.vrr
           && allowTearing == other.allowTearing
           && game == other.game
+          && showFps == other.showFps
           && frameLimit == other.frameLimit
           && hdr == other.hdr
           && opacity == other.opacity

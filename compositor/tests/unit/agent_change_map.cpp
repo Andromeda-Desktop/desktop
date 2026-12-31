@@ -1,4 +1,4 @@
-#include "agent/change_map.h"
+#include "view/change_map.h"
 
 #include "check.h"
 

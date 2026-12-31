@@ -8,7 +8,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/player-cover-play}
 source "$(dirname "$0")/lib.sh"
-PLAYER=${PLAYER:-$ROOT/apps/player/build/andromeda-player}
 APP=dev.andromeda.Player
 HOME_DIR=$RUNTIME/home
 MUSIC=$HOME_DIR/Music
@@ -57,11 +56,11 @@ run env DBUS_SESSION_BUS_ADDRESS="$BUS" HOME="$HOME_DIR" XDG_CONFIG_HOME="$HOME_
   ANDROMEDA_LOG_LEVEL=debug ANDROMEDA_PLAYER_MPV_OPTIONS="ao=null" "$PLAYER" > "$OUT/player.log" 2>&1 &
 wait_for "the library is not listed" logged "library: 2 albums, 4 tracks"
 sleep 1
-click 354 190
+click 354 199
 wait_for "Play on Home does not play" title "Harbour 1"
 wait_for "it does not play" status Playing
 run grim "$OUT/1-home.png"
-click 480 190 # the second album
+click 480 199 # the second album
 wait_for "Play left Home, or the second album does not play" title "Blossom 1"
 echo "PASS one press on Home"
 
@@ -69,16 +68,16 @@ click 60 112 # Albums
 sleep 0.5
 run "$ROOT/compositor/build-debug/tests/pointer-client" "${POINTER_SIZE[@]}" move 640 160 pause 600 > /dev/null
 run grim "$OUT/2-albums.png"
-click 566 226 # Harbour
+click 566 235 # Harbour
 wait_for "Play on Albums does not play" title "Harbour 1"
 run wtype -k Left # from the album pressed last
 run wtype -M shift -k Return -m shift
 wait_for "Shift+Return does not play" title "Blossom 1"
 echo "PASS one press on Albums, and the keyboard"
 
-click 330 160 # the middle of the cover
+click 330 169 # the middle of the cover
 sleep 0.7
 title "Blossom 1" || fail "a press on the cover played the album"
-click 350 306 # the second song of the album's page
+click 350 315 # the second song of the album's page
 wait_for "a press on the cover does not open the album" title "Blossom 2"
 echo "PASS the cover opens the album"

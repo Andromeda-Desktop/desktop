@@ -15,6 +15,7 @@
 #include "ui/style.h"
 #include "platform/display.h"
 #include "platform/popup.h"
+#include "tokens/tooltip.h"
 
 #include <algorithm>
 #include <chrono>
@@ -523,6 +524,7 @@ void TooltipManager::showPopup() {
   config.grab = false;
 
   m_surface = m_display->createPopup();
+  m_surface->setOwner();
   m_surface->setRenderContext(m_renderContext);
   m_surface->setDismissedCallback([this] { handlePopupDismissed(); });
 

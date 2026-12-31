@@ -6,6 +6,7 @@
 #include "render/scene/input_area.h"
 #include "render/scene/text_input_client.h"
 #include "ui/controls/input.h"
+#include "tests/test_main.h"
 
 #include <functional>
 #include <linux/input-event-codes.h>
@@ -52,7 +53,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(input_late_paste) {
   SlowClipboard clipboard;
   Input::setTextClipboard(&clipboard);
   {

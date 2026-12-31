@@ -1,13 +1,12 @@
 #pragma once
 
-#include "config/atomic_file.h"
-
 #include "security/secure_key.h"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -48,9 +47,19 @@ namespace security {
     [[nodiscard]] bool succeeded() const { return status == EncryptedReadStatus::Success; }
   };
 
+  // One envelope in memory; nullopt when it cannot be encrypted.
+  [[nodiscard]] std::optional<std::vector<std::uint8_t>>
+  sealEnvelope(std::span<const std::uint8_t> plaintext, const SecureKey& key, const EncryptionContext& context);
+
+  [[nodiscard]] EncryptedReadResult openEnvelope(
+      std::span<const std::uint8_t> envelope, const SecureKey& key, const EncryptionContext& context,
+      std::size_t maxPlaintextBytes
+  );
+
+  // `synced` is that of andromeda::writeFileReplacing, and the folder is synced after every rename.
   [[nodiscard]] bool writeEncryptedFile(
       const std::filesystem::path& path, std::span<const std::uint8_t> plaintext, const SecureKey& key,
-      const EncryptionContext& context, AtomicWrite durability = AtomicWrite::Fast
+      const EncryptionContext& context, bool synced = false
   );
 
   [[nodiscard]] EncryptedReadResult readEncryptedFile(

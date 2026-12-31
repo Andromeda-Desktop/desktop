@@ -1,4 +1,5 @@
 #include "notification/notification_manager.h"
+#include "tests/test_main.h"
 
 #include <iostream>
 #include <string>
@@ -16,7 +17,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(notification_dnd) {
   NotificationManager manager;
   int closeCallbacks = 0;
   int closedEvents = 0;
@@ -57,6 +58,16 @@ int main() {
   ok &= check(manager.all().size() == 2, "disabling DND preserves active notifications");
   ok &= check(closeCallbacks == 0, "disabling DND does not emit protocol close callbacks");
   ok &= check(closedEvents == 0, "disabling DND does not emit closed events");
+
+  int sharingChanges = 0;
+  const auto sharing = manager.screenSharedChanged().connect([&manager, &sharingChanges] {
+    sharingChanges += manager.screenShared() ? 1 : 10;
+  });
+  manager.setScreenShared(true);
+  manager.setScreenShared(true);
+  ok &= check(sharingChanges == 1, "sharing the screen is announced once, with the new state");
+  manager.setScreenShared(false);
+  ok &= check(sharingChanges == 11, "the end of sharing is announced");
 
   manager.setDoNotDisturb(true);
   manager.setFilters({NotificationFilter{

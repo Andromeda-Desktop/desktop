@@ -2,6 +2,7 @@
 
 #include "core/log.h"
 #include "nal_units.h"
+#include "protocols/async_file_writer.h"
 
 #include <algorithm>
 #include <cmath>
@@ -1436,9 +1437,18 @@ namespace video_cut {
       }
       break;
     }
+    // On the disk before the copy is called saved.
+    if (!andromeda::syncPublishedPath(growing)) {
+      fs::remove(growing, ignored);
+      return {.error = Error::Failed, .detail = "the disk did not take the copy"};
+    }
     if (std::error_code ec; fs::rename(growing, to, ec), ec) {
       fs::remove(growing, ignored);
       return {.error = Error::Failed, .detail = ec.message()};
+    }
+    if (!andromeda::syncPublishedPath(to.parent_path())) {
+      fs::remove(to, ignored);
+      return {.error = Error::Failed, .detail = "the disk did not take the copy's name"};
     }
     return result;
   }

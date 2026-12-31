@@ -62,6 +62,9 @@ public:
   // Answers pam_gaze's confirmation request after a face match.
   void confirmFace();
   void cancelRequest();
+  // The screen is locked: no request is shown, and none has a helper that could take a finger meant for the lock. The
+  // shown one goes back to the front and asks from the start after the unlock.
+  void setHeld(bool held);
 
   void addPollFds(std::vector<pollfd>& fds) const;
   [[nodiscard]] int pollTimeoutMs() const;

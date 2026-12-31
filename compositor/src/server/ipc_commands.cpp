@@ -4,31 +4,36 @@
 
 #include "config/change.h"
 #include "config/config.h"
+#include "config/loader.h"
 #include "config/overrides.h"
 #include "config/store.h"
+#include "core/auto_rotate.h"
 #include "core/log.h"
 #include "input/cursor.h"
 #include "input/input_capture.h"
-#include "overview/overview.h"
 #include "layer/layer_shell_permissions.h"
 #include "layer/layer_surface.h"
 #include "lock/session_lock.h"
-#include "output/auto_rotate.h"
-#include "output/identity.h"
 #include "output/mode_selection.h"
 #include "output/output.h"
 #include "output/output_configurator.h"
+#include "overview/overview.h"
+#include "overview/snap_assist.h"
 #include "qos/holds.h"
 #include "scene/effect_registry.h"
 #include "scene/effect_selection.h"
-#include "server/desktop_shell.h"
-#include "server/focus.h"
-#include "server/global_shortcut_service.h"
-#include "server/server.h"
-#include "view/view.h"
-#include "view/snap.h"
+#include "seat/focus.h"
+#include "seat/global_shortcut_service.h"
+#include "seat/keybinds.h"
+#include "seat/keyboards.h"
 #include "server/app_menu.h"
-#include "view/snap_assist.h"
+#include "server/server.h"
+#include "settings/identity.h"
+#include "settings/snap.h"
+#include "shell_link/color_manager.h"
+#include "shell_link/desktop_shell.h"
+#include "util/surface_client.h"
+#include "view/view.h"
 #include "wlr.h"
 #include "workspace/scratchpad.h"
 #include "workspace/workspace.h"
@@ -36,6 +41,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <drm_fourcc.h>
@@ -47,6 +53,7 @@
 #include <span>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <utility>
 
 extern "C" {
@@ -1156,7 +1163,7 @@ namespace andromeda {
   }
 
   nlohmann::json IpcCommands::focusedWindow(Server& server, std::string_view /*arg*/) {
-    View* view = andromeda::focusedWindow(server);
+    View* view = andromeda::focusedWindow(server.policy());
     if (view == nullptr) {
       return nlohmann::json{{"err", "no focused window"}};
     }
@@ -1223,7 +1230,7 @@ namespace andromeda {
     }
     nlohmann::json pools = nlohmann::json::array();
     for (const auto& pool : config().effects.pools) {
-      const auto counts = server.effectHoldCounts(pool);
+      const auto counts = server.effectSlots().holdCounts(pool);
       nlohmann::json members = nlohmann::json::array();
       for (size_t index = 0; index < pool.members.size(); ++index) {
         members.push_back({{"name", pool.members[index]}, {"held", counts[index]}});
@@ -1236,7 +1243,7 @@ namespace andromeda {
       );
     }
     nlohmann::json owners = nlohmann::json::array();
-    for (const View* view : server.sortedEffectViews()) {
+    for (const View* view : server.model().windows.sorted()) {
       const char* id = view->extForeignIdentifier();
       owners.push_back({
           {"type", "window"},
@@ -1263,7 +1270,7 @@ namespace andromeda {
         {"ok",
          {{"presets", std::move(presets)},
           {"pools", std::move(pools)},
-          {"cursor", effectSlotJson(server.cursorEffectSlot())},
+          {"cursor", effectSlotJson(server.effectSlots().cursorSlot())},
           {"owners", std::move(owners)}}}
     };
   }
@@ -1309,8 +1316,8 @@ namespace andromeda {
 
   nlohmann::json IpcCommands::submap(Server& server, std::string_view /*arg*/) {
     nlohmann::json active = nullptr;
-    if (server.inSubmap()) {
-      active = server.activeSubmap();
+    if (server.keybinds().inSubmap()) {
+      active = server.keybinds().activeSubmap();
     }
     return nlohmann::json{{"ok", std::move(active)}};
   }
@@ -1445,6 +1452,7 @@ namespace andromeda {
              {{"active", output->lateLatch().engaged()},
               {"margin_us", output->lateLatch().margin() / 1000},
               {"frames", output->lateLatchFrames()},
+              {"early", output->earlyFrames()},
               {"missed", output->lateLatch().missed()}}},
         };
       }
@@ -1547,9 +1555,9 @@ namespace andromeda {
         continue;
       }
       wlr_surface* surface = view->rootSurface();
-      const wlr_image_description_v1_data* description = server.surfaceTreeHdrDescription(surface);
-      if (description == nullptr) {
-        description = server.surfaceImageDescription(surface);
+      const wlr_image_description_v1_data* description = server.colorPort().surfaceTreeHdrDescription(surface);
+      if (const ColorManager* colorManager = server.colorManager(); description == nullptr && colorManager != nullptr) {
+        description = colorManager->surfaceDescription(surface);
       }
       nlohmann::json entry = {
           {"id", view->extForeignIdentifier() != nullptr ? view->extForeignIdentifier() : ""},
@@ -1631,11 +1639,10 @@ namespace andromeda {
         continue;
       }
       Output* output = view->currentOutput();
-      const bool asyncHint = output != nullptr
-          ? output->clientTearingHintAsync(view.get())
-          : wlr_tearing_control_manager_v1_surface_hint_from_surface(
-                server.tearingControlManager(), view->rootSurface()
-            ) == WP_TEARING_CONTROL_V1_PRESENTATION_HINT_ASYNC;
+      const bool asyncHint = server.tearingControlManager() != nullptr
+          && wlr_tearing_control_manager_v1_surface_hint_from_surface(
+                 server.tearingControlManager(), view->rootSurface()
+             ) == WP_TEARING_CONTROL_V1_PRESENTATION_HINT_ASYNC;
       nlohmann::json entry = {
           {"id", view->extForeignIdentifier() != nullptr ? view->extForeignIdentifier() : ""},
           {"app_id", view->appId() != nullptr ? view->appId() : ""},
@@ -1663,7 +1670,7 @@ namespace andromeda {
   }
 
   nlohmann::json IpcCommands::keyboardLayouts(Server& server, std::string_view /*arg*/) {
-    const auto state = server.keyboardLayoutState();
+    const auto state = server.keyboards().layoutState();
     if (!state.has_value()) {
       return nlohmann::json{{"err", "no keyboard"}};
     }
@@ -1676,7 +1683,7 @@ namespace andromeda {
       return nlohmann::json{{"err", "unknown action: " + std::string(arg)}};
     }
     std::string error;
-    server.executeKeybindAction(bind, KeybindSource::Program, &error);
+    server.keybinds().executeKeybindAction(bind, KeybindSource::Program, &error);
     if (!error.empty()) {
       return nlohmann::json{{"err", error}};
     }
@@ -1725,7 +1732,7 @@ namespace andromeda {
     }
     toml::table overrides = configStore().overrides();
     configoverrides::overlay(overrides, *delta);
-    const ConfigReloadResult result = configStore().applyOverrides(std::move(overrides), true, error);
+    const ConfigReloadResult result = configLoader().applyOverrides(std::move(overrides), true, error);
     if (!result.success) {
       return nlohmann::json{{"err", error}};
     }
@@ -1774,7 +1781,7 @@ namespace andromeda {
       }
     }
     // Dropping an override can uncover a file value whose warning it hid; that is no reason to keep the override.
-    const ConfigReloadResult result = configStore().applyOverrides(std::move(overrides), false, error);
+    const ConfigReloadResult result = configLoader().applyOverrides(std::move(overrides), false, error);
     if (!result.success) {
       return nlohmann::json{{"err", error}};
     }
@@ -1848,6 +1855,42 @@ namespace andromeda {
     return nlohmann::json{{"ok", nullptr}};
   }
 
+  nlohmann::json IpcCommands::loseFlip([[maybe_unused]] Server& server, std::string_view /*arg*/) {
+#ifdef ANDROMEDA_TEST_IPC
+    for (const auto& output : server.outputs()) {
+      if (output->wlr()->enabled && !output->frameIdleForTest()) {
+        return nlohmann::json{{"err", "lose-flip needs every output at rest: a frame is on its way"}};
+      }
+    }
+    for (const auto& output : server.outputs()) {
+      output->wlr()->frame_pending = true;
+    }
+#endif
+    return nlohmann::json{{"ok", nullptr}};
+  }
+
+  nlohmann::json IpcCommands::stallLoop(Server& /*server*/, [[maybe_unused]] std::string_view arg) {
+#ifdef ANDROMEDA_TEST_IPC
+    int ms = 0;
+    std::from_chars(arg.data(), arg.data() + arg.size(), ms);
+    if (ms <= 0) {
+      return nlohmann::json{{"error", "stall-loop needs a duration in ms"}};
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+#endif
+    return nlohmann::json{{"ok", nullptr}};
+  }
+
+  nlohmann::json IpcCommands::headlessRefresh([[maybe_unused]] Server& server, [[maybe_unused]] std::string_view arg) {
+#ifdef ANDROMEDA_TEST_IPC
+    if (arg != "on" && arg != "off") {
+      return nlohmann::json{{"error", "headless-refresh needs on or off"}};
+    }
+    Output::setHeadlessRefreshForTest(arg == "on");
+#endif
+    return nlohmann::json{{"ok", nullptr}};
+  }
+
   nlohmann::json
   IpcCommands::outputFailNextCommit([[maybe_unused]] Server& server, [[maybe_unused]] std::string_view arg) {
 #ifdef ANDROMEDA_TEST_IPC
@@ -1855,10 +1898,14 @@ namespace andromeda {
       server.failNextConfiguredCommit();
       return nlohmann::json{{"ok", nullptr}};
     }
+    if (arg == "frame") {
+      Output::failNextFrameCommitForTest();
+      return nlohmann::json{{"ok", nullptr}};
+    }
     int ms = 0;
     std::from_chars(arg.data(), arg.data() + arg.size(), ms);
     if (ms <= 0) {
-      return nlohmann::json{{"error", "output-fail-next-commit needs a stall in ms, or configured"}};
+      return nlohmann::json{{"error", "output-fail-next-commit needs a stall in ms, configured or frame"}};
     }
     server.outputConfigurator().failNextCommit(ms);
 #endif
@@ -2004,6 +2051,38 @@ namespace andromeda {
       surface->setHiddenForTest(arg == "on");
     }
     return nlohmann::json{{"ok", nullptr}};
+  }
+
+  nlohmann::json IpcCommands::loginPictureForTest(Server& server, std::string_view arg) {
+    std::istringstream input{std::string(arg)};
+    std::string action;
+    std::string pointerOutput;
+    wlr_box plane{};
+    input >> action;
+    const bool pointed = static_cast<bool>(input >> pointerOutput);
+    if ((action != "hold" && action != "show")
+        || (pointed && !(input >> plane.x >> plane.y >> plane.width >> plane.height))) {
+      return nlohmann::json{{"err", "expected show or hold [<output> <x> <y> <w> <h>]"}};
+    }
+    for (const auto& output : server.outputs()) {
+      if (action == "show") {
+        output->releaseLoginPictureForTest();
+        continue;
+      }
+      std::optional<LoginPointer> pointer;
+      if (output->wlr()->name == pointerOutput) {
+        pointer = {.plane = plane, .modeWidth = output->wlr()->width, .modeHeight = output->wlr()->height};
+      }
+      if (!output->holdLoginPictureForTest(pointer)) {
+        return nlohmann::json{{"err", "no picture to hold"}};
+      }
+    }
+    if (action == "hold") {
+      server.keyboards().clearFocus();
+      server.cursor()->followLoginPlaceForTest();
+    }
+    const wlr_cursor* cursor = server.cursor()->wlr();
+    return nlohmann::json{{"ok", {{"x", cursor->x}, {"y", cursor->y}, {"image", server.cursor()->xcursorNameForTest()}}}};
   }
 
   nlohmann::json IpcCommands::lockKeysForTest(Server& server, std::string_view arg) {
@@ -2373,12 +2452,19 @@ namespace andromeda {
        IpcCommandGroup::Harness, false, &IpcCommands::settle, nullptr, 35},
       {"stall-frame", "<ms> [kernel]", "block the main thread for <ms> in the next frame, asleep or in the kernel",
        IpcCommandGroup::Harness, true, &IpcCommands::stallFrame, nullptr},
-      {"output-fail-next-commit", "<ms|configured>",
+      {"headless-refresh", "<on|off>",
+       "report a fixed refresh from headless outputs, which have none, as a display does (frame timing checks)",
+       IpcCommandGroup::Harness, true, &IpcCommands::headlessRefresh, nullptr},
+      {"output-fail-next-commit", "<ms|configured|frame>",
        "fail the next output-management commit and stall the GPU submit after it <ms>, or fail an output's next "
-       "configured state, as a power-on (rollback check)",
+       "configured state, as a power-on, or its next frame (rollback check)",
        IpcCommandGroup::Harness, true, &IpcCommands::outputFailNextCommit, nullptr},
       {"stall-submit", "<ms>", "make the next render-thread GPU submit sleep <ms> (render thread check)",
        IpcCommandGroup::Harness, true, &IpcCommands::stallSubmit, nullptr},
+      {"lose-flip", "", "leave every output, once at rest, waiting for a page flip that never comes (resume check)",
+       IpcCommandGroup::Harness, false, &IpcCommands::loseFlip, nullptr},
+      {"stall-loop", "<ms>", "block the main thread for <ms> between two frames (late change check)",
+       IpcCommandGroup::Harness, true, &IpcCommands::stallLoop, nullptr},
       {"sleep-signal", "<sleep|resume>", "act as if logind sent PrepareForSleep (resume check)",
        IpcCommandGroup::Harness, true, &IpcCommands::sleepSignal, nullptr},
       {"clock-freeze", "", "stop animation time", IpcCommandGroup::Harness, false, &IpcCommands::clockFreeze, nullptr},
@@ -2395,6 +2481,10 @@ namespace andromeda {
        IpcCommandGroup::Harness, true, &IpcCommands::animationCaptureFail, nullptr},
       {"lock-hide-test", "<on|off>", "hide the lock surfaces from the scene, so their frame callbacks go unanswered",
        IpcCommandGroup::Harness, true, &IpcCommands::lockHideForTest, nullptr},
+      {"login-picture-test", "<hold [<output> <x> <y> <w> <h>]|show>",
+       "cover the desktop as the login screen's last picture does, with its pointer's plane on one output, or cross into "
+       "the desktop; prints where the pointer is (harness only)",
+       IpcCommandGroup::Harness, true, &IpcCommands::loginPictureForTest, nullptr},
       {"lock-keys-test", "<caps|none>",
        "set the lock-key state sent to the shell, as a physical keyboard would (harness only)",
        IpcCommandGroup::Harness, true, &IpcCommands::lockKeysForTest, nullptr},

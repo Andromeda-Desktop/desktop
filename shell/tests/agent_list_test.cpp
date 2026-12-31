@@ -1,12 +1,13 @@
 // What the shell makes of the agent service's lines.
 #include "agents/agent_list.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 
 using namespace std::chrono_literals;
 
-int main() {
+TEST_MAIN(agent_list) {
   const auto now = std::chrono::steady_clock::now();
   const auto list = agents::parseList(
       R"({"agents":[

@@ -1,6 +1,15 @@
 default: check
 
-[doc('Quiet build of one module (compositor shell portal files player viewer editor calculator time store notes markup wallpaper system link): one ok line, or the first 3 errors as file:line. Log in /tmp/andromeda-build. Reuses the last result when nothing changed; --force reruns. No module: every module, full output.')]
+[doc('Report disk usage, newest use and limits for build artifacts, ccache and agent work.')]
+storage-report:
+    @python3 tools/artifact-gc.py report
+
+[doc('Preview artifact removal. Pass --apply to remove the listed artifacts.')]
+[positional-arguments]
+gc *args:
+    @python3 tools/artifact-gc.py gc "$@"
+
+[doc('Quiet build of one module: one ok line, or the first 3 errors as file:line. Log in /tmp/andromeda-build. Reuses the last result when nothing changed; --force reruns. No module: every module, full output.')]
 build module="" force="":
     #!/usr/bin/env bash
     set -euo pipefail
@@ -55,15 +64,27 @@ test module="" filter="" force="":
     (cd compositor && ../tools/build.sh just test)
     (cd shell && ../tools/build.sh just test)
 
-# Build and test one shell feature alone, without optimization or debug info, for the edit loop: `just quick launcher`. Features: the test suites of shell/meson.build.
+# Build and test one shell feature alone, without optimization or debug info, for the edit loop: `just quick launcher`. Features: the test suites of shell/meson.build. Uses clang when it is installed: a third to a half of GCC's memory.
 quick feature:
     #!/usr/bin/env bash
     set -euo pipefail
     cd shell
     if command -v mold > /dev/null; then export CXX_LD=mold; fi
+    if command -v clang++ > /dev/null; then export CC=clang CXX=clang++; fi
     [ -f build-quick/build.ninja ] || ../tools/build.sh meson setup build-quick --buildtype=plain -Doptimization=0 -Ddebug=false -Dtests=enabled
     ../tools/build.sh ninja -C build-quick {{quote(feature + "-tests")}}
     ../tools/build.sh meson test -C build-quick --no-rebuild --suite {{quote(feature)}}
+
+# Why the next build of a module compiles what it compiles, the largest cause first, without building.
+build-why module *targets:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    read -r kind dir <<< "$(tools/quiet.sh dir {{quote(module)}})"
+    case ${kind:-} in
+      meson) exec tools/build-why.py "$dir" {{targets}} ;;
+      cargo) echo "cargo names its reasons itself: tools/build.sh cargo build -v (lines that start with Dirty)" ;;
+      *) echo "no module {{module}}; there are: $(tools/quiet.sh modules)" >&2; exit 2 ;;
+    esac
 
 # Wait for a log line, pid, file or bus name in one blocking call (tools/wait.sh --help); never sleep or poll.
 [positional-arguments]
@@ -124,9 +145,15 @@ e2e-one name:
 e2e-ci *names:
     gh workflow run e2e.yml --ref main -f names="{{names}}"
 
-# The whole release on GitHub (workflow release.yml, pushed main): libdesk, its apps and the core, published only after every build and the index gate pass. `just release false` is a dry run.
+# Release from main on GitHub. Each system publishes its tested libdesk, apps and core after its index gate. `just release false` is a dry run.
 release publish="true":
     gh workflow run release.yml --ref main -f publish={{publish}}
+
+promote-stable commit publish="true":
+    gh workflow run promote-stable.yml --ref main -f commit={{quote(commit)}} -f publish={{quote(publish)}}
+
+rollback-stable system commit publish="true":
+    gh workflow run promote-stable.yml --ref main -f operation=rollback -f system={{quote(system)}} -f commit={{quote(commit)}} -f publish={{quote(publish)}}
 
 # Unit suites and headless E2E in an Ubuntu container, on the working tree: `just e2e-ubuntu` or `just e2e-ubuntu 26.04 dock_basic`.
 e2e-ubuntu version="26.04" *names:
@@ -159,7 +186,7 @@ modules:
 shell-layers *flags:
     @tools/shell-layers.py {{flags}}
 
-# Include loops: fails when a loop in shell, compositor or andromeda-ui grows or forms; --update tightens tools/include-loops-allow.txt; --print shows cheapest cuts.
+# Include loops: fails when a loop in shell, compositor (folders and classes) or andromeda-ui grows or forms; --update tightens tools/include-loops-allow.txt; --print shows cheapest cuts.
 include-loops *flags:
     @tools/include-loops.py {{flags}}
 
@@ -167,11 +194,19 @@ include-loops *flags:
 core-check *flags:
     @tools/core-check.py {{flags}}
 
+# Check the app and package registry against release metadata.
+registry-check:
+    @python3 tools/app_definition.py check
+
+# Refresh package metadata and tag filters owned by the registry.
+registry-sync:
+    @python3 tools/app_definition.py sync
+
 # Feature map: fails when a path in docs/map.toml is missing, a build value is unknown, or a scenario is invalid.
 map-check:
     @tools/tests/map_test.sh
 
-# Regression counts of a built shell against tests/counts-limits.tsv, in its own headless session: `just counts shell/build-f7`; --update lowers the limits.
+# Regression counts of a built shell against tests/counts-limits.tsv, in its own headless session: `just counts build/subprojects/shell`; --update lowers the limits.
 counts *args:
     @tests/counts.sh {{args}}
 
@@ -217,11 +252,11 @@ macos-terminal:
     tools/macos/terminal.sh
 
 # The gate a session runs: shell layers, include loops, module boundaries, core owners, the feature map, and the unit tests of each module that differs from its green record (refs/green/<module>).
-check: shell-layers include-loops modules core-check map-check
+check: shell-layers include-loops modules core-check registry-check map-check
     @tools/quiet.sh check
 
 # Every suite, with the compositor checks and the E2E scripts. Too long for a session: GitHub runs these.
-check-all: shell-layers include-loops modules core-check map-check test link system
+check-all: shell-layers include-loops modules core-check registry-check map-check test link system
     cd compositor && just check
     just e2e
 
@@ -256,12 +291,12 @@ design-reference:
     python3 protocol/gen-design-tokens.py protocol/design-tokens.toml /tmp/design_tokens.h docs/design/tokens.css
     google-chrome-stable --headless=new --disable-gpu --hide-scrollbars --force-device-scale-factor=1 --window-size=1600,1100 --screenshot="$PWD/docs/design/reference.png" "file://$PWD/docs/design/reference.html"
 
-# Live shell loop: the user session runs shell/build-f7/andromeda-shell; each new build-f7 binary (mold link) restarts the shell and captures the screen to /tmp/andromeda-live/last.png.
+# Live shell loop: the user session runs build/subprojects/shell/andromeda-shell; each new binary (mold link) restarts the shell and captures the screen to /tmp/andromeda-live/last.png.
 dev-live:
-    tools/build.sh meson configure shell/build-f7 -Dcpp_link_args=-fuse-ld=mold -Dc_link_args=-fuse-ld=mold -Dbackend_max_links=1
-    tools/f7.sh andromeda-shell subprojects/andromeda-services/noctalia-calc.so
+    tools/build.sh meson configure build -Dcpp_link_args=-fuse-ld=mold -Dc_link_args=-fuse-ld=mold -Dbackend_max_links=1
+    tools/f7.sh subprojects/shell/andromeda-shell subprojects/shell/andromeda-shell.so subprojects/shell/andromeda-greeter.so subprojects/andromeda-services/noctalia-calc.so
     mkdir -p ~/.config/systemd/user/andromeda-shell.service.d /tmp/andromeda-live
-    printf '[Service]\nEnvironment=ANDROMEDA_DEV_TOKENS=%s/protocol/design-tokens.toml\nExecStart=\nExecStart=%s/shell/build-f7/andromeda-shell\n' "$PWD" "$PWD" > ~/.config/systemd/user/andromeda-shell.service.d/dev-live.conf
+    printf '[Service]\nEnvironment=ANDROMEDA_DEV_TOKENS=%s/protocol/design-tokens.toml\nExecStart=\nExecStart=%s/build/subprojects/shell/andromeda-shell\n' "$PWD" "$PWD" > ~/.config/systemd/user/andromeda-shell.service.d/dev-live.conf
     # The compositor grants the shell globals only to installed binaries: trust the repo from the next login (dev-comp does it too).
     mkdir -p ~/.config/systemd/user/andromeda.service.d
     [ -f ~/.config/systemd/user/andromeda.service.d/dev-live.conf ] || printf '[Service]\nExecStart=\nExecStart=/usr/bin/andromeda --trust-binary %s/\n' "$PWD" > ~/.config/systemd/user/andromeda.service.d/dev-live.conf
@@ -270,7 +305,7 @@ dev-live:
     printf '[Service]\nExecStart=\nExecStart=%s --trust-shell %s/\n' "$(sed -n 's/^ExecStart=//p' /usr/lib/systemd/user/xdg-desktop-portal-andromeda.service)" "$PWD" > ~/.config/systemd/user/xdg-desktop-portal-andromeda.service.d/dev-live.conf
     systemctl --user daemon-reload && systemctl --user try-restart xdg-desktop-portal-andromeda.service && systemctl --user restart andromeda-shell.service
     # Restart only on a new binary: a source watch restarts the live shell on every half-done agent edit.
-    watchexec -p -w shell/build-f7/andromeda-shell --debounce 500ms -- 'systemctl --user restart andromeda-shell.service && sleep 1 && grim /tmp/andromeda-live/last.png'
+    watchexec -p -w build/subprojects/shell/andromeda-shell --debounce 500ms -- 'systemctl --user restart andromeda-shell.service && sleep 1 && grim /tmp/andromeda-live/last.png'
 
 # Back to the packaged shell.
 dev-live-off:

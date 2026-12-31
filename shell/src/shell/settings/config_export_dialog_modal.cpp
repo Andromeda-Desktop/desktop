@@ -4,6 +4,7 @@
 #include "design_tokens.h"
 #include "i18n/i18n.h"
 #include "render/core/renderer.h"
+#include "tokens/dialog.h"
 #include "ui/builders.h"
 #include "ui/controls/flex.h"
 #include "ui/style.h"
@@ -114,6 +115,7 @@ namespace settings {
       header->addChild(
           ui::button({
               .glyph = "close",
+              .name = i18n::tr("window-menu.close"),
               .glyphSize = Style::fontSizeBody * m_scale,
               .variant = ButtonVariant::Default,
               .minWidth = Style::controlHeight * m_scale,

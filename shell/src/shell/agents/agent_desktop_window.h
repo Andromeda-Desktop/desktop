@@ -62,6 +62,7 @@ private:
   void handBack();
   void lost();
   void endWith(std::function<void()> Hooks::* hook);
+  void hidePointer(bool hidden);
   [[nodiscard]] bool pastes(std::uint32_t key) const;
   [[nodiscard]] bool overPicture(double x, double y) const;
   [[nodiscard]] float uiScale() const;
@@ -87,6 +88,7 @@ private:
   bool m_rebuild = false;
   bool m_inside = false; // the pointer is on the window
   bool m_pressedBar = false;
+  bool m_hidesPointer = false;
   std::optional<std::uint64_t> m_pasted; // the copy that a paste gave last
   int m_radius = 0;
   std::shared_ptr<int> m_alive = std::make_shared<int>(0);

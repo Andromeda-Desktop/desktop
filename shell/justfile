@@ -10,19 +10,24 @@ default:
 configure m=mode install_prefix=prefix:
     #!/usr/bin/env bash
     set -euo pipefail
+    [[ "{{m}}" != "debug" ]] || exec ../tools/quiet.sh configure shell
     args=(--buildtype={{ if m == "release" { "release" } else { "debug" } }} -Dcpp_std={{cpp-std}} -Dtests=auto --prefix "{{install_prefix}}")
     [[ "{{m}}" == "release" ]] && args+=(-Db_lto=true)
     [[ "{{m}}" == "asan"    ]] && args+=(-Db_sanitize=address,undefined)
     just _meson-setup "{{m}}" plain "${args[@]}"
 
 build m=mode: (_ensure-configured m)
+    #!/usr/bin/env bash
+    set -euo pipefail
+    [[ "{{m}}" != "debug" ]] || exec ../tools/quiet.sh build shell
     # Named targets fail on a dir configured before they existed; regenerate first (no-op when current).
-    ../tools/build.sh ninja -C build-{{m}} build.ninja
-    ../tools/build.sh meson compile -C build-{{m}} andromeda-shell:executable andromeda-shell:shared_module noctalia-calc
+    ../tools/build.sh ninja -C "build-{{m}}" build.ninja
+    ../tools/build.sh meson compile -C "build-{{m}}" andromeda-shell:executable andromeda-shell:shared_module andromeda-greeter noctalia-calc
 
 _ensure-configured m=mode:
     #!/usr/bin/env bash
     set -euo pipefail
+    [[ "{{m}}" != "debug" ]] || exec ../tools/quiet.sh configure shell
     if [[ ! -f "build-{{m}}/build.ninja" ]]; then
         just configure {{m}}
         exit 0
@@ -38,12 +43,18 @@ _ensure-configured m=mode:
     fi
 
 run m=mode: (build m)
-    ./build-{{m}}/andromeda-shell
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ "{{m}}" == "debug" ]]; then
+        exec ../build/subprojects/shell/andromeda-shell
+    fi
+    exec "./build-{{m}}/andromeda-shell"
 
 # Build and run the unit tests, enabling their targets when auto mode omits them.
 test m=mode *args: (_ensure-configured m)
     #!/usr/bin/env bash
     set -euo pipefail
+    [[ "{{m}}" != "debug" ]] || exec ../tools/quiet.sh test shell {{args}}
     if [[ "{{m}}" == "release" || "{{m}}" == "asan" ]]; then
         ../tools/build.sh meson setup "build-{{m}}" -Dtests=enabled --reconfigure >/dev/null
     fi
@@ -56,6 +67,10 @@ test-workflows:
 install m:
     #!/usr/bin/env bash
     set -euo pipefail
+    if [[ "{{m}}" == "debug" ]]; then
+        echo "error: build/ holds all modules; install with 'just install release' (build-release)" >&2
+        exit 1
+    fi
     if [[ ! -x "build-{{m}}/andromeda-shell" ]]; then
         echo "error: build-{{m}}/andromeda-shell is missing; run 'just build {{m}}' before installing" >&2
         exit 1
@@ -65,6 +80,10 @@ install m:
 uninstall m:
     #!/usr/bin/env bash
     set -euo pipefail
+    if [[ "{{m}}" == "debug" ]]; then
+        echo "error: build/ holds all modules; uninstall with 'just uninstall release' (build-release)" >&2
+        exit 1
+    fi
     if [[ ! -f "build-{{m}}/build.ninja" ]]; then
         echo "error: build-{{m}} is missing or was not configured with the Ninja backend; nothing to uninstall" >&2
         exit 1
@@ -108,8 +127,14 @@ format-docs-check: _docs_formatter
 _clang_tidy m=mode *args:
     #!/usr/bin/env bash
     set -euo pipefail
-    ../tools/build.sh meson compile -C "build-{{m}}" generated-headers
     src_root="$(realpath src)"
+    if [[ "{{m}}" == "debug" ]]; then
+        ../tools/f7.sh shell@@generated-headers
+        # compile_commands.json stores build-relative paths, so clang-tidy emits header diagnostics as ../subprojects/shell/src/...
+        run-clang-tidy -quiet -use-color -p ../build -j "$(nproc)" -header-filter='\.\./subprojects/shell/src/.*' {{args}} "^${src_root}/.*"
+        exit 0
+    fi
+    ../tools/build.sh meson compile -C "build-{{m}}" generated-headers
     # compile_commands.json stores build-relative paths, so clang-tidy emits header
     # diagnostics as ../src/...; the header-filter must match that form (an absolute
     # ^${src_root} anchor never matches, silently dropping every header diagnostic).

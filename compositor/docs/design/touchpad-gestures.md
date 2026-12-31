@@ -1,6 +1,6 @@
 # Touchpad gestures
 
-Every touchpad gesture that settles on a step runs the same physics: the three-finger workspace switch, the four-finger overview open and close, and the filmstrip inside the overview. `GesturePhysics` in `src/input/gesture_physics.h` holds it, and each gesture feeds it a `SwipeTracker`. The strip scroll and the overview reuse the same tracker projection.
+Every touchpad gesture that settles on a step runs the same physics: the three-finger workspace switch, the four-finger overview open and close, and the filmstrip inside the overview. `GesturePhysics` in `src/surface/gesture_physics.h` holds it, and each gesture feeds it a `SwipeTracker`. The strip scroll and the overview reuse the same tracker projection.
 
 ## Which use a gesture has
 

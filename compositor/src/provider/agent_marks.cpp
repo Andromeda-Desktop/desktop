@@ -1,9 +1,12 @@
 #include "provider/agent_marks.h"
 
-#include "provider/provider.h"
-#include "server/dsk_surface.h"
-#include "server/server.h"
+#include "model/model_context.h"
+#include "policy/policy_context.h"
+#include "provider/provider_port.h"
+#include "surface/client_protocols.h"
+#include "surface/dsk_surface.h"
 #include "view/view.h"
+#include "view/windows.h"
 
 #include <algorithm>
 #include <optional>
@@ -27,8 +30,9 @@ namespace andromeda {
 
   std::vector<idl::Id> AgentMarks::apply() {
     std::vector<idl::Id> marked;
-    const DskSurfaceManager* dsk = m_context.server().dskSurfaces();
-    for (const auto& view : m_context.server().views()) {
+    const ModelContext& model = m_context.policy().model;
+    const DskSurfaceManager* dsk = model.protocols.dskSurfaces.get();
+    for (const auto& view : model.windows.all()) {
       std::optional<AgentMark::Look> look;
       // No agent sees into a secure window, whatever the list says.
       if (view->mapped()

@@ -36,9 +36,14 @@ impl Caller {
 /// (dbus-daemon < 1.15.6) the uid still holds, but `alive()` is false.
 pub async fn caller(conn: &Connection, header: &Header<'_>) -> Result<Caller> {
     let sender = header.sender().ok_or_else(|| Error::AccessDenied("call without sender".into()))?;
-    let creds = DBusProxy::new(conn).await?.get_connection_credentials(BusName::Unique(sender.clone())).await?;
+    owner(&DBusProxy::new(conn).await?, BusName::Unique(sender.clone())).await
+}
+
+/// The process that holds `name` on `daemon`'s bus, from one `GetConnectionCredentials` round trip.
+pub async fn owner(daemon: &DBusProxy<'_>, name: BusName<'_>) -> Result<Caller> {
+    let creds = daemon.get_connection_credentials(name.as_ref()).await?;
     let (Some(uid), Some(pid)) = (creds.unix_user_id(), creds.process_id()) else {
-        return Err(Error::AccessDenied(format!("no credentials for {sender}")));
+        return Err(Error::AccessDenied(format!("no credentials for {name}")));
     };
     Ok(Caller { uid, pid, pidfd: creds.into_process_fd().map(Into::into) })
 }

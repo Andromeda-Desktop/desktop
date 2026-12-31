@@ -22,6 +22,7 @@
 #include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
+#include "tokens/capture.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/button.h"
@@ -831,6 +832,18 @@ namespace capture {
     m_cardPressed = false;
     m_cardFaded = false;
     m_cardAnimateOpen = false;
+  }
+
+  CornerTaken CapturePreviewUi::cornerReach(const wl_output* output) const noexcept {
+    if (m_cardSurface == nullptr || m_cardOutput != output) {
+      return {};
+    }
+    const float s = uiScale();
+    const float stack = static_cast<float>(kMaxBehindTabs) * Tokens::componentCapturePreviewStackStep;
+    return {
+        .bottom = static_cast<float>(m_cardSurface->marginBottom()) + (Tokens::componentCapturePreviewHeight + stack) * s,
+        .right = static_cast<float>(m_cardSurface->marginRight()) + Tokens::componentCapturePreviewWidth * s,
+    };
   }
 
   void CapturePreviewUi::updateCardMargins() {

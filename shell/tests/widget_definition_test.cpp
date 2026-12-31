@@ -24,6 +24,7 @@
 #include "shell/bar/widgets/screenshot_widget_definition.h"
 #include "shell/bar/widgets/session_widget_definition.h"
 #include "shell/bar/widgets/settings_widget_definition.h"
+#include "shell/bar/widgets/show_desktop_widget_definition.h"
 #include "shell/bar/widgets/spacer_widget_definition.h"
 #include "shell/bar/widgets/taskbar_widget_definition.h"
 #include "shell/bar/widgets/tray_widget_definition.h"
@@ -32,6 +33,7 @@
 #include "shell/bar/bar_widget_registry.h"
 #include "shell/desktop/desktop_widget_settings_registry.h"
 #include "system/format_units.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -107,7 +109,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(widget_definition) {
   const BatteryConfig batteryConfig;
 
   checkDefinition("active_window", activeWindowWidgetDefinition);
@@ -130,6 +132,7 @@ int main() {
   checkDefinition("screenshot", screenshotWidgetDefinition);
   checkDefinition("session", sessionWidgetDefinition);
   checkDefinition("settings", settingsWidgetDefinition);
+  checkDefinition<true>("show_desktop", showDesktopWidgetDefinition);
   checkDefinition("spacer", spacerWidgetDefinition);
 
   WidgetConfig invalidKeyboardLayout;
@@ -297,6 +300,16 @@ int main() {
     }
     return entry->icon;
   };
+  // Show Desktop stands in no default bar but the Windows one, so the picker is the way to it in the others.
+  if (pickerGlyph("show_desktop") != "andromeda-eye") {
+    fail("show_desktop", "the picker does not show the eye");
+  }
+  const auto eyeSpecs = settings::widgetSettingSpecs("show_desktop", nullptr);
+  if (std::ranges::any_of(settings::widgetSheetRows("show_desktop", eyeSpecs), [](const settings::WidgetSheetRow& row) {
+        return row.spec->schema.key == "color";
+      })) {
+    fail("show_desktop", "the sheet offers a color, but the eye keeps the logo's");
+  }
   if (pickerGlyph("mic") != "microphone") {
     fail("volume", "input device did not select the microphone picker glyph");
   }

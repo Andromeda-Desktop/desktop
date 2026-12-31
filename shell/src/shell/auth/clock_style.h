@@ -70,18 +70,30 @@ struct ClockAxisValues {
   int width = 0;
   int round = -1;
   int slant = 0;
+  bool operator==(const ClockAxisValues&) const = default;
 };
 // The weight to draw: the override clamped to the font's range, else the style's (live) weight.
 [[nodiscard]] int clockWeightFor(const ClockStyle& style, const ClockAxisValues& values, int second) noexcept;
 // Pango axis string: the style's own axes, then the overrides the font has ("wdth=75,ROND=100").
 [[nodiscard]] std::string clockVariationsFor(const ClockStyle& style, const ClockAxisValues& values);
 
+// Another width of a style that suits itself to the picture (the Picture layout), from narrow and tall to wide and low.
+struct ClockWidth {
+  int weight = 0;
+  // All font axes, as clockVariationsFor gives them.
+  std::string_view variations;
+};
+// The widths besides the style's own; none when the user set its weight, width or roundness.
+[[nodiscard]] std::span<const ClockWidth> clockWidths(const ClockStyle& style, const ClockAxisValues& values) noexcept;
+
 // Every built-in style; the first is the default.
 [[nodiscard]] std::span<const ClockStyle> clockStyles() noexcept;
 // Unknown ids give the default style.
 [[nodiscard]] const ClockStyle& clockStyleById(std::string_view id) noexcept;
-// lockscreen.clock.size: s 64, m 80, l 96, xl 120; anything else = 0 (the layout's own size). "fill" is placed by
-// the layout (clockFillsSpace).
+// lockscreen.clock.size: s 64, m 80, l 96, xl 120, or a number of px from kClockSizeMin to kClockSizeMax; anything else
+// = 0 (the layout's own size). "fill" is placed by the layout (clockFillsSpace).
+inline constexpr int kClockSizeMin = 40;
+inline constexpr int kClockSizeMax = 600;
 [[nodiscard]] float clockSizeFor(std::string_view size) noexcept;
 [[nodiscard]] bool clockFillsSpace(std::string_view size) noexcept;
 // The clock needs a layout each second (seconds shown, live weight, breathing width unless `axes` fixes the width,

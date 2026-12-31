@@ -1,10 +1,11 @@
 #include "shell/battery_tone.h"
+#include "tests/test_main.h"
 
 #include <cstring>
 #include <print>
 
 // Walks every level, state, plug and saver combination and checks the tone's precedence.
-int main() {
+TEST_MAIN(battery_tone) {
   bool ok = true;
   const BatteryState states[] = {BatteryState::Unknown,      BatteryState::Charging,      BatteryState::Discharging,
                                  BatteryState::FullyCharged, BatteryState::PendingCharge, BatteryState::Empty};

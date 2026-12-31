@@ -1,6 +1,9 @@
 #include "view/floating.h"
 
 #include "check.h"
+#include "settings/window_rule.h"
+#include "view/float_defaults.h"
+#include "view/size_hints.h"
 
 using andromeda::anchoredContentOrigin;
 using andromeda::attachmentOffset;
@@ -602,3 +605,27 @@ ANDROMEDA_TEST(aSmallWindowThatOutgrowsTheScreenStaysReachable) {
 }
 
 int main() { return RUN_TESTS(); }
+
+// Floating defaults that wait for the first float
+ANDROMEDA_TEST(floatDefaultsApplyOnceAndPixelsWinOverAFraction) {
+  andromeda::ResolvedWindowRule rule;
+  rule.defaultFloatingWidthPx = 640;
+  rule.defaultFloatingWidth = 0.5;
+  rule.defaultFloatingHeight = 0.5;
+  andromeda::FloatDefaults defaults;
+  defaults.setWidth(rule);
+  defaults.setHeight(rule);
+  CHECK(defaults.waiting());
+  CHECK((defaults.takeSize({100, 100}, kUsable, {}) == std::array{640, floatingFractionSize(0.5, kUsable.height)}));
+  CHECK(!defaults.waiting());
+  CHECK((defaults.takeSize({100, 100}, kUsable, {}) == std::array{100, 100}));
+}
+
+ANDROMEDA_TEST(floatDefaultsKeepAFractionWhileThereIsNoUsableArea) {
+  andromeda::ResolvedWindowRule rule;
+  rule.defaultFloatingWidth = 0.5;
+  andromeda::FloatDefaults defaults;
+  defaults.setWidth(rule);
+  CHECK((defaults.takeSize({100, 100}, {}, {}) == std::array{100, 100}));
+  CHECK(defaults.waiting());
+}

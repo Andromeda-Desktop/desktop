@@ -2,6 +2,7 @@
 
 #include "config/accessibility_settings.h"
 #include "config/config_service.h"
+#include "config/locale_settings.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "i18n/i18n.h"
@@ -31,14 +32,14 @@ GreeterSync::~GreeterSync() { greeter::setLockWallpaperBakeReady({}); }
 void GreeterSync::start() {
   m_lockscreen = lockscreenSettings(m_config.config());
   m_keyboard = onScreenKeyboardSettings(m_config.config());
-  m_clock24h = formatIs24Hour(m_config.config().shell.timeFormat);
+  m_clock24h = formatIs24Hour(localeSettings(m_config.config()).timeFormat);
   m_language = i18n::Service::instance().language();
   m_uiScale = accessibilitySettings(m_config.config()).uiScale;
   greeter::setLockWallpaperBakeReady([this] { scheduleAuto(); });
 }
 
 void GreeterSync::onConfigReload() {
-  const bool clock24h = formatIs24Hour(m_config.config().shell.timeFormat);
+  const bool clock24h = formatIs24Hour(localeSettings(m_config.config()).timeFormat);
   const std::string_view language = i18n::Service::instance().language();
   const OnScreenKeyboardConfig& keyboard = onScreenKeyboardSettings(m_config.config());
   const float uiScale = accessibilitySettings(m_config.config()).uiScale;
@@ -52,6 +53,14 @@ void GreeterSync::onConfigReload() {
     m_keyboard = keyboard;
     m_clock24h = clock24h;
     m_language = language;
+    scheduleAuto();
+  }
+}
+
+void GreeterSync::onDepthMasksChanged() {
+  // Only the Picture layout has something stand in front of the clock.
+  const LockscreenConfig& lock = lockscreenSettings(m_config.config());
+  if (lock.theme != "ryoku" && lock.layout == "picture") {
     scheduleAuto();
   }
 }

@@ -1,6 +1,8 @@
 #include "core/deferred_call.h"
 #include "core/files/directory_watcher.h"
 #include "core/files/file_watcher.h"
+#include "core/timer_manager.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <cstdlib>
@@ -74,9 +76,60 @@ namespace {
       return true;
     }
   };
+
+  // What the open files of an app rely on: two files of one folder, a quiet time, and lost events.
+  void openFiles(const fs::path& dir) {
+    using namespace std::chrono;
+    fs::create_directories(dir);
+    write(dir / "a");
+    write(dir / "b");
+    DirectoryWatcher dirs;
+    FileWatcher files{dirs};
+    constexpr milliseconds kQuiet{60000}; // the test moves the time itself
+    int a = 0;
+    int b = 0;
+    files.watch(dir / "a", [&a] { ++a; }, FileWatcher::WatchTrigger::Modified, kQuiet);
+    files.watch(dir / "b", [&b] { ++b; }, FileWatcher::WatchTrigger::Modified, kQuiet);
+    const auto deliver = [&] {
+      dirs.processEvents();
+      for (auto& fn : DeferredCall::takePending()) {
+        fn();
+      }
+    };
+#ifdef __linux__
+    std::ifstream info(std::format("/proc/self/fdinfo/{}", dirs.fd()));
+    int watches = 0;
+    for (std::string line; std::getline(info, line);) {
+      watches += line.starts_with("inotify wd:") ? 1 : 0;
+    }
+    expect(watches == 1, std::format("two files of one folder hold {} watches", watches));
+#endif
+    const auto before = steady_clock::now();
+    std::ofstream(dir / "a") << "half";
+    deliver();
+    TimerManager::instance().tickAt(before + kQuiet - milliseconds(1));
+    expect(a == 0, "called before the file was quiet");
+    std::ofstream(dir / "a") << "whole";
+    deliver();
+    TimerManager::instance().tickAt(steady_clock::now() + kQuiet);
+    expect(a == 1 && b == 0, std::format("after quiet: a called {} times, b {}", a, b));
+
+#ifdef __linux__
+    std::size_t queue = 0;
+    std::ifstream("/proc/sys/fs/inotify/max_queued_events") >> queue;
+    // Each new file is two events: the kernel drops the rest, the write to b among them.
+    for (std::size_t i = 0; i < queue / 2 + 16; ++i) {
+      write(dir / std::format("other-{}", i));
+    }
+    write(dir / "b");
+    deliver();
+    TimerManager::instance().tickAt(steady_clock::now() + kQuiet);
+    expect(a == 2 && b == 1, std::format("after an overflow: a called {} times, b {}", a, b));
+#endif
+  }
 } // namespace
 
-int main() {
+TEST_MAIN(file_watcher) {
   const auto root = fs::temp_directory_path() / std::format("file_watcher_test.{}", ::getpid());
   Harness h{.dir = root / "parent" / "watched", .outside = root / "outside", .sync = root / "sync"};
   fs::create_directories(h.dir);
@@ -248,6 +301,7 @@ int main() {
   if (held >= 0) {
     ::close(held);
   }
+  openFiles(root / "open");
   fs::remove_all(root);
   if (g_failures == 0) {
     std::println("file_watcher_test: ok");

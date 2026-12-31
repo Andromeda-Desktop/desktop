@@ -199,6 +199,10 @@ private:
       const std::string& busName, const std::map<std::string, sdbus::Variant>& rootProps,
       const std::map<std::string, sdbus::Variant>& playerProps
   ) const;
+  // The picture's address as the player gives it; empty when it is on the web and the player's sandbox has no network,
+  // or the shell would send data out for it.
+  [[nodiscard]] std::string artUrlOf(const std::string& busName, std::string url) const;
+  mutable std::unordered_map<std::string, bool> m_fetchesArt; // by bus name; asked of the bus once
   [[nodiscard]] MprisPlayerInfo projectedPlayerInfo(const MprisPlayerInfo& player) const;
   [[nodiscard]] std::int64_t projectedPositionUs(const MprisPlayerInfo& player) const;
   [[nodiscard]] std::optional<std::string> chooseActivePlayer() const;

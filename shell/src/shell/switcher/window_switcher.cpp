@@ -10,6 +10,7 @@
 #include "compositors/window_switcher_membership.h"
 #include "config/accessibility_settings.h"
 #include "config/config_service.h"
+#include "config/shadow_settings.h"
 #include "core/deferred_call.h"
 #include "core/input/key_modifiers.h"
 #include "core/input/key_symbols.h"
@@ -40,6 +41,7 @@
 #include "util/string_utils.h"
 #include "wayland/layer_surface.h"
 #include "compositors/shell_wayland_connection.h"
+#include "shell/switcher/window_switcher_style.h"
 
 #include <algorithm>
 #include <cmath>
@@ -2162,10 +2164,9 @@ void WindowSwitcher::buildScene(Instance& instance, std::uint32_t width, std::ui
   );
   std::optional<ColorSpec> iconTint;
   if (m_config != nullptr) {
-    iconTint = effectiveShellAppIconColorizationTint(m_config->config().shell);
+    iconTint = effectiveAppIconTint(m_config->config());
   }
-  const ShellConfig::ShadowConfig shadowConfig =
-      m_config != nullptr ? m_config->config().shell.shadow : ShellConfig::ShadowConfig{};
+  const ShadowStyle shadowConfig = m_config != nullptr ? shadowSettings(m_config->config()) : ShadowStyle{};
   const float cardRadius = Style::scaledRadiusXl(scale);
   const RoundedRectStyle selectedShadowStyle = ui::surface_shadow::style(
       shadowConfig, 1.0F, ui::surface_shadow::Shape{.radius = Radii{cardRadius, cardRadius, cardRadius, cardRadius}}

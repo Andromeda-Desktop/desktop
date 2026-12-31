@@ -1,6 +1,6 @@
 #include "shell/lockscreen/lock_video.h"
 
-#include "capture/gstreamer_api.h"
+#include "system/gstreamer_api.h"
 #include "core/log.h"
 
 #include <cstring>

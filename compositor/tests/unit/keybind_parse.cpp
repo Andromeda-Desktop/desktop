@@ -1,4 +1,4 @@
-#include "config/keybind_parse.h"
+#include "settings/keybind_parse.h"
 
 #include "check.h"
 #include "protocols/key_names.h"
@@ -1069,6 +1069,20 @@ ANDROMEDA_TEST(copyTextFromTheScreenDefault) {
   CHECK(!it->repeat && !it->allowWhenLocked);
   const auto* arg = std::get_if<andromeda::SpawnArg>(&it->payload);
   CHECK(arg && arg->command == "copy-text");
+}
+
+ANDROMEDA_TEST(onScreenKeyboardDefault) {
+  const auto binds = andromeda::defaultKeybinds();
+  const auto matches = [](const Keybind& b) {
+    return b.useMod && b.keysym == XKB_KEY_k && b.modifiers == uint32_t{WLR_MODIFIER_ALT};
+  };
+  CHECK_EQ(std::ranges::count_if(binds, matches), 1);
+  const auto it = std::ranges::find_if(binds, matches);
+  if (it == binds.end()) return;
+  // The lock screen has a keyboard and a button of its own.
+  CHECK(it->action == KeybindAction::Shell && !it->repeat && !it->allowWhenLocked);
+  const auto* arg = std::get_if<andromeda::SpawnArg>(&it->payload);
+  CHECK(arg && arg->command == "on-screen-keyboard-toggle");
 }
 
 ANDROMEDA_TEST(reportSaveDefault) {

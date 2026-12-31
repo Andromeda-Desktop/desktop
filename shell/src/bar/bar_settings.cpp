@@ -1,6 +1,8 @@
 #include "bar/bar_settings.h"
 
 #include "bar/island_lanes.h"
+#include "config/output_selector.h"
+#include "config/widget_config.h"
 #include "core/log.h"
 #include "wayland/wayland_connection.h"
 
@@ -190,7 +192,7 @@ WidgetBarCapsuleSpec resolveWidgetBarCapsuleSpec(const BarConfig& bar, const Wid
   if (bar.widgetCapsuleRadius.has_value()) {
     spec.radius = std::clamp(static_cast<float>(*bar.widgetCapsuleRadius), 0.0F, 80.0F);
   }
-  if (widget != nullptr && widgetTypeReadsCapsuleRadius(widget->type)) {
+  if (widget != nullptr && andromeda::config::widgetTypeReadsCapsuleRadius(widget->type)) {
     const auto radius = widget->settings.find("capsule_radius");
     if (radius != widget->settings.end()
         && (std::holds_alternative<double>(radius->second) || std::holds_alternative<std::int64_t>(radius->second))) {

@@ -6,11 +6,15 @@
 #include "config/config_notices.h"
 #include "config/config_types.h"
 #include "config/override_draft.h"
+#include "config/override_stash.h"
+#include "config/override_value.h"
 #include "config/schema/diagnostics.h"
 #include "config/state_store.h"
 #include "config/stored_state.h"
 #include "core/files/directory_watcher.h"
 #include "core/files/file_watcher.h"
+#include "core/input/key_chord.h"
+#include "core/input/keybind_matcher.h"
 #include "core/timer_manager.h"
 #include "protocols/toml.h"
 #include "ui/ui_settings.h"
@@ -35,6 +39,9 @@
 #include <vector>
 
 class IpcService;
+namespace andromeda::config {
+  struct MergeResult;
+}
 namespace noctalia::theme {
   struct ThemeIssue;
 }
@@ -48,6 +55,7 @@ inline constexpr auto kEverySetting = [](const ConfigChangeSet&) noexcept { retu
 struct OverrideDiagnostics {
   const andromeda::config::schema::Diagnostics* baseline = nullptr;  // for the persisted overrides
   const andromeda::config::schema::Diagnostics* candidate = nullptr; // for the candidate table
+  const andromeda::config::MergeResult* files = nullptr;             // the config files both are made from
 };
 
 // Settings overrides file in stateDir. Renames a legacy overrides.toml there to it once.
@@ -67,7 +75,7 @@ public:
 
   [[nodiscard]] const Config& config() const noexcept { return m_config; }
   [[nodiscard]] float uiScale() const override;
-  [[nodiscard]] ShadowStyle shadowStyle() const override { return m_config.shell.shadow; }
+  [[nodiscard]] ShadowStyle shadowStyle() const override;
   [[nodiscard]] std::shared_ptr<const toml::table> configTable() const noexcept { return m_configTable; }
   // Which sections changed in the reload currently being dispatched. Valid while
   // reload callbacks run; subscribers consult it to skip unaffected work.
@@ -88,8 +96,6 @@ public:
   [[nodiscard]] std::string buildFilesConfig(std::string* error) const {
     return buildEffectiveConfigFromSources(m_configDir, "", error);
   }
-  // Setup is neither completed nor dismissed, also while the wizard is turned off.
-  [[nodiscard]] bool setupPending() const;
   [[nodiscard]] bool shouldRunSetupWizard() const;
   [[nodiscard]] std::optional<bool> stateBool(std::string_view owner, std::string_view key) const;
   [[nodiscard]] bool stateOwnerValid(std::string_view owner) const;
@@ -294,13 +300,19 @@ private:
   [[nodiscard]] static Config makeDefaultConfig();
   static void
   parseConfigTable(const toml::table& tbl, Config& config, bool logSummary, bool logSchemaDiagnostics = true);
+  // The user's and the system's files without the overrides; one save reads them once for all its checks.
+  [[nodiscard]] andromeda::config::MergeResult readConfigFiles() const;
   [[nodiscard]] std::optional<Config> configForOverrides(const toml::table& overrides) const;
-  [[nodiscard]] andromeda::config::schema::Diagnostics diagnosticsForOverrides(const toml::table& overrides) const;
+  [[nodiscard]] std::optional<Config>
+  configForOverrides(const toml::table& overrides, const andromeda::config::MergeResult& files) const;
+  [[nodiscard]] andromeda::config::schema::Diagnostics
+  diagnosticsForOverrides(const toml::table& overrides, const andromeda::config::MergeResult& files) const;
   // Rejects a candidate that adds errors compared to the persisted overrides.
   [[nodiscard]] bool
   validateOverrideMutation(const toml::table& candidateOverrides, const OverrideDiagnostics& known = {});
   [[nodiscard]] bool overridePathEffectiveInTable(
-      const std::vector<std::string>& path, const toml::table& overrides, const Config* parsedWith = nullptr
+      const std::vector<std::string>& path, const toml::table& overrides, const andromeda::config::MergeResult& files,
+      const Config& parsedWith
   ) const;
   [[nodiscard]] std::size_t overridePreserveDepthForPath(const std::vector<std::string>& path) const;
   struct ThemeOverridesEdit {

@@ -33,6 +33,7 @@ void SettingsWindow::addWallpaperContent(const std::function<settings::SettingsC
                 }
               },
           .openPanel = m_openWallpaperPanel,
+          .openLockPicker = m_openLockWallpaper,
           .rows = rows,
           .editWidgets = edit != rows.end() ? *edit : nullptr,
           .factory = &factory,

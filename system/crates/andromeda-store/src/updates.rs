@@ -216,7 +216,7 @@ fn around(place: &str) -> Vec<&str> {
 }
 
 /// What a new version wants beyond the words `old`, without what the person took from the app.
-fn wanted(old: &[String], new: &[String], refused: &[String]) -> Vec<String> {
+pub fn wanted(old: &[String], new: &[String], refused: &[String]) -> Vec<String> {
     let mut wanted = wants(old, new);
     wanted.retain(|w| !refused.iter().any(|r| r == w.strip_suffix(":ro").unwrap_or(w)));
     wanted

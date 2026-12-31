@@ -1,8 +1,10 @@
 #include "shell/auth/clock_depth.h"
 
 #include "core/blocking_pool.h"
+#include "core/files/wallpaper_library.h"
 #include "core/log.h"
 #include "render/core/image_file_loader.h"
+#include "render/live/live_art.h"
 #include "wallpaper/wallpaper_depth.h"
 
 #include <array>
@@ -32,6 +34,16 @@ namespace {
     return std::pair{number(16), number(20)};
   }
 
+  bool nothingInFront(const DepthMask& mask) {
+    constexpr std::uint8_t kSome = 128;
+    for (std::size_t at = 3; at < mask.pixels.size(); at += 4) {
+      if (mask.pixels[at] >= kSome) {
+        return false;
+      }
+    }
+    return true;
+  }
+
 } // namespace
 
 std::optional<DepthMask> readDepthMask(const std::filesystem::path& file) {
@@ -54,11 +66,28 @@ std::optional<DepthMask> readDepthMask(const std::filesystem::path& file) {
   };
 }
 
+std::optional<DepthMask> liveDepthMask(const std::string& wallpaper, int width) {
+  auto depth = live::readDepth(wallpaper, width);
+  if (!depth) {
+    return std::nullopt;
+  }
+  return DepthMask{
+      .pixels = std::move(depth->picture.rgba),
+      .width = depth->picture.width,
+      .height = depth->picture.height,
+      .sourceWidth = depth->stillWidth,
+      .sourceHeight = depth->stillHeight,
+      .exact = true,
+      .sway = depth->sway,
+  };
+}
+
 struct ClockDepth::Loaded {
   // Where the mask is, or will be; empty for a wallpaper with none to come.
   std::filesystem::path maskFile;
   bool there = false;
   bool found = false;
+  bool flat = false;
   std::vector<std::uint8_t> cut;
   // Set when this load judged the cut.
   std::optional<bool> readable;
@@ -81,6 +110,7 @@ ClockDepth::front(const ClockBackdrop& backdrop, const GlassCoverage& coverage, 
       stopAwaiting();
       m_key.reset();
       m_cut.reset();
+      m_found = false;
     }
     return std::vector<std::uint8_t>{};
   }
@@ -109,6 +139,16 @@ ClockDepth::front(const ClockBackdrop& backdrop, const GlassCoverage& coverage, 
   return *m_cut;
 }
 
+ClockDepth::Answer ClockDepth::answer() const {
+  if (!m_cut || !m_found) {
+    return Answer::Nothing;
+  }
+  if (m_cut->empty()) {
+    return m_flat ? Answer::Flat : Answer::Beside;
+  }
+  return judged() && m_verdict->readable ? Answer::Shown : Answer::Hides;
+}
+
 bool ClockDepth::judged() const {
   return m_verdict && m_verdict->backdrop == m_key->backdrop && m_verdict->place == m_key->place;
 }
@@ -121,19 +161,22 @@ void ClockDepth::load(const ClockFaces& faces) {
       m_alive,
       [dir = m_cacheDir, key = *m_key, judge, every = judge ? faces.draw() : ClockFacesJob{}] {
         Loaded loaded;
-        const auto file = WallpaperDepth::maskFileFor(dir, key.backdrop.wallpaper);
-        if (!file) {
-          return loaded;
+        std::optional<DepthMask> mask;
+        if (wallpaper_library::isArt(key.backdrop.wallpaper)) {
+          mask = liveDepthMask(key.backdrop.wallpaper, 1600);
+        } else if (const auto file = WallpaperDepth::maskFileFor(dir, key.backdrop.wallpaper)) {
+          loaded.maskFile = *file;
+          std::error_code ec;
+          loaded.there = std::filesystem::is_regular_file(*file, ec);
+          mask = readDepthMask(*file);
         }
-        loaded.maskFile = *file;
-        std::error_code ec;
-        loaded.there = std::filesystem::is_regular_file(*file, ec);
         // The picture is read for this cut alone and dropped with it.
-        if (const auto mask = readDepthMask(*file)) {
+        if (mask) {
           loaded.found = true;
+          loaded.flat = nothingInFront(*mask);
           loaded.cut = cropDepthFront(*mask, key.backdrop.view, key.box);
           if (judge && !loaded.cut.empty()) {
-            loaded.readable = depthFrontReadable(every(), loaded.cut);
+            loaded.readable = depthReadable(*mask, key.backdrop.view, key.box, every(), loaded.cut);
           }
         }
         return loaded;
@@ -148,6 +191,8 @@ void ClockDepth::onLoaded(std::uint64_t generation, Loaded loaded) {
     return;
   }
   stopAwaiting();
+  m_found = loaded.found;
+  m_flat = loaded.flat;
   if (!loaded.found && !loaded.maskFile.empty()) {
     awaitMask(loaded.maskFile);
     // Written between the read and the watch: look again now.

@@ -22,6 +22,9 @@ class Separator;
 
 class Segmented : public Flex {
 public:
+  // The type token its segments are set in; Symbol is for a row of symbols without labels.
+  enum class Text : std::uint8_t { Caption, Footnote, Body, Symbol };
+
   Segmented();
   ~Segmented() override;
 
@@ -34,7 +37,7 @@ public:
   [[nodiscard]] std::size_t selectedIndex() const noexcept { return m_selected; }
   [[nodiscard]] const Button* segment(std::size_t index) const { return m_buttons.at(index); }
 
-  void setFontSize(float size);
+  void setText(Text text);
   void setScale(float scale);
 
   void setOnChange(std::function<void(std::size_t)> callback);
@@ -112,7 +115,7 @@ private:
   InputArea* m_focusArea = nullptr;
   std::size_t m_selected = 0;
   std::function<void(std::size_t)> m_onChange;
-  float m_fontSize = 0.0F;
+  Text m_text = Text::Body;
   float m_scale = 1.0F;
   float m_segmentWidth = 0.0F; // 0 = as wide as the content
   bool m_equalSegmentWidths = false;

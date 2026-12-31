@@ -14,7 +14,7 @@
 
 // clang-format off
 #define WEBP_FUNCTIONS(X) \
-  X(WebPConfigInitInternal) X(WebPDecodeRGBA) X(WebPEncode) X(WebPEncodeLosslessRGBA) X(WebPEncodeRGB) \
+  X(WebPConfigInitInternal) X(WebPDecodeRGBAInto) X(WebPEncode) X(WebPEncodeLosslessRGBA) X(WebPEncodeRGB) \
   X(WebPEncodeRGBA) X(WebPFree) X(WebPGetFeaturesInternal) X(WebPMemoryWrite) X(WebPMemoryWriterClear) \
   X(WebPMemoryWriterInit) X(WebPPictureFree) X(WebPPictureImportRGBA) X(WebPPictureInitInternal) \
   X(WebPValidateConfig)

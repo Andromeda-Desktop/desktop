@@ -1,142 +1,159 @@
 #!/usr/bin/env bash
-# The lock screen editor (L6a) runs unlocked and edits a draft: `msg lockscreen-widgets-edit` opens it, keys pick the
-# Glance layout in the Layout panel, Escape drops that draft (config unchanged), Done saves it (layout = "glance"), and
-# the Slots clock sheet saves a picked style (clock_style = "bold") and a Weight bar step (clock_weight = 640), and the widget row and bottom slot save
-# widgets = ["weather"] and bottom_slot = "phone", Free saves a placed, arrow-moved widget (layout = "custom"), and a
-# layout pick after that asks first, and the Wallpaper panel saves a picked colour (L7). Writes editor.png, panel.png,
-# gallery.png, slots.png, free.png, alert.png, wallpaper.png and noctalia.log to $OUT (default ./artifacts/lock-editor).
+# The one editor and its two sides, pressed by the names of its tools. On the lock screen a look, a material, a layout
+# and a picture show in a draft that Escape drops and Done saves; undo and redo walk its steps; a widget is added and
+# moved with the arrow keys. From there it goes to the desktop and back with the same tab open and no window in
+# between, dresses the desktop's clock, and one Done leaves both sides. Shots and logs go to $OUT
+# (default ./artifacts/lock-editor).
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/lock-editor}
 source "$(dirname "$0")/lib.sh"
 rm -rf "$OUT"
 boot_headless 1
-# The grid of placed widgets follows the interface size; the positions below are for size 1.
-printf '\n[accessibility]\nui_scale = 1.0\n' >> "$RUNTIME/home/.config/andromeda/shell/config.toml"
+measured_at_scale_1
+export WINDOW=${WINDOW:-$ROOT/compositor/build-debug/tests/unmap-client}
+mkdir -p "$RUNTIME/home/Pictures/Walls"
+python3 -I - "$RUNTIME/home/Pictures/Walls" <<'PY'
+import sys
+from PIL import Image
+for name, top, bottom in (("dusk", (40, 60, 140), (230, 140, 80)), ("moss", (30, 80, 50), (160, 200, 120))):
+    picture = Image.linear_gradient("L").resize((1280, 720))
+    Image.composite(Image.new("RGB", picture.size, bottom), Image.new("RGB", picture.size, top), picture).save(
+        f"{sys.argv[1]}/{name}.png")
+PY
+cat >> "$RUNTIME/home/.config/andromeda/shell/config.toml" <<CONFIG
+
+[wallpaper]
+directory = "$RUNTIME/home/Pictures/Walls"
+
+[wallpaper.default]
+path = "$RUNTIME/home/Pictures/Walls/dusk.png"
+
+[desktop_widgets]
+enabled = true
+schema_version = 3
+widget_order = ["clock"]
+
+[desktop_widgets.widget.clock]
+type = "clock"
+output = "HEADLESS-1"
+size = "medium"
+column = 2
+row = 0
+CONFIG
+export BEFORE_NOCTALIA=start_a11y_bus
 
 with_noctalia '
   fail() { echo "FAIL: $*" >&2; exit 1; }
   msg() { "$NOCTALIA" msg "$@" 2>&1 || true; }
   WAIT_S=5
-  # Keys typed before the editor has the keyboard go to the old focus: wait for its "keyboard focus" line.
   opened() { grep -c "lock-editor.* keyboard focus" "$OUT/noctalia.log" | grep -qx "$1"; }
   closed() { grep -c "lock-editor.* closed" "$OUT/noctalia.log" | grep -qx "$1"; }
-  saved() { grep -rqs "layout = \"glance\"" "$HOME/.config/andromeda/shell" "$HOME/.local/state/andromeda/shell"; }
-  keys() { for k in "$@"; do wtype -k "$k"; done; }
-  # Focus order with the panel open: Slots, Free, Wallpaper, Layout, Theme, Done, Centered, Glance, Split, Minimal,
-  # Andromeda, Ryoku.
-  pick_glance() { keys Tab Tab Tab Tab Return Tab Tab Tab Tab Return; }
-
-  wtype -s 3600000 &
-  sleep 0.3
-  [[ $(msg lockscreen-widgets-edit) == ok ]] || fail "editor refused to open"
-  wait_for "editor did not open" opened 1
-  uploads() { [[ $(grep -c "texcache.* uploaded" "$OUT/noctalia.log") -ge 2 ]]; }
-  wait_for "the blurred preview image did not load" uploads
-  sleep 0.3 # real time: the frame after the upload
-  grim "$OUT/editor.png"
-  pick_glance
-  sleep 0.5 # real time: one frame
-  grim "$OUT/panel.png"
-  keys Escape Escape
-  wait_for "Escape did not close the editor" closed 1
-  saved && fail "Escape saved the draft"
-
-  [[ $(msg lockscreen-widgets-edit) == ok ]] || fail "editor refused to open again"
-  wait_for "editor did not open again" opened 2
-  pick_glance
-  keys Escape Tab Tab Tab Tab Tab Tab Return
-  wait_for "Done did not close the editor" closed 2
-  wait_for "Done did not save layout = glance" saved
-
-  # Slots: Tab past the bar to the clock slot, Return opens the clock sheet; 7 filter chips, then Tab Tab = the second
-  # style (bold). 28 Tabs on = the Weight bar (after the 27 later tiles); Right = +1/20 of 100..900, so 640.
-  bold() { grep -rqs "clock_style = \"bold\"" "$HOME/.config/andromeda/shell" "$HOME/.local/state/andromeda/shell"; }
-  weight() { grep -rqs "clock_weight = 640" "$HOME/.config/andromeda/shell" "$HOME/.local/state/andromeda/shell"; }
-  [[ $(msg lockscreen-widgets-edit) == ok ]] || fail "editor refused to open a third time"
-  wait_for "editor did not open a third time" opened 3
-  keys Tab Tab Tab Tab Tab Tab Tab Return Tab Tab Tab Tab Tab Tab Tab Tab Tab Return
-  keys Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab Right
-  sleep 0.5 # real time: one frame
-  grim "$OUT/gallery.png"
-  keys Escape Tab Tab Tab Tab Tab Tab Return
-  wait_for "Done did not close the editor after the gallery" closed 3
-  wait_for "Done did not save clock_style = bold" bold
-  wait_for "Right on the Weight bar did not save clock_weight = 640" weight
-
-  # Step 2 saved Glance (no row): the Layout panel picks Centered (3 Tabs past Layout), Escape closes the panel.
-  # Slots: the first row place opens the widget gallery on Weather (Return picks it); four Tabs on = the bottom slot,
-  # whose chooser opens on Media; Tab Return picks Phone; four Tabs on = Done.
-  # The writer may wrap the array over lines: match the key, then "weather" in the next lines.
-  widgets() { grep -rhsA3 "^ *widgets = \[" "$HOME/.config/andromeda/shell" "$HOME/.local/state/andromeda/shell" | grep -q "\"weather\""; }
-  dump() { grep -rhsA12 "^\[lockscreen\]" "$HOME/.config/andromeda/shell" "$HOME/.local/state/andromeda/shell" >&2 || true; }
-  phone() { grep -rqs "bottom_slot = \"phone\"" "$HOME/.config/andromeda/shell" "$HOME/.local/state/andromeda/shell"; }
-  [[ $(msg lockscreen-widgets-edit) == ok ]] || fail "editor refused to open a fourth time"
-  wait_for "editor did not open a fourth time" opened 4
-  keys Tab Tab Tab Tab Return Tab Tab Tab Return
-  sleep 0.5 # real time: one frame
-  grim "$OUT/centered.png"
-  keys Escape
-  keys Tab Tab Tab Tab Tab Tab Tab Tab Return Return Tab Tab Tab Tab Return
-  sleep 0.5 # real time: one frame
-  grim "$OUT/slots.png"
-  keys Tab Return Tab Tab Tab Tab Tab Tab Return
-  wait_for "Done did not close the editor after the slots" closed 4
-  poll_for 5 widgets || { dump; fail "Done did not save widgets = [\"weather\"]"; }
-  wait_for "Done did not save bottom_slot = phone" phone
-
-  # Free: Tab Tab Return picks the Free segment; Tab Return turns Snap to zones off (drops on the 32 grid); five Tabs
-  # on (Wallpaper, Layout, Theme, Done) = the first add chip (Clock), Return adds it selected. Right Right moves it 8 (no snap back to 32); two Shift+Tabs (the new item, then Done)
-  # reach Done. Saved: a clock widget whose centre x is 24 past the 32 grid (snapped x + 80 + 8), layout = "custom".
-  # Exit 0 when a lock clock widget exists; with "moved", only one whose centre x is 24 past the 32 grid.
-  lock_clock() {
-    python3 - "$HOME" "$1" <<"PY"
+  mapped() { "$ANDROMEDA" layers --json | jq -e "any(.[]; .mapped and .namespace == \"$1\")" > /dev/null; }
+  gone() { ! mapped "$1"; }
+  keys() { for k in "$@"; do wtype -k "$k"; done; settle_shell; }
+  # saved SECTION KEY VALUE: the value the shell would read now, by its files in order; "-": there is none.
+  saved() {
+    python3 -I - "$HOME" "$@" <<"PY"
 import pathlib, sys, tomllib
-home, mode = pathlib.Path(sys.argv[1]), sys.argv[2]
-for f in list((home / ".config/andromeda/shell").rglob("*.toml")) + list((home / ".local/state/andromeda/shell").rglob("*.toml")):
-    data = tomllib.loads(f.read_text())
-    for w in data.get("lockscreen_widgets", {}).get("widget", {}).values():
-        if w.get("type") == "clock" and (mode != "moved" or round(w.get("cx", -1)) % 32 == 24):
-            sys.exit(0)
-sys.exit(1)
+home, section, key, wanted = pathlib.Path(sys.argv[1]), *sys.argv[2:]
+now = "-"
+for root in (home / ".config/andromeda/shell", home / ".local/state/andromeda/shell"):
+    for file in sorted(root.rglob("*.toml")):
+        table = tomllib.loads(file.read_text())
+        for part in section.split("/"):
+            table = table.get(part, {}) if isinstance(table, dict) else {}
+        if key in table:
+            now = str(table[key])
+print(f"{section} {key} is {now}, wanted {wanted}", file=sys.stderr) if now != wanted else None
+sys.exit(now != wanted)
 PY
   }
-  free_saved() { lock_clock moved; }
-  custom() { grep -rqs "layout = \"custom\"" "$HOME/.config/andromeda/shell" "$HOME/.local/state/andromeda/shell"; }
-  [[ $(msg lockscreen-widgets-edit) == ok ]] || fail "editor refused to open a fifth time"
-  wait_for "editor did not open a fifth time" opened 5
-  keys Tab Tab Return Tab Return Tab Tab Tab Tab Tab Return Right Right
-  sleep 0.5 # real time: one frame
-  grim "$OUT/free.png"
-  keys ISO_Left_Tab ISO_Left_Tab Return
-  wait_for "Done did not close the editor after Free" closed 5
-  wait_for "Done did not save the moved clock widget" free_saved
-  wait_for "Done did not save layout = custom" custom
+  is() { wait_for "$1 $2 is not $3" saved "$1" "$2" "$3" 2> "$OUT/saved.txt" || { cat "$OUT/saved.txt" >&2; exit 1; }; }
+  open_lock() {
+    [[ $(msg lockscreen-widgets-edit) == ok ]] || fail "the editor refused to open"
+    wait_for "the editor did not open" opened "$1"
+    settle_shell
+  }
 
-  # Layout change with placed widgets asks first (rulebook 9.10 alert, Cancel focused): Return cancels, the pick again,
-  # Tab Return confirms; Escape closes the panel, five Tabs = Done. Saved: layout = "glance", the clock widget gone.
-  glance() { grep -rqs "layout = \"glance\"" "$HOME/.config/andromeda/shell" "$HOME/.local/state/andromeda/shell"; }
-  no_clock() { ! lock_clock any; }
-  [[ $(msg lockscreen-widgets-edit) == ok ]] || fail "editor refused to open a sixth time"
-  wait_for "editor did not open a sixth time" opened 6
-  pick_glance
-  sleep 0.5 # real time: one frame
-  grim "$OUT/alert.png"
-  keys Return Return Tab Return Escape Tab Tab Tab Tab Tab Tab Return
-  wait_for "Done did not close the editor after the layout alert" closed 6
-  wait_for "Done did not save layout = glance after the alert" glance
-  wait_for "the confirmed layout change kept the clock widget" no_clock
+  wtype -s 3600000 &
+  FILL_COLOR=0xFFFF0000 "$WINDOW" red 700 400 > /dev/null 2>&1 &
+  wait_for "the clock did not map" mapped "andromeda-desktop-widget-clock-clock"
 
-  # Wallpaper (L7): three Tabs + Return open the Wallpaper panel; six Tabs on (Layout, Theme, Done, Photos, Live,
-  # Colours) + Return show the colours; Tab Tab (the scope chip, the first colour) + Return pick night blue; five
-  # Shift+Tabs (scope, Colours, Live, Photos, Done) + Return save lockscreen.wallpaper = "color:#10182b".
-  colour() { grep -rqs "wallpaper = \"color:#10182b\"" "$HOME/.config/andromeda/shell" "$HOME/.local/state/andromeda/shell"; }
-  [[ $(msg lockscreen-widgets-edit) == ok ]] || fail "editor refused to open a seventh time"
-  wait_for "editor did not open a seventh time" opened 7
-  keys Tab Tab Tab Return Tab Tab Tab Tab Tab Tab Return Tab Tab Return
-  sleep 0.5 # real time: one frame
-  grim "$OUT/wallpaper.png"
-  keys ISO_Left_Tab ISO_Left_Tab ISO_Left_Tab ISO_Left_Tab ISO_Left_Tab Return
-  wait_for "Done did not close the editor after the wallpaper pick" closed 7
-  wait_for "Done did not save the colour wallpaper" colour
+  # Escape folds the tray, then drops what was tried.
+  open_lock 1
+  grim "$OUT/lock.png"
+  press "Looks"
+  press "Tall"
+  stable_grim "$OUT/looks.png"
+  keys Escape Escape
+  wait_for "Escape did not close the editor" closed 1
+  saved lockscreen clock_size - || fail "Escape saved the draft"
+
+  # A look, a material of its own, a step back and on again.
+  open_lock 2
+  press "Looks"
+  press "Tall"
+  press "Soft"
+  press "Undo"
+  press "Clock"
+  press "Tint"
+  stable_grim "$OUT/clock.png"
+  press "Undo"
+  press "Redo"
+  press "Done"
+  wait_for "Done did not close the editor" closed 2
+  is lockscreen clock_size 300
+  is lockscreen clock_width 30
+  is lockscreen clock_material tint
+
+  # A layout and a picture of its own.
+  open_lock 3
+  press "Looks"
+  press "Layout"
+  press "Glance"
+  press "Pictures"
+  press "moss"
+  stable_grim "$OUT/pictures.png"
+  press "Done"
+  wait_for "Done did not close the editor after the picture" closed 3
+  is lockscreen layout glance
+  is lockscreen wallpaper "$HOME/Pictures/Walls/moss.png"
+
+  # A widget where the user puts it.
+  open_lock 4
+  press "Widgets"
+  press "Calendar"
+  keys Right Right
+  stable_grim "$OUT/widgets.png"
+  press "Done"
+  wait_for "Done did not close the editor after the widget" closed 4
+  is lockscreen placed True
+  grep -rqs "type = \"calendar\"" "$HOME/.config/andromeda/shell" "$HOME/.local/state/andromeda/shell" || fail "the widget is not saved"
+
+  # Over to the desktop: its side is up before this one goes, and no window shows on the way.
+  open_lock 5
+  press "Looks"
+  press "Desktop"
+  wait_for "the desktop side did not open" mapped "andromeda-widget-edit"
+  wait_for "the lock screen side stayed" gone "andromeda-lock-editor"
+  press "Letter"
+  is desktop_widgets/widget/clock/settings face serif
+  is desktop_widgets/widget/clock/settings material solid
+  press "Undo"
+  press "Pictures"
+  press "moss"
+  is wallpaper/default path "$HOME/Pictures/Walls/moss.png"
+  stable_grim "$OUT/desktop.png"
+  press "Undo"
+  is wallpaper/default path "$HOME/Pictures/Walls/dusk.png"
+
+  # And back, with one Done for both.
+  press "Lock Screen"
+  wait_for "the lock screen side did not open again" mapped "andromeda-lock-editor"
+  mapped "andromeda-widget-edit" || fail "the desktop side went away under the lock screen"
+  press "Done"
+  wait_for "Done left the lock screen side" gone "andromeda-lock-editor"
+  wait_for "Done left the desktop side" gone "andromeda-widget-edit"
+  "$ANDROMEDA" windows --json | jq -e "length == 1" > /dev/null || fail "the window is gone"
 '
-echo "PASS: lock editor opens, Escape discards, Done saves; artifacts: $OUT"
+echo "PASS: the editor drops, saves, undoes and changes sides; artifacts: $OUT"

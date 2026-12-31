@@ -2,6 +2,7 @@
 #include "shell/panel/panel_manager.h"
 #include "shell/panel/panel_slot.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <memory>
@@ -103,7 +104,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(panel_slot) {
   managerAsksAFactoryOnlyToOpen();
   builtOnceByTheFirstBuild();
   nullFactoryLeavesNothingAndIsAskedAgain();

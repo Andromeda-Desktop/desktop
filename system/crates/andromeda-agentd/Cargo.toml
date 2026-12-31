@@ -13,7 +13,7 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow.workspace = true
-andromeda-rt = { path = "../andromeda-rt" }
+andromeda-rt = { path = "../andromeda-rt", features = ["bus"] }
 base64 = "0.23"
 futures-util = { workspace = true, features = ["alloc"] }
 log.workspace = true

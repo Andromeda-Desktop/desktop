@@ -1,10 +1,13 @@
 #include "input/agent_focus.h"
 
-#include "input/event_time.h"
+#include "core/event_time.h"
+#include "core/render_device.h"
 #include "input/seat.h"
 #include "input/text_typing.h"
 #include "input/typed_run.h"
-#include "server/server.h"
+#include "model/model_context.h"
+#include "model/model_ports.h"
+#include "policy/policy_context.h"
 #include "view/view.h"
 #include "wlr.h"
 #include "xwayland/xwayland.h"
@@ -73,8 +76,8 @@ namespace andromeda {
     }
   } // namespace
 
-  AgentFocus::AgentFocus(Server& server)
-      : m_server(server), m_clipboard(server, [this] { offerClipboard(); }), m_users(server.display()) {
+  AgentFocus::AgentFocus(const PolicyContext& context)
+      : m_context(context), m_clipboard(context, [this] { offerClipboard(); }), m_users(context.model.device.display()) {
     m_keyboard.destroy.notify = onKeyboardDestroy;
     m_pointer.destroy.notify = onPointerDestroy;
     wl_list_init(&m_keyboard.destroy.link);
@@ -85,11 +88,13 @@ namespace andromeda {
         .data = this,
     });
     wlr_seat_set_second_focus(m_hook.get());
+    m_context.ports.agent = this;
   }
 
   AgentFocus::~AgentFocus() {
     leave(true);
     wlr_seat_set_second_focus(nullptr);
+    m_context.ports.agent = &noAgent();
   }
 
   void AgentFocus::watch(Watch& watch, wlr_surface* surface) {
@@ -121,7 +126,7 @@ namespace andromeda {
     }
   }
 
-  wlr_seat* AgentFocus::seat() const { return m_server.seat()->wlr(); }
+  wlr_seat* AgentFocus::seat() const { return m_context.parts.seat->wlr(); }
 
   wlr_seat_client* AgentFocus::clientOf(const wlr_surface* surface) const {
     wl_client* owner = ownerOf(surface);
@@ -221,7 +226,7 @@ namespace andromeda {
     wlr_data_source* source = seat()->selection_source;
     const bool x11 = x11Of(root) != nullptr;
     if (source == nullptr
-        || (x11 ? !wlr_xwayland_owns_selection(m_server.xwayland()->wlr())
+        || (x11 ? !wlr_xwayland_owns_selection(m_context.parts.xwayland->wlr())
                 : wlr_data_source_get_client(source) != ownerOf(root))) {
       m_users.cancel();
       m_usersFailed = false;
@@ -234,7 +239,7 @@ namespace andromeda {
       m_users.start(source, kCopyMs, [this](wlr_data_source* copy) {
         m_usersFailed = copy == nullptr;
         if (copy != nullptr) {
-          wlr_seat_set_selection(seat(), copy, wl_display_next_serial(m_server.display()));
+          wlr_seat_set_selection(seat(), copy, wl_display_next_serial(m_context.model.device.display()));
         }
       });
     }
@@ -270,7 +275,7 @@ namespace andromeda {
     if (View* view = View::fromSurface(surface)) {
       view->setAgentWorks(false);
     }
-    Xwayland* xwayland = m_server.xwayland();
+    Xwayland* xwayland = m_context.parts.xwayland.get();
     if (xwayland != nullptr && xwayland->ownsSurface(surface)) {
       if (wlr_xwayland_surface* x11 = x11Of(surface)) {
         // The user's own activation of a window that is on record as focused does nothing.
@@ -285,7 +290,7 @@ namespace andromeda {
     m_clipboard.leave();
     if (seat()->pointer_state.focused_client != nullptr
         && ownerOf(seat()->pointer_state.focused_surface) == ownerOf(surface)) {
-      m_server.seat()->notifyPointerModifiers();
+      m_context.parts.seat->notifyPointerModifiers();
     }
   }
 
@@ -334,7 +339,7 @@ namespace andromeda {
       const wlr_box& geometry = toplevel->base->geometry;
       target = wlr_xdg_surface_surface_at(toplevel->base, x + geometry.x, y + geometry.y, &sx, &sy);
     } else if (wlr_surface* root = view.rootSurface()) {
-      const double scale = m_server.xwayland() != nullptr ? m_server.xwayland()->surfaceScale(root) : 1.0;
+      const double scale = m_context.parts.xwayland != nullptr ? m_context.parts.xwayland->surfaceScale(root) : 1.0;
       target = wlr_surface_surface_at(root, x * scale, y * scale, &sx, &sy);
     }
     wlr_seat_client* client = clientOf(target);

@@ -3,7 +3,7 @@
 // stale page. The doc is also required to group actions exactly as the CLI does: one taxonomy, two renderings.
 
 #include "check.h"
-#include "config/keybind_parse.h"
+#include "settings/keybind_parse.h"
 #include "config/action_groups.h"
 
 #include <algorithm>

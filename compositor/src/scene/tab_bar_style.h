@@ -1,6 +1,6 @@
 #pragma once
 
-#include "scene/appearance_settings.h"
+#include "settings/appearance_settings.h"
 
 #include <string>
 

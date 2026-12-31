@@ -1,7 +1,7 @@
 #pragma once
 
-#include "config/value_parse.h"
 #include "scene/effect_audio.h"
+#include "settings/value_parse.h"
 
 #include <functional>
 #include <nlohmann/json_fwd.hpp>
@@ -59,9 +59,12 @@ namespace andromeda {
     static nlohmann::json settle(Server& server, std::string_view arg);
     static nlohmann::json clockFreeze(Server& server, std::string_view arg);
     static nlohmann::json stallSubmit(Server& server, std::string_view arg);
+    static nlohmann::json loseFlip(Server& server, std::string_view arg);
+    static nlohmann::json stallLoop(Server& server, std::string_view arg);
     static nlohmann::json sleepSignal(Server& server, std::string_view arg);
     static nlohmann::json outputFailNextCommit(Server& server, std::string_view arg);
     static nlohmann::json stallFrame(Server& server, std::string_view arg);
+    static nlohmann::json headlessRefresh(Server& server, std::string_view arg);
     // The reply to clock-advance. The IPC server advances the clock and holds the reply until every output has drawn.
     static nlohmann::json clockAdvance(Server& server, std::string_view arg);
     static nlohmann::json clockResume(Server& server, std::string_view arg);
@@ -76,6 +79,7 @@ namespace andromeda {
     static nlohmann::json animationCaptureFail(Server& server, std::string_view arg);
     static nlohmann::json lockKeysForTest(Server& server, std::string_view arg);
     static nlohmann::json lockHideForTest(Server& server, std::string_view arg);
+    static nlohmann::json loginPictureForTest(Server& server, std::string_view arg);
     static nlohmann::json seatKeyForTest(Server& server, std::string_view arg);
     static nlohmann::json touchForTest(Server& server, std::string_view arg);
     static nlohmann::json lidForTest(Server& server, std::string_view arg);

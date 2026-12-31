@@ -1,0 +1,196 @@
+# The packages of the next release, built once and beside the other checks: libdesk with its apps and the core, for Arch,
+# Ubuntu and Debian, with the version they will carry. release.yml publishes each system's tested files.
+#   plan -> build (apps, core) -> install (clean installs and upgrades on Arch, Ubuntu, Mint, Pop!_OS and Debian)
+# The builds upload nothing outside this run and push no tag.
+name: check-packages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "**"
+      - "!**.md"
+      - "!docs/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: read
+
+concurrency:
+  group: check-packages-${{ github.event_name }}-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.run_attempt > 1 && github.run_id || '' }}
+  # On main a run that started ends: a release waits for it (tools/release-ready.sh).
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  plan:
+    name: plan release
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      go: ${{ steps.plan.outputs.go }}
+      libdesk: ${{ steps.plan.outputs.libdesk }}
+      core: ${{ steps.plan.outputs.core }}
+      artifact: ${{ steps.plan.outputs.artifact }}
+      app: ${{ steps.version.outputs.app }}
+      version: ${{ steps.version.outputs.version }}
+      units: ${{ steps.version.outputs.units }}
+      linux: ${{ steps.version.outputs.linux }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/release-plan.sh
+      - id: version
+        if: steps.plan.outputs.go == 'true'
+        env:
+          TAG: libdesk-v${{ steps.plan.outputs.libdesk }}
+          PUBLISH: "false"
+        run: tools/app-release-version.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.plan.outputs.fresh == 'true'
+        with:
+          name: ${{ steps.plan.outputs.artifact }}
+          path: release-plan.env
+
+  apps-arch:
+    needs: plan
+    if: needs.plan.outputs.go == 'true'
+    uses: ./.github/workflows/release-apps.yml
+    secrets: inherit
+    with:
+      tag: libdesk-v${{ needs.plan.outputs.libdesk }}
+      ref: ${{ github.sha }}
+      publish: false
+      app: ${{ needs.plan.outputs.app }}
+      version: ${{ needs.plan.outputs.version }}
+      units: ${{ needs.plan.outputs.units }}
+      linux: ${{ needs.plan.outputs.linux }}
+      system: arch
+
+  apps-ubuntu:
+    needs: plan
+    if: needs.plan.outputs.go == 'true'
+    uses: ./.github/workflows/release-apps.yml
+    secrets: inherit
+    with:
+      tag: libdesk-v${{ needs.plan.outputs.libdesk }}
+      ref: ${{ github.sha }}
+      publish: false
+      app: ${{ needs.plan.outputs.app }}
+      version: ${{ needs.plan.outputs.version }}
+      units: ${{ needs.plan.outputs.units }}
+      linux: ${{ needs.plan.outputs.linux }}
+      system: ubuntu
+
+  apps-debian:
+    needs: plan
+    if: needs.plan.outputs.go == 'true'
+    uses: ./.github/workflows/release-apps.yml
+    secrets: inherit
+    with:
+      tag: libdesk-v${{ needs.plan.outputs.libdesk }}
+      ref: ${{ github.sha }}
+      publish: false
+      app: ${{ needs.plan.outputs.app }}
+      version: ${{ needs.plan.outputs.version }}
+      units: ${{ needs.plan.outputs.units }}
+      linux: ${{ needs.plan.outputs.linux }}
+      system: debian
+
+  core-arch:
+    needs: plan
+    if: needs.plan.outputs.go == 'true'
+    uses: ./.github/workflows/release-arch.yml
+    # Its relay job (skipped here) asks for actions: write; a called workflow may not ask for more than its caller.
+    permissions:
+      contents: write
+      actions: write
+    secrets: inherit
+    with: { tag: "v${{ needs.plan.outputs.core }}", ref: "${{ github.sha }}" }
+
+  core-ubuntu:
+    needs: plan
+    if: needs.plan.outputs.go == 'true'
+    uses: ./.github/workflows/release-ubuntu.yml
+    secrets: inherit
+    with: { tag: "v${{ needs.plan.outputs.core }}", ref: "${{ github.sha }}" }
+
+  core-debian:
+    needs: plan
+    if: needs.plan.outputs.go == 'true'
+    uses: ./.github/workflows/release-debian.yml
+    secrets: inherit
+    with: { tag: "v${{ needs.plan.outputs.core }}", ref: "${{ github.sha }}" }
+
+  caches:
+    needs: [core-arch, core-ubuntu, core-debian]
+    if: ${{ !cancelled() && needs.core-arch.result != 'skipped' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { sparse-checkout: tools/cache-prune.sh, sparse-checkout-cone-mode: false, persist-credentials: false }
+      - run: tools/cache-prune.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  install-arch:
+    needs: [plan, apps-arch, core-arch]
+    uses: ./.github/workflows/package-install.yml
+    permissions: { contents: read, packages: read, actions: write }
+    with:
+      base: "arch"
+      plan: ${{ needs.plan.outputs.artifact }}
+      apps: arch-${{ needs.apps-arch.outputs.attempt }}
+      core: core-${{ needs.core-arch.outputs.attempt }}
+      app-symbols: symbols-apps-arch-${{ needs.apps-arch.outputs.attempt }}
+
+  install-ubuntu:
+    needs: [plan, apps-ubuntu, core-ubuntu]
+    uses: ./.github/workflows/package-install.yml
+    permissions: { contents: read, packages: read, actions: write }
+    with:
+      base: "26.04"
+      plan: ${{ needs.plan.outputs.artifact }}
+      apps: deb-26.04-${{ needs.apps-ubuntu.outputs.attempt }}
+      core: apt-26.04-${{ needs.core-ubuntu.outputs.attempt }}
+      app-symbols: symbols-apps-26.04-${{ needs.apps-ubuntu.outputs.attempt }}
+      core-symbols: symbols-core-26.04-${{ needs.core-ubuntu.outputs.attempt }}
+
+  # Both take the Ubuntu packages. release-ready.sh does not ask for these jobs: a fault in their own repositories
+  # holds no Ubuntu release back.
+  install-ubuntu-based:
+    needs: [plan, apps-ubuntu, core-ubuntu]
+    strategy:
+      fail-fast: false
+      matrix: { base: [mint, pop] }
+    uses: ./.github/workflows/package-install.yml
+    permissions: { contents: read, packages: read, actions: write }
+    with:
+      base: ${{ matrix.base }}
+      plan: ${{ needs.plan.outputs.artifact }}
+      apps: deb-26.04-${{ needs.apps-ubuntu.outputs.attempt }}
+      core: apt-26.04-${{ needs.core-ubuntu.outputs.attempt }}
+      app-symbols: symbols-apps-26.04-${{ needs.apps-ubuntu.outputs.attempt }}
+      core-symbols: symbols-core-26.04-${{ needs.core-ubuntu.outputs.attempt }}
+
+  install-debian:
+    needs: [plan, apps-debian, core-debian]
+    uses: ./.github/workflows/package-install.yml
+    permissions: { contents: read, packages: read, actions: write }
+    with:
+      base: "testing"
+      plan: ${{ needs.plan.outputs.artifact }}
+      apps: deb-testing-${{ needs.apps-debian.outputs.attempt }}
+      core: apt-testing-${{ needs.core-debian.outputs.attempt }}
+      app-symbols: symbols-apps-testing-${{ needs.apps-debian.outputs.attempt }}
+      core-symbols: symbols-core-testing-${{ needs.core-debian.outputs.attempt }}

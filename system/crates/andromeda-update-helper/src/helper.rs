@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use andromeda_update::news;
+use andromeda_update::{news, repo::Channel};
 use zbus::message::Header;
 use zbus::object_server::SignalEmitter;
 use zbus::{Connection, interface};
@@ -27,8 +27,10 @@ pub struct Helper {
     pub state_dir: PathBuf,
     /// A change of the system runs; one at a time.
     pub running: Arc<AtomicBool>,
-    /// The one that runs is of a single app (apps.rs), not an update.
-    pub app: Arc<AtomicBool>,
+    /// A preview runs; one at a time. It needs no password and changes nothing, so it never stands in the way of a change.
+    previewing: Arc<AtomicBool>,
+    /// The change has no upgrade progress to report.
+    quiet: Arc<AtomicBool>,
     /// Calls without an answer yet: a password prompt can stay open for as long as the user needs.
     calls: Arc<AtomicUsize>,
     /// Seconds since start when a call last began or ended, for the idle exit.
@@ -38,6 +40,15 @@ pub struct Helper {
 
 /// One open call, or the result of a run that is still to be told.
 pub struct Call(Helper);
+
+pub struct QuietChange(Helper);
+
+impl Drop for QuietChange {
+    fn drop(&mut self) {
+        self.0.quiet.store(false, Ordering::SeqCst);
+        self.0.running.store(false, Ordering::SeqCst);
+    }
+}
 
 impl Drop for Call {
     fn drop(&mut self) {
@@ -95,6 +106,8 @@ const MAX_QUESTION: usize = 4096;
 
 const MAX_PACKAGES: usize = 500;
 const MAX_PACKAGE_NAME: usize = 128;
+/// How many of them the password question names.
+const NAMED: usize = 5;
 
 /// A pacman package name, so never an option, a path, a URL or a `repository/name`.
 fn package_name(name: &str) -> bool {
@@ -111,6 +124,13 @@ fn check_packages(packages: &[String]) -> zbus::fdo::Result<()> {
         return Err(zbus::fdo::Error::InvalidArgs("packages: 1 to 500 package names".into()));
     }
     Ok(())
+}
+
+/// The question names what comes: `packages` passed `check_packages`.
+fn install_message(packages: &[String]) -> String {
+    let (told, more) = packages.split_at(packages.len().min(NAMED));
+    let more = if more.is_empty() { String::new() } else { format!(" and {} more", more.len()) };
+    format!("Authentication is required to install {}{more}, and update the system", told.join(", "))
 }
 
 fn questions_bounded(questions: &[String]) -> bool {
@@ -275,6 +295,14 @@ fn verdict(authorized: bool, details: &HashMap<String, String>, action: &str) ->
     }
 }
 
+/// A preview can run beside an update, whose `Finished` the others wait for.
+fn only_to_caller<'a>(emitter: SignalEmitter<'a>, header: &Header<'_>) -> SignalEmitter<'a> {
+    match header.sender() {
+        Some(sender) => emitter.set_destination(sender.to_owned().into()),
+        None => emitter,
+    }
+}
+
 /// What a run adds to its transaction: the targets of an interrupted update that cannot be repaired as it was. The full
 /// update installs them again from fresh databases, so nothing stays half upgraded; any other run waits for it.
 fn taken_over(repair: anyhow::Result<()>, scope: Scope, state_dir: &Path) -> anyhow::Result<Vec<String>> {
@@ -321,7 +349,8 @@ impl Helper {
         Self {
             state_dir,
             running: Arc::default(),
-            app: Arc::default(),
+            previewing: Arc::default(),
+            quiet: Arc::default(),
             calls: Arc::default(),
             last_call: Arc::default(),
             started: Instant::now(),
@@ -350,10 +379,14 @@ impl Helper {
             let login = LoginProxy::new(conn).await?;
             Some(login.inhibit("shutdown:sleep", "Andromeda", "Updating the system", "block").await?)
         };
-        if self.running.swap(true, Ordering::SeqCst) {
-            return Err(zbus::fdo::Error::Failed("an update already runs".into()));
+        let turn = if dry_run { &self.previewing } else { &self.running };
+        if turn.swap(true, Ordering::SeqCst) {
+            let what = if dry_run { "a preview" } else { "an update" };
+            return Err(zbus::fdo::Error::Failed(format!("{what} already runs")));
         }
-        self.running_changed(&emitter).await.logged("emit running_changed");
+        if !dry_run {
+            self.running_changed(&emitter).await.logged("emit running_changed");
+        }
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let state_dir = self.state_dir.clone();
         let runtime = tokio::runtime::Handle::current();
@@ -395,7 +428,7 @@ impl Helper {
             };
             Ok((outcome?, migrated))
         });
-        let this = self.clone();
+        let (this, turn) = (self.clone(), turn.clone());
         let call = self.call();
         let emitter = emitter.to_owned();
         tokio::spawn(async move {
@@ -417,8 +450,10 @@ impl Helper {
             };
             log::info!("upgrade (dry run {dry_run}): {message}");
             drop(inhibitor);
-            this.running.store(false, Ordering::SeqCst);
-            this.running_changed(&emitter).await.logged("emit running_changed");
+            turn.store(false, Ordering::SeqCst);
+            if !dry_run {
+                this.running_changed(&emitter).await.logged("emit running_changed");
+            }
             Self::finished(&emitter, ok, &message, targets, questions, scope == Scope::Andromeda)
                 .await
                 .logged("emit Finished");
@@ -460,6 +495,14 @@ impl Helper {
         self.touch();
         self.calls.fetch_add(1, Ordering::SeqCst);
         Call(self.clone())
+    }
+
+    pub fn quiet_change(&self) -> Option<QuietChange> {
+        if self.running.swap(true, Ordering::SeqCst) {
+            return None;
+        }
+        self.quiet.store(true, Ordering::SeqCst);
+        Some(QuietChange(self.clone()))
     }
 
     /// Nothing runs, and nobody has waited or asked for `idle`. A stop of the service waits only for what runs.
@@ -515,10 +558,41 @@ impl Helper {
 impl Helper {
     #[zbus(property)]
     fn running(&self) -> bool {
-        self.running.load(Ordering::Relaxed) && !self.app.load(Ordering::Relaxed)
+        self.running.load(Ordering::Relaxed) && !self.quiet.load(Ordering::Relaxed)
     }
 
-    /// Starts a full system upgrade (`dry_run`: list what it would do, from the current databases, change nothing).
+    /// Changes the Andromeda repository between `early` and `stable` without installing packages.
+    async fn set_channel(
+        &self,
+        channel: &str,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> Result<(), CallError> {
+        let _call = self.call();
+        let channel = Channel::parse(channel)
+            .ok_or_else(|| zbus::fdo::Error::InvalidArgs("channel must be early or stable".into()))?;
+        self.refuse_if_running()?;
+        authorize(conn, &header, "org.andromeda.update.set-channel").await?;
+        let turn = self.quiet_change().ok_or_else(|| zbus::fdo::Error::Failed("an update already runs".into()))?;
+        let changed = tokio::task::spawn_blocking(move || {
+            let _turn = turn;
+            crate::channel::set(channel)
+        })
+        .await
+        .map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?
+        .map_err(|e| zbus::fdo::Error::Failed(format!("{e:#}")))?;
+        if changed {
+            Self::channel_changed(&emitter).await.logged("emit ChannelChanged");
+        }
+        Ok(())
+    }
+
+    #[zbus(signal)]
+    async fn channel_changed(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
+
+    /// Starts a full system upgrade (`dry_run`: list what it would do, from the current databases, change nothing; the
+    /// signals go to the caller alone, and `Running` stays as it is).
     /// Returns at once; `Progress` signals follow, then one `Finished`. Refused while unread Arch news exists.
     async fn upgrade(
         &self,
@@ -531,6 +605,7 @@ impl Helper {
         self.refuse_if_running()?;
         authorize(conn, &header, if dry_run { "org.andromeda.update.preview" } else { "org.andromeda.update.upgrade" })
             .await?;
+        let emitter = if dry_run { only_to_caller(emitter, &header) } else { emitter };
         Ok(self.start(Scope::All, Vec::new(), dry_run, Vec::new(), conn, emitter).await?)
     }
 
@@ -550,11 +625,13 @@ impl Helper {
             return Err(zbus::fdo::Error::InvalidArgs("questions: at most 256, each at most 4096 bytes".into()).into());
         }
         self.refuse_if_running()?;
-        authorize(conn, &header, "org.andromeda.update.install").await?;
+        let message = install_message(&packages);
+        let details = HashMap::from([("polkit.message", message.as_str())]);
+        authorize_for(conn, &header, "org.andromeda.update.install", &details, &AtomicBool::new(false)).await?;
         Ok(self.start(Scope::All, packages, false, questions, conn, emitter).await?)
     }
 
-    /// Lists what `Install` would do, from the current databases; changes nothing.
+    /// Lists what `Install` would do, from the current databases; changes nothing. Its signals go to the caller alone.
     async fn preview_install(
         &self,
         packages: Vec<String>,
@@ -566,6 +643,7 @@ impl Helper {
         check_packages(&packages)?;
         self.refuse_if_running()?;
         authorize(conn, &header, "org.andromeda.update.preview").await?;
+        let emitter = only_to_caller(emitter, &header);
         Ok(self.start(Scope::All, packages, true, Vec::new(), conn, emitter).await?)
     }
 
@@ -731,7 +809,10 @@ mod tests {
 
     use zbus::{DBusError, Message};
 
-    use super::{Duration, Helper, Ordering, accepts, consented, on_battery, package_name, taken_over, told, verdict};
+    use super::{
+        Duration, Helper, Ordering, accepts, consented, install_message, on_battery, package_name, taken_over, told,
+        verdict,
+    };
     use crate::apps::Stop;
     use crate::guard;
     use crate::transaction::{NEEDS_SYSTEM, Outcome, Scope};
@@ -778,6 +859,15 @@ mod tests {
         ] {
             assert!(!package_name(name), "{name}");
         }
+    }
+
+    #[test]
+    fn the_question_names_what_is_installed() {
+        let names = |n: usize| -> Vec<String> { (1..=n).map(|i| format!("p{i}")).collect() };
+        let message = |n| install_message(&names(n));
+        assert_eq!(message(1), "Authentication is required to install p1, and update the system");
+        let end = "p1, p2, p3, p4, p5 and 2 more, and update the system";
+        assert_eq!(message(7), format!("Authentication is required to install {end}"));
     }
 
     #[test]

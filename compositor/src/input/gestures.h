@@ -1,9 +1,10 @@
 #pragma once
 
 #include "input/gesture_choice.h"
-#include "input/gesture_physics.h"
-#include "input/gesture_settings.h"
-#include "input/swipe_tracker.h"
+#include "policy/gestures_part.h"
+#include "settings/gesture_settings.h"
+#include "surface/gesture_physics.h"
+#include "surface/swipe_tracker.h"
 #include "util/tracked.h"
 
 #include <algorithm>
@@ -12,6 +13,7 @@
 #include <optional>
 #include <wayland-server-core.h>
 
+struct wlr_pointer_gestures_v1;
 struct wlr_pointer;
 struct wlr_pointer_pinch_begin_event;
 struct wlr_pointer_pinch_update_event;
@@ -21,13 +23,13 @@ namespace andromeda {
 
   class Output;
   class Overview;
-  class Server;
+  struct PolicyContext;
   class Workspace;
   class WorkspaceGroup;
 
-  class Gestures {
+  class Gestures final : public GesturesPart {
   public:
-    explicit Gestures(Server& server);
+    Gestures(const PolicyContext& context, wlr_pointer_gestures_v1* pointerGestures);
     ~Gestures();
 
     Gestures(const Gestures&) = delete;
@@ -40,23 +42,10 @@ namespace andromeda {
     // Sends a cancelled end for every gesture a client saw begin (swipe, pinch, hold) while its surface still has the
     // pointer. The session lock calls it before focus leaves: the handlers drop every later event while locked.
     void endClientGestures();
-    // Ends an in-flight workspace swipe without settling its slide, for the overview to finish on the filmstrip.
-    // `target` is where a release would land, the starting workspace when it would snap back; `offset` is the swipe's
-    // position relative to it in rows. `group` is null when no swipe was in flight.
-    struct SwitchPick {
-      WorkspaceGroup* group = nullptr;
-      Workspace* target = nullptr;
-      double offset = 0;
-      double velocity = 0; // rows/s
-    };
-    [[nodiscard]] SwitchPick pickSwitchForOverview();
-    // Mouse-button bindings use the same overscroll, velocity projection, and
-    // column settling as the three-finger strip gesture, but pointer travel is
-    // mapped one-to-one to content travel. The point picks the strip: the active
-    // workspace, or the overview row under it while the overview is up.
-    [[nodiscard]] bool beginPointerScroll(double lx, double ly);
-    void updatePointerScroll(double dx, double dy, uint32_t timeMsec);
-    void endPointerScroll(bool cancelled, uint32_t timeMsec);
+    [[nodiscard]] SwitchPick pickSwitchForOverview() override;
+    [[nodiscard]] bool beginPointerScroll(double lx, double ly) override;
+    void updatePointerScroll(double dx, double dy, uint32_t timeMsec) override;
+    void endPointerScroll(bool cancelled, uint32_t timeMsec) override;
     // A gesture or pointer scroll is moving compositor content.
     [[nodiscard]] bool movingContent() const {
       return m_state != State::Idle
@@ -155,7 +144,8 @@ namespace andromeda {
           && (m_scrollSource == ScrollSource::Pointer || m_scrollSource == ScrollSource::OverviewPointer);
     }
 
-    Server* m_server = nullptr;
+    const PolicyContext& m_context;
+    wlr_pointer_gestures_v1* m_pointerGestures = nullptr;
     State m_state = State::Idle;
     double m_accumX = 0;
     double m_accumY = 0;

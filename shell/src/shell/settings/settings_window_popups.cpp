@@ -3,9 +3,10 @@
 #include "calendar/calendar_settings.h"
 #include "calendar/vdir_reader.h"
 #include "compositors/shell_wayland_connection.h"
-#include "config/atomic_file.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
+#include "config/shadow_settings.h"
+#include "net/offline_settings.h"
 #include "core/blocking_pool.h"
 #include "core/deferred_call.h"
 #include "core/shared_worker.h"
@@ -13,6 +14,7 @@
 #include "i18n/i18n.h"
 #include "notification/notification_filter.h"
 #include "notification/notification_settings.h"
+#include "protocols/async_file_writer.h"
 #include "render/render_context.h"
 #include "render/scene/input_area.h"
 #include "scripting/plugin_catalog.h"
@@ -48,6 +50,7 @@
 #include "util/string_utils.h"
 #include "wayland/toplevel_surface.h"
 #include "wayland/wayland_seat.h"
+#include "tokens/menu.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -69,6 +72,7 @@ namespace {
   constexpr std::int32_t kActionResetPage = 3;
   constexpr std::int32_t kActionToggleSidebar = 4;
   constexpr std::string_view kCalendarDiscoveryOwner = "calendar_discovery";
+  constexpr std::string_view kScreenKeyboard = "on_screen_keyboard";
 
   std::string calendarCredentialError(CalendarService::CredentialOperationResult result) {
     switch (result) {
@@ -311,13 +315,13 @@ void SettingsWindow::openActionsMenu() {
   }
 
   if (m_config != nullptr) {
-    m_actionsMenuPopup->setShadowConfig(m_config->config().shell.shadow);
+    m_actionsMenuPopup->setShadowConfig(shadowSettings(m_config->config()));
   }
   m_actionsMenuPopup->open(
       ContextMenuPopupRequest{
           .entries = std::move(entries),
           .minMenuWidth = 220.0F * scale,
-          .maxMenuWidth = Style::menuAutoMaxWidth * scale,
+          .maxMenuWidth = Tokens::componentMenuMaxWidth * scale,
           .contentScale = scale,
           .maxVisible = 8,
           .anchor =
@@ -408,12 +412,29 @@ void SettingsWindow::openBarWidgetAddPopup(const std::vector<std::string>& laneP
         for (const auto& [key, settingValue] : initialSettings) {
           overrides.push_back({{"widget", newInstanceId, key}, settingValue});
         }
+        if (newInstanceType == kScreenKeyboard) {
+          overrides.push_back({{"widget", newInstanceId, "show"}, std::string("always")});
+        }
         overrides.emplace_back(selectedLanePath, laneItems);
         setSettingOverrides(overrides);
         return;
       }
 
       laneItems.push_back(value);
+      // Without a touch screen the keyboard's button hides, but one that the user adds is there to be seen. The bar may
+      // have it already, out of sight: then it only comes out.
+      if (value == kScreenKeyboard) {
+        const std::vector<std::string> show{"widget", value, "show"};
+        const auto& widgets = activeConfig.features.get<BarWidgets>().byName;
+        const auto widget = widgets.find(value);
+        const bool hides = widget == widgets.end() || widget->second.getString("show", "touch") != "always";
+        std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>> overrides{{show, std::string("always")}};
+        if (!hides || !settings::barHas(activeConfig, selectedLanePath, value)) {
+          overrides.emplace_back(selectedLanePath, laneItems);
+        }
+        setSettingOverrides(overrides);
+        return;
+      }
       setSettingOverride(selectedLanePath, laneItems);
     });
   }
@@ -1035,7 +1056,7 @@ void SettingsWindow::openCalendarAccountEditor(
   }
 
   auto populateSheetBody = [this, draft](Flex& body, float scale) mutable {
-    if (m_config != nullptr && m_config->config().shell.offlineMode) {
+    if (m_config != nullptr && offlineMode(m_config->config())) {
       body.addChild(
           settings::makeOfflineModeNotice(scale, i18n::tr("settings.window.offline-mode-notice.calendar-account"))
       );
@@ -2002,6 +2023,58 @@ void SettingsWindow::openPluginSourceCreateEditor(std::optional<PluginSourceConf
   });
 }
 
+bool SettingsWindow::askPluginPermissions(const scripting::PluginManifest& manifest) {
+  if (!isOpen() || m_pluginManager == nullptr) {
+    return false;
+  }
+  const auto& p = manifest.permissions;
+  std::vector<std::string> wants;
+  const auto add = [&wants](bool on, const char* key) {
+    if (on) {
+      wants.push_back(i18n::tr(key));
+    }
+  };
+  add(p.network, "settings.plugins.perm-network");
+  add(p.process, "settings.plugins.perm-process");
+  add(p.clipboardRead, "settings.plugins.perm-clipboard");
+  add(p.environment, "settings.plugins.perm-environment");
+  add(p.calendar, "settings.plugins.perm-calendar");
+  if (!p.filesRead.empty()) {
+    wants.push_back(i18n::tr("settings.plugins.perm-files-read") + " (" + StringUtils::join(p.filesRead, ", ") + ")");
+  }
+  if (!p.filesWrite.empty()) {
+    wants.push_back(i18n::tr("settings.plugins.perm-files-write") + " (" + StringUtils::join(p.filesWrite, ", ") + ")");
+  }
+  const bool runs = scripting::PluginRegistry::instance().findManifest(manifest.id) != nullptr;
+  std::string body = i18n::tr("settings.plugins.allow-body", "permissions", StringUtils::join(wants, ", "));
+  if (p.process) {
+    body += " " + i18n::tr("settings.plugins.allow-body-process");
+  }
+  settings::showSettingsAlert(
+      m_modalHost,
+      settings::SettingsAlertRequest{
+          .title = i18n::tr(
+              runs ? "settings.plugins.allow-title-update" : "settings.plugins.allow-title", "name", manifest.name
+          ),
+          .body = std::move(body),
+          .buttons = {
+              {.text = i18n::tr("common.actions.cancel")},
+              {.text = i18n::tr("settings.plugins.allow"),
+               .onClick =
+                   [this, id = manifest.id, permissions = manifest.permissions] {
+                     if (m_pluginManager != nullptr) {
+                       m_pluginManager->allow(id, permissions);
+                       markPluginListDirty();
+                       requestSceneRebuild();
+                     }
+                   }},
+          },
+          .scale = uiScale(),
+      }
+  );
+  return true;
+}
+
 void SettingsWindow::openPluginSettingsEditor(std::string pluginId) {
   DeferredCall::callLaterIfAlive(m_aliveGuard, [this, pluginId = std::move(pluginId)] mutable {
     if (m_config == nullptr) {
@@ -2096,6 +2169,7 @@ void SettingsWindow::openPluginSettingsEditor(std::string pluginId) {
                 {p.process, {"terminal-2", "settings.plugins.perm-process"}},
                 {p.clipboardRead, {"clipboard", "settings.plugins.perm-clipboard"}},
                 {p.environment, {"variable", "settings.plugins.perm-environment"}},
+                {p.calendar, {"calendar", "settings.plugins.perm-calendar"}},
             };
             for (const auto& [on, meta] : flags) {
               if (on) {
@@ -2122,6 +2196,9 @@ void SettingsWindow::openPluginSettingsEditor(std::string pluginId) {
         },
         std::move(removeAction)
     );
+    if (manifest != nullptr && !scripting::PluginGrants::instance().allows(pluginId, manifest->permissions)) {
+      (void)askPluginPermissions(*manifest); // an update or an imported setup asks for more than was allowed
+    }
   });
 }
 
@@ -2334,7 +2411,7 @@ void SettingsWindow::openPluginStore() {
                       return;
                     }
                     storeContent->setScale(scale);
-                    if (m_config != nullptr && m_config->config().shell.offlineMode) {
+                    if (m_config != nullptr && offlineMode(m_config->config())) {
                       body.addChild(
                           settings::makeOfflineModeNotice(
                               scale, i18n::tr("settings.window.offline-mode-notice.plugin-store")
@@ -2409,7 +2486,7 @@ void SettingsWindow::saveSupportReport() {
 
     std::string content = m_config->buildSupportReport(systemReport());
     BlockingPool::instance().run<bool>(
-        m_aliveGuard, [path, content = std::move(content)] { return writeTextFileAtomic(path, content); },
+        m_aliveGuard, [path, content = std::move(content)] { return andromeda::writeSynced(path, content); },
         [this](bool written) {
           m_statusMessage = i18n::tr(written ? "settings.window.support-report-saved" : "settings.errors.support-report");
           m_statusIsError = !written;
@@ -2452,7 +2529,7 @@ void SettingsWindow::saveConfigExport(settings::ConfigExportMode mode) {
     std::string content = mode == settings::ConfigExportMode::FullEffective ? m_config->buildEffectiveConfig()
                                                                             : m_config->buildMergedUserConfig();
     BlockingPool::instance().run<bool>(
-        m_aliveGuard, [path, content = std::move(content)] { return writeTextFileAtomic(path, content); },
+        m_aliveGuard, [path, content = std::move(content)] { return andromeda::writeSynced(path, content); },
         [this](bool written) {
           m_statusMessage = i18n::tr(written ? "settings.window.export-config-saved" : "settings.errors.export-config");
           m_statusIsError = !written;

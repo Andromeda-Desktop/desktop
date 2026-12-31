@@ -1,4 +1,5 @@
 #include "app/frozen_end.h"
+#include "tests/test_main.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -47,7 +48,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(frozen_end) {
   const auto deadlock = [](int second) { return at(second); };
   expect(endsAfter(deadlock, never) == 15, "a loop that hangs ends after 15 s");
 

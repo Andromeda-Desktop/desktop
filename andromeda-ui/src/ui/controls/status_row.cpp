@@ -2,6 +2,7 @@
 
 #include "render/scene/hover_tracker.h"
 #include "render/scene/input_area.h"
+#include "tokens/split.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/glyph.h"

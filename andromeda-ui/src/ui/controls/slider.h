@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/signal.h"
+#include "tokens/range.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/focus_ring.h"
 #include "ui/palette.h"
@@ -9,6 +10,16 @@
 #include <functional>
 #include <optional>
 #include <vector>
+
+namespace Style {
+
+  // Slider geometry.
+  inline constexpr float sliderDefaultWidth = 180.0F;
+  inline constexpr const float& sliderTrackHeight = Tokens::componentRangeTrack;
+  inline constexpr const float& sliderThumbSize = Tokens::componentRangeKnob;
+  inline constexpr float sliderHorizontalPadding = 2.0F;
+
+} // namespace Style
 
 class InputArea;
 class RectNode;
@@ -115,10 +126,10 @@ private:
   };
   std::optional<Colors> m_colors;
   float m_trackRadius = 0.0F;
-  float m_trackHeight = Style::sliderTrackHeight;
-  float m_thumbSizePx = Style::sliderThumbSize;
+  float m_trackHeight = Style::scaledDefault(Style::sliderTrackHeight);
+  float m_thumbSizePx = Style::scaledDefault(Style::sliderThumbSize);
   float m_thumbPressScale = 1.0F;
-  float m_controlHeightPx = Style::controlHeight;
+  float m_controlHeightPx = Style::scaledDefault(Style::controlHeight);
   float m_grabOffset = 0.0F; // pointer minus knob centre, while the knob is held
   FocusRing m_focusRing;
 };

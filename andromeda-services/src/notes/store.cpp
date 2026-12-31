@@ -5,6 +5,7 @@
 #include "notes/links.h"
 #include "notes/merge.h"
 #include "notes/note.h"
+#include "protocols/os.h"
 #include "protocols/posix_publish_sync.h"
 #include "protocols/xdg_dirs.h"
 #include "util/string_utils.h"
@@ -19,7 +20,6 @@
 #include <memory>
 #include <span>
 #include <sys/stat.h>
-#include <sys/xattr.h>
 #include <unistd.h>
 #include <utility>
 #include <vector>
@@ -117,43 +117,13 @@ namespace desk::notes {
     }
 
     // What a rewrite would drop with the old file: user attributes (the tags Files sets) and access lists.
-    bool copyAttributes(const Folder& folder, const std::string& from, int to) {
+    bool keepAttributes(const Folder& folder, const std::string& from, int to) {
       const Fd source{::openat(folder.fd(), from.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)};
       if (!source) {
         // Gone or replaced meanwhile: the swap finds that out.
         return errno == ENOENT || errno == ELOOP;
       }
-      const ssize_t length = ::flistxattr(source.get(), nullptr, 0);
-      if (length <= 0) {
-        return length == 0 || errno == ENOTSUP;
-      }
-      std::string names(static_cast<std::size_t>(length), '\0');
-      const ssize_t listed = ::flistxattr(source.get(), names.data(), names.size());
-      if (listed < 0) {
-        return false;
-      }
-      std::string value;
-      for (std::size_t at = 0; at < static_cast<std::size_t>(listed);) {
-        const char* name = names.c_str() + at;
-        const std::string_view key = name;
-        at += key.size() + 1;
-        if (!key.starts_with("user.") && !key.starts_with("system.posix_acl_")) {
-          continue;
-        }
-        const ssize_t size = ::fgetxattr(source.get(), name, nullptr, 0);
-        if (size < 0) {
-          if (errno == ENODATA) {
-            continue;
-          }
-          return false;
-        }
-        value.resize(static_cast<std::size_t>(size));
-        const ssize_t read = ::fgetxattr(source.get(), name, value.data(), value.size());
-        if (read < 0 || ::fsetxattr(to, name, value.data(), static_cast<std::size_t>(read), 0) != 0) {
-          return false;
-        }
-      }
-      return true;
+      return andromeda::os::copyAttributes(source.get(), to, true);
     }
 
     // What the new file takes over from the note it replaces.
@@ -177,7 +147,7 @@ namespace desk::notes {
       context.step(Step::PartCreated, note);
       // A rewritten note keeps its mode whatever the umask says.
       bool ok = !replaced
-          || (::fchmod(file.get(), replaced->mode) == 0 && copyAttributes(folder, replaced->name, file.get()));
+          || (::fchmod(file.get(), replaced->mode) == 0 && keepAttributes(folder, replaced->name, file.get()));
       for (std::size_t done = 0; ok && done < text.size();) {
         const ssize_t count = ::write(file.get(), text.data() + done, text.size() - done);
         if (count > 0) {

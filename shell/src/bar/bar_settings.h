@@ -1,7 +1,14 @@
 #pragma once
 
 #include "bar/bar_widget_config.h"
+#include "config/color_spec.h"
 #include "config/config_types.h"
+#include "config/enum_option.h"
+#include "config/override_value.h"
+#include "config/widget_setting_value.h"
+#include "tokens/island.h"
+#include "ui/style.h"
+#include "util/chrome_hiding.h"
 
 #include <cstdint>
 #include <optional>
@@ -36,7 +43,7 @@ struct BarCapsuleGroupStyle {
   // Outline thickness in logical pixels before content-scale; only drawn when `border` is set.
   float borderWidth = Style::borderWidth;
   std::optional<ColorSpec> foreground;
-  float padding = Style::barCapsuleInsetSymbol;
+  float padding = Tokens::componentIslandInsetSymbol;
   std::optional<float> radius;
   float opacity = 1.0F;
   // Collapse the group to its first member; hovering the capsule reveals the rest inline.
@@ -100,7 +107,7 @@ struct BarConfig {
   shell::ChromeHiding hide = shell::ChromeHiding::Never;
   // Not a config key: `bar-layer-set` (IPC) sets top | overlay | auto (Overlay while an attached panel is open).
   std::string layer = "top";
-  std::int32_t thickness = static_cast<std::int32_t>(Style::barThicknessDefault);
+  std::int32_t thickness = static_cast<std::int32_t>(Tokens::componentIslandHeight);
   // A fixed body alpha that ignores Glass Tint (board desktop-layouts.html section 1: the near-opaque Windows
   // taskbar); 0 on a full bar leaves no surface (the macOS menu bar); unset = glass.
   std::optional<float> solidOpacity;
@@ -161,7 +168,7 @@ struct WidgetBarCapsuleSpec {
   // Icon + primary label color when the capsule is visible; unset = widget defaults.
   std::optional<ColorSpec> foreground;
   // Inner padding in logical pixels before content-scale (see `capsule_padding` / bar default).
-  float padding = Style::barCapsuleInsetSymbol;
+  float padding = Tokens::componentIslandInsetSymbol;
   // Corner radius in logical pixels before content-scale; unset means automatic pill radius.
   std::optional<float> radius;
   // Capsule background opacity multiplier (0.0–1.0).

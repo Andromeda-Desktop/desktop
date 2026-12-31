@@ -3,7 +3,7 @@ set -euo pipefail
 # A media card click presents the playing window, not a guessed Player window.
 OUT=${OUT:-$(pwd)/artifacts/native-media-click}
 source "$(dirname "$0")/lib.sh"
-export POINTER=$ROOT/compositor/build-debug/tests/pointer-client PLAYER=$ROOT/apps/player/build/andromeda-player
+export POINTER=$ROOT/compositor/build-debug/tests/pointer-client PLAYER
 export ANDROMEDA_LOG_LEVEL=debug ANDROMEDA_PLAYER_MPV_OPTIONS=ao=null
 boot_headless 1
 run "$ANDROMEDA" log-level debug >/dev/null

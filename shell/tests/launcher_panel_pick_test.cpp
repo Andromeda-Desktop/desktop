@@ -2,8 +2,10 @@
 #include "launcher/panel_provider.h"
 #include "shell/panel/panel_manager.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -15,7 +17,7 @@ namespace {
 } // namespace
 
 // A launcher pick of an app window panel (Wallpaper) opens it: a toggle would close the open, focused window.
-int main() {
+TEST_MAIN(launcher_panel_pick) {
   PanelManager manager;
   bool open = true;
   std::vector<bool> toggles;
@@ -31,7 +33,11 @@ int main() {
       },
       [&open] { open = false; }, [&open] { return open; }
   );
-  PanelProvider provider(&manager);
+  PanelProvider provider({
+      .open = [&manager](std::string id, std::string context) {
+        manager.openFromLauncher(std::move(id), std::move(context));
+      },
+  });
 
   TEST_CHECK(provider.activate(LauncherResult{.id = "wallpaper"}));
   runDeferred();

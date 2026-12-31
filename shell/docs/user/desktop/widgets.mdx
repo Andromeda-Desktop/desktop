@@ -31,7 +31,17 @@ flip_y   = false
 format = "{:%H:%M}"
 ```
 
-When enabled, Andromeda renders each desktop widget as its own tightly-sized layer-shell surface on the `Bottom` layer. The widget types are `audio_visualizer`, `battery`, `button`, `calendar`, `clock`, `fancy_audio_visualizer`, `focus`, `label`, `media_player`, `notes`, `photo`, `quick`, `sticker`, `sysmon`, `volume` and `weather`, plus an interactive edit mode.
+When enabled, Andromeda renders each desktop widget as its own tightly-sized layer-shell surface on the `Bottom` layer. The widget types are `audio_visualizer`, `battery`, `button`, `calendar`, `clock`, `countdown`, `fancy_audio_visualizer`, `focus`, `label`, `media_player`, `month`, `nepali_calendar`, `notes`, `phone`, `photo`, `quick`, `recent_files`, `sticker`, `sysmon`, `system`, `todo`, `volume`, `weather` and `world_clock`, plus an interactive edit mode.
+
+---
+
+## On the desktop
+
+A widget can be changed where it stands, without the editor:
+
+- **Drag** it to another place, also on another screen. A frame shows where it settles. A press on a button or a slider inside a widget works that control; a drag that starts there moves the widget.
+- **Right-click** it for its sizes, its settings, **Edit Widgets** and **Remove Widget**.
+- **Right-click** an empty part of the desktop, beside the dock or the bar too, for the desktop menu with **Edit Widgets**.
 
 ---
 
@@ -45,20 +55,21 @@ andromeda-shell msg desktop-widgets-exit
 andromeda-shell msg desktop-widgets-toggle-edit
 ```
 
-You can also turn edit mode on from **Settings → Desktop → Toggle Editor**. Andromeda shows a short internal notification and you should switch to an **empty workspace** (no windows covering the desktop) so the editor overlay is visible.
+You can also turn edit mode on from **Settings → Desktop → Toggle Editor**. The editor covers the whole screen: windows, the bar and the dock step aside until you leave it. Under another compositor, switch to an **empty workspace** first.
 
 Widget previews are non-interactive in edit mode. Clicking anywhere within a widget selects or moves it instead of activating its buttons or other controls; normal widget interaction resumes after you exit the editor.
 
 ### Controls
 
-The gallery along the bottom holds every widget. Drag one onto the desktop, or click it to put it in the first free place. Widgets stand on a grid and never overlap.
+The gallery along the bottom holds every widget. **For you** shows each once; a category or a search shows its sizes and looks too. Drag one onto the desktop, or click it to put it in the first free place. Widgets stand on a grid and never overlap. A clock moves in steps of 8 px instead, and catches the middle of the screen.
 
 | Action                                | Effect                                                                  |
 | ------------------------------------- | ----------------------------------------------------------------------- |
 | Drag a widget                         | Move it; it settles in the nearest free place                           |
-| Click a widget                        | Show its sizes and its **Settings** button                              |
+| Click or right-click a widget         | Show its sizes and its **Settings** button                              |
 | `S` / `M` / `L`                       | Give the selected widget that size, where it has it                     |
-| Arrow keys                            | Move the selected widget by one place                                   |
+| Arrow keys                            | Move the selected widget by one place, a clock by 8 px                  |
+| `Shift`+Arrow keys                    | Move the selected clock by one place                                    |
 | `Tab` / `Shift`+`Tab`                 | Go through the widgets, their buttons and the gallery                   |
 | `Enter` / `Space`                     | Press what has the focus                                                |
 | `Delete` / `Backspace`                | Remove the selected widget                                              |
@@ -74,11 +85,11 @@ The **Settings** button opens a panel beside the widget, and each change shows o
 - **Size**: how large the digits are. The slider stops where the grid has no more room.
 - **Font**, **Weight** and, for a font that has one, **Width**. A new font starts at its own weight.
 - **Digits**: glass, solid or tinted.
-- **Depth effect**: glass digits stand behind what is in front in a still wallpaper, like a person or a peak. Drag the clock until it overlaps the subject. Where more than about a third of the time would be hidden, the clock stays whole. The first time takes a moment, and waits while power saver is on.
+- **Depth effect**: glass digits stand behind what is in front in a still wallpaper, like a person or a peak. Drag the clock until it overlaps the subject. Where too much of the time would be hidden to read it, the clock stays whole. The first time takes a moment. While the digits stand in front, a line under the switch says why: the wallpaper has nothing in front, the clock is beside it or hidden too much, the wallpaper moves, or **Reduce transparency** is on.
 - **Stacked**: the hours over the minutes.
-- **Date**: the day with the time.
+- **Date**: the day above the time.
 
-A label, button, sticker, visualizer, volume or system widget has the settings listed under its type below. A new label, button or sticker opens its settings by itself. A weather, day or battery widget has none.
+A label, button, sticker, visualizer, volume or system widget has the settings listed under its type below. A new label, button, sticker or countdown opens its settings by itself. A weather, day, month, battery, system, phone or recent files widget has none.
 
 ---
 
@@ -398,7 +409,33 @@ path = "Work/Launch.md"
 
 ---
 
+### todo
+
+A list of tasks. Type one into the field and press `Enter` to add it, and tick it off with its check. A day or time in the words goes with the task: "Call Asha tomorrow 5 pm" shows as due tomorrow and reminds you then. Open tasks come first, the newest on top. A right click has **Clear Ticked Tasks**.
+
+The tasks are the check lines of one note in the Notes folder, which the first task makes, so the list is in the Notes app too. The lock screen never shows it.
+
+| Setting | Type   | Default   | Description                                                                 |
+| ------- | ------ | --------- | --------------------------------------------------------------------------- |
+| `list`  | string | `"To-do"` | The title of the note. Two widgets with different names are different lists |
+
+---
+
+### recent_files
+
+The files you used last: what your apps opened, new downloads and new screenshots. A click opens one, and a drag takes a copy of it to another window. The lock screen never shows it. It has no settings.
+
+---
+
+### phone
+
+The battery of the phone paired with Link and how it is connected, and in the medium size its latest notifications. A click opens the phone panel, and one on a notification opens that. While your screen is shared it shows how many notifications there are, not what they say. The lock screen never shows it. It has no settings.
+
+---
+
 ### button
+
+A button, a label and a volume widget are drawn as cards like the others. One saved with a look of its own (a colour, a font, an opacity, a variant or a background) keeps that look and the settings for it below.
 
 Clickable button with an optional glyph and label. Runs a shell command on left click. Size auto-fits the content when `box_width` and `box_height` are `0.0`; when a box is set, the button stretches to fill it and scales its text and glyph to match.
 
@@ -430,6 +467,70 @@ background       = true
 | `variant`          | string | `"default"`         | Button style: `default`, `primary`, `secondary`, `outline`, `ghost`, `destructive`      |
 | `color`            | string | *(variant default)* | Label and glyph color role or fixed hex; omit to use the variant's default foreground   |
 | `hover_background` | string | `"hover"`           | Background color role on hover; fixed hex colors are also supported                     |
+
+---
+
+### system
+
+Rings for the processor, memory and the disk of the home folder. The medium size adds what is used of how much, the large one a minute of history and the network. A value of 90 % or more takes the warning colour. It has no settings.
+
+```toml
+[desktop_widgets.widget.system_main]
+type = "system"
+```
+
+---
+
+### month
+
+The days of this month with today marked, from the first day of the week your settings give. The medium size puts today beside it. A click opens the calendar. It has no settings.
+
+---
+
+### nepali_calendar
+
+The month of the Bikram Sambat calendar with today marked, from Sunday, with Saturdays in red. The Gregorian day stands beside the month, and the medium size puts today beside it. A click opens the calendar. It knows the months up to 2090 B.S.
+
+| Setting  | Type   | Default    | Description                                                                       |
+| -------- | ------ | ---------- | --------------------------------------------------------------------------------- |
+| `script` | string | `"nepali"` | `"nepali"` writes it in Devanagari, `"latin"` in Latin letters and digits (Poush) |
+
+---
+
+### countdown
+
+The days left to an exam, a trip or a birthday; the days since once it is past.
+
+```toml
+[desktop_widgets.widget.exam.settings]
+name = "Final exam"
+date = "2027-01-20"
+```
+
+| Setting  | Type   | Default | Description                                                    |
+| -------- | ------ | ------- | -------------------------------------------------------------- |
+| `name`   | string | `""`    | What it counts to                                              |
+| `date`   | string | `""`    | The day, as year-month-day                                     |
+| `yearly` | bool   | `false` | Count to the next one each year, as for a birthday             |
+
+---
+
+### world_clock
+
+The time in one city as a dial, in three beside each other in the medium size. A dial turns dark while it is night there, and the line under it says how many hours away it is.
+
+```toml
+[desktop_widgets.widget.world_main.settings]
+zone   = "Europe/London"
+zone_2 = "America/New_York"
+zone_3 = "Asia/Tokyo"
+```
+
+| Setting  | Type   | Default              | Description                                                                |
+| -------- | ------ | -------------------- | -------------------------------------------------------------------------- |
+| `zone`   | string | `""`                 | Time zone name of the dial, such as `Asia/Tokyo`; empty shows the time here |
+| `zone_2` | string | `"Europe/London"`    | The second dial of the medium size                                          |
+| `zone_3` | string | `"America/New_York"` | The third dial of the medium size                                           |
 
 ---
 

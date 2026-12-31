@@ -1,10 +1,12 @@
 #pragma once
 
 #include "compositor_actions.h"
+#include "policy/policy_context.h"
 #include "protocols/ipc_channel.h"
 #include "provider/agent_input.h"
 #include "provider/agent_marks.h"
 #include "provider/late_replies.h"
+#include "provider/provider_port.h"
 
 #include <cstdint>
 #include <expected>
@@ -21,41 +23,41 @@ struct wl_event_source;
 namespace andromeda {
 
   class Output;
-  class Server;
+  struct PolicyContext;
   class View;
   class Workspace;
 
-  // What the action handlers see: the server and the short ids (w<N>, ws<N>, out:<name>) the provider hands out.
+  // What the action handlers see: the desktop and the short ids (w<N>, ws<N>, out:<name>) the provider hands out.
   // A short id stays with its window or workspace until that object is destroyed, and is never reused.
   // The (at most) three of `candidates` nearest to `wanted` by edit distance, comma separated.
   std::string closestMatches(std::string_view wanted, std::vector<std::string> candidates);
 
-  class ProviderContext {
+  class ProviderContext final : public ProviderPort {
   public:
-    explicit ProviderContext(Server& server)
-        : m_server(&server), m_waits(server), m_pictures(server), m_input(*this), m_marks(*this) {}
+    explicit ProviderContext(const PolicyContext& context)
+        : m_context(context), m_waits(context.model), m_pictures(context.model), m_input(*this), m_marks(*this) {}
 
-    [[nodiscard]] Server& server() const { return *m_server; }
+    [[nodiscard]] const PolicyContext& policy() const override { return m_context; }
     [[nodiscard]] AgentInput& input() { return m_input; }
     [[nodiscard]] AgentMarks& marks() { return m_marks; }
     [[nodiscard]] ChangeWaits& waits() { return m_waits; }
     [[nodiscard]] WindowPictures& pictures() { return m_pictures; }
 
-    std::vector<idl::Window> windows();
+    std::vector<idl::Window> windows() override;
     std::vector<idl::Workspace> workspaces();
     std::vector<idl::Output> outputs();
 
-    std::expected<View*, idl::Error> resolveWindow(const idl::Id& id, std::string_view example);
-    idl::Window windowEntry(const View& view);
+    std::expected<View*, idl::Error> resolveWindow(const idl::Id& id, std::string_view example) override;
+    idl::Window windowEntry(const View& view) override;
     idl::Workspace workspaceEntry(const Workspace& workspace);
-    // Runs the existing msg action `binds` with `arg`, as `andromeda msg <binds>:<arg>` does.
-    std::expected<void, idl::Error> runBound(std::string_view binds, std::string_view arg, std::string_view example);
+    std::expected<void, idl::Error>
+    runBound(std::string_view binds, std::string_view arg, std::string_view example) override;
 
   private:
     idl::Id windowId(const View& view);
     idl::Id workspaceId(const Workspace& workspace);
 
-    Server* m_server;
+    const PolicyContext& m_context;
     // Keyed by the toplevel's ext-foreign-toplevel identifier and the workspace's protocol id: both are unique for the
     // object's lifetime, unlike its address.
     std::unordered_map<std::string, uint32_t> m_windowIds;
@@ -74,7 +76,7 @@ namespace andromeda {
   public:
     enum class Family : uint8_t { Windows, Workspaces, Outputs };
 
-    Provider(Server& server, const std::string& waylandSocketName);
+    Provider(const PolicyContext& context, const std::string& waylandSocketName);
     ~Provider();
 
     Provider(const Provider&) = delete;
@@ -124,7 +126,7 @@ namespace andromeda {
     // merge patch (RFC 7386) carrying the family's full list. Returns whether it changed.
     bool refresh(Family family, const nlohmann::json& cause);
 
-    Server* m_server;
+    const PolicyContext& m_policy;
     ProviderContext m_context;
     std::string m_socketPath;
     int m_listenFd = -1;

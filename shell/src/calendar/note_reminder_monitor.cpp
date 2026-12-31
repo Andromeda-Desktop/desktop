@@ -2,6 +2,7 @@
 
 #include "calendar/calendar_reminders.h"
 #include "config/config_service.h"
+#include "config/locale_settings.h"
 #include "core/log.h"
 #include "i18n/i18n.h"
 #include "notes/notes_service.h"
@@ -38,14 +39,14 @@ namespace {
   }
 
   // The line's time as its notification states it: with the date when that is not today.
-  std::string timeText(desk::notes::LocalTime at, const std::chrono::time_zone& in, const ShellConfig& shell) {
+  std::string timeText(desk::notes::LocalTime at, const std::chrono::time_zone& in, const LocaleSettings& locale) {
     const std::int64_t instant = calendar::localInstant(at, in).time_since_epoch().count();
-    std::string time = formatLocalUnixTime(instant, shell.timeFormat);
+    std::string time = formatLocalUnixTime(instant, locale.timeFormat);
     if (std::chrono::floor<std::chrono::days>(at) == std::chrono::floor<std::chrono::days>(in.to_local(now()))) {
       return time;
     }
     return i18n::tr(
-        "notifications.internal.note-reminder-when", "date", formatLocalUnixTime(instant, shell.dateFormat), "time", time
+        "notifications.internal.note-reminder-when", "date", formatLocalUnixTime(instant, locale.dateFormat), "time", time
     );
   }
 
@@ -176,7 +177,7 @@ std::uint32_t NoteReminderMonitor::notify(const Reminder& line) {
   if (in == nullptr) {
     return 0;
   }
-  const std::string time = timeText(line.at, *in, m_configService.config().shell);
+  const std::string time = timeText(line.at, *in, localeSettings(m_configService.config()));
   ShellNotice out = noteNotice(line.words.empty() ? line.title : line.words);
   out.body = line.words.empty()
       ? time

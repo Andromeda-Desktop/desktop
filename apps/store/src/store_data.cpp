@@ -575,6 +575,15 @@ void StoreData::jobsMoved() {
   std::set<std::string> leaving;
   std::set<std::string> seen;
   std::vector<std::pair<std::string, bool>> stayed;
+  bool askAgain = false;
+  for (const StoreJob& job : m_store.jobs()) {
+    // A version that came since the page was drawn wants more: the page asks again what that is.
+    if (job.kind == "install" && job.state == "failed" && job.reason == "permissions" && m_askedAgain.insert(job.number).second) {
+      m_offers.erase(job.app);
+      (void)offer(job.app);
+      askAgain = true;
+    }
+  }
   for (const StoreJob& job : m_store.jobs() | std::views::reverse) {
     if (!seen.insert(job.app).second || job.kind != "remove") {
       continue;
@@ -586,7 +595,7 @@ void StoreData::jobsMoved() {
     }
   }
   if (leaving == m_leaving) {
-    m_callbacks.jobs();
+    askAgain ? m_callbacks.changed() : m_callbacks.jobs();
     return;
   }
   m_leaving = std::move(leaving);

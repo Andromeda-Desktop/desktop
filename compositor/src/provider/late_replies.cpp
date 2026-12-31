@@ -1,10 +1,13 @@
 #include "provider/late_replies.h"
 
+#include "core/event_time.h"
 #include "core/log.h"
-#include "input/event_time.h"
+#include "core/render_device.h"
+#include "core/session_state.h"
+#include "model/model_context.h"
 #include "protocols/xdg_dirs.h"
-#include "server/server.h"
 #include "view/view.h"
+#include "view/windows.h"
 #include "wlr.h"
 
 #include <algorithm>
@@ -27,8 +30,8 @@ namespace andromeda {
     constexpr uint64_t kQuietMs = 200;
     constexpr uint64_t kUntakenMs = 10'000;
 
-    View* windowOf(Server& server, std::string_view identifier) {
-      for (const auto& view : server.views()) {
+    View* windowOf(const ModelContext& model, std::string_view identifier) {
+      for (const auto& view : model.windows.all()) {
         if (view->mapped() && view->extForeignIdentifier() == identifier) {
           return view.get();
         }
@@ -46,8 +49,8 @@ namespace andromeda {
   } // namespace
 
   std::expected<idl::WindowChanges, idl::Error>
-  observeWindow(Server& server, View& view, uint64_t since, std::string_view example) {
-    if (server.sessionLocked() || view.captureBlocked()) {
+  observeWindow(const ModelContext& model, View& view, uint64_t since, std::string_view example) {
+    if (model.session.locked() || view.captureBlocked()) {
       return std::unexpected(idl::Error{
           idl::ErrorCode::PermissionDenied, "this window cannot be observed now",
           "the screen is locked, or the window is kept out of captures", std::string(example)
@@ -91,7 +94,7 @@ namespace andromeda {
 
   void ChangeWaits::add(const View& view, uint64_t since, uint32_t waitMs, idl::Reply reply) {
     if (m_timer == nullptr) {
-      m_timer = wl_event_loop_add_timer(wl_display_get_event_loop(m_server.display()), onTimer, this);
+      m_timer = wl_event_loop_add_timer(wl_display_get_event_loop(m_model.device.display()), onTimer, this);
     }
     if (m_timer == nullptr) {
       reply(std::unexpected(idl::Error{idl::ErrorCode::Unavailable, "no timer for the wait", "call without wait_ms", ""}));
@@ -126,9 +129,9 @@ namespace andromeda {
     uint64_t next = std::numeric_limits<uint64_t>::max();
     std::vector<std::pair<idl::Reply, idl::Outcome>> done;
     std::erase_if(m_waits, [&](Wait& wait) {
-      View* view = windowOf(m_server, wait.window);
+      View* view = windowOf(m_model, wait.window);
       auto changes = view != nullptr
-          ? observeWindow(m_server, *view, wait.since, idl::window_changes::kExample)
+          ? observeWindow(m_model, *view, wait.since, idl::window_changes::kExample)
           : std::unexpected(gone(idl::window_changes::kExample));
       if (changes && now < wait.deadlineMs) {
         const bool changed = static_cast<uint64_t>(changes->rev) != wait.since;
@@ -172,7 +175,7 @@ namespace andromeda {
     bool finished = false;
   };
 
-  WindowPictures::WindowPictures(Server& server) : m_server(server) {}
+  WindowPictures::WindowPictures(const ModelContext& model) : m_model(model) {}
 
   WindowPictures::~WindowPictures() {
     if (m_finishedIdle != nullptr) {
@@ -192,7 +195,7 @@ namespace andromeda {
       kLog.error("window capture: {}", message);
       reply(std::unexpected(idl::Error{idl::ErrorCode::Unavailable, std::move(message), "try again", std::string(example)}));
     };
-    auto changes = observeWindow(m_server, view, since, example);
+    auto changes = observeWindow(m_model, view, since, example);
     if (!changes) {
       reply(std::unexpected(std::move(changes.error())));
       return;
@@ -202,13 +205,13 @@ namespace andromeda {
       fail("the window has nothing to draw");
       return;
     }
-    wl_event_loop* loop = wl_display_get_event_loop(m_server.display());
+    wl_event_loop* loop = wl_display_get_event_loop(m_model.device.display());
     wlr_box extents{};
     auto job = std::make_unique<Job>();
     job->owner = this;
     job->window = view.extForeignIdentifier();
     job->source.reset(andromedafx_scene_node_render(
-        &tree->node, 1.0F, DRM_FORMAT_ARGB8888, loop, m_server.allocator(), m_server.renderer(), &extents
+        &tree->node, 1.0F, DRM_FORMAT_ARGB8888, loop, m_model.device.allocator(), m_model.device.renderer(), &extents
     ));
     if (job->source == nullptr) {
       fail("drawing the window failed");
@@ -246,7 +249,7 @@ namespace andromeda {
     Job& started = *m_jobs.emplace_back(std::move(job));
     // It can finish inside the call.
     wlr_capture_copy_start(
-        &started.copy, m_server.renderer(), started.source.get(), started.destination.get(), nullptr, true, nullptr,
+        &started.copy, m_model.device.renderer(), started.source.get(), started.destination.get(), nullptr, true, nullptr,
         &WindowPictures::onCopied, &started
     );
   }
@@ -254,7 +257,7 @@ namespace andromeda {
   void WindowPictures::onCopied(void* data, bool ok) {
     Job& job = *static_cast<Job*>(data);
     WindowPictures& self = *job.owner;
-    wl_event_loop* loop = wl_display_get_event_loop(self.m_server.display());
+    wl_event_loop* loop = wl_display_get_event_loop(self.m_model.device.display());
     job.finished = true;
     if (self.m_finishedIdle == nullptr) {
       self.m_finishedIdle = wl_event_loop_add_idle(loop, dropFinished, &self);
@@ -264,8 +267,8 @@ namespace andromeda {
     }
     const idl::Reply reply = std::move(job.reply);
     // The screen can lock, or the window turn secure, while the pixels are on their way.
-    const View* view = windowOf(self.m_server, job.window);
-    if (!ok || self.m_expiry == nullptr || self.m_server.sessionLocked() || view == nullptr || view->captureBlocked()) {
+    const View* view = windowOf(self.m_model, job.window);
+    if (!ok || self.m_expiry == nullptr || self.m_model.session.locked() || view == nullptr || view->captureBlocked()) {
       reply(std::unexpected(idl::Error{
           idl::ErrorCode::Unavailable, "reading the picture back failed", "try again",
           std::string(idl::window_capture::kExample)

@@ -6,6 +6,9 @@
 #include "core/ui_phase.h"
 #include "render/backend/render_backend.h"
 #include "render/core/galaxy_draw.h"
+#include "render/core/live_art_draw.h"
+#include "render/core/live_scene_draw.h"
+#include "render/core/pixel_snap.h"
 #include "render/core/texture_handle.h"
 #include "render/core/texture_manager.h"
 #include "render/core/wallpaper_types.h"
@@ -19,6 +22,8 @@
 #include "render/scene/fancy_audio_visualizer_node.h"
 #include "render/scene/fingerprint_node.h"
 #include "render/scene/galaxy_node.h"
+#include "render/scene/live_art_node.h"
+#include "render/scene/live_scene_node.h"
 #include "render/scene/glyph_node.h"
 #include "render/scene/graph_node.h"
 #include "render/scene/image_node.h"
@@ -56,21 +61,10 @@ namespace {
   constexpr float kSlowRenderOperationDebugMs = 50.0F;
   constexpr float kSlowRenderOperationWarnMs = 1000.0F;
   constexpr float kPaintCullSlack = 16.0F;
-  constexpr float kAxisAlignedEpsilon = 0.0001F;
-
-  bool isAxisAligned(const Mat3& transform) {
-    return std::abs(transform.m[1]) <= kAxisAlignedEpsilon && std::abs(transform.m[3]) <= kAxisAlignedEpsilon;
-  }
-
-  float snapToBufferPixel(float value, float scale) {
-    const float safeScale = std::max(1.0F, scale);
-    return std::round(value * safeScale) / safeScale;
-  }
   // A node's sub-rect damage already holds its content overhang; one pixel covers edge antialiasing.
   constexpr float kPartialDamageSlack = 1.0F;
   constexpr auto kGpuCacheIdleExpiry = std::chrono::seconds(15);
   constexpr auto kCacheExpirySlack = std::chrono::seconds(1);
-  constexpr std::chrono::milliseconds kDriverCacheLifetime{2000};
 
 } // namespace
 
@@ -168,6 +162,12 @@ namespace {
       // The background fill (TerminalGridProgram::drawFill) paints the node box unblended. A pass is whole buffer
       // pixels, so inside the box every pixel centre is.
       return static_cast<const TerminalGridNode*>(node)->backgroundAlpha() >= 1.0F && bounds.contains(area);
+    }
+    if (node->type() == NodeType::LiveArt) {
+      return static_cast<const LiveArtNode*>(node)->art() != nullptr && bounds.contains(area);
+    }
+    if (node->type() == NodeType::LiveScene) {
+      return static_cast<const LiveSceneNode*>(node)->opaque() && bounds.contains(area);
     }
     if (node->type() != NodeType::Rect) {
       return false;
@@ -415,6 +415,7 @@ void RenderContext::expireIdleCaches() {
   }
   m_textRenderer.evictUnusedBefore(now - kGpuCacheIdleExpiry);
   m_glyphRenderer.evictUnusedBefore(now - kGpuCacheIdleExpiry);
+  m_idleCacheExpiry.emit(now - kGpuCacheIdleExpiry);
   if (m_lastLayerUse < now - kGpuCacheIdleExpiry) {
     m_backend->releaseLayer();
   }
@@ -433,13 +434,15 @@ bool RenderContext::makeCurrentNoSurface() {
 }
 
 void RenderContext::forgetLastTarget() {
-  const auto forget = [this] {
-    if (makeCurrentNoSurface()) {
-      m_backend->forgetLastTarget();
-    }
-  };
-  forget();
-  m_driverCacheTimer.start(kDriverCacheLifetime, forget);
+  if (makeCurrentNoSurface()) {
+    m_backend->forgetLastTarget();
+  }
+}
+
+void RenderContext::renewContext() {
+  if (makeCurrentNoSurface()) {
+    m_backend->renewContext(*m_shared);
+  }
 }
 
 void RenderContext::makeCurrentIfGlReady() {
@@ -1392,12 +1395,8 @@ void RenderContext::drawNodeSelf(
   case NodeType::Image: {
     const auto* img = static_cast<const ImageNode*>(node);
     if (img->textureId() != 0) {
-      // Rotated or skewed transforms keep their fractional origin; snapping them jumps whole pixels per frame.
       Mat3 imageTransform = worldTransform;
-      if (isAxisAligned(imageTransform)) {
-        imageTransform.m[6] = snapToBufferPixel(imageTransform.m[6], renderScale);
-        imageTransform.m[7] = snapToBufferPixel(imageTransform.m[7], renderScale);
-      }
+      snapOriginToPixels(imageTransform, renderScale, img->sliding());
       m_backend->drawImage(
           RenderImageDraw{
               .texture = img->textureId(),
@@ -1433,13 +1432,14 @@ void RenderContext::drawNodeSelf(
         const Mat3 shadowTransform = worldTransform * Mat3::translation(icon->shadowOffsetX(), icon->shadowOffsetY());
         m_glyphRenderer.drawGlyph(
             renderScale, sw, sh, 0.0F, 0.0F, icon->codepoint(), icon->fontSize(), shadowColor, shadowTransform,
-            icon->shadowBlur()
+            icon->shadowBlur(), icon->sliding()
         );
       }
       auto color = icon->color();
       color.a *= effectiveOpacity;
       m_glyphRenderer.drawGlyph(
-          renderScale, sw, sh, 0.0F, 0.0F, icon->codepoint(), icon->fontSize(), color, worldTransform
+          renderScale, sw, sh, 0.0F, 0.0F, icon->codepoint(), icon->fontSize(), color, worldTransform, 0.0F,
+          icon->sliding()
       );
     }
     break;
@@ -1655,6 +1655,31 @@ void RenderContext::drawNodeSelf(
     });
     break;
   }
+  case NodeType::LiveScene: {
+    const auto* live = static_cast<const LiveSceneNode*>(node);
+    m_backend->drawLiveScene(LiveSceneDraw{
+        .scene = live->scene(),
+        .seconds = live->seconds(),
+        .surfaceWidth = sw,
+        .surfaceHeight = sh,
+        .scale = renderScale,
+        .opacity = effectiveOpacity,
+        .transform = worldTransform * live->fit(),
+    });
+    break;
+  }
+  case NodeType::LiveArt:
+    m_backend->drawLiveArt(LiveArtDraw{
+        .art = static_cast<const LiveArtNode*>(node)->art(),
+        .width = node->width(),
+        .height = node->height(),
+        .surfaceWidth = sw,
+        .surfaceHeight = sh,
+        .scale = renderScale,
+        .opacity = effectiveOpacity,
+        .transform = worldTransform,
+    });
+    break;
   case NodeType::RenderProxy:
   case NodeType::Base:
     break;

@@ -1,5 +1,6 @@
 #include "shell/settings/wifi_join_form.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <string>
 
@@ -41,7 +42,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(wifi_join_form) {
   testTypingNeedsAnOpenForm();
   testClosingForgetsEverything();
   testOpeningAnotherNetworkStartsClean();

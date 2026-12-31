@@ -1,6 +1,7 @@
 #include "shell/settings/settings_content.h"
 
 #include "config/config_service.h"
+#include "net/offline_settings.h"
 #include "config/config_types.h"
 #include "i18n/i18n.h"
 #include "net/url_open.h"
@@ -433,7 +434,7 @@ namespace settings {
 
       if (!std::ranges::contains(shownSections, entry.section)) {
         shownSections.push_back(entry.section);
-        if (ctx.config.shell.offlineMode && settingsSectionNeedsOfflineModeNotice(entry.section)) {
+        if (offlineMode(ctx.config) && settingsSectionNeedsOfflineModeNotice(entry.section)) {
           const bool showDisableHint = entry.section != SettingsSection::Security;
           content.addChild(makeOfflineModeNotice(scale, offlineModeNoticeMessage(entry.section), showDisableHint));
         }

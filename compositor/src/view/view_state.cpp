@@ -1,24 +1,29 @@
 #include "core/log.h"
-#include "input/cursor.h"
-#include "input/input_settings.h"
-#include "input/seat.h"
-#include "layer/layer_surface.h"
+#include "core/session_state.h"
 #include "layout/scrolling.h"
+#include "model/agent_port.h"
+#include "model/focus_port.h"
+#include "model/layer_host.h"
+#include "model/model_context.h"
+#include "model/model_events.h"
+#include "model/overlay_port.h"
+#include "model/overview_port.h"
+#include "model/pointer_port.h"
 #include "output/output.h"
-#include "overview/overview.h"
+#include "output/screens.h"
 #include "scene/effect_registry.h"
+#include "scene/scene_layers.h"
 #include "scene/surface_blur.h"
-#include "server/desktop_shell.h"
-#include "server/server.h"
-#include "server/session_settings.h"
+#include "settings/input_settings.h"
+#include "settings/session_settings.h"
 #include "view/view.h"
-#include "view/snap_assist.h"
 extern "C" {
 #include <andromedafx/render/effect.h>
 }
 #include "view/maximize.h"
 #include "view/size_hints.h"
 #include "view/view_internal.h"
+#include "view/windows.h"
 // clang-format off
 #include <algorithm>
 #include <cmath>
@@ -31,7 +36,6 @@ extern "C" {
 // clang-format on
 #include "workspace/scratchpad.h"
 #include "workspace/workspace.h"
-#include "xwayland/xwayland.h"
 
 namespace andromeda {
   namespace {
@@ -69,20 +73,16 @@ namespace andromeda {
 
   void View::onAcceptClientMaximizeRequests(void* data) {
     auto* self = static_cast<View*>(data);
-    self->m_acceptClientMaximizeIdle = nullptr;
-    if (!self->mapped() || self->m_acceptClientMaximizeRequests) {
-      return;
-    }
+    std::optional<uint32_t> awaited;
     // Clients such as kitty restore maximize just after their first frame. Keep the gate closed until the client
     // acknowledges the configure that carries the opening layout.
     if (self->m_toplevel != nullptr) {
       const wlr_xdg_surface* surface = self->m_toplevel->base;
       if (surface->configure_idle != nullptr || !wl_list_empty(&surface->configure_list)) {
-        self->m_acceptClientMaximizeSerial = surface->scheduled_serial;
-        return;
+        awaited = surface->scheduled_serial;
       }
     }
-    self->m_acceptClientMaximizeRequests = true;
+    self->m_clientMaximize.dispatched(awaited);
   }
 
   void View::onRequestFullscreen(wl_listener* listener, void* /*data*/) {
@@ -100,26 +100,25 @@ namespace andromeda {
       return;
     }
     if (m_toplevel == nullptr) {
-      m_server->cursor()->beginClientMove(this, nullptr, 0);
+      m_model.ports.pointer->beginClientMove(this, nullptr, 0);
       return;
     }
     auto* event = static_cast<wlr_xdg_toplevel_move_event*>(data);
-    m_server->cursor()->beginClientMove(this, event->seat, event->serial);
+    m_model.ports.pointer->beginClientMove(this, event->seat, event->serial);
   }
 
   void View::handleRequestResize(void* data) {
     if (m_toplevel == nullptr) {
-      m_server->cursor()->beginClientResize(this, nullptr, 0, static_cast<wlr_xwayland_resize_event*>(data)->edges);
+      m_model.ports.pointer->beginClientResize(this, nullptr, 0, static_cast<wlr_xwayland_resize_event*>(data)->edges);
       return;
     }
     auto* event = static_cast<wlr_xdg_toplevel_resize_event*>(data);
-    m_server->cursor()->beginClientResize(this, event->seat, event->serial, event->edges);
+    m_model.ports.pointer->beginClientResize(this, event->seat, event->serial, event->edges);
   }
 
   void View::leaveGrab() {
-    if (Cursor* cursor = m_server->cursor();
-        cursor != nullptr && (cursor->isDraggingView(this) || cursor->isResizingView(this))) {
-      cursor->resetMode();
+    if (PointerPort& pointer = *m_model.ports.pointer; pointer.isDraggingView(this) || pointer.isResizingView(this)) {
+      pointer.resetMode();
     }
   }
 
@@ -156,7 +155,7 @@ namespace andromeda {
     // Record the target before cancelSizeAnimation synchronizes the current
     // presentation back through ScratchpadManager.
     transitionPlacement({.event = maximized ? PlacementEvent::FloatMaximize : PlacementEvent::FloatUnmaximize});
-    const ScratchpadManager* scratchpad = m_server->scratchpadManager();
+    const ScratchpadManager* scratchpad = m_model.windows.scratchpads();
     const bool visibleScratchpad = m_onActiveWorkspace && scratchpad != nullptr && scratchpad->contains(this);
     // A visible scratchpad has a manager-owned presentation even though it is
     // detached from a workspace, so its position and size can animate together.
@@ -168,14 +167,9 @@ namespace andromeda {
     if (scheduledFullscreen()) {
       // Fullscreen covers the change. The window keeps the screen's size, and only the box it returns to moves on.
       if (maximized && !wasMaximized) {
-        m_maximizeRestore =
-            m_fullscreenRestoreBox ? std::optional<FloatRestore>{*m_fullscreenRestoreBox} : std::nullopt;
-        m_floatingMaximizedBox = floatingMaximizedBox(maximizedUsableArea());
-        m_fullscreenRestoreBox = m_floatingMaximizedBox;
+        m_floatReturn.maximizeUnderFullscreen(floatingMaximizedBox(maximizedUsableArea()));
       } else if (!maximized && wasMaximized) {
-        const std::optional<FloatRestore> restore = std::exchange(m_maximizeRestore, std::nullopt);
-        const wlr_box* box = restore ? std::get_if<wlr_box>(&*restore) : nullptr;
-        m_fullscreenRestoreBox = box != nullptr ? std::optional{*box} : std::nullopt;
+        m_floatReturn.unmaximizeUnderFullscreen();
       }
       setMaximizedState(maximized);
       updateForeignState();
@@ -189,18 +183,19 @@ namespace andromeda {
       // strand the float at output size with no way back.
       const auto [restoreWidth, restoreHeight] = floatingSize();
       clearFloatingSizeRequest();
-      m_maximizeRestore = restoreWidth > 0 && restoreHeight > 0
-          ? std::optional<FloatRestore>{wlr_box{
-                .x = layoutTargetX(),
-                .y = layoutTargetY(),
-                .width = restoreWidth,
-                .height = restoreHeight,
-            }}
-          : std::nullopt;
+      m_floatReturn.setMaximize(
+          restoreWidth > 0 && restoreHeight > 0 ? std::optional<FloatRestore>{wlr_box{
+                                                      .x = layoutTargetX(),
+                                                      .y = layoutTargetY(),
+                                                      .width = restoreWidth,
+                                                      .height = restoreHeight,
+                                                  }}
+                                                : std::nullopt
+      );
 
       placeFloatingMaximized(floatingMaximizedBox(maximizedUsableArea()), animateFloating);
-    } else if (!maximized && wasMaximized && m_maximizeRestore) {
-      restoreFloat(*std::exchange(m_maximizeRestore, std::nullopt), animateFloating);
+    } else if (!maximized && wasMaximized && m_floatReturn.maximize()) {
+      restoreFloat(*m_floatReturn.takeMaximize(), animateFloating);
     } else if (maximized) {
       // Maximize and maximize-to-edges fill different boxes, so a float switching between them is refit.
       placeFloatingMaximized(floatingMaximizedBox(maximizedUsableArea()), false);
@@ -216,7 +211,7 @@ namespace andromeda {
     if (box.width <= 0 || box.height <= 0) {
       return;
     }
-    m_floatingMaximizedBox = box;
+    m_floatReturn.placeMaximized(box);
     configureSize(box.width, box.height);
     if (animate) {
       beginResizeAnimation(box.width, box.height);
@@ -231,15 +226,11 @@ namespace andromeda {
     if (tiled() || !mapped() || !floatingMaximized() || m_workspace == nullptr || scheduledFullscreen()) {
       return;
     }
-    if (m_server->cursor()->isDraggingView(this)) {
+    if (m_model.ports.pointer->isDraggingView(this)) {
       return;
     }
     const wlr_box box = floatingMaximizedBox(maximizedUsableArea());
-    const bool moved = box.x != m_floatingMaximizedBox.x
-        || box.y != m_floatingMaximizedBox.y
-        || box.width != m_floatingMaximizedBox.width
-        || box.height != m_floatingMaximizedBox.height;
-    if (moved) {
+    if (!m_floatReturn.maximizedAt(box)) {
       placeFloatingMaximized(box, false);
       syncFloatingSurfaceClip();
     }
@@ -261,38 +252,37 @@ namespace andromeda {
         // content already matches the maximized layout target.
         handleCommit(true);
       } else if (requestedMaximized()) {
-        m_consumeRestoredMaximizeRequest = true;
+        m_clientMaximize.holdRestore();
       }
       return;
     }
-    if (!m_acceptClientMaximizeRequests) {
+    if (!m_clientMaximize.open()) {
       // A mapped request before the opening gate is itself the restore re-assert.
       // Consume it here so no later request inherits the suppression.
       if (!honorsRestoredMaximize() && requestedMaximized()) {
-        m_consumeRestoredMaximizeRequest = false;
+        m_clientMaximize.dropRestore();
       }
       return;
     }
     // Alone-owned maximize is compositor policy. Clients that closed unmaximized (Firefox) re-assert that after map
     // and would otherwise undo the is_alone default_maximize flash.
-    if (m_aloneEffectsActive
-        && (m_aloneAction == AloneAction::Maximize || m_aloneAction == AloneAction::MaximizeToEdges)) {
-      m_consumeRestoredMaximizeRequest = false;
+    if (m_alone.maximizes()) {
+      m_clientMaximize.dropRestore();
       if (requestedMaximized() != scheduledMaximized()) {
         setMaximizedState(scheduledMaximized());
       }
       return;
     }
-    if (m_consumeRestoredMaximizeRequest && requestedMaximized()) {
+    if (m_clientMaximize.restoreHeld() && requestedMaximized()) {
       // Drop the opening restore re-assert without granting the client maximize ownership. If the compositor (alone
       // rule, etc.) already maximized, stay there; otherwise re-ack the unmaximized configure.
-      m_consumeRestoredMaximizeRequest = false;
+      m_clientMaximize.dropRestore();
       if (!scheduledMaximized()) {
         setMaximizedState(false);
       }
       return;
     }
-    m_consumeRestoredMaximizeRequest = false;
+    m_clientMaximize.dropRestore();
     setMaximizedLikeClientRequest(requestedMaximized());
     // Arrange now, so the new size joins the queued state configure instead of following it as a second one.
     if (m_workspace != nullptr) {
@@ -316,16 +306,12 @@ namespace andromeda {
   // A right-click on a header the app draws itself: xdg-shell gives the point from the window's top-left corner.
   void View::handleRequestWindowMenu(void* data) {
     const auto* event = static_cast<wlr_xdg_toplevel_show_window_menu_event*>(data);
-    DesktopShell* shell = m_server->desktopShell();
-    if (!mapped()
-        || shell == nullptr
-        || m_server->sessionLocked()
-        || event->seat->seat != m_server->seat()->wlr()
-        || m_server->seat()->sentByAgent(event->serial)) {
+    if (!mapped() || m_model.session.locked() || event->seat->seat != m_model.ports.focus->seat()
+        || m_model.ports.agent->sent(event->serial)) {
       return;
     }
     const wlr_box box = committedContentBox();
-    shell->showWindowMenu(
+    m_model.ports.overlay->showWindowMenu(
         *this, layoutX() + std::clamp(event->x, 0, std::max(0, box.width - 1)),
         layoutY() + std::clamp(event->y, 0, std::max(0, box.height - 1))
     );
@@ -342,8 +328,8 @@ namespace andromeda {
     if (!minimizable()
         || scheduledFullscreen()
         || currentFullscreen()
-        || m_server->cursor()->isDraggingView(this)
-        || m_server->cursor()->isResizingView(this)) {
+        || m_model.ports.pointer->isDraggingView(this)
+        || m_model.ports.pointer->isResizingView(this)) {
       return false;
     }
     setMinimized(true);
@@ -354,7 +340,7 @@ namespace andromeda {
     if (m_minimized == minimized) {
       return;
     }
-    const View* keyboardView = View::fromSurface(m_server->seat()->wlr()->keyboard_state.focused_surface);
+    const View* keyboardView = View::fromSurface(m_model.ports.focus->focusedSurface());
     const bool heldKeyboard = keyboardView != nullptr && keyboardView->placementRoot() == this;
     if (minimized) {
       minimizeIntoDock();
@@ -367,9 +353,9 @@ namespace andromeda {
     m_hiddenTile.reset();
     if (minimized) {
       m_minimizeSerial = ++gNextMinimizeSerial;
-    } else if (SnapAssist* assist = m_server->snapAssist(); assist != nullptr) {
+    } else {
       // Restoring one window of a snap group restores the group.
-      for (View* mate : assist->groupMates(this)) {
+      for (View* mate : m_model.ports.overlay->snapGroupMates(this)) {
         mate->setMinimized(false);
       }
     }
@@ -383,19 +369,17 @@ namespace andromeda {
     if (m_xsurface != nullptr) {
       wlr_xwayland_surface_set_minimized(m_xsurface, minimized);
     }
-    if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
-      overview->onViewPresentationChanged(this);
-    }
-    m_server->scheduleIpcWindowsEvent();
-    m_server->cursor()->invalidateHoverFocus();
+    m_model.ports.overview->onViewPresentationChanged(this);
+    m_model.ports.events->windowsChanged();
+    m_model.ports.pointer->invalidateHoverFocus();
     if (!minimized || m_workspace == nullptr) {
       return;
     }
     Workspace* workspace = m_workspace;
     if (workspace->focusedView() == this) {
       if (View* replacement = workspace->focusReplacementForRemoval(this)) {
-        if (workspace->active() && !m_server->sessionLocked()) {
-          m_server->focusView(replacement, FocusReason::Directional);
+        if (workspace->active() && !m_model.session.locked()) {
+          m_model.ports.focus->focusView(replacement, FocusReason::Directional);
         } else {
           workspace->setFocusedView(replacement);
         }
@@ -412,12 +396,12 @@ namespace andromeda {
     }
     if (heldKeyboard) {
       // Nothing else on the workspace took the keyboard, so clear it rather than leave it on a hidden window.
-      keyboardView = View::fromSurface(m_server->seat()->wlr()->keyboard_state.focused_surface);
+      keyboardView = View::fromSurface(m_model.ports.focus->focusedSurface());
       if (keyboardView != nullptr && keyboardView->placementRoot() == this) {
-        m_server->refocus(workspace->group() != nullptr ? workspace->group()->output() : nullptr);
+        m_model.ports.focus->refocus(workspace->group() != nullptr ? workspace->group()->output() : nullptr);
       }
     }
-    m_server->cursor()->refocusAfterSceneChange();
+    m_model.ports.pointer->refocusAfterSceneChange();
   }
 
   void View::syncMinimizeEligibility() {
@@ -565,7 +549,7 @@ namespace andromeda {
     cancelSizeAnimation();
     const bool wasEdges = maximizedToEdges();
     transitionPlacement({.event = PlacementEvent::DropMaximize});
-    m_maximizeRestore.reset();
+    m_floatReturn.setMaximize(std::nullopt);
     setMaximizedState(false);
     if (wasEdges) {
       showDecorations(!scheduledFullscreen());
@@ -588,7 +572,7 @@ namespace andromeda {
             }
           } else {
             static_assert(std::is_same_v<T, ClientSizedRestore>);
-            const auto [width, height] = ruleFloatingSize(m_initialRules, floatingUsableArea());
+            const auto [width, height] = ruleFloatingSize(m_opening.rule(), floatingUsableArea());
             requestFloatingSize(width, height);
             m_placeWhenClientSized = true;
           }
@@ -651,13 +635,13 @@ namespace andromeda {
     if (m_toplevel == nullptr || !m_toplevel->requested.fullscreen || m_toplevel->requested.fullscreen_output == nullptr) {
       return nullptr;
     }
-    Output* output = m_server->outputFromWlr(m_toplevel->requested.fullscreen_output);
+    Output* output = m_model.screens.fromWlr(m_toplevel->requested.fullscreen_output);
     return output != nullptr && output->onDesktop() ? output : nullptr;
   }
 
   void View::handleSetParent() {
     if (m_xsurface != nullptr) {
-      m_server->xwaylandHintsChanged(this);
+      m_model.ports.focus->xwaylandHintsChanged(this);
     }
     if (mapped()) {
       reconcileAttachment();
@@ -666,15 +650,15 @@ namespace andromeda {
     }
     if (mapped() && !attached()) {
       if (inheritScratchpadFromParent(tiled())) {
-        placeInUsableArea(m_initialRules.defaultPosition);
-        if (ScratchpadManager* scratchpad = m_server->scratchpadManager()) {
+        placeInUsableArea(m_opening.rule().defaultPosition);
+        if (ScratchpadManager* scratchpad = m_model.windows.scratchpads()) {
           scratchpad->syncViewPresentation(this);
         }
       }
       raiseToTop();
     }
     // The IPC window listing reports the parent.
-    m_server->scheduleIpcWindowsEvent();
+    m_model.ports.events->windowsChanged();
   }
 
   void View::recordOpeningParentRequest(bool parentRequested) {
@@ -726,12 +710,10 @@ namespace andromeda {
     const int shownY = layoutY();
     const bool keepMaximized = scheduledMaximized() && !scheduledFullscreen() && !currentFullscreen();
     const bool keepMaximizedToEdges = keepMaximized && maximizedToEdges();
-    const wlr_box* restoreBox =
-        keepMaximized && !wasTiled && m_maximizeRestore ? std::get_if<wlr_box>(&*m_maximizeRestore) : nullptr;
+    const wlr_box* restoreBox = keepMaximized && !wasTiled ? m_floatReturn.maximizeBox() : nullptr;
     const std::optional<wlr_box> floatingRestore = restoreBox != nullptr ? std::optional{*restoreBox} : std::nullopt;
     if (floatingRestore
-        && !m_savedScrollingExtent
-        && !m_savedScrollingExtentPx
+        && m_savedExtent.empty()
         && m_workspace != nullptr
         && m_workspace->scrollingLayout() != nullptr
         && !m_workspace->layoutConfig().scrolling.defaultExtentFraction) {
@@ -739,7 +721,7 @@ namespace andromeda {
       // size rather than the maximized client buffer; explicit layout defaults still choose their own extent. A
       // client-chosen width is one tile (same boundary as Workspace::layoutAttach) and never creates a wide column.
       const int primary = m_workspace->scrollingVertical() ? floatingRestore->height : floatingRestore->width;
-      m_savedScrollingExtentPx = std::min(primary, m_workspace->scrollViewportExtent());
+      m_savedExtent.setPixels(std::min(primary, m_workspace->scrollViewportExtent()));
     }
     if (keepMaximized && wasTiled) {
       // Recover the ordinary column geometry before detaching. A first-time float restores that size; a window
@@ -769,7 +751,7 @@ namespace andromeda {
           m_floating.rememberSize(floatingRestore->width, floatingRestore->height);
           m_floating.rememberPositionFraction({.x = floatingRestore->x, .y = floatingRestore->y}, floatingUsableArea());
         }
-        m_maximizeRestore.reset();
+        m_floatReturn.setMaximize(std::nullopt);
       } else {
         // The client can still be committing its maximized tile. Record the floating target explicitly so maximize
         // captures the restore size before the client acknowledges the ordinary-size configure.
@@ -796,14 +778,14 @@ namespace andromeda {
     }
     Output* output = currentOutput();
     // Ordering stays on the server-level trees; only the content hangs under the output's clipped roots.
-    wlr_scene_node_place_above(&m_server->pinnedTree()->node, &m_server->fullscreenTree()->node);
-    setSceneParent(output != nullptr ? output->pinnedRoot() : m_server->pinnedTree());
+    wlr_scene_node_place_above(&m_model.layers.pinned()->node, &m_model.layers.fullscreen()->node);
+    setSceneParent(output != nullptr ? output->pinnedRoot() : m_model.layers.pinned());
     setNodeEnabled(true);
     raiseToTop();
   }
 
   void View::applyPinnedState() {
-    m_server->scheduleIpcWindowsEvent();
+    m_model.ports.events->windowsChanged();
     restorePinnedSceneParent();
     if (m_workspace != nullptr) {
       m_workspace->syncViewPresentation(this);
@@ -811,9 +793,7 @@ namespace andromeda {
         m_workspace->group()->output()->requestFrame();
       }
     }
-    if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
-      overview->onViewPinnedChanged(this);
-    }
+    m_model.ports.overview->onViewPinnedChanged(this);
   }
 
   void View::togglePinned() { setPinned(!placedPinned(), true); }
@@ -834,7 +814,7 @@ namespace andromeda {
       transitionPlacement({.event = fromTile ? PlacementEvent::PinTile : PlacementEvent::Pin});
       applyPinnedState();
       if (focus) {
-        m_server->focusView(this, FocusReason::Startup);
+        m_model.ports.focus->focusView(this, FocusReason::Startup);
       }
       refreshStateRuleEffects();
       // A float pins without touching the layout, so the occupancy questions need a pass of their own.
@@ -846,12 +826,10 @@ namespace andromeda {
 
     const bool restoreTiled = restoresTiledOnUnpin();
     transitionPlacement({.event = PlacementEvent::Unpin});
-    m_server->scheduleIpcWindowsEvent();
+    m_model.ports.events->windowsChanged();
     if (restoreTiled) {
       setFloating(false, focus);
-      if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
-        overview->onViewPinnedChanged(this);
-      }
+      m_model.ports.overview->onViewPinnedChanged(this);
       return;
     }
     if (m_workspace != nullptr) {
@@ -861,9 +839,7 @@ namespace andromeda {
       m_workspace->syncViewPresentation(this);
     }
     setNodeEnabled(m_onActiveWorkspace);
-    if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
-      overview->onViewPinnedChanged(this);
-    }
+    m_model.ports.overview->onViewPinnedChanged(this);
     refreshStateRuleEffects();
     if (m_workspace != nullptr) {
       m_workspace->markArrange();
@@ -873,14 +849,14 @@ namespace andromeda {
   void View::floatForLayout() {
     if (tiled()) {
       const bool fullscreen = scheduledFullscreen() || currentFullscreen();
-      const std::optional<wlr_box> restore = m_fullscreenRestoreBox;
+      const std::optional<wlr_box> restore = m_floatReturn.fullscreen();
       toggleFloating(false);
       if (fullscreen) {
         setFullscreen(true);
         // The internal tiled fullscreen exit discards this box. The layout transition must preserve the floating
         // episode that started before fullscreen, rather than capture the fullscreen client buffer on re-entry.
         if (restore) {
-          m_fullscreenRestoreBox = restore;
+          m_floatReturn.setFullscreen(restore);
         }
       }
     }
@@ -910,7 +886,7 @@ namespace andromeda {
         "set_floating '{}' [{}] -> {} (tiled={}, pinned={}, fs={})", appId() != nullptr ? appId() : "?",
         static_cast<const void*>(this), floating, tiled(), placedPinned(), scheduledFullscreen()
     );
-    if (!floating && m_server->scratchpadManager() != nullptr && m_server->scratchpadManager()->contains(this)) {
+    if (!floating && m_model.windows.scratchpads() != nullptr && m_model.windows.scratchpads()->contains(this)) {
       return;
     }
     // A no-op request must stay a no-op: a redundant "make tiled" call must not unfullscreen or cancel the size
@@ -923,7 +899,7 @@ namespace andromeda {
     if (!floating && m_minimized) {
       setMinimized(false);
     }
-    if (const Cursor* cursor = m_server->cursor(); cursor != nullptr && cursor->isResizingView(this)) {
+    if (m_model.ports.pointer->isResizingView(this)) {
       leaveGrab();
     }
     if (!floating) {
@@ -977,8 +953,7 @@ namespace andromeda {
         if (m_workspace->scrollingLayout() != nullptr && column >= 0) {
           // A full-width column keeps its normal width in savedWidthFrac; re-tiling restores that width.
           const Column& tile = m_workspace->scrollingLayout()->columns()[static_cast<size_t>(column)];
-          m_savedScrollingExtentPx.reset();
-          m_savedScrollingExtent = tile.savedWidthFrac > 0 ? tile.savedWidthFrac : tile.widthFrac;
+          m_savedExtent.setFraction(tile.savedWidthFrac > 0 ? tile.savedWidthFrac : tile.widthFrac);
         }
         if (ColumnOps* ops = m_workspace->layout().columnOps(); column >= 0 && ops != nullptr && ops->isFullWidth(column)) {
           leftFullWidth = true;
@@ -1005,22 +980,9 @@ namespace andromeda {
       if (usable.height > 0) {
         keepHeight = std::min(keepHeight, clampHeight(usable.height - 2 * border - titleBarHeight(), hints));
       }
-      if (m_pendingFloatingWidthPx) {
-        keepWidth = clampWidth(*m_pendingFloatingWidthPx, hints);
-        m_pendingFloatingWidthPx.reset();
-        m_pendingFloatingWidth.reset();
-      } else if (m_pendingFloatingWidth && usable.width > 0) {
-        keepWidth = clampWidth(floatingFractionSize(*m_pendingFloatingWidth, usable.width), hints);
-        m_pendingFloatingWidth.reset();
-      }
-      if (m_pendingFloatingHeightPx) {
-        keepHeight = clampHeight(*m_pendingFloatingHeightPx, hints);
-        m_pendingFloatingHeightPx.reset();
-        m_pendingFloatingHeight.reset();
-      } else if (m_pendingFloatingHeight && usable.height > 0) {
-        keepHeight = clampHeight(floatingFractionSize(*m_pendingFloatingHeight, usable.height), hints);
-        m_pendingFloatingHeight.reset();
-      }
+      const std::array taken = m_floatDefaults.takeSize({keepWidth, keepHeight}, usable, hints);
+      keepWidth = taken[0];
+      keepHeight = taken[1];
       // Do not clear xdg tiled edges: GTK/Qt often resize (CSD / preferred size) when
       // tiled state is dropped. Floating is a compositor layout concern.
       if (keepWidth > 0
@@ -1032,12 +994,12 @@ namespace andromeda {
       int floatX = keepX + 50;
       int floatY = keepY + 50;
       bool usedPendingPosition = false;
-      if (m_pendingFloatingPosition) {
+      if (m_floatDefaults.position()) {
         if (const auto positioned =
-                getFloatingPosition(usable, m_pendingFloatingPosition, std::array{keepWidth, keepHeight})) {
+                getFloatingPosition(usable, m_floatDefaults.position(), std::array{keepWidth, keepHeight})) {
           floatX = positioned->x;
           floatY = positioned->y;
-          m_pendingFloatingPosition.reset();
+          m_floatDefaults.dropPosition();
           usedPendingPosition = true;
         }
       }
@@ -1062,12 +1024,10 @@ namespace andromeda {
       // Keep the focus ring when floating a tiled window.
       showDecorations(true);
       if (focus) {
-        m_server->focusView(this, FocusReason::Startup);
+        m_model.ports.focus->focusView(this, FocusReason::Startup);
       }
       updateForeignState();
-      if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
-        overview->onViewFloatingChanged(this);
-      }
+      m_model.ports.overview->onViewFloatingChanged(this);
       refreshStateRuleEffects();
       return;
     }
@@ -1105,7 +1065,7 @@ namespace andromeda {
     applyCornerRadius();
     updateShadow();
     if (focus) {
-      m_server->focusView(this, FocusReason::Startup);
+      m_model.ports.focus->focusView(this, FocusReason::Startup);
     }
     // setFullscreen(true) is not re-run on this path, so its scroll snap does not happen; without it the strip can rest
     // showing the neighbor column beside a viewport-wide fullscreen column.
@@ -1119,26 +1079,21 @@ namespace andromeda {
       ScrollingLayout* scrolling = m_workspace->scrollingLayout();
       const int column = scrolling->columnOf(this);
       if (column >= 0) {
-        const bool ownsExtent = !m_namedScrollingColumnName || m_ownsNamedScrollingColumnExtent;
-        if (ownsExtent && m_savedScrollingExtentPx) {
-          scrolling->setWidthFromPixels(column, m_workspace->scrollViewportExtent(), *m_savedScrollingExtentPx);
-        } else if (ownsExtent && m_savedScrollingExtent) {
-          scrolling->setWidthFraction(column, *m_savedScrollingExtent);
+        const bool ownsExtent = !m_columnClaim.name || m_columnClaim.ownsExtent;
+        if (ownsExtent) {
+          m_savedExtent.applyTo(*scrolling, column, m_workspace->scrollViewportExtent());
         }
-        m_savedScrollingExtentPx.reset();
-        m_savedScrollingExtent.reset();
+        m_savedExtent.clear();
       }
     }
     if (refullWidth && !wantFullscreen && m_workspace != nullptr && placement == TilePlacement::Layout) {
       setMaximized(true);
     }
     updateForeignState();
-    if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
-      if (unpinning) {
-        overview->onViewPinnedChanged(this);
-      } else {
-        overview->onViewFloatingChanged(this);
-      }
+    if (unpinning) {
+      m_model.ports.overview->onViewPinnedChanged(this);
+    } else {
+      m_model.ports.overview->onViewFloatingChanged(this);
     }
     refreshStateRuleEffects();
   }
@@ -1166,14 +1121,16 @@ namespace andromeda {
     if (fullscreen && !tiled() && !scheduledFullscreen() && !currentFullscreen()) {
       // A requested resize or move may still be awaiting its client buffer or animation. Restore its target geometry.
       const auto [width, height] = floatingSize();
-      m_fullscreenRestoreBox = width > 0 && height > 0
-          ? std::optional(wlr_box{.x = layoutTargetX(), .y = layoutTargetY(), .width = width, .height = height})
-          : std::nullopt;
+      m_floatReturn.setFullscreen(
+          width > 0 && height > 0
+              ? std::optional(wlr_box{.x = layoutTargetX(), .y = layoutTargetY(), .width = width, .height = height})
+              : std::nullopt
+      );
     }
-    if (!fullscreen && !tiled() && !m_fullscreenRestoreBox && !scheduledMaximized() && !attached()) {
-      m_fullscreenRestoreBox = defaultFloatingBox();
+    if (!fullscreen && !tiled() && !m_floatReturn.fullscreen() && !scheduledMaximized() && !attached()) {
+      m_floatReturn.setFullscreen(defaultFloatingBox());
     }
-    const bool restoreFloating = !fullscreen && !tiled() && m_fullscreenRestoreBox;
+    const bool restoreFloating = !fullscreen && !tiled() && m_floatReturn.fullscreen();
     // Any leave-fullscreen invalidates a pending float-toggle restore: the
     // float path re-sets it right after its own setFullscreen(false).
     if (!fullscreen) {
@@ -1230,12 +1187,12 @@ namespace andromeda {
         raiseToTop();
       }
       if (restoreFloating) {
-        const wlr_box restore = *std::exchange(m_fullscreenRestoreBox, std::nullopt);
+        const wlr_box restore = *m_floatReturn.takeFullscreen();
         requestFloatingSize(restore.width, restore.height);
         beginResizeAnimation(restore.width, restore.height, true);
         animateTo(restore.x, restore.y);
       } else if (tiled()) {
-        m_fullscreenRestoreBox.reset();
+        m_floatReturn.setFullscreen(std::nullopt);
       }
     }
     m_decoration.setBordersEnabled(!fullscreen);
@@ -1275,51 +1232,31 @@ namespace andromeda {
                                                                                    : currentOutput()) {
       output->updateVrr();
       output->updateHdr();
-      if (ScratchpadManager* scratchpad = m_server->scratchpadManager()) {
+      if (ScratchpadManager* scratchpad = m_model.windows.scratchpads()) {
         scratchpad->syncStacking(output);
       }
     }
     if (unpinning) {
-      if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
-        overview->onViewPinnedChanged(this);
-      }
+      m_model.ports.overview->onViewPinnedChanged(this);
     }
     if (fullscreen && mapped() && m_onActiveWorkspace) {
-      LayerSurface* layer = LayerSurface::fromSurface(m_server->seat()->wlr()->keyboard_state.focused_surface);
+      LayerHost* layer = LayerHost::fromSurface(m_model.ports.focus->focusedSurface());
       if (layer != nullptr && layer->output() == currentOutput() && !layer->acceptsKeyboard()) {
-        m_server->focusView(this, FocusReason::Startup);
+        m_model.ports.focus->focusView(this, FocusReason::Startup);
       }
     }
     if (refreshHoverFocus) {
       // A client-side fullscreen exit, such as leaving a browser video, bypasses the compositor action that normally
       // invalidates hover focus. The restored scene may put another tile beneath a stationary pointer, so its next
       // eligible motion must re-run focus selection even without crossing a border.
-      m_server->cursor()->invalidateHoverFocus();
-      m_server->cursor()->refocusAfterSceneChange();
+      m_model.ports.pointer->invalidateHoverFocus();
+      m_model.ports.pointer->refocusAfterSceneChange();
     }
     refreshStateRuleEffects();
   }
+
   void View::remapRestoreBoxes(const wlr_box& previousArea, const wlr_box& targetArea) {
-    if (previousArea.width <= 0
-        || previousArea.height <= 0
-        || targetArea.width <= 0
-        || targetArea.height <= 0) {
-      return;
-    }
-    const auto remap = [&](wlr_box& box) {
-      const double xFraction = static_cast<double>(box.x - previousArea.x) / previousArea.width;
-      const double yFraction = static_cast<double>(box.y - previousArea.y) / previousArea.height;
-      const int newX = targetArea.x + static_cast<int>(std::lround(xFraction * targetArea.width));
-      const int newY = targetArea.y + static_cast<int>(std::lround(yFraction * targetArea.height));
-      box.x = std::clamp(newX, targetArea.x, targetArea.x + std::max(0, targetArea.width - box.width));
-      box.y = std::clamp(newY, targetArea.y, targetArea.y + std::max(0, targetArea.height - box.height));
-    };
-    if (wlr_box* box = m_maximizeRestore ? std::get_if<wlr_box>(&*m_maximizeRestore) : nullptr; box != nullptr) {
-      remap(*box);
-    }
-    if (m_fullscreenRestoreBox) {
-      remap(*m_fullscreenRestoreBox);
-    }
+    m_floatReturn.remap(previousArea, targetArea);
   }
 
 } // namespace andromeda

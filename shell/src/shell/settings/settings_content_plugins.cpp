@@ -2,6 +2,7 @@
 #include "shell/settings/settings_content_plugins.h"
 
 #include "config/config_types.h"
+#include "net/offline_settings.h"
 #include "i18n/i18n.h"
 #include "net/url_open.h"
 #include "scripting/plugin_api.h"
@@ -270,6 +271,7 @@ namespace settings {
             std::move(textNode),
             ui::button({
                 .glyph = "apps",
+                .name = i18n::tr("ui.dialogs.glyph-picker.title"),
                 .glyphSize = Style::fontSizeBody * factory.scale(),
                 .variant = ButtonVariant::Default,
                 .minWidth = Style::controlHeight * factory.scale(),
@@ -392,7 +394,7 @@ namespace settings {
     using namespace page_rows;
     const float scale = ctx.scale;
 
-    if (ctx.config != nullptr && ctx.config->shell.offlineMode) {
+    if (ctx.config != nullptr && offlineMode(*ctx.config)) {
       content.addChild(makeOfflineModeNotice(scale, i18n::tr("settings.window.offline-mode-notice.plugins")));
     }
 

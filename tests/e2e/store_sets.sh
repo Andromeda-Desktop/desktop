@@ -6,7 +6,6 @@ set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/store-sets}
 E2E_DIR=$(cd "$(dirname "$0")" && pwd)
 source "$E2E_DIR/lib.sh"
-STORE=${STORE:-$ROOT/apps/store/build/andromeda-app-store}
 POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 [[ -x $STORE ]] || { echo "skip: no $STORE"; exit 77; }
 STUB=$RUNTIME/store
@@ -50,20 +49,20 @@ with_noctalia '
   wait_for "the store drew no first frame" grep -q "first frame" "$OUT/store.log"
   wait_for "the store did not follow the light scheme" grep -q "scheme light" "$OUT/store.log"
   shot page-light
-  click -280 84
+  click -280 92
   wait_for "the trial was not asked for" called "TryOut org.gimp.GIMP"
   touch "$STUB/go"
   wait_for "the app did not arrive" test -e "$STUB/applications/org.gimp.GIMP.desktop"
   shot tried-light
-  click -240 84
+  click -240 92
   wait_for "the app was not kept" called "KeepTried org.gimp.GIMP"
   shot kept-light
 
   store --action=sets > /dev/null 2>&1 || fail "a second start did not hand its action over"
   shot sets-light
-  click 320 372
+  click 320 380
   sleep 0.4
-  click 672 303
+  click 672 311
   wait_for "the set did not install" called "Install org.kde.ktouch"
   grep -qx "Install org.libreoffice.LibreOffice" "$STUB/calls" && fail "the app that was taken off came too"
   WAIT_S=20 # eight apps, one after another

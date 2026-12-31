@@ -1,4 +1,5 @@
 #include "core/files/media_info.h"
+#include "tests/test_main.h"
 
 #include <array>
 #include <cstdint>
@@ -108,7 +109,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(media_info) {
   const auto dir = std::filesystem::temp_directory_path() / ("media_info_test_" + std::to_string(::getpid()));
   std::filesystem::create_directories(dir);
 
@@ -122,6 +123,16 @@ int main() {
   }
   expect("mp4 upright", readMediaInfo(write(dir, "up.mp4", mp4(1920, 1080, false))).size, 1920, 1080);
   expect("mp4 rotated", readMediaInfo(write(dir, "turned.mp4", mp4(1920, 1080, true))).size, 1080, 1920);
+
+  // A WebP that ends where its height would be.
+  std::string webp = std::string("RIFF\x16\0\0\0WEBPVP8X", 16);
+  webp.resize(30, '\1');
+  if (readImageSize(write(dir, "short.webp", Bytes(webp.begin(), webp.end())))) {
+    std::fprintf(stderr, "FAIL a short webp has a size\n");
+    ++g_failures;
+  }
+  webp += '\1';
+  expect("webp", readImageSize(write(dir, "whole.webp", Bytes(webp.begin(), webp.end()))), 0x10102, 0x10102);
 
   std::filesystem::remove_all(dir);
   return g_failures == 0 ? 0 : 1;

@@ -5,6 +5,7 @@
 #include "bar/widget_action.h"
 #include "bar/widget_gesture.h"
 #include "config/schema/ranges.h"
+#include "config/widget_config.h"
 #include "i18n/i18n.h"
 #include "scripting/plugin_i18n.h"
 #include "scripting/plugin_registry.h"
@@ -33,6 +34,7 @@
 #include "shell/bar/widgets/session_widget_definition.h"
 #include "shell/bar/widgets/settings_widget_definition.h"
 #include "shell/bar/widgets/shelf_widget_definition.h"
+#include "shell/bar/widgets/show_desktop_widget_definition.h"
 #include "shell/bar/widgets/spacer_widget_definition.h"
 #include "shell/bar/widgets/taskbar_widget_definition.h"
 #include "shell/bar/widgets/tray_widget_definition.h"
@@ -47,7 +49,9 @@
 #include <cmath>
 #include <cstring>
 #include <format>
+#include <functional>
 #include <iterator>
+#include <map>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -130,6 +134,7 @@ namespace settings {
         projectWidgetDefinition<sessionWidgetDefinition>(),
         projectWidgetDefinition<settingsWidgetDefinition>(),
         projectWidgetDefinition<shelfWidgetDefinition>(),
+        projectWidgetDefinition<showDesktopWidgetDefinition>(),
         projectWidgetDefinition<spacerWidgetDefinition>(),
         projectWidgetDefinition<statsWidgetDefinition>(),
         projectWidgetDefinition<taskbarWidgetDefinition>(),
@@ -294,6 +299,7 @@ namespace settings {
         {.type = "shelf", .labelKey = "settings.widgets.types.shelf", .glyph = "stack-2"},
         {.type = "session", .labelKey = "settings.widgets.types.session", .glyph = "shutdown"},
         {.type = "settings", .labelKey = "settings.widgets.types.settings", .glyph = "settings"},
+        {.type = "show_desktop", .labelKey = "settings.widgets.types.show-desktop", .glyph = "andromeda-eye"},
         {.type = "spacer", .labelKey = "settings.widgets.types.spacer", .glyph = "arrows-horizontal"},
         {.type = "stats", .labelKey = "settings.widgets.types.stats", .glyph = "activity"},
         {.type = "taskbar", .labelKey = "settings.widgets.types.taskbar", .glyph = "apps"},
@@ -812,6 +818,9 @@ namespace settings {
       }
     }
     for (const auto key : kWidgetSheetLookKeys) {
+      if (type == "show_desktop" && key == "color") {
+        continue; // the eye keeps the colours of the logo
+      }
       add(key, WidgetSheetCard::Look, false);
     }
     add("actions", WidgetSheetCard::Actions, false);
@@ -844,7 +853,7 @@ namespace settings {
       if (projection != nullptr) {
         applyCommonOverrides(specs, projection->commonOverrides(), type);
       }
-      if (widgetTypeReadsCapsuleRadius(type)) {
+      if (andromeda::config::widgetTypeReadsCapsuleRadius(type)) {
         specs.push_back(optionalDoubleSpec("capsule_radius", 0.0, 80.0));
       }
       return specs;
@@ -980,27 +989,26 @@ namespace settings {
     return std::nullopt;
   }
 
-  namespace {
-
-    std::optional<schema::WidgetSettingSchema> typedWidgetSettingSchema(std::string_view type) {
-      const auto* projection = findTypedWidgetDefinitionProjection(type);
-      if (projection == nullptr) {
-        return std::nullopt;
+  const schema::WidgetSettingSchema* typedWidgetSettingSchema(std::string_view type) {
+    static const auto schemas = [] {
+      std::map<std::string, schema::WidgetSettingSchema, std::less<>> all;
+      for (const TypedWidgetDefinitionProjection& projection : kTypedWidgetDefinitions) {
+        auto fields = projection.schemaFields();
+        std::ranges::transform(
+            sharedSettingSpecs(projection.type(), &projection), std::back_inserter(fields),
+            [](const WidgetSettingSpec& spec) { return spec.schema; }
+        );
+        all.emplace(projection.type(), std::move(fields));
       }
-
-      auto fields = projection->schemaFields();
-      std::ranges::transform(
-          sharedSettingSpecs(type, projection), std::back_inserter(fields),
-          [](const WidgetSettingSpec& spec) { return spec.schema; }
-      );
-      return fields;
-    }
-
-  } // namespace
+      return all;
+    }();
+    const auto fields = schemas.find(type);
+    return fields != schemas.end() ? &fields->second : nullptr;
+  }
 
   andromeda::config::schema::WidgetSettingSchema widgetSettingSchema(std::string_view type) {
-    if (auto fields = typedWidgetSettingSchema(type)) {
-      return std::move(*fields);
+    if (const auto* fields = typedWidgetSettingSchema(type)) {
+      return *fields;
     }
     andromeda::config::schema::WidgetSettingSchema out;
     for (const auto& spec : widgetSettingSpecs(type, nullptr)) {
@@ -1037,8 +1045,8 @@ namespace settings {
       }
       return out;
     }
-    if (auto fields = typedWidgetSettingSchema(type)) {
-      return std::move(*fields);
+    if (const auto* fields = typedWidgetSettingSchema(type)) {
+      return *fields;
     }
     for (const auto& spec : sharedSettingSpecs(type, nullptr)) {
       out.push_back(spec.schema);

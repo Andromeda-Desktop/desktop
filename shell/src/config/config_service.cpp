@@ -1,4 +1,8 @@
 #include "config/config_service.h"
+
+#include "config/keybind_defaults.h"
+#include "config/setup_settings.h"
+#include "config/shadow_settings.h"
 #include "config/safe_layer.h"
 
 #include "config/accessibility_settings.h"
@@ -595,15 +599,9 @@ void ConfigService::fireReloadCallbacks() {
 
   {
     std::string changed;
-    const auto add = [&](bool on, std::string_view name) {
-      if (on) {
-        changed += changed.empty() ? "" : ", ";
-        changed += name;
-      }
-    };
-    add(m_lastChange.shell, "shell");
-    for (const std::string_view key : m_lastChange.features.changedKeys()) {
-      add(true, key);
+    for (const std::string_view key : change.features.changedKeys()) {
+      changed += changed.empty() ? "" : ", ";
+      changed += key;
     }
     kLog.info("reload: changed sections = [{}]", changed.empty() ? "none" : changed);
   }
@@ -626,13 +624,13 @@ void ConfigService::fireReloadCallbacks() {
   kLog.info("reload: {} of {} subscribers ran, {:.1F} ms", ran, subscribers, total.elapsedMs());
 }
 
-bool ConfigService::setupPending() const {
+bool ConfigService::shouldRunSetupWizard() const {
   // Single canonical signal: the marker file. If we have no state dir we cannot
   // persist completion, so never show the wizard (it would loop forever).
-  return !m_setupMarkerPath.empty() && !setupMarkerPresent();
+  return setupSettings(m_config).wizardEnabled && !m_setupMarkerPath.empty() && !setupMarkerPresent();
 }
 
-bool ConfigService::shouldRunSetupWizard() const { return m_config.shell.setupWizardEnabled && setupPending(); }
+ShadowStyle ConfigService::shadowStyle() const { return shadowSettings(m_config); }
 
 bool ConfigService::setupMarkerPresent() const { return configFileExists(m_setupMarkerPath); }
 
@@ -1568,8 +1566,9 @@ void ConfigService::registerIpc(IpcService& ipc) {
       return "ok\n";
     }
 
-    const auto baselineDiagnostics = diagnosticsForOverrides(m_persistedOverridesTable);
-    const auto candidateDiagnostics = diagnosticsForOverrides(candidateOverrides);
+    const auto files = readConfigFiles();
+    const auto baselineDiagnostics = diagnosticsForOverrides(m_persistedOverridesTable, files);
+    const auto candidateDiagnostics = diagnosticsForOverrides(candidateOverrides, files);
     const auto introduced = candidateDiagnostics.introducedDiagnosticsComparedTo(baselineDiagnostics);
     if (!introduced.entries.empty()) {
       std::ostringstream oss;
@@ -1587,7 +1586,7 @@ void ConfigService::registerIpc(IpcService& ipc) {
     }
     if (!commitOverrideTable(
             std::move(candidateOverrides), nullptr,
-            {.baseline = &baselineDiagnostics, .candidate = &candidateDiagnostics}
+            {.baseline = &baselineDiagnostics, .candidate = &candidateDiagnostics, .files = &files}
         )) {
       return std::format(
           "error: {}\n", m_lastMutationError.empty() ? "failed to write config overrides" : m_lastMutationError

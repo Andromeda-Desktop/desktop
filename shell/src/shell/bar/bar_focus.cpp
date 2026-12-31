@@ -1,5 +1,7 @@
 #include "shell/bar/bar.h"
 
+#include "config/config_service.h"
+#include "shell/bar/bar_widget_registry.h"
 #include "shell/bar/widget.h"
 #include "shell/focus/pressables.h"
 
@@ -55,7 +57,9 @@ void Bar::syncFocusRows(BarInstance& instance) {
   for (const auto* widgets : {&instance.startWidgets, &instance.centerWidgets, &instance.endWidgets}) {
     for (const auto& widget : *widgets) {
       if (Node* node = widget->outerNode(); node != nullptr) {
-        shell_focus::markPressables(*node);
+        shell_focus::markPressables(
+            *node, settings::widgetReferenceInfo(m_config->config(), widget->configName(), false).title
+        );
       }
     }
   }

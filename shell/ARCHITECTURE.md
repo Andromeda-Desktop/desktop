@@ -169,7 +169,7 @@ Desktop widgets live under `src/shell/desktop/` and do not use the bar `Widget` 
 
 ## Plugins
 
-- Plugins are trusted Luau code: installing one is equivalent to running a user-owned script. There is no permission broker, capability sandbox, consent prompt, or path sandbox. Luau sandboxing exists only for VM and global-state isolation.
+- Plugins are trusted Luau code: installing one is equivalent to running a user-owned script. A plugin gets only the `[permissions]` of its `plugin.toml` that the user allowed when they switched it on (`PluginGrants`, kept in `plugin-permissions.toml` in the state folder, outside the settings); an update that asks for more runs with the old ones until they allow the rest. There is no process sandbox: plugins run inside the shell, and Luau sandboxing isolates only the VM and its globals.
 - A distributable plugin is a directory with one static `plugin.toml`. There are no single-file `define{}` plugins and no manifest defaults in script code.
 - Canonical ids are `author/plugin` and `author/plugin:entry`. Entry types are `[[widget]]`, `[[shortcut]]`, `[[service]]`, `[[desktop_widget]]`, `[[launcher_provider]]`, `[[panel]]`, and `[[layer]]`.
 - Defaults live once in `plugin.toml`. Plugin code reads them with `andromeda.getConfig(key)` or `barWidget.getConfig(key)`; undeclared keys are loud misses. Plugin-level overrides live under `[plugin_settings."author/plugin"]`.

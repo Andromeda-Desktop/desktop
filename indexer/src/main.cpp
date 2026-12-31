@@ -12,6 +12,7 @@
 #include <fcntl.h>
 #include <malloc.h>
 #include <poll.h>
+#include <sys/stat.h>
 
 #include <chrono>
 #include <csignal>
@@ -257,6 +258,8 @@ namespace {
 int main(int argc, char** argv) {
   andromeda::crash::install("andromeda-index", ANDROMEDA_RELEASE);
   using namespace andromeda::index;
+  // The index holds the words of documents that only their owner may read.
+  umask(0077);
   if (argc < 2) {
     return usage();
   }

@@ -6,6 +6,7 @@
 #include "i18n/i18n.h"
 #include "protocols/setup_layer.h"
 #include "render/core/renderer.h"
+#include "tokens/dialog.h"
 #include "ui/builders.h"
 #include "ui/controls/alert.h"
 #include "ui/controls/button.h"

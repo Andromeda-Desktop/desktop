@@ -23,6 +23,7 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "util/safe_regex.h"
+#include "tokens/sidebar.h"
 
 #include <algorithm>
 #include <cassert>
@@ -187,14 +188,22 @@ namespace editor {
 
   AppWindow& Editor::createWindow() {
     if (m_window) return *m_window;
-    auto& w = addWindow({.appId=id, .title=info().name, .width=1280, .height=800, .minWidth=760, .minHeight=480,
+    auto& w = addWindow({.appId=id, .title=info().name, .width=1280, .height=800, .minWidth=480, .minHeight=480,
                          .sidebarWidth=Tokens::componentSidebarWidth, .material=AppWindow::Material::GlassSidebar,
                          .contentCard=true, .moreMenu=true,
                          .moreTop={"file.new", "file.open", "file.save", "go.commands", "app.preferences"}, .sidebarToggle=true});
     m_window = &w;
     m_syncing = false;
     w.setMainFill(mainFill());
-    m_session = std::make_shared<Session>(state().path().parent_path() / "drafts",state(),&editor::outline);
+    m_session = std::make_shared<Session>(state().path().parent_path() / "drafts",state(),&editor::outline,&m_openFiles);
+    // Before the sync: its panes would take a moved view for one to focus.
+    m_session->reloaded = [this](const Tab& t) {
+      if (t!=m_built) return;
+      showView(false);
+      showView(true);
+    };
+    // A network drive sends no events for what another machine wrote.
+    w.setActiveCallback([this](bool active) { if (active && m_session) m_session->checkFiles(); });
     m_session->setSettings(m_settings);
     m_session->redraw = [this] { redraw(); };
     m_session->update = [this] { update(); };
@@ -220,6 +229,7 @@ namespace editor {
     w.setCloseGuard([this] { remember(); return m_session->requestExit(); });
     w.setContentBuilder([this](Renderer&, float width, float height) { return content(width, height); });
     w.setSidebarBuilder([this](Renderer&, float width, float height) { return sidebar(width, height); });
+    w.setSidebarSections([this] { return sideSections(); }, [this](std::size_t view) { showSide(view); });
     w.setHeaderAccessoryBuilder([this] { return tools(m_window->uiScale()); });
     w.setContentSizeCallback([this](float width, float height) { resizeContent(width, height); });
     w.setContentSlide([this](float shown, float) { return slideContent(shown); });
@@ -336,6 +346,11 @@ namespace editor {
     if (!m_window) return;
     update();
     scheduleSync();
+  }
+
+  void Editor::showChosen() {
+    m_window->sidebarChosen();
+    focusText();
   }
 
   void Editor::focusText() {
@@ -547,6 +562,7 @@ namespace editor {
 
   void Editor::show(Panel panel, std::string query) {
     remember();
+    if (panel!=Panel::None && m_window && m_window->sidebarOverlays()) m_window->closeSidebarOverlay(); // it would lie over the panel
     if (m_palette) m_palette->ui->detach();
     const bool started=finding();
     m_panel = panel;

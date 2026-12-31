@@ -3,9 +3,9 @@
 #include "core/blocking_pool.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
-#include "protocols/async_file_writer.h"
 #include "core/sys/sys.h"
 #include "i18n/i18n.h"
+#include "state_file.h"
 
 #include <algorithm>
 #include <csignal>
@@ -104,6 +104,11 @@ namespace {
   }
 
   fs::path pinsFile() { return fs::path(g_get_user_state_dir()) / "andromeda" / "files" / "cloud.json"; }
+
+  // The pinned paths of cloud.json; false when a part of it is not taken.
+  bool parsePins(const nlohmann::json& doc, std::vector<std::string>& out) {
+    return doc.is_object() && (!doc.contains("pinned") || takeStrings(doc.at("pinned"), out));
+  }
 
   bool isMount(const fs::path& path) {
     GUnixMountEntry* entry = g_unix_mount_entry_at(path.c_str(), nullptr);
@@ -511,15 +516,22 @@ void Cloud::removeAccount(const std::string& name, Done done) {
 }
 
 void Cloud::loadPins() {
-  std::ifstream in(pinsFile());
-  const auto doc = nlohmann::json::parse(in, nullptr, false);
-  if (doc.is_object() && doc.contains("pinned") && doc["pinned"].is_array()) {
-    for (const auto& p : doc["pinned"]) {
-      if (p.is_string()) {
-        m_pins.insert(p.get<std::string>());
-      }
-    }
+  const auto text = readStateFile(pinsFile());
+  if (!text) {
+    return;
+  }
+  const auto doc = nlohmann::json::parse(*text, nullptr, false);
+  std::vector<std::string> pins;
+  parsePins(doc, pins);
+  m_pins.insert(pins.begin(), pins.end());
+  if (doc.is_object()) {
+    m_pinsUnknown = unknownKeys(doc, {"pinned"});
   }
 }
 
-void Cloud::savePins() const { andromeda::writeFileAsync(pinsFile(), nlohmann::json{{"pinned", m_pins}}.dump()); }
+void Cloud::savePins() const {
+  saveStateJson(pinsFile(), withKeys(m_pinsUnknown, {{"pinned", m_pins}}), -1, [](const nlohmann::json& old) {
+    std::vector<std::string> taken;
+    return parsePins(old, taken);
+  });
+}

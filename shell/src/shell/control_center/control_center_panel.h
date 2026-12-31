@@ -5,12 +5,12 @@
 #include "shell/control_center/control_center_services.h"
 #include "shell/control_center/detail/detail_pages.h"
 #include "shell/control_center/detail/wifi_scan_page.h"
-#include "shell/control_center/page_strip.h"
-#include "shell/control_center/sheet/calendar_page.h"
-#include "shell/control_center/sheet/sheet_page.h"
+#include "shell/calendar/calendar_page.h"
 #include "shell/motion_presence.h"
+#include "shell/page_strip.h"
 #include "shell/panel/panel.h"
 #include "shell/panel/panel_manager.h"
+#include "shell/sheet_page.h"
 #include "ui/controls/scroll_view.h"
 
 #include <array>

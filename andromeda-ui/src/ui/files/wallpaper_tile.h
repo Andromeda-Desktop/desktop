@@ -103,6 +103,7 @@ private:
   Image* m_thumb = nullptr;
   Glyph* m_starGlyph = nullptr;
   Button* m_modeBadge = nullptr;
+  Glyph* m_liveGlyph = nullptr; // it moves
   Glyph* m_folderGlyph = nullptr;
   Glyph* m_loadingGlyph = nullptr;
   Label* m_label = nullptr;

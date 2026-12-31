@@ -10,8 +10,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/viewer-flowing}
 source "$(dirname "$0")/lib.sh"
-VIEWER=${VIEWER:-$ROOT/apps/viewer/build/andromeda-viewer}
-PREVIEW_HELPER=${PREVIEW_HELPER:-$ROOT/apps/viewer/build/subprojects/andromeda-preview/andromeda-preview-helper}
 APP=dev.andromeda.Viewer
 STATE=$RUNTIME/home/.local/state/andromeda/$APP/state.json
 POINTER="$ROOT/compositor/build-debug/tests/pointer-client"
@@ -59,11 +57,13 @@ action() {
 }
 open_viewer() {
   : > "$OUT/viewer.log"
-  run env DBUS_SESSION_BUS_ADDRESS="$BUS" ANDROMEDA_PREVIEW_HELPER="$PREVIEW_HELPER" ANDROMEDA_LOG_LEVEL=debug \
-    "$VIEWER" "$FILE" >> "$OUT/viewer.log" 2>&1 &
+  spawn env DBUS_SESSION_BUS_ADDRESS="$BUS" ANDROMEDA_PREVIEW_HELPER="$PREVIEW_HELPER" ANDROMEDA_LOG_LEVEL=debug \
+    "$VIEWER" "$FILE" >> "$OUT/viewer.log" 2>&1
   VIEWER_PID=$!
   wait_for "no Viewer window" mapped
 }
+ended() { ! kill -0 "$VIEWER_PID" 2> /dev/null; }
+gone() { ! mapped; }
 open_viewer
 wait_for "page 1 was not rendered" logged "shown pdf page 1"
 
@@ -108,8 +108,9 @@ run grim "$OUT/4-pages.png"
 action view.text
 wait_for "the text did not show again" times "the text fits the window" 2
 wait_for "the text is not remembered" held ".flowing and .page == 2"
-kill "$VIEWER_PID"; wait "$VIEWER_PID" 2> /dev/null || true
-wait_for "the window did not go" bash -c "! kill -0 $VIEWER_PID 2> /dev/null"
+kill "$VIEWER_PID"
+wait_for "Viewer did not end" ended
+wait_for "the window did not go" gone
 open_viewer
 sleep 1.5
 action edit.select-all

@@ -10,7 +10,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/player-subtitles}
 source "$(dirname "$0")/lib.sh"
-PLAYER=${PLAYER:-$ROOT/apps/player/build/andromeda-player}
 APP=dev.andromeda.Player
 HOME_DIR=$RUNTIME/home
 VIDEOS=$HOME_DIR/Videos
@@ -175,6 +174,8 @@ stop_player
 start_player 2
 open_file "$VIDEOS/Ferry.mkv"
 wait_for "the film does not play after a start" plays Ferry
+# Without a subtitle track there is nothing to move, and the key does nothing.
+wait_for "the subtitles do not come on after a start" logged "[mpv] subtitles 1"
 player Player.Pause
 mark
 run wtype -k z

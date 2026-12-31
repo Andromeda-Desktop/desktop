@@ -97,7 +97,7 @@ directory_light     = ""            # optional day-mode directory
 directory_dark      = ""            # optional night-mode directory
 
 [wallpaper.default]
-path = ""                            # optional initial/default wallpaper path
+path = ""                            # picture or "color:#rrggbb"; empty = the bundled picture
 
 [wallpaper.automation]
 enabled                    = false

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "config/config.h"
-#include "config/managed_settings.h"
+#include "config/settings_file.h"
 #include "protocols/toml.h"
 
 #include <filesystem>
@@ -24,7 +24,8 @@ namespace andromeda {
 
   // What a rule sets, by name:
   //   workspace (position, or name as text), output, floating, pinned, fullscreen, maximize, width, height (pixels,
-  //   while floating), x, y, anchor (a default_position), opacity
+  //   while floating), x, y, anchor (a default_position), opacity, game, tearing,
+  //   show_fps
   using WindowRuleSettings = std::map<std::string, ManagedSettingValue>;
 
   struct WindowRuleToml {

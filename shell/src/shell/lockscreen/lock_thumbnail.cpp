@@ -6,7 +6,7 @@
 #include "net/uri.h"
 #include "protocols/xdg_dirs.h"
 #include "render/gl_shared_context.h"
-#include "shell/lockscreen/lock_screen.h"
+#include "lockscreen/lock_wallpaper.h"
 #include "shell/lockscreen/lock_shader.h"
 #include "shell/lockscreen/lock_video.h"
 #include "util/file_utils.h"
@@ -183,7 +183,7 @@ namespace lock_thumbnail {
   }
 
   int decoder(const std::string& in) {
-    if (LockScreen::liveWallpaperType(in) != "video") {
+    if (lock_wallpaper::liveType(in) != "video") {
       return 2;
     }
     try {
@@ -199,7 +199,7 @@ namespace lock_thumbnail {
   }
 
   int render(const std::string& in, const std::string& out) {
-    const std::string type = LockScreen::liveWallpaperType(in);
+    const std::string type = lock_wallpaper::liveType(in);
     if (type.empty()) {
       return 2;
     }

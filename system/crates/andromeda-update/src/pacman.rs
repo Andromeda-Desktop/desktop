@@ -79,6 +79,30 @@ pub async fn check(db: &Path) -> Result<(Vec<Update>, Vec<Update>)> {
     Ok((updates, held))
 }
 
+pub async fn waiting_for_stable(db: &Path) -> Result<bool> {
+    let out = Command::new("pacman")
+        .args(["-Sl", "--dbpath"])
+        .arg(db)
+        .arg(andromeda_update::repo::PACMAN_REPO)
+        .env("LC_ALL", "C")
+        .output()
+        .await
+        .context("pacman -Sl")?;
+    if !out.status.success() {
+        bail!("pacman -Sl: {}", String::from_utf8_lossy(&out.stderr).trim());
+    }
+    for line in String::from_utf8_lossy(&out.stdout).lines() {
+        let Some((package, installed)) = line.split_once(" [installed: ") else { continue };
+        let Some(available) = package.split_ascii_whitespace().nth(2) else { continue };
+        let version = Command::new("vercmp").args([installed.trim_end_matches(']'), available]).output().await?;
+        anyhow::ensure!(version.status.success(), "vercmp failed for {package}");
+        if std::str::from_utf8(&version.stdout)?.trim().parse::<i32>()? > 0 {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// What is left of the last check's list after packages changed, from its databases in `db`; nothing is downloaded.
 pub async fn relist(db: &Path) -> Result<(Vec<Update>, Vec<Update>)> {
     relist_with("pacman", db).await
@@ -132,11 +156,14 @@ mod tests {
 
     /// A script in the place of pacman.
     fn stand_in(dir: &Path, name: &str, body: &str) -> String {
-        use std::os::unix::fs::PermissionsExt;
         std::fs::create_dir_all(dir).unwrap();
         let file = dir.join(name);
-        std::fs::write(&file, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let text = dir.join(format!("{name}.sh"));
+        std::fs::write(&text, format!("#!/bin/sh\n{body}\n")).unwrap();
+        // Another process makes the program: a child that another test starts could hold a file written here open for
+        // writing, and then it does not start.
+        let made = std::process::Command::new("install").args(["-m", "755"]).args([&text, &file]).status().unwrap();
+        assert!(made.success());
         file.display().to_string()
     }
 

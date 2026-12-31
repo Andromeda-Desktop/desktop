@@ -111,7 +111,7 @@ namespace network_enterprise {
         return std::nullopt;
       }
       const std::filesystem::path destination = dir / (name + extension);
-      if (!andromeda::writeFileReplacing(destination, content, 0600, 0700)) {
+      if (!andromeda::writeFileReplacing(destination, content, {.fileMode = 0600, .dirMode = 0700, .synced = true})) {
         kLog.warn("certificate copy failed: {}", destination.string());
         return std::nullopt;
       }

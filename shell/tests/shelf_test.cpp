@@ -8,9 +8,10 @@
 #include "shelf/listing.h"
 #include "shell/osd/toast_overlay.h"
 #include "shell/shelf/shelf.h"
-#include "shell/shelf/shelf_store.h"
+#include "shelf/shelf_store.h"
 #include "tests/async_file_wait.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "tests/test_deferred.h"
 #include "util/file_utils.h"
 
@@ -19,6 +20,7 @@
 #include <format>
 #include <fstream>
 #include <functional>
+#include <iterator>
 #include <optional>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -82,7 +84,7 @@ namespace {
     const auto state = fs::path(FileUtils::stateDir()) / "shelf.json";
     fs::create_directories(state.parent_path());
     std::ofstream(state) << files.encode();
-    TEST_CHECK(HeldFiles::read(state, base / "data").encode() == files.encode());
+    TEST_CHECK(HeldFiles::read(andromeda::StateFile(state), base / "data").encode() == files.encode());
 
     {
       DirectoryWatcher dirs;
@@ -246,6 +248,89 @@ namespace {
     removeTree(base);
   }
 
+  // A manifest of a newer version is kept when the Shelf next saves, and no capture it may own is deleted, on this
+  // start or a later one.
+  void damagedTests() {
+    char home[] = "/tmp/shelf-damaged-XXXXXX";
+    TEST_CHECK(::mkdtemp(home));
+    const fs::path base = home;
+    ::setenv("XDG_DATA_HOME", (base / "data").c_str(), 1);
+    ::setenv("ANDROMEDA_STATE_HOME", (base / "state").c_str(), 1);
+    const auto storage = base / "data/andromeda/shelf";
+    // An import its manifest recorded, the journal link not yet removed.
+    auto capture = importData(storage, "text/plain", "owned by the newer one", 1);
+    TEST_CHECK(capture);
+    capture->pending.reset();
+    const auto state = fs::path(FileUtils::stateDir()) / "shelf.json";
+    fs::create_directories(state.parent_path());
+    const std::string newer = R"({"version":2})";
+    std::ofstream(state) << newer;
+    const auto textOf = [](const fs::path& path) {
+      std::ifstream in(path);
+      return std::string(std::istreambuf_iterator<char>(in), {});
+    };
+    const auto quiet = [](Reason, const std::string&, const std::function<void()>&) {};
+    {
+      DirectoryWatcher dirs;
+      Store store(quiet, [] {});
+      store.start(dirs);
+      TEST_CHECK(runDeferredUntil([&] { return store.enabled(); }));
+      TEST_CHECK(store.files().entries().empty() && textOf(state) == newer);
+      store.paste("text/plain", "new");
+      TEST_CHECK(runDeferredUntil([&] { return store.files().entries().size() == 1; }));
+      TEST_CHECK(waitWritesLanded());
+      TEST_CHECK(textOf(state.string() + ".broken") == newer);
+      TEST_CHECK(HeldFiles::read(andromeda::StateFile(state), storage).entries().size() == 1);
+    }
+    TEST_CHECK(waitWritesLanded());
+    {
+      DirectoryWatcher dirs;
+      Store store(quiet, [] {});
+      store.start(dirs);
+      TEST_CHECK(runDeferredUntil([&] { return store.enabled(); }));
+      TEST_CHECK(store.files().entries().size() == 1 && fs::exists(capture->path));
+
+      // Clearing the Shelf leaves no manifest that names what was on it, nor a copy of one.
+      std::ofstream(state.string() + ".bad") << newer;
+      store.clear();
+      TEST_CHECK(store.files().entries().empty());
+    } // leaving writes at once
+    TEST_CHECK(waitWritesLanded());
+    TEST_CHECK(!fs::exists(state.string() + ".broken") && !fs::exists(state.string() + ".bad"));
+    TEST_CHECK(HeldFiles::read(andromeda::StateFile(state), storage).entries().empty());
+
+    // A damaged manifest loads as an empty Shelf: clearing that replaces it, and keeps no copy.
+    std::ofstream(state, std::ios::trunc) << newer;
+    {
+      DirectoryWatcher dirs;
+      Store store(quiet, [] {});
+      store.start(dirs);
+      TEST_CHECK(runDeferredUntil([&] { return store.enabled(); }));
+      store.clear();
+    }
+    TEST_CHECK(waitWritesLanded());
+    TEST_CHECK(textOf(state) != newer && !fs::exists(state.string() + ".broken"));
+    const auto away = base / "away/shelf.json";
+    fs::create_directories(away.parent_path());
+    fs::rename(state, away);
+    fs::create_symlink(away, state);
+    {
+      DirectoryWatcher dirs;
+      Store store(quiet, [] {});
+      store.start(dirs);
+      TEST_CHECK(runDeferredUntil([&] { return store.enabled(); }));
+      store.paste("text/plain", "behind a link");
+      TEST_CHECK(runDeferredUntil([&] { return store.files().entries().size() == 1; }));
+      TEST_CHECK(waitWritesLanded());
+      TEST_CHECK(fs::is_symlink(state));
+      TEST_CHECK(HeldFiles::read(andromeda::StateFile(away), storage).entries().size() == 1);
+    }
+    bool drained = false;
+    andromeda::runFileOpAsync([] { return true; }, [&](bool) { drained = true; });
+    TEST_CHECK(runDeferredUntil([&] { return drained; }));
+    removeTree(base);
+  }
+
   // The dock takes drops for the Shelf from login on, before any panel exists.
   void unbuiltPanelTests() {
     char home[] = "/tmp/shelf-unbuilt-XXXXXX";
@@ -287,9 +372,36 @@ namespace {
   }
 }
 
-int main() {
+namespace {
+  // What a newer version wrote in the manifest stays through a read, a change and a save.
+  void newerKeyTests() {
+    using namespace shelf;
+    namespace fs = std::filesystem;
+    char home[] = "/tmp/shelf-newer-XXXXXX";
+    TEST_CHECK(::mkdtemp(home));
+    const fs::path base = home;
+    const auto state = base / "shelf.json";
+    std::ofstream(state) << R"({"version":1,"output":"","right":true,"position":0.5,"sort":"name",)"
+                            R"("held":[["file:///a",1,"",{"note":"one"}],["file:///b",1,"file:///mnt","blue"]],)"
+                            R"("owned":[["Shelf-1.txt",2,3,0,"sha"]]})";
+    auto files = HeldFiles::read(andromeda::StateFile(state), base);
+    TEST_CHECK(files.entries().size() == 2 && files.captures().size() == 1);
+    TEST_CHECK(files.park({"/c", "/a"}, 5).empty());
+    const auto undo = files.remove({files.entries()[2].id}, 6);
+    TEST_CHECK(files.restore(undo) == 1);
+    const std::string saved = files.encode();
+    TEST_CHECK(saved.contains(R"("sort":"name")") && saved.contains(R"(["file:///c",5])"));
+    TEST_CHECK(saved.contains(R"(["file:///a",5,"",{"note":"one"}])"));
+    TEST_CHECK(saved.contains(R"(["file:///b",1,"file:///mnt","blue"])"));
+    TEST_CHECK(saved.contains(R"(["Shelf-1.txt",2,3,0,"sha"])"));
+    fs::remove_all(base);
+  }
+} // namespace
+
+TEST_MAIN(shelf) {
   using namespace shelf;
   namespace fs = std::filesystem;
+  newerKeyTests();
   recentTests();
   HeldFiles files;
   TEST_CHECK(files.park({"/a", "/b", "/c"}, 1).empty());
@@ -351,7 +463,7 @@ int main() {
   TEST_CHECK(!files.nextExpiry());
   TEST_CHECK(purge(root, files.captures(), 9 + kRetention).empty());
   std::ofstream(root / "state") << files.encode();
-  auto again = HeldFiles::read(root / "state", root);
+  auto again = HeldFiles::read(andromeda::StateFile(root / "state"), root);
   TEST_CHECK(again.encode() == files.encode());
   const auto olderUndo = again.remove({again.entries()[0].id}, 10);
   TEST_CHECK(olderUndo.size() == 1);
@@ -392,7 +504,7 @@ int main() {
   const auto external = storage / "Shelf-unrelated.txt";
   std::ofstream(external) << "unrelated";
   bool trusted = false;
-  auto committedAgain = HeldFiles::read(config, storage, &trusted);
+  auto committedAgain = HeldFiles::read(andromeda::StateFile(config), storage, &trusted);
   TEST_CHECK(trusted);
   recoverImports(storage, committedAgain);
   // Still-locking imports cannot be swept by another Shell.
@@ -409,13 +521,15 @@ int main() {
   TEST_CHECK(settled && settleImport(storage, *settled));
   TEST_CHECK(fs::exists(settled->path) && fs::is_empty(staging));
   std::ofstream(config) << "not a manifest";
-  (void)HeldFiles::read(config, storage, &trusted);
+  (void)HeldFiles::read(andromeda::StateFile(config), storage, &trusted);
   TEST_CHECK(!trusted);
   fs::remove(config);
-  (void)HeldFiles::read(config, storage, &trusted);
+  (void)HeldFiles::read(andromeda::StateFile(config), storage, &trusted);
   TEST_CHECK(trusted);
   removeTree(root);
   storeTests();
+  damagedTests();
   unbuiltPanelTests();
   driveTests();
+  return 0;
 }

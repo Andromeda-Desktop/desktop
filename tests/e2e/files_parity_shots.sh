@@ -6,7 +6,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/files-parity/live}
 source "$(dirname "$0")/lib.sh"
-FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
 FILEOPS=${FILEOPS:-$ROOT/system/target/debug/andromeda-fileops}
 POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 INDEX=${INDEX:-$ROOT/indexer/build/andromeda-index}
@@ -200,7 +199,8 @@ with_noctalia '
   sleep 0.3; settle_shell
   m=$(mark); "$POINTER" 1280 720 move $(at "chip Home") click 272 > /dev/null
   wait_log "$m" "search results [1-9]" || fail "Home found nothing for invoice"
-  wait_log "$m" "geometry item invoice-2026-10.pdf" || fail "Home did not list invoice-2026-10.pdf"
+  # Not the place of the item: that is written only when it changes, and the search before the click lists the same file.
+  wait_log "$m" "filter .invoice. shows 1" || fail "Home did not list invoice-2026-10.pdf"
   shot d-search
   # §15 Gallery, dark then light (mockup section 15 left): Ctrl+4 in a folder of photos.
   action go "[<\"file://$H/Pictures/Trip\">]"

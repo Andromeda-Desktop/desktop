@@ -1,5 +1,6 @@
 #include "app/modules/polkit_module.h"
 
+#include "auth/sign_in_settings.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
@@ -31,7 +32,7 @@ bool PolkitModule::canBeginAskpass() const noexcept {
 }
 
 bool PolkitModule::active() const noexcept {
-  return m_config.config().shell.polkitAgent && m_agent != nullptr && m_agent->registered();
+  return signInSettings(m_config.config()).polkitAgent && m_agent != nullptr && m_agent->registered();
 }
 
 void PolkitModule::handle(AuthDialogEvent event) {
@@ -59,13 +60,20 @@ void PolkitModule::dropAgent() {
   handle(AuthDialogEvent::PolkitAgentRemoved);
 }
 
+void PolkitModule::setLocked(bool locked) {
+  m_locked = locked;
+  if (m_agent != nullptr) {
+    m_agent->setHeld(locked);
+  }
+}
+
 void PolkitModule::syncAgent() {
   if (m_systemBus == nullptr) {
     dropAgent();
     return;
   }
 
-  if (!m_config.config().shell.polkitAgent) {
+  if (!signInSettings(m_config.config()).polkitAgent) {
     if (m_agent != nullptr) {
       kLog.info("polkit agent disabled by config");
     }
@@ -78,6 +86,7 @@ void PolkitModule::syncAgent() {
   }
 
   m_agent = std::make_unique<PolkitAgent>(*m_systemBus);
+  m_agent->setHeld(m_locked);
   m_agent->setReadyCallback([this](bool ok, const std::string& error) {
     if (!ok) {
       kLog.warn("polkit agent disabled: {}", error);

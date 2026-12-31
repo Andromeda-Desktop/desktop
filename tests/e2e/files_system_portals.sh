@@ -6,7 +6,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/files-system-portals}
 source "$(dirname "$0")/lib.sh"
-FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
 CALL=$ROOT/tests/e2e/system_portal_call.py
 PICKER=dev.andromeda.Files.Picker
 HOME_DIR=$RUNTIME/home
@@ -28,7 +27,9 @@ bus_info=$(dbus-daemon --config-file="$ROOT/tests/e2e/private-bus.conf" --fork -
 BUS=$(sed -n 1p <<< "$bus_info")
 BUS_PID=$(sed -n 2p <<< "$bus_info")
 trap 'kill "$BUS_PID" 2> /dev/null || true; kill $(jobs -p) 2> /dev/null || true; wait 2> /dev/null; rm_runtime' EXIT
-env_all=(env DESK_FILES_TEST=1 DBUS_SESSION_BUS_ADDRESS="$BUS" HOME="$HOME_DIR" XDG_CONFIG_HOME="$HOME_DIR/.config"
+# The portal starts andromeda-shell by its name: this tree's build, not an installed one.
+mkdir -p "$RUNTIME/bin" && ln -s "$NOCTALIA" "$RUNTIME/bin/andromeda-shell"
+env_all=(env PATH="$RUNTIME/bin:$PATH" DESK_FILES_TEST=1 DBUS_SESSION_BUS_ADDRESS="$BUS" HOME="$HOME_DIR" XDG_CONFIG_HOME="$HOME_DIR/.config"
   XDG_DATA_HOME="$HOME_DIR/.local/share" XDG_STATE_HOME="$HOME_DIR/.local/state" XDG_CURRENT_DESKTOP=andromeda)
 
 run "${env_all[@]}" ANDROMEDA_LOG_LEVEL=debug "$FILES" --picker > "$OUT/picker.log" 2>&1 &

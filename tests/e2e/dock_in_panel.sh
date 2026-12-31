@@ -3,7 +3,8 @@
 # which takes the dock by itself, and one at the top, which takes it when asked. Fails when:
 #   - the pill is not in the panel, or a dock stands beside it, or an app moves while others open, close or change workspace, or while
 #     a workspace is added or goes away,
-#   - an app says the wrong thing: in use, open here, open on another workspace, closed,
+#   - an app says the wrong thing: in use, open here, open on another workspace, closed, or the launcher takes the lens from the
+#     app in use,
 #   - the menu of the app in use does not open, or a right click on an app that is not in front does not offer File, Edit
 #     and the rest, or a pick there does not reach the app and bring it to the front,
 #   - many apps reach the pills beside the clock, on a wide or a small screen, instead of waiting behind "+N", or "+N" does
@@ -32,6 +33,7 @@ Exec=sh -c 'for f; do echo "\$f"; done >> $OUT/caught.txt' sh %F
 Icon=text-x-generic
 MimeType=text/plain;
 DESKTOP
+# Places are measured, so the interface is drawn at 1.0 and not at the 1.1 it starts with.
 printf '\n[accessibility]\nui_scale = 1.0\n' >> "$CONFIG"
 cp "$CONFIG" "$RUNTIME/base.toml"
 export ROOT POINTER UNMAP FILEOPS H
@@ -45,16 +47,24 @@ wait_for "the FileOps1 daemon is not on the bus" gdbus introspect --session -d o
 apps() { "$NOCTALIA" msg dock-apps | cut -d"|" -f1,2 | paste -sd, -; }
 apps_are() { [[ $(apps) == "$1" ]]; }
 expect() { poll_for 10 apps_are "$1" || fail "$2: wanted $1, got $(apps)"; }
+# The compositor draws its first frames in software here, and one can take longer than the message waits for an answer.
+layers() {
+  local all try
+  for try in 1 2 3 4 5; do
+    if all=$("$ANDROMEDA" layers --json); then echo "$all"; return; fi
+  done
+  fail "the compositor does not say its layers" >&2
+}
 # The middle of a place on the screen: the message tells it within the panel's surface.
 at() {
   local x y bx by
   IFS=, read -r x y < <("$NOCTALIA" msg dock-apps | grep "^$1|" | cut -d"|" -f4)
-  read -r bx by < <("$ANDROMEDA" layers --json | jq -r '[.. | objects | select((.namespace? // "") | startswith("andromeda-bar"))][0] | "\(.x) \(.y)"')
+  read -r bx by < <(layers | jq -r '[.. | objects | select((.namespace? // "") | startswith("andromeda-bar"))][0] | "\(.x) \(.y)"')
   echo "$((x + bx)) $((y + by))"
 }
 windows=()
 open() { APP_ID=$1 FILL_COLOR=0xFF3060C0 "$UNMAP" "$1" 300 200 > /dev/null 2>&1 & windows+=($!); }
-docks() { "$ANDROMEDA" layers --json | jq '[.[] | select(.namespace == "andromeda-dock" and .w > 0)] | length'; }
+docks() { layers | jq '[.[] | select(.namespace == "andromeda-dock" and .w > 0)] | length'; }
 ptr() { "$POINTER" 1280 720 "$@" > /dev/null; }
 # The button goes up once the place under the pointer has taken the offer, as a hand does when it sees the place light up.
 drag() { # x0 y0 x1 y1 log-of-the-app
@@ -95,6 +105,17 @@ ptr move "$ax" "$ay" pause 200 click 272
 poll_for 5 expect_front win-a || fail "a press on an app did not bring it to the front"
 expect "dropcatch|closed,win-a|active,win-b|open,win-c|elsewhere,trash|empty" "a press on an app"
 [[ $(at win-a) == "$first" ]] || fail "win-a moved from $first to $(at win-a)"
+
+# The pointer rests on it: its icon is larger, and no place has moved for that.
+shot hover
+[[ $(at win-a) == "$first" ]] || fail "win-a moved from $first to $(at win-a) under the pointer"
+
+# The launcher takes the keyboard. The user has not left the app, so the lens stays on it.
+open_launcher
+settle_shell
+apps_are "dropcatch|closed,win-a|active,win-b|open,win-c|elsewhere,trash|empty" || fail "the launcher took the lens from the app in use: $(apps)"
+"$NOCTALIA" msg panel-close > /dev/null
+poll_for 5 expect_front win-a || fail "win-a did not come back once the launcher closed"
 
 # The app in use still has its menu, though the pill draws no arrow for it.
 GDK_BACKEND=wayland python3 -I "$ROOT/tests/e2e/menu_app.py" Notes > "$OUT/menu-$EDGE.log" 2>&1 &
@@ -140,8 +161,12 @@ poll_for 10 behind || fail "\"+N\" does not hold the rest of thirteen apps, the 
 more=$("$NOCTALIA" msg dock-apps | grep "^+")
 hidden=$(cut -d"|" -f1 <<< "$more" | tr -d +)
 read -r mx my <<< "$(at "+$hidden")"
-# The place is 32 wide, the pill ends 5 after it, and the pill before the clock starts at 392 at the latest.
-(( mx + 16 + 5 <= 392 - 8 )) || fail "the pill reaches the pills beside the clock ($mx)"
+# The place is 32 wide, the pill ends 5 after it, and the room before the clock starts at 392 at the latest with three
+# numbers in the stats. A computer without a temperature sensor has two: then the longer pill after the clock sets the
+# room, the same on both sides, and it starts at 407.
+numbers=$("$NOCTALIA" msg stats | awk -F'|' '{print NF}')
+beside=$(( numbers >= 3 ? 392 : 407 ))
+(( mx + 16 + 5 <= beside - 8 )) || fail "the pill reaches the pills beside the clock ($mx)"
 [[ $(at win-a) == "$first" ]] || fail "win-a moved when the pill filled up"
 shot many
 

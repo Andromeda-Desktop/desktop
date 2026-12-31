@@ -47,7 +47,7 @@ namespace desktop_layout {
 
     // macOS and Windows use a full-width bar until their own top bar (DL5) and taskbar (DL2) exist.
     const Preset* find(std::string_view name) {
-      static const Preset andromeda{true, "top", true, "scrolling", "spaces", "auto", "andromeda", "right"};
+      static const Preset andromeda{true, "top", true, "scrolling", "deck", "auto", "andromeda", "right"};
       static const Preset macos{false, "top", true, "floating", "spaces", "on", "macos", "left"};
       static const Preset windows{false, "bottom", false, "floating", "taskview", "on", "windows", "right"};
       static const Preset tiling{true, "top", false, "scrolling", "strip", "auto", "andromeda", "right"};
@@ -221,11 +221,12 @@ namespace desktop_layout {
       return group;
     }
 
-    // What the user reaches for, apart from the state of the system: the Shelf, the clipboard history and capture.
+    // What the user reaches for, apart from the state of the system: the Shelf, the clipboard history, capture and the
+    // on-screen keyboard, which shows with a touch screen or where Settings says so.
     BarCapsuleGroupStyle toolsGroup() {
       BarCapsuleGroupStyle group = statusGroup();
       group.id = "tools";
-      group.members = {"shelf", "clipboard", "screenshot"};
+      group.members = {"shelf", "clipboard", "screenshot", "on_screen_keyboard"};
       group.padding = 0.0F; // one row with the tray before it, and half again as far from the status group
       return group;
     }
@@ -278,10 +279,17 @@ namespace desktop_layout {
       };
     }
 
+    // Andromeda's overview before the Deck. A setup that saved it keeps it, and is still the Andromeda layout.
+    constexpr std::string_view kFormerAndromedaOverview = "spaces";
+
+    bool isPart(std::string_view name, std::string_view key, std::string_view saved, std::string_view part) {
+      return saved == part || (name == "andromeda" && key == "overview.style" && saved == kFormerAndromedaOverview);
+    }
+
     // macOS and Windows show desktop icons, from their own corner (DESIGN.md "Desktop icons").
     bool hasDesktopIcons(std::string_view name) { return name == "macos" || name == "windows"; }
 
-    bool matches(std::string_view name, const Preset& p, const Config& cfg, const SettingsControl* compositor) {
+    bool matches(std::string_view name, const Preset& p, const Config& cfg, const CompositorValue& compositor) {
       const std::vector<BarConfig>& shown = ::bars(cfg);
       if (!shown.empty() && currentRow(shown.front()) != rowFor(name)) {
         return false;
@@ -294,7 +302,7 @@ namespace desktop_layout {
         return false;
       }
       return std::ranges::all_of(compositorParts(p), [&](const auto& part) {
-        return compositor->value(part.first) == part.second;
+        return isPart(name, part.first, compositor(part.first), part.second);
       });
     }
 
@@ -745,6 +753,10 @@ namespace desktop_layout {
     if (!now.workspaceModes.empty()) {
       return std::string(kCustom);
     }
+    return named(cfg, [compositor](std::string_view key) { return compositor->value(key); });
+  }
+
+  std::string named(const Config& cfg, const CompositorValue& compositor) {
     for (const std::string_view name : kPresets) {
       if (matches(name, *find(name), cfg, compositor)) {
         return std::string(name);

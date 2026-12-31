@@ -76,6 +76,8 @@ private:
 // cards. Each imported file is logged by drive + path + size + mtime, so a second import copies only new files.
 class PhotoImport {
 public:
+  // The log keeps the newest: more than a card holds, so none that is still on one is taken twice.
+  static constexpr std::size_t kMostImported = 100'000;
   explicit PhotoImport(std::string file = "imports.json");
   // The DCIM folder at or under root (one level), or empty.
   [[nodiscard]] static std::filesystem::path dcim(const std::filesystem::path& root);
@@ -92,4 +94,5 @@ private:
 
   std::string m_file;
   std::vector<std::string> m_done;
+  std::string m_newer; // a newer version's entries of the log, as a JSON list
 };

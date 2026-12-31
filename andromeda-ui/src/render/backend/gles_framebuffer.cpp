@@ -4,7 +4,13 @@
 
 #include <utility>
 
+namespace {
+  int g_count = 0;
+}
+
 GlesFramebuffer::~GlesFramebuffer() { destroy(); }
+
+int GlesFramebuffer::count() noexcept { return g_count; }
 
 GlesFramebuffer::GlesFramebuffer(GlesFramebuffer&& other) noexcept
     : m_textures(std::exchange(other.m_textures, nullptr)), m_id(std::exchange(other.m_id, 0)),
@@ -45,6 +51,7 @@ bool GlesFramebuffer::create(TextureManager& textures, std::uint32_t width, std:
     destroy();
     return false;
   }
+  ++g_count;
 
   glBindFramebuffer(GL_FRAMEBUFFER, m_id);
   glFramebufferTexture2D(
@@ -71,6 +78,7 @@ void GlesFramebuffer::destroy() {
   if (m_id != 0) {
     glDeleteFramebuffers(1, &m_id);
     m_id = 0;
+    --g_count;
   }
 
   if (m_textures != nullptr) {
@@ -83,7 +91,9 @@ void GlesFramebuffer::destroy() {
 
 void GlesFramebuffer::abandon() noexcept {
   m_textures = nullptr;
-  m_id = 0;
+  if (std::exchange(m_id, 0) != 0) {
+    --g_count;
+  }
   m_color = {};
   m_width = 0;
   m_height = 0;

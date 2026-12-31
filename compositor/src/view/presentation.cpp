@@ -1,6 +1,6 @@
 #include "view/presentation.h"
 
-#include "scene/appearance_settings.h"
+#include "settings/appearance_settings.h"
 #include "view/presented_crop.h"
 
 // clang-format off

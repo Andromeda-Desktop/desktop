@@ -23,7 +23,7 @@ public:
     std::ofstream(m_info) << "[Context]\nshared=network\n\n[Application]\nname=" << appId
                           << "\nruntime=x\n\n[Instance]\ninstance-id=" << instanceId() << "\n";
     std::vector<const char*> argv{"bwrap", "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin",
-                                  "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib", "/lib64", "--proc", "/proc",
+                                  "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64", "--proc", "/proc",
                                   "--dev", "/dev", "--bind", "/tmp", "/tmp", "--ro-bind", m_info.c_str(),
                                   "/.flatpak-info", "--"};
     std::vector<const char*> probe = argv;

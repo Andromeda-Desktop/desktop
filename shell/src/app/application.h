@@ -20,7 +20,8 @@
 #include "app/plugin_api.h"
 #include "app/service_host.h"
 #include "app/session_lock.h"
-#include "app/stats_feature.h"
+#include "app/shell_feature.h"
+#include "app/shell_services.h"
 #include "app_catalog/desktop_entry.h"
 #include "calculator/calculator_service.h"
 #include "capture/recording_interface.h"
@@ -46,7 +47,6 @@
 #include "idle/refused_sleep.h"
 #include "ipc/ipc_service.h"
 #include "ipc/pixel_stream_service.h"
-#include "launcher/dmenu_ipc.h"
 #include "net/http_client.h"
 #include "notification/notification_manager.h"
 #include "pipewire/hdmi_audio_switch.h"
@@ -65,23 +65,14 @@
 #include "shell/agents/agent_desktop_window.h"
 #include "shell/bar/bar.h"
 #include "shell/shortcuts/shortcut_services.h"
-#include "shell/desktop/desktop_icons.h"
+#include "shell/desktop_layer/desktop_icons.h"
 #include "shell/desktop/desktop_widget_services.h"
-#include "shell/desktop/desktop_widgets_controller.h"
+#include "shell/desktop_layer/desktop_widgets_controller.h"
 #include "shell/dock/dock.h"
-#include "shell/hot_corners/hot_corners.h"
-#include "shell/live_activity/left_behind.h"
-#include "shell/live_activity/live_activity_island.h"
+#include "shell/island/live_activity_island.h"
 #include "shell/lockscreen/lock_screen.h"
 #include "shell/lockscreen/lockscreen_widgets_controller.h"
-#include "shell/osd/audio_osd.h"
-#include "shell/osd/brightness_osd.h"
-#include "shell/osd/keyboard_backlight_osd.h"
-#include "shell/osd/keyboard_layout_osd.h"
-#include "shell/osd/lock_keys_osd.h"
-#include "shell/osd/media_osd.h"
 #include "shell/osd/osd_overlay.h"
-#include "shell/osd/privacy_osd.h"
 #include "shell/osd/screen_flash.h"
 #include "shell/osd/toast_overlay.h"
 #include "shell/osk/osk_panel.h"
@@ -90,15 +81,14 @@
 #include "shell/polkit/askpass_broker.h"
 #include "shell/polkit/auth_dialog_state.h"
 #include "shell/session/power_overlay.h"
-#include "shell/session/session_action_runner.h"
-#include "shell/session/session_guard.h"
+#include "session/session_action_runner.h"
+#include "session/session_guard.h"
 #include "shell/settings/settings_window.h"
 #include "shell/settings/speaker_tuning.h"
 #include "shell/switcher/window_switcher.h"
 #include "shell/tray/tray_menu.h"
 #include "shell/wallpaper/wallpaper.h"
 #include "shell/wallpaper/wallpaper_app_window.h"
-#include "shell/window_menu/window_menu.h"
 #include "system/accessibility_bus.h"
 #include "system/activity_actions.h"
 #include "system/activity_monitor.h"
@@ -120,6 +110,7 @@
 #include "wayland/text_input_service.h"
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <future>
@@ -135,7 +126,6 @@ namespace sdbus {
 
 class AgentAccessPanel;
 class AgentPanel;
-class Launcher;
 class AccountsService;
 class FileManager1;
 class BluetoothAgent;
@@ -150,8 +140,6 @@ class KeyboardBacklightService;
 class DebugService;
 class LauncherEntryWatch;
 class AccessibilityFollow;
-class PictureTextFeatures;
-class SpeechFeatures;
 class SessionActivityWatch;
 class WallpaperBusService;
 class AlarmService;
@@ -179,14 +167,6 @@ class LocationService;
 class WeatherService;
 class SystemHealthService;
 class SoftwareUpdateService;
-class SetupWizardPanel;
-class PolkitPanel;
-class VpnPromptPanel;
-namespace setup {
-  class Folder;
-  class KeepPrompt;
-  class Steps;
-}
 class EasyEffectsService;
 class INetworkService;
 class IwdSecretAgent;
@@ -206,10 +186,6 @@ class PipeWireSpectrum;
 class PolkitModule;
 class PowerProfilesService;
 class ScreenSaverService;
-class ClipboardProvider;
-class SettingsProvider;
-class FilesProvider;
-class StoreProvider;
 class SessionBus;
 class SoundPlayer;
 class SystemBus;
@@ -218,8 +194,6 @@ class TrayService;
 class UPowerService;
 class UDisksService;
 class GlobalShortcutsPortal;
-class HoverClickPanel;
-class LargeText;
 class BackgroundPortal;
 class InhibitPortal;
 class ScreenRecorder;
@@ -235,12 +209,7 @@ struct BluetoothState;
 struct NetworkState;
 struct PowerProfilesState;
 
-class LivePanel;
 class StatsPanel;
-namespace shelf {
-  class Shelf;
-  class ShelfPanel;
-}
 
 class Application {
 public:
@@ -256,10 +225,6 @@ public:
   static constexpr int kDisplayLostExitCode = 75;
 
   bool runShellCommand(const std::string& command);
-  void triggerShellAction(const std::string& action, wl_output* output = nullptr);
-  // Highest layer-shell layer occupied by any bar on the given output. Hot
-  // corners place their trigger surfaces on this layer.
-  [[nodiscard]] LayerShellLayer hotCornerLayerForOutput(wl_output* output) const noexcept;
 
 private:
   // Sends a key to the consumer that owns the keyboard-focused surface; false when none owns it.
@@ -267,6 +232,8 @@ private:
   // Reports processes that start or stop audio to the compositor's QoS.
   void syncAppActivity();
   void refreshSleepInhibitors();
+  // Everything before the main loop runs.
+  void startUp(const std::function<void()>& startupReadyCallback);
   void initServices();
   // A fullscreen window shows on `output` (any output when null): exact on Andromeda, else from the toplevel list.
   [[nodiscard]] bool fullscreenShown(wl_output* output = nullptr) const;
@@ -275,34 +242,72 @@ private:
   void syncFullscreenOutputs();
   // Sub-phases of initServices(), called in order.
   void initStyleThemeAndWayland();
+  void openDisplay();
+  void initStyle();
+  void initLanguage();
+  void initTheme();
+  void connectWayland();
+  void initTextureCaches();
+  void initKeybindMatchers();
   void initWaylandCallbacks();
   void initAuxServicesAndHooks();
   void initSystemBusServices();
+  // On the system bus, which is there.
+  void startAccounts();
+  void startDrives();
+  void addPowerModules();
+  void addNetworkModule();
+  void addBluetoothModule();
+  void startKeyboardBacklight();
+  void startModem();
   void startAudioServices();
   // A bell or an alert sound: the screen flashes while Flash the Screen on Alerts is on.
   void flashOnAlert();
   void initBrightnessAndPipewire();
   void initEarlySessionBusAndTray();
   void initSessionBusServices();
+  // On the session bus, which is there.
+  void startSessionWatches();
+  void publishBusObjects();
+  void startSystemHealth();
+  void startPortals();
+  void startPhones();
+  void startMedia();
+  void followLocationAndWeather();
   ActivityMonitor* ensureActivityMonitor();
   void initActivity();
   void initUi();
   // Sub-phases of initUi(), called in order.
   void initUiRenderSurfacesAndSettings();
+  void initSettingsWindow();
+  void giveSettingsWindowServices();
+  void giveSettingsWindowLooks();
+  void giveSettingsWindowActions();
+  void giveSettingsWindowResets();
   void initLockScreenAndSession();
   void initInputDispatch();
-  void initPanelManagerAndPanels();
+  void initPanelManager();
+  void offerShellServices();
+  void registerPanels();
+  void initPluginSurfaces();
+  void initShellFocus();
+  void initPanelCallbacks();
   // `userInput` is the user's own click or key press: an open Activity window then comes forward. A non-empty
   // `activationToken` is one already minted from that input; it replaces the request `userInput` makes.
   void openActivityWindow(const std::string& rowKey, bool userInput, std::string activationToken = {});
   void initNotificationAndOsd();
-  // Safe mode (app/safe_mode.h): its card, and the way back.
-  void initSafeMode();
-  void showSafeModeCard(); // once per shell, not over the lock screen
-  void leaveSafeMode();
-  void offerWindowsSpeakerTuning();
   void initBarDockAndLayout();
-  void initWidgetControllersAndCallbacks();
+  void initDockAndWidgetControllers();
+  void initTextAndLanguage();
+  void layOutText(); // every surface but the bar, after the font, its size or the direction changed
+  void initClockTick();
+  void initAudioCallbacks();
+  void initHotCornersAndKeyboard();
+  void initLiveAppearance();
+  void onCompositorSettings(const SettingsControl& compositor);
+  void applyAppearance(const LiveAppearance& appearance);
+  // What stands in the trailing corners of this output, for the notifications that open there.
+  [[nodiscard]] std::vector<banner_corner::Taken> bannerCornerTaken(wl_output* output) const;
   // Single source of truth for surface (re)creation order: (re)builds every
   // per-output layer surface bottom-to-top. Called once after initUi() wiring
   // and on every output change so first-run stacking matches hot reload.
@@ -321,10 +326,7 @@ private:
   void reloadCompositorConfig();
   void writeShellHandoff() const;
   void restoreShellHandoff();
-  // (Re)register plugin-backed launcher providers from the enabled plugin set.
-  void reloadPluginLauncherProviders();
-  // (Re)register config-driven dmenu launcher providers ([shell.launcher.dmenu.entry.*]).
-  void reloadDmenuProviders();
+  void tellPluginsChanged();
   // (Re)register plugin-backed panels from the enabled plugin set.
   void reloadPluginPanels();
   // Re-register plugin-backed [[layer]] entries from the enabled plugin set.
@@ -336,18 +338,14 @@ private:
   // Re-drives the consumers that gave up before the provider appeared or its default collection unlocked.
   [[nodiscard]] security::SecretServiceConsumers secretServiceConsumers();
   void scheduleNotificationShellRefresh();
+  void addLiveSources();
   void syncLiveActivity();
-  void initSpeech();
-  void initPictureText();
   // logind's scheduled shutdown: an island live activity with Cancel, and banners at 5 and 1 minute (D3).
   void syncScheduledShutdown();
   Timer m_shutdownWarnTimer;
-  void syncAuthPanel();
-  // Opens a password prompt; the setup wizard it replaces comes back when no prompt or other panel is open.
   void openPromptPanel(const char* panelId);
-  void returnSetupWizard();
-  // Shows, refreshes or closes the VPN sign-in to match the network agent's pending request.
-  void syncVpnPrompt();
+  // To the features, unless a panel or a password prompt is still open.
+  void tellScreenFree();
   void openBluetoothPage();
   // The one opener of a message's target (docs/app-contracts.md §1).
   void openNoticeTarget(
@@ -484,8 +482,6 @@ private:
   TimeService m_timeService;
   LockKeysService m_lockKeysService;
   NotificationManager m_notificationManager;
-  // What the desktop's quick buttons act on: the Quick Settings services.
-  ShortcutServices m_desktopShortcuts;
   std::unique_ptr<SessionBus> m_bus;
   std::unique_ptr<SystemBus> m_systemBus;
   // Declared before m_services: PipeWireService points to it and must be destroyed first.
@@ -518,9 +514,6 @@ private:
   BrightnessModule* m_brightnessModule = nullptr;
   NotesModule* m_notesModule = nullptr;
   scripting::PluginServiceHost m_pluginServiceHost{m_scriptApi, &m_httpClient, &clipboardService(), &m_fileWatcher};
-  // The timer just paused from the bar: it stays there a moment, so a second press goes on with it and not with the next.
-  std::uint32_t m_pausedInBar = 0;
-  Timer m_pausedInBarEnd;
   std::optional<IdleActionRequest> m_sleepAfterTimers;
   RefusedSleep m_refusedSleep;
   bool m_screenOnForAlarm = false;
@@ -553,11 +546,6 @@ private:
   std::unique_ptr<WallpaperBusService> m_wallpaperBusService;
   std::unique_ptr<SystemHealthService> m_systemHealthService;
   std::unique_ptr<SoftwareUpdateService> m_softwareUpdateService;
-  // Owned by m_panelManager, null until first opened; told when m_softwareUpdateService changes.
-  SetupWizardPanel* m_setupWizard = nullptr;
-  // Owned by m_panelManager, each null until first opened.
-  PolkitPanel* m_polkitPanel = nullptr;
-  VpnPromptPanel* m_vpnPromptPanel = nullptr;
   SoftwareUpdateService* softwareUpdateService();
   void syncAppIdleInhibit();
   // To another person's session; asks first while an app of this one uses the microphone.
@@ -626,53 +614,37 @@ private:
   ThumbnailService m_thumbnailService;
   LiveActivities m_liveActivities; // before every surface that reads it
   AgentLink m_agentLink{[this] { onAgentsChanged(); }}; // before m_panelManager, whose panels read it
-  LeftBehind m_leftBehind{[this] {
-    m_bar.refresh();
-    m_panelManager.refreshPanel("live");
+  UserSwitch m_userSwitch{[this](const std::string& login, const std::string& name) { switchUser(login, name); }};
+  PromptHost m_promptHost{
+      .open = [this](const char* panelId) { openPromptPanel(panelId); },
+      .screenFree = [this] { tellScreenFree(); },
+  };
+  ShellRestart m_shellRestart{[] {
+    // The unit starts the shell again after this code too, only a moment later.
+    s_displayLost = true;
+    s_shutdownRequested = true;
   }};
-  // Before the bar, whose stats listen to its games.
-  StatsFeature m_statsFeature{{
-      .config = m_configService,
-      .panels = m_panelManager,
-      .platform = m_compositorPlatform,
-      .wayland = m_wayland,
-      .renderContext = m_renderContext,
-      .settingsWindow = m_settingsWindow,
-      .screenshots = m_screenshotService,
-      .systemMonitor = [this] { return m_systemMonitor.get(); },
-      .activityMonitor = [this] { return ensureActivityMonitor(); },
-      .pipewire = [this] { return pipewire(); },
-      .recorder = [this] { return m_screenRecorder.get(); },
-      .powerProfiles = [this] { return powerProfiles(); },
-      .upower = [this] { return upower(); },
-      .openActivity = [this] { openActivityWindow({}, true); },
-  }};
+  ShellServices m_shellServices;
+  // Before the bar, the panels and the settings window, which hold references to what they own.
+  std::vector<std::unique_ptr<shell_features::Feature>> m_features;
   // Before the bar and dock, which tell it of their layouts until they are gone.
   std::unique_ptr<ShellFocus> m_shellFocus;
   Bar m_bar;
   Dock m_dock;
-  shelf::ShelfPanel* m_shelfPanel = nullptr; // the panel manager owns it; null until first opened
   // Before the controller: its host sets this and clears it as it goes.
   DesktopWidgetKeys m_desktopWidgetKeys;
-  LivePanel* m_livePanel = nullptr; // the panel manager owns it; null until first opened
-  // The same.
-  AgentPanel* m_agentPanel = nullptr;
+  AgentPanel* m_agentPanel = nullptr; // the panel manager owns it; null until first opened
   std::vector<std::unique_ptr<AgentDesktopWindow>> m_agentDesktops;
   AgentAccessPanel* m_agentAccessPanel = nullptr;
   DesktopWidgetsController m_desktopWidgetsController;
   DesktopIcons m_desktopIcons;
   LockScreen m_lockScreen;
   LockscreenWidgetsController m_lockscreenWidgetsController;
+  // The lock screen side of the editor closes because the user goes to its desktop side.
+  bool m_editorChangesSides = false;
   SessionActionRunner m_sessionActionRunner{m_compositorPlatform, sessionLockOf(m_lockScreen)};
   // Before m_panelManager: the polkit panel holds a pointer to it.
   AskpassBroker m_askpassBroker;
-  // Before m_panelManager: its "Keep this setup?" panel holds a reference to it.
-  std::unique_ptr<setup::KeepPrompt> m_setupKeep;
-  std::unique_ptr<setup::Folder> m_setupFolder;
-  // Before m_panelManager: the first start shows its state.
-  std::unique_ptr<setup::Steps> m_setupSteps;
-  // Before m_panelManager: the Shelf panel holds a reference to it. After m_dock, which it lets go of as it goes.
-  std::unique_ptr<shelf::Shelf> m_shelf;
   PanelManager m_panelManager;
   std::uint64_t m_phoneAskedPairing = 0; // the last pairing question a Link phone was asked about
   BluetoothPairingNotice m_bluetoothPairingNotice{
@@ -687,14 +659,6 @@ private:
           .openPage = [this] { openBluetoothPage(); },
       }
   };
-  // Owned by m_panelManager; kept raw so plugin launcher providers can be re-applied.
-  Launcher* m_launcherPanel = nullptr;
-  // Owned by the launcher panel; polled for index daemon answers.
-  FilesProvider* m_filesProvider = nullptr;
-  StoreProvider* m_storeProvider = nullptr; // of the launcher panel, like the one above
-  // Owned by the launcher panel; warms its thumbnails when the clipboard history changes.
-  ClipboardProvider* m_clipboardProvider = nullptr;
-  SettingsProvider* m_settingsProvider = nullptr;
   // Ids of plugin-backed panels currently registered with m_panelManager, so a
   // reload can retire the previous set before registering the new one.
   std::vector<std::string> m_pluginPanelIds;
@@ -706,29 +670,15 @@ private:
   };
   WindowSwitcher m_windowSwitcher;
   PowerOverlay m_powerOverlay;
-  AudioOsd m_audioOsd;
   HdmiAudioSwitch m_hdmiAudioSwitch;
-  BrightnessOsd m_brightnessOsd;
-  KeyboardBacklightOsd m_keyboardBacklightOsd;
-  MediaOsd m_mediaOsd;
-  LockKeysOsd m_lockKeysOsd;
-  KeyboardLayoutOsd m_keyboardLayoutOsd;
-  PrivacyOsd m_privacyOsd;
+  std::chrono::steady_clock::time_point m_brightnessHoldUntil{};
   OsdOverlay m_osdOverlay;
   ToastOverlay m_toastOverlay;
-  std::unique_ptr<HoverClickPanel> m_hoverClickPanel;
   RecordingInterface m_recordingInterface;
-  std::unique_ptr<LargeText> m_largeText;
   LiveActivityIsland m_liveActivity;
   int m_islandUnreadToken = -1;
-  // Read aloud, live captions and voice typing; null without a session bus.
-  std::unique_ptr<SpeechFeatures> m_speech;
-  // Copy text from pictures; null without a session bus.
-  std::unique_ptr<PictureTextFeatures> m_pictureText;
-  HotCorners m_hotCorners;
   OskPanel m_onScreenKeyboard;
   TrayMenu m_trayMenu;
-  WindowMenu m_windowMenu;
   Wallpaper m_wallpaper;
   settings::SpeakerTuning m_speakerTuning;
   SettingsWindow m_settingsWindow;
@@ -740,37 +690,15 @@ private:
 
   // Poll sources (must outlive MainLoop)
   IpcService m_ipcService;
-  DmenuIpcService m_dmenuIpc;
-  AppPollSources m_poll{
-      .notification{m_notificationManager},
-      .process{process::AsyncProcessManager::instance()},
-      .time{m_timeService},
-      .iconTheme{m_dirWatcher},
-      .clipboard{clipboardService()},
-      .keyRepeat{m_wayland},
-      .workspace{m_compositorPlatform},
-      .keyboardLayout{m_compositorPlatform},
-      .lockKeys{m_lockKeysService},
-      .ipc{m_ipcService},
-      .httpClient{m_httpClient},
-      .location{locationService()},
-      .weather{weatherService()},
-      .calendar{calendarService()},
-      .calendarReminder{calendarReminders()},
-  };
+  AppPollSources m_poll;
   DesktopEntryWatch m_desktopEntryWatch{m_dirWatcher};
 
   Timer m_polkitInitTimer;
-  Timer m_speakerOfferTimer;
   CompositorNotices m_compositorNotices{m_notificationManager, [this] { reloadCompositorConfig(); }};
   Timer m_panelPrewarmTimer;
   Timer m_handoffTimer;
   Timer m_serviceReadyFallbackTimer;
   Timer m_serviceStableTimer;
-  Timer m_safeModeCardTimer;
-  bool m_safeModeCardDue = false;
-  bool m_safeModeCardShown = false;
-  std::vector<std::string> m_safeModePlugins; // on when safe mode started: what the card lists
   GreeterSync m_greeterSync{
       m_configService, m_themeService, m_compositorPlatform,
       GreeterSync::Hooks{
@@ -780,8 +708,6 @@ private:
           .settingsError = [this](const std::string& message) { m_settingsWindow.markSettingsWriteError(message); },
       }
   };
-  Timer m_clipboardAutoPasteTimer;
-  Timer m_launcherAutoPasteTimer;
   Timer m_pluginAutoUpdateTimer;
   GraphicsRecovery m_graphicsRecovery{[this] { recoverGraphicsAfterReset(); }};
 

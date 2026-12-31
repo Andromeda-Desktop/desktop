@@ -86,6 +86,14 @@ void OskModel::relayout() {
   }
 }
 
+void OskModel::showFunction() {
+  const bool on = m_function.latch != Latch::Off;
+  if (m_in.function != on) {
+    m_in.function = on;
+    rebuild();
+  }
+}
+
 void OskModel::showPage(OskPage page) {
   if (m_in.page == page) {
     return;
@@ -97,6 +105,8 @@ void OskModel::showPage(OskPage page) {
     m_ctrl = {};
     m_alt = {};
     m_super = {};
+    m_function = {};
+    m_in.function = false;
   }
   relayout();
   changed();
@@ -181,6 +191,8 @@ void OskModel::reset() {
   m_ctrl = {};
   m_alt = {};
   m_super = {};
+  m_function = {};
+  showFunction();
   m_caps = false;
   m_keymap.resetCompose();
   // A pad stays for the field that asked for it, and the keyboard closes as it was.
@@ -209,6 +221,8 @@ OskModel::Modifier* OskModel::modifier(OskAction action) noexcept {
     return &m_alt;
   case OskAction::Super:
     return &m_super;
+  case OskAction::Function:
+    return &m_function;
   default:
     return nullptr;
   }
@@ -254,8 +268,6 @@ bool OskModel::lit(const OskKey& key) const noexcept {
   switch (key.action) {
   case OskAction::Caps:
     return m_caps;
-  case OskAction::Symbols:
-    return m_in.page == OskPage::Symbols;
   case OskAction::Shift:
     // Pocket has no Caps key: Shift shows it.
     return m_shift.latch != Latch::Off || (m_caps && m_in.design == OskDesign::Pocket);
@@ -265,6 +277,8 @@ bool OskModel::lit(const OskKey& key) const noexcept {
     return m_alt.latch != Latch::Off;
   case OskAction::Super:
     return m_super.latch != Latch::Off;
+  case OskAction::Function:
+    return m_function.latch != Latch::Off;
   default:
     return false;
   }
@@ -323,6 +337,10 @@ void OskModel::act(OskAction action, Clock::time_point now) {
   case OskAction::Alt:
     toggle(*modifier(action), now, true);
     break;
+  case OskAction::Function:
+    toggle(m_function, now, true);
+    showFunction();
+    break;
   case OskAction::Super: {
     // A second tap sends Super alone, which opens the launcher.
     const bool alone = m_super.latch != Latch::Off;
@@ -353,7 +371,8 @@ void OskModel::act(OskAction action, Clock::time_point now) {
 }
 
 void OskModel::spendLatches() {
-  for (const OskAction action : {OskAction::Shift, OskAction::Ctrl, OskAction::Alt, OskAction::Super}) {
+  for (const OskAction action :
+       {OskAction::Shift, OskAction::Ctrl, OskAction::Alt, OskAction::Super, OskAction::Function}) {
     Modifier& spent = *modifier(action);
     if (std::ranges::any_of(m_held, [action](const Held& held) { return held.action == action; })) {
       // A finger is still on it: it stays down for the keys after this one.
@@ -362,6 +381,7 @@ void OskModel::spendLatches() {
       spent.latch = Latch::Off;
     }
   }
+  showFunction();
 }
 
 void OskModel::lift(Held& held) {
@@ -531,6 +551,7 @@ void OskModel::release(Contact contact) {
   if (Modifier* released = modifier(held.action); released != nullptr && released->chorded) {
     released->latch = Latch::Off;
     released->chorded = false;
+    showFunction();
   }
   if (held.owes == Owes::Letter) {
     typeLetter(held.event, ring);

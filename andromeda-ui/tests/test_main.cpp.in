@@ -1,0 +1,58 @@
+#include "tests/test_main.h"
+
+#include <cstdio>
+#include <string_view>
+
+namespace {
+  using noctalia::test::Registration;
+
+  constinit const Registration* first = nullptr;
+  constexpr std::string_view expected[] = {@TEST_NAMES@};
+} // namespace
+
+Registration::Registration(const char* testName, Run entryPoint) : name(testName), run(entryPoint), next(first) {
+  first = this;
+}
+
+int main(int argc, char** argv) {
+  const std::string_view requested = argc > 1 ? argv[1] : "";
+  const Registration* selected = nullptr;
+  bool valid = true;
+  for (const auto name : expected) {
+    int count = 0;
+    for (auto* entry = first; entry != nullptr; entry = entry->next) {
+      if (name == entry->name) {
+        ++count;
+        if (name == requested) {
+          selected = entry;
+        }
+      }
+    }
+    if (count != 1) {
+      std::fprintf(stderr, "Expected one registration for %s, got %d\n", name.data(), count);
+      valid = false;
+    }
+  }
+  for (auto* entry = first; entry != nullptr; entry = entry->next) {
+    bool listed = false;
+    for (const auto name : expected) {
+      listed |= name == entry->name;
+    }
+    if (!listed) {
+      std::fprintf(stderr, "Unlisted test registration: %s\n", entry->name);
+      valid = false;
+    }
+  }
+  if (!valid || selected == nullptr) {
+    if (valid && argc > 1) {
+      std::fprintf(stderr, "Unknown test: %s\n", argv[1]);
+    }
+    std::fprintf(stderr, "Tests in %s:\n", argv[0]);
+    for (const auto name : expected) {
+      std::fprintf(stderr, "  %s\n", name.data());
+    }
+    return 1;
+  }
+  argv[1] = argv[0];
+  return selected->run(argc - 1, argv + 1);
+}

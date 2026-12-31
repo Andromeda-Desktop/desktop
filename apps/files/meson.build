@@ -112,7 +112,7 @@ _files_app = shared_library('andromeda-files',
   install_dir: _app_dir,
   install_rpath: _app_dir,
 )
-executable('andromeda-files', 'src/main.cpp',
+files_exe = executable('andromeda-files', 'src/main.cpp',
   link_with: _files_app,
   dependencies: _desk_app_sp.get_variable('desk_app_shared_dep').partial_dependency(includes: true),
   install: true,
@@ -120,41 +120,48 @@ executable('andromeda-files', 'src/main.cpp',
 )
 
 if not get_option('tests').disabled()
-  test('files_settings', executable('files_settings_test', 'tests/files_settings_test.cpp', link_with: _files_lib,
-    dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings),
-    args: files('../../protocol/settings-scopes.toml', 'data/settings-defaults.toml'))
-  test('permission_access', executable('permission_access_test', 'tests/permission_access_test.cpp',
-    link_with: _files_lib, dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
-  test('permission_change_feedback', executable('permission_change_feedback_test', 'tests/permission_change_feedback_test.cpp',
-    include_directories: include_directories('src'), cpp_args: _warnings))
-  test('archive_listing', executable('archive_listing_test', 'tests/archive_listing_test.cpp', link_with: _files_lib,
-    dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
-  test('server_url', executable('server_url_test', 'tests/server_url_test.cpp', link_with: _files_lib,
-    dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
-  test('exif_date', executable('exif_date_test', 'tests/exif_date_test.cpp', link_with: _files_lib,
-    dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
-  test('media_facts', executable('media_facts_test', 'tests/media_facts_test.cpp', link_with: _files_lib,
-    dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
-  test('photo_rule', executable('photo_rule_test', 'tests/photo_rule_test.cpp', link_with: _files_lib,
-    dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
-  test('photo_library', executable('photo_library_test', 'tests/photo_library_test.cpp', 'src/photo_library.cpp', 'src/offline_map.cpp',
-    link_with: _files_lib, dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
-  test('pdf_save', executable('pdf_save_test', 'tests/pdf_save_test.cpp', link_with: _files_lib,
-    dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
-  test('photo_save', executable('photo_save_test', 'tests/photo_save_test.cpp', link_with: _files_lib,
-    dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
-  test('photo_meta', executable('photo_meta_test', 'tests/photo_meta_test.cpp', link_with: _files_lib,
-    dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
-  test('photo_copy', executable('photo_copy_test', 'tests/photo_copy_test.cpp', link_with: _files_lib,
-    dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
-  test('print_settings', executable('print_settings_test', 'tests/print_settings_test.cpp', link_with: _files_lib,
-    dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
-  test('safe_regex', executable('safe_regex_test', 'tests/safe_regex_test.cpp', dependencies: _desk_app_dep,
-    cpp_args: _warnings))
-  test('picker_targets', executable('picker_targets_test', 'tests/picker_targets_test.cpp', 'src/picker_targets.cpp',
-    dependencies: _gio_unix_dep, include_directories: include_directories('src'), cpp_args: _warnings))
-  test('picker_match', executable('picker_match_test', 'tests/picker_match_test.cpp', 'src/picker_portal.cpp',
-    dependencies: [_desk_app_dep, _gio_unix_dep], include_directories: include_directories('src'), cpp_args: _warnings))
+  # The sources beside the tests are parts of the app that files_core does not hold.
+  _test_groups = {
+    'test-photos': [
+      ['exif_date', 'media_facts', 'pdf_save', 'photo_copy', 'photo_library', 'photo_meta', 'photo_rule', 'photo_save'],
+      files('src/offline_map.cpp', 'src/photo_library.cpp'),
+    ],
+    'test-files': [
+      ['admin_session', 'archive_listing', 'copy_text_job', 'files_settings', 'folder_sizes', 'git_status',
+        'permission_access', 'phone_imports', 'picker_match', 'picker_targets', 'print_settings', 'safe_regex',
+        'server_url', 'service_menus', 'settings', 'state_file', 'trash', 'vaults'],
+      files('src/copy_text_job.cpp', 'src/folder_sizes.cpp', 'src/git_status.cpp', 'src/picker_portal.cpp',
+        'src/picker_targets.cpp', 'src/service_menus.cpp', 'src/starred.cpp', 'src/vaults.cpp'),
+    ],
+  }
+  _test_args = {
+    'files_settings': [meson.current_source_dir() / '../../protocol/settings-scopes.toml', files('data/settings-defaults.toml')[0]],
+  }
+  _group_test_exes = []
+  foreach _program, _group : _test_groups
+    _sources = _group[1]
+    foreach _name : _group[0]
+      _sources += files('tests' / (_name + '_test.cpp'))
+    endforeach
+    _exe = executable(_program, _sources,
+      configure_file(input: _desk_app_sp.get_variable('desk_test_main'), output: _program + '.cpp',
+        configuration: {'TEST_NAMES': '"' + '", "'.join(_group[0]) + '"'}),
+      link_with: _files_lib, dependencies: [_desk_app_dep, _gio_unix_dep], include_directories: include_directories('src'),
+      override_options: _desk_app_sp.get_variable('desk_group_test_options'),
+      cpp_args: _warnings + _desk_app_sp.get_variable('desk_group_test_args'))
+    _group_test_exes += _exe
+    foreach _name : _group[0]
+      test(_name, _exe, args: [_name] + _test_args.get(_name, []), timeout: _name == 'git_status' ? 60 : 30)
+    endforeach
+  endforeach
+  test('test_symbol_clashes', find_program('python3'),
+    args: [_desk_app_sp.get_variable('desk_test_symbol_clashes'), find_program('nm').full_path()] + _group_test_exes,
+    timeout: 120)
+  # The lists of parts of the app that files_core does not hold, through the app library itself.
+  test('stores', executable('stores_test', 'tests/stores_test.cpp', link_with: _files_app,
+    dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep'), _gio_unix_dep],
+    include_directories: include_directories('src'), cpp_args: _warnings), timeout: 30)
+
   _dbus_run_session = find_program('dbus-run-session', required: false)
   if _dbus_run_session.found()
     _picker_portal_dbus_exe = executable('picker_portal_dbus_test', 'tests/picker_portal_dbus_test.cpp',
@@ -174,8 +181,9 @@ if not get_option('tests').disabled()
     test('print_portal_dbus', _dbus_run_session, args: ['--', _print_portal_dbus_exe.full_path()],
       depends: _print_portal_dbus_exe)
   endif
-  test('copy_text_job', executable('copy_text_job_test', 'tests/copy_text_job_test.cpp', 'src/copy_text_job.cpp',
-    dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
+  # The rest link neither the toolkit nor files_core: a use of either is an undefined symbol.
+  test('permission_change_feedback', executable('permission_change_feedback_test', 'tests/permission_change_feedback_test.cpp',
+    include_directories: include_directories('src'), cpp_args: _warnings))
   test('drop_job_handoff',executable('drop_job_handoff_test', 'tests/drop_job_handoff_test.cpp',
     include_directories: include_directories('src')))
   test('folder_compare', executable('folder_compare_test', 'tests/folder_compare_test.cpp', 'src/folder_compare.cpp',
@@ -186,25 +194,6 @@ if not get_option('tests').disabled()
   test('job_history', executable('job_history_test', 'tests/job_history_test.cpp',
     dependencies: _desk_app_dep.partial_dependency(compile_args: true, includes: true, sources: true),
     include_directories: include_directories('src'), cpp_args: _warnings))
-  test('admin_session', executable('admin_session_test', 'tests/admin_session_test.cpp', link_with: _files_lib,
-    dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
-  test('phone_imports', executable('phone_imports_test', 'tests/phone_imports_test.cpp', link_with: _files_lib,
-    dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
-  test('state_file', executable('state_file_test', 'tests/state_file_test.cpp', 'src/starred.cpp', link_with: _files_lib,
-    dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
-  test('trash', executable('trash_test', 'tests/trash_test.cpp', link_with: _files_lib, dependencies: _desk_app_dep,
-    include_directories: include_directories('src'), cpp_args: _warnings))
-  test('vaults', executable('vaults_test', 'tests/vaults_test.cpp', 'src/vaults.cpp', link_with: _files_lib,
-    dependencies: [_desk_app_dep, _gio_unix_dep], include_directories: include_directories('src'), cpp_args: _warnings))
-  test('settings', executable('settings_test', 'tests/settings_test.cpp', link_with: _files_lib,
-    dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
-  test('git_status', executable('git_status_test', 'tests/git_status_test.cpp', 'src/git_status.cpp', link_with: _files_lib,
-    dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings), timeout: 60)
-  test('folder_sizes', executable('folder_sizes_test', 'tests/folder_sizes_test.cpp', 'src/folder_sizes.cpp', link_with: _files_lib,
-    dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
-  test('service_menus', executable('service_menus_test', 'tests/service_menus_test.cpp', 'src/service_menus.cpp',
-    link_with: _files_lib, dependencies: [_desk_app_dep, _gio_unix_dep], include_directories: include_directories('src'),
-    cpp_args: _warnings))
 endif
 
 install_data('data/dev.andromeda.Files.desktop', 'data/dev.andromeda.Photos.desktop',

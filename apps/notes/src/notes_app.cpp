@@ -9,6 +9,8 @@
 #include "notes_window.h"
 #include "pin_window.h"
 #include "share/link_share.h"
+#include "tokens/note.h"
+#include "tokens/sidebar.h"
 #include "ui/style.h"
 #include "unsaved.h"
 
@@ -127,8 +129,7 @@ namespace notes {
                                    .sidebarWidth = Tokens::componentSidebarWidth,
                                    .material = AppWindow::Material::GlassSidebar,
                                    .header = false,
-                                   .sidebarRail = false,
-                                   .floatingSidebarInset = NotesWindow::captionHeight()});
+                                   .narrowBelow = NotesWindow::kNarrow});
     m_view = std::make_unique<NotesWindow>(window, loop().display(), *m_hub, m_linkShare.get(),
                                            [this] { return hour24(); }, [this] { return noteReminders(); },
                                            [this] { listShown(); },

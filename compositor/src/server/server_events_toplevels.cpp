@@ -1,3 +1,8 @@
+#include "assist/text_input.h"
+#include "chrome/app_icons.h"
+#include "chrome/hint_rect.h"
+#include "chrome/launch_feedback.h"
+#include "chrome/quit_confirm.h"
 #include "config/config_watcher.h"
 #include "core/cpu_boost.h"
 #include "core/log.h"
@@ -7,35 +12,32 @@
 #include "input/eis.h"
 #include "input/gestures.h"
 #include "input/input_capture.h"
-#include "input/keyboard.h"
-#include "input/keyboard_leds.h"
 #include "input/seat.h"
-#include "input/system_keymap.h"
-#include "input/text_input.h"
 #include "layer/layer_surface.h"
 #include "layout/scrolling.h"
 #include "lock/session_lock.h"
 #include "output/display_store.h"
-#include "output/identity.h"
 #include "output/mirror.h"
 #include "output/output.h"
-#include "overview/app_icons.h"
 #include "overview/overview.h"
 #include "qos/controller.h"
 #include "scene/effect_registry.h"
-#include "scene/hint_rect.h"
-#include "scene/launch_feedback.h"
-#include "scene/quit_confirm.h"
+#include "seat/desktop_settings_manager.h"
+#include "seat/focus.h"
+#include "seat/keyboard.h"
+#include "seat/keyboard_leds.h"
+#include "seat/keyboards.h"
+#include "seat/system_keymap.h"
 #include "server/allocator.h"
 #include "server/backend_manager.h"
 #include "server/desktop_output_manager.h"
-#include "server/desktop_settings_manager.h"
-#include "server/desktop_shell.h"
-#include "server/dsk_surface.h"
-#include "server/ipc.h"
 #include "server/server.h"
 #include "server/server_events_internal.h"
-#include "server/session_settings.h"
+#include "settings/identity.h"
+#include "settings/session_settings.h"
+#include "shell_link/desktop_shell.h"
+#include "surface/dsk_surface.h"
+#include "util/surface_client.h"
 #include "view/popup.h"
 #include "view/view.h"
 #include "wlr.h"
@@ -257,7 +259,7 @@ namespace andromeda {
 
   ov::AppIcons& Server::appIcons() {
     if (!m_appIcons) {
-      m_appIcons = std::make_unique<ov::AppIcons>(wl_display_get_event_loop(m_display));
+      m_appIcons = std::make_unique<ov::AppIcons>(wl_display_get_event_loop(m_device.display()));
     }
     return *m_appIcons;
   }
@@ -265,7 +267,7 @@ namespace andromeda {
   void Server::onNewXdgToplevel(wl_listener* listener, void* data) {
     Server* self;
     self = wl_container_of(listener, self, m_newXdgToplevel);
-    View& view = self->adoptView(std::make_unique<View>(*self, static_cast<wlr_xdg_toplevel*>(data)));
+    View& view = self->adoptView(std::make_unique<View>(self->m_model, static_cast<wlr_xdg_toplevel*>(data)));
     wlr_server_decoration* decoration = nullptr;
     wl_list_for_each(decoration, &self->m_serverDecorationManager->decorations, link) {
       if (decoration->surface == view.rootSurface()) {
@@ -276,7 +278,7 @@ namespace andromeda {
   }
 
   View& Server::adoptView(std::unique_ptr<View> view) {
-    View& adopted = m_registry.add(std::move(view));
+    View& adopted = registry().add(std::move(view));
     assignLaunchOriginFromEnvironment(adopted);
     return adopted;
   }
@@ -326,8 +328,14 @@ namespace andromeda {
     if (popup->parent == nullptr || wlr_xdg_surface_try_from_wlr_surface(popup->parent) == nullptr) {
       return;
     }
+    // A popup whose parent has no tree, or no longer, has no place: it is dismissed.
+    if (Popup::parentTree(popup) == nullptr) {
+      kLog.debug("popup without a placed parent dismissed");
+      wlr_xdg_popup_destroy(popup);
+      return;
+    }
     View* owner = View::fromSurface(popup->parent);
-    new Popup(popup, nullptr, owner != nullptr ? owner->captureTree() : nullptr, self);
+    new Popup(self->m_model, popup, nullptr, owner != nullptr ? owner->captureTree() : nullptr);
   }
 
   void Server::onNewXdgDecoration(wl_listener* listener, void* data) {
@@ -362,7 +370,7 @@ namespace andromeda {
     const char* tokenName = token != nullptr ? wlr_xdg_activation_token_v1_get_name(token) : nullptr;
     const auto* watch = token != nullptr ? static_cast<ActivationTokenWatch*>(token->data) : nullptr;
     const bool trusted = watch != nullptr && (watch->compositorIssued || watch->inputBacked);
-    const auto now = self->activationContext();
+    const auto now = self->m_sessionState.activationContext();
     const auto origin = watch != nullptr ? watch->context : now;
     const bool current = origin.current(now);
     const auto age = watch != nullptr
@@ -445,7 +453,7 @@ namespace andromeda {
       return;
     }
 
-    for (const auto& entry : self->m_registry.all()) {
+    for (const auto& entry : self->views()) {
       if (entry->toplevel() == toplevel) {
         const std::optional<bool> rulePolicy = entry->resolvedRules().focusOnActivate;
         const bool focusOnActivate = rulePolicy.value_or(trusted || generalSettings().focusOnActivate);
@@ -454,9 +462,9 @@ namespace andromeda {
             ? preferredOutput->workspaceGroup()->active()
             : nullptr;
         const bool launchAway = launchStartup
-            && (self->m_scratchpadManager != nullptr && self->m_scratchpadManager->contains(entry.get())
-                    ? self->m_scratchpadManager->activeOn(preferredOutput)
-                        != self->m_scratchpadManager->nameFor(entry.get())
+            && (self->scratchpadManager() != nullptr && self->scratchpadManager()->contains(entry.get())
+                    ? self->scratchpadManager()->activeOn(preferredOutput)
+                        != self->scratchpadManager()->nameFor(entry.get())
                     : entry->workspace() != preferredWorkspace);
         const bool alreadyFocused = entry->activated();
         kLog.debug(
@@ -519,17 +527,6 @@ namespace andromeda {
     syncLaunchBusy();
   }
 
-  std::optional<wlr_box> Server::layerBoxToLayout(wlr_surface* surface, const wlr_box& box) const {
-    const LayerSurface* layer = surface != nullptr ? LayerSurface::fromSurface(surface) : nullptr;
-    if (layer == nullptr || layer->scene() == nullptr || box.width <= 0 || box.height <= 0) {
-      return std::nullopt;
-    }
-    int x = 0;
-    int y = 0;
-    wlr_scene_node_coords(&layer->scene()->tree->node, &x, &y);
-    return wlr_box{x + box.x, y + box.y, box.width, box.height};
-  }
-
   void Server::setLaunchFrom(wlr_surface* surface, const wlr_box& box) {
     const LayerSurface* layer = LayerSurface::fromSurface(surface);
     if (layer == nullptr || layer->scene() == nullptr) {
@@ -559,7 +556,7 @@ namespace andromeda {
     appIcons().refreshTheme();
     m_launchFeedback.emplace_back(
         token, std::make_unique<LaunchFeedback>(
-                   *m_animationLoop, m_launchFrom->output.get(), shellLayerTree(ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY),
+                   *m_animationLoop, m_launchFrom->output.get(), m_layers.shellLayer(ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY),
                    appIcons(), appId, m_launchFrom->from, m_launchFrom->output->usableArea()
                )
     );
@@ -644,7 +641,7 @@ namespace andromeda {
     auto* watch = new ActivationTokenWatch();
     watch->server = this;
     watch->createdAt = std::chrono::steady_clock::now();
-    watch->context = activationContext();
+    watch->context = m_sessionState.activationContext();
     watch->compositorIssued = compositorIssued;
     // wlroots has checked that the seat serial went to this client, not that it is recent. The seat's latest click or
     // touch counts; any other serial only from the client that holds the keyboard (a key in the focused window), so a
@@ -668,14 +665,14 @@ namespace andromeda {
     if (compositorIssued) {
       if (Output* output = outputFromWlr(preferredOutput()); output != nullptr && output->workspaceGroup() != nullptr) {
         launchWorkspace = output->workspaceGroup()->active();
-        if (m_scratchpadManager != nullptr) {
-          watch->launchScratchpad = m_scratchpadManager->activeOn(output);
+        if (scratchpadManager() != nullptr) {
+          watch->launchScratchpad = scratchpadManager()->activeOn(output);
         }
       }
     } else if (watch->inputBacked && token->surface != nullptr) {
       if (View* source = viewForSurface(*this, token->surface); source != nullptr) {
-        if (m_scratchpadManager != nullptr) {
-          watch->launchScratchpad = m_scratchpadManager->nameFor(source);
+        if (scratchpadManager() != nullptr) {
+          watch->launchScratchpad = scratchpadManager()->nameFor(source);
         }
         launchWorkspace = source->workspace();
         if (source->pinned() || launchWorkspace == nullptr) {
@@ -688,8 +685,8 @@ namespace andromeda {
           source != nullptr && source->output() != nullptr && source->output()->workspaceGroup() != nullptr
       ) {
         launchWorkspace = source->output()->workspaceGroup()->active();
-        if (m_scratchpadManager != nullptr) {
-          watch->launchScratchpad = m_scratchpadManager->activeOn(source->output());
+        if (scratchpadManager() != nullptr) {
+          watch->launchScratchpad = scratchpadManager()->activeOn(source->output());
         }
       }
     }
@@ -811,10 +808,10 @@ namespace andromeda {
         && tokenName != nullptr
         && view.assignLaunchOrigin(tokenName, std::move(launchWorkspace), timeoutMsec, watch->launchScratchpad);
     watch->launchWorkspace.reset();
-    if (sourceGroup != nullptr && !m_stopping) {
+    if (sourceGroup != nullptr && !m_sessionState.stopping()) {
       sourceGroup->reconcileDynamic();
     }
-    if (targetGroup != nullptr && targetGroup != sourceGroup && !m_stopping) {
+    if (targetGroup != nullptr && targetGroup != sourceGroup && !m_sessionState.stopping()) {
       targetGroup->reconcileDynamic();
     }
     kLog.debug(
@@ -830,7 +827,7 @@ namespace andromeda {
     std::vector<Ref<View>> roots;
     if (!receiver.mapped() || receiver.toplevel() == nullptr) return roots;
     const auto* root = receiver.rootSurface();
-    for (const auto& view : m_registry.all()) {
+    for (const auto& view : views()) {
       if (view->mapped() && sameWaylandClient(root, view->rootSurface())) roots.emplace_back(view.get());
     }
     return roots;
@@ -839,7 +836,7 @@ namespace andromeda {
   Server::DocumentOffer Server::markDocumentOpen(
       std::string_view tokenName, wl_client& issuer, View& source, std::string_view receiverRegistration
   ) {
-    if (m_xdgActivation == nullptr || m_dskSurfaces == nullptr || tokenName.empty() || sessionLocked()) {
+    if (m_xdgActivation == nullptr || m_protocols.dskSurfaces == nullptr || tokenName.empty() || sessionLocked()) {
       return DocumentOffer::Rejected;
     }
     const std::string name(tokenName);
@@ -852,7 +849,7 @@ namespace andromeda {
         || !documentOriginCurrent(*watch->documentOrigin, *this)) {
       return DocumentOffer::Rejected;
     }
-    auto* receiver = viewForSurface(*this, m_dskSurfaces->registeredDocumentReceiver(receiverRegistration));
+    auto* receiver = viewForSurface(*this, m_protocols.dskSurfaces->registeredDocumentReceiver(receiverRegistration));
     if (receiver == nullptr || sameWaylandClient(root, receiver->rootSurface())
         || receiver->workspace() == nullptr || receiver->currentOutput() == nullptr) {
       return DocumentOffer::Rejected;
@@ -953,7 +950,7 @@ namespace andromeda {
     claimLaunchOrigin(view, token);
     // Some startup clients honor placement from the environment without an
     // activate call. Don't fall back to normal startup focus for these old launches.
-    if (!origin.current(activationContext())) {
+    if (!origin.current(m_sessionState.activationContext())) {
       view.deferActivation(true, origin);
     }
   }
@@ -986,17 +983,17 @@ namespace andromeda {
     wl_list_remove(&watch->destroy.link);
     delete watch;
     // wlroots unlinks the token after this signal; the evaluation runs once the dispatch ends.
-    if (opened && server != nullptr && server->m_qos != nullptr && !server->m_stopping) {
+    if (opened && server != nullptr && server->m_qos != nullptr && !server->m_sessionState.stopping()) {
       server->m_qos->schedule();
     }
     if (server != nullptr && !tokenName.empty()) {
-      for (const auto& entry : server->m_registry.all()) {
+      for (const auto& entry : server->views()) {
         if (entry->cancelLaunchOrigin(tokenName)) {
           break;
         }
       }
     }
-    if (group != nullptr && server != nullptr && !server->m_stopping) {
+    if (group != nullptr && server != nullptr && !server->m_sessionState.stopping()) {
       group->reconcileDynamic();
     }
   }
@@ -1006,12 +1003,12 @@ namespace andromeda {
       return;
     }
     view->invalidateRefs();
-    for (const auto& output : m_outputs) {
+    for (const auto& output : outputs()) {
       output->onViewRemoved(view);
     }
     const bool hadKeyboardFocus = m_seat->wlr()->keyboard_state.focused_surface == view->rootSurface();
-    if (m_scratchpadManager != nullptr) {
-      m_scratchpadManager->remove(view);
+    if (scratchpadManager() != nullptr) {
+      scratchpadManager()->remove(view);
     }
     View* replacement = nullptr;
     Output* output = nullptr;
@@ -1023,12 +1020,12 @@ namespace andromeda {
       view->detachWorkspace();
     }
     const bool restoreAfterRemoval = view->displacedHome().has_value();
-    m_registry.remove(view);
+    registry().remove(view);
     if (restoreAfterRemoval) {
-      scheduleDisplacedViewRestore();
+      m_displaced.scheduleRestore();
     }
     if (hadKeyboardFocus) {
-      notifyKeyboardClearFocus();
+      m_keyboards->clearFocus();
       if (replacement != nullptr) {
         focusView(replacement, FocusReason::Directional);
       } else {
@@ -1056,7 +1053,7 @@ namespace andromeda {
         return;
       }
       view->m_captureSource = wlr_ext_image_capture_source_v1_create_with_scene_node(
-          &captureTree->node, wl_display_get_event_loop(self->m_display), self->m_allocator, self->m_renderer
+          &captureTree->node, wl_display_get_event_loop(self->m_device.display()), self->m_device.allocator(), self->m_device.renderer()
       );
       if (view->m_captureSource == nullptr) {
         return;

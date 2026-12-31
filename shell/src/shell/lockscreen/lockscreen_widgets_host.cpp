@@ -11,6 +11,7 @@
 #include "scripting/plugin_registry.h"
 #include "scripting/script_api_context.h"
 #include "widgets/desktop_widget_layout.h"
+#include "lockscreen/lock_wallpaper.h"
 #include "shell/lockscreen/lock_screen.h"
 #include "shell/lockscreen/lock_surface.h"
 #include "widgets/lockscreen_login_box.h"
@@ -263,7 +264,7 @@ void LockscreenWidgetsHost::syncWallpapers(LockScreen& lockScreen) {
     }
     const std::string path = lockScreen.wallpaperPathForOutput(output->connectorName);
     DesktopWidgetState state;
-    state.type = LockScreen::liveWallpaperType(path);
+    state.type = lock_wallpaper::liveType(path);
     if (state.type.empty()) {
       return;
     }
@@ -390,12 +391,13 @@ void LockscreenWidgetsHost::syncSurfaceFrameTick(LockSurface* surfacePtr) {
     return instance->surface == surfacePtr && instance->widget != nullptr;
   });
   if (!hasWidgets) {
-    surfacePtr->setFrameTickCallback(nullptr);
+    surfacePtr->useLiveTicks();
     return;
   }
 
   auto* host = this;
   surfacePtr->setFrameTickCallback([host, surfacePtr](float deltaMs) {
+    surfacePtr->tickLivePicture();
     if (host->m_renderContext == nullptr) {
       return;
     }

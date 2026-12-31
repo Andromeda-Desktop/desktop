@@ -65,8 +65,8 @@ async fn window(bus: &Connection, pid: u32, title: &str, remaining: &mut usize) 
         .map(|app| {
             let daemon = &daemon;
             async move {
-                let owner = daemon.get_connection_unix_process_id(app.0.as_str().try_into()?).await?;
-                if owner == pid { children(bus, &app).await } else { Ok(Vec::new()) }
+                let owner = andromeda_rt::bus::owner(daemon, app.0.as_str().try_into()?).await?;
+                if owner.pid == pid { children(bus, &app).await } else { Ok(Vec::new()) }
             }
         })
         .buffered(PARALLEL);

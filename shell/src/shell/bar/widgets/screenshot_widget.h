@@ -1,9 +1,9 @@
 #pragma once
 
-#include "capture/screenshot_service.h"
-#include "config/config_types.h"
+#include "ui/shadow_style.h"
 #include "shell/bar/widget.h"
 #include "shell/bar/widget_custom_image.h"
+#include "shell/shortcuts/screenshot_switch.h"
 
 #include <cstdint>
 #include <memory>
@@ -32,7 +32,7 @@ public:
   };
 
   ScreenshotWidget(
-      wl_output* output, ScreenshotService& screenshots, ConfigService& configService, CompositorPlatform& platform,
+      wl_output* output, ScreenshotSwitch& screenshots, ConfigService& configService, CompositorPlatform& platform,
       RenderContext& renderContext, std::string barPosition, Options options
   );
   ~ScreenshotWidget() override;
@@ -43,15 +43,14 @@ public:
 private:
   void doLayout(Renderer& renderer, float containerWidth, float containerHeight) override;
   void openCaptureMenu();
-  [[nodiscard]] ScreenshotService::OutputOptions outputOptions() const;
 
   std::string m_barGlyphId;
   wl_output* m_output = nullptr;
-  ScreenshotService& m_screenshots;
+  ScreenshotSwitch& m_screenshots;
   ConfigService& m_configService;
   CompositorPlatform& m_platform;
   RenderContext& m_renderContext;
-  ShellConfig::ShadowConfig m_shadowConfig;
+  ShadowStyle m_shadowConfig;
   std::string m_barPosition;
   WidgetCustomImage m_customImage;
   Glyph* m_glyph = nullptr;

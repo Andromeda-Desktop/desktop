@@ -3,6 +3,7 @@
 #include "notes/links.h"
 #include "places.h"
 #include "render/scene/accessible.h"
+#include "tokens/note.h"
 #include "ui/builders.h"
 #include "ui/style.h"
 

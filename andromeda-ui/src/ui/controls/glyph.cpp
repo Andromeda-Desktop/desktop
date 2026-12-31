@@ -12,7 +12,7 @@
 Glyph::Glyph() {
   auto glyph = std::make_unique<GlyphNode>();
   m_glyphNode = static_cast<GlyphNode*>(addChild(std::move(glyph)));
-  m_logicalFontSize = Style::fontSizeBody;
+  m_logicalFontSize = Style::scaledDefault(Style::fontSizeBody);
   m_glyphNode->setFontSize(m_logicalFontSize);
   applyPalette();
   m_paletteConn = paletteChanged().connect([this] { applyPalette(); });

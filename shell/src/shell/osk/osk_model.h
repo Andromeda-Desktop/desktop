@@ -3,6 +3,7 @@
 #include "design_tokens.h"
 #include "shell/osk/osk_board.h"
 #include "shell/osk/osk_keymap.h"
+#include "tokens/osk.h"
 
 #include <chrono>
 #include <cstddef>
@@ -182,6 +183,8 @@ private:
   void act(OskAction action, Clock::time_point now);
   void toggle(Modifier& modifier, Clock::time_point now, bool locks);
   void spendLatches();
+  // The board shows what Fn's latch says. Every key keeps its place, so what is held stays held.
+  void showFunction();
   void lift(Held& held);
   void openRing(const Held& held);
   void typeSign(const Ring& ring);
@@ -203,6 +206,8 @@ private:
   Modifier m_ctrl;
   Modifier m_alt;
   Modifier m_super;
+  // Deck's Fn: it changes the board and is no part of a key event.
+  Modifier m_function;
   bool m_caps = false;
   bool m_private = false;
   std::optional<Ring> m_ring;

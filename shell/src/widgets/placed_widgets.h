@@ -95,9 +95,11 @@ struct DesktopWidgetsConfig {
   bool operator==(const DesktopWidgetsConfig&) const = default;
 };
 
+inline constexpr std::int32_t kLockscreenWidgetsSchemaVersion = 2;
+
 struct LockscreenWidgetsConfig {
   bool enabled = false;
-  std::int32_t schemaVersion = 2;
+  std::int32_t schemaVersion = kLockscreenWidgetsSchemaVersion;
   DesktopWidgetsGridState grid;
   std::vector<DesktopWidgetState> widgets;
 

@@ -1,13 +1,16 @@
 #include "widgets/widget_grid.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <optional>
 #include <print>
 #include <random>
 #include <string>
+#include <utility>
 #include <vector>
 
 #define SEED_CHECK(expression)                                                                                         \
@@ -55,8 +58,11 @@ namespace {
       const GridItem& item = layout.shown[i];
       ids.push_back(item.id);
       const WidgetBox box = desktop_widgets::boxOf(spec, item.place, item.size);
-      SEED_CHECK(box.x >= spec.originX && box.y >= spec.originY);
-      SEED_CHECK(box.x + box.width <= right && box.y + box.height <= bottom);
+      // A free item may leave the cells for the margin round them, not the screen.
+      const float outX = item.size.fine ? spec.originX : 0.0F;
+      const float outY = item.size.fine ? spec.originY : 0.0F;
+      SEED_CHECK(box.x >= spec.originX - outX && box.y >= spec.originY - outY);
+      SEED_CHECK(box.x + box.width <= right + outX && box.y + box.height <= bottom + outY);
       for (std::size_t j = i + 1; j < layout.shown.size(); ++j) {
         const GridItem& other = layout.shown[j];
         SEED_CHECK(!overlap(box, desktop_widgets::boxOf(spec, other.place, other.size)));
@@ -112,10 +118,15 @@ namespace {
       return makeGrid(columns, rows, kScales[static_cast<std::size_t>(roll(0, 3))]);
     }
 
-    // A named size, or a footprint of its own as a clock has.
+    // A named size, a footprint of its own, or a free one as a clock has.
     GridSpan randomSize() {
-      if (roll(0, 2) == 0) {
+      switch (roll(0, 5)) {
+      case 0:
         return {roll(1, 6), roll(1, 3)};
+      case 1:
+        return GridSpan::freely(static_cast<float>(roll(60, 900)), static_cast<float>(roll(60, 500)));
+      default:
+        break;
       }
       return kSizes[static_cast<std::size_t>(roll(0, 3))];
     }
@@ -243,6 +254,43 @@ namespace {
     TEST_CHECK(!desktop_widgets::nearestFree(spec, {}, {7, 1}, {}));
   }
 
+  void checkFree() {
+    const GridSpec spec = makeGrid(6, 4, 1.0F);
+    const GridSpan clock = GridSpan::freely(410.0F, 250.0F);
+    TEST_CHECK(clock.fine && clock.columns == 52 && clock.rows == 32);
+    TEST_CHECK(!desktop_widgets::namedSize(clock));
+    // It stands within half a step of wherever it is dropped.
+    for (float x = 260.0F; x < 800.0F; x += 7.0F) {
+      const auto place = desktop_widgets::placeAt(spec, x, 200.0F, clock);
+      TEST_CHECK(place.has_value());
+      const WidgetBox box = desktop_widgets::boxOf(spec, *place, clock);
+      const float off = std::abs(box.x + box.width / 2.0F - x);
+      const float middle = spec.originX + (6.0F * 176.0F - 16.0F) / 2.0F;
+      TEST_CHECK(off <= 4.0F || (box.x + box.width / 2.0F == middle && off <= 12.0F));
+    }
+    // It reaches the margin round the cells and stays one step inside the screen.
+    const WidgetBox corner = desktop_widgets::boxOf(spec, *desktop_widgets::placeAt(spec, 0.0F, 0.0F, clock), clock);
+    TEST_CHECK(corner.x < spec.originX && corner.x >= 8.0F && corner.y < spec.originY && corner.y >= 8.0F);
+    TEST_CHECK(desktop_widgets::nearestFree(spec, {}, desktop_widgets::freeRoom(spec), {}).has_value());
+    // Only a real overlap keeps it from a place.
+    const std::vector<GridItem> small{{"small", WidgetSize::Small, {0, 0, 0}}};
+    TEST_CHECK(desktop_widgets::fits(spec, small, {"clock", clock, {20, 0, 0}}));
+    TEST_CHECK(!desktop_widgets::fits(spec, small, {"clock", clock, {19, 0, 0}}));
+    // A clock that took whole cells keeps its side of the screen, or its middle, and its top.
+    const auto from = [&](const GridPlace& place) {
+      const GridSpan cells{3, 2};
+      return std::pair{
+          desktop_widgets::boxOf(spec, place, cells),
+          desktop_widgets::boxOf(spec, desktop_widgets::placeFor(spec, place, cells, clock), clock)
+      };
+    };
+    const auto [leftWas, left] = from({0, 1, 0});
+    TEST_CHECK(left.x == leftWas.x && left.y == leftWas.y);
+    const auto [rightWas, right] = from({3, 0, 0});
+    TEST_CHECK(right.x + right.width == rightWas.x + rightWas.width && right.y == rightWas.y);
+    TEST_CHECK((desktop_widgets::placeFor(spec, {23, 21, 0}, clock, WidgetSize::Small) == GridPlace{1, 1, 0}));
+  }
+
   void checkQuarters() {
     const GridSpec spec = makeGrid(1, 1, 1.0F);
     std::vector<GridItem> items;
@@ -327,9 +375,10 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(widget_grid) {
   checkGeometry();
   checkSpans();
+  checkFree();
   checkQuarters();
   checkTies();
   checkFullGrid();

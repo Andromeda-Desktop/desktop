@@ -51,6 +51,52 @@ pub(super) fn apt_get() -> Command {
     apt_get_at("apt-get")
 }
 
+pub fn package_lock() -> Result<Vec<std::fs::File>> {
+    use std::path::Path;
+
+    let out = Command::new("apt-config")
+        .args([
+            "shell",
+            "status",
+            "Dir::State::status/f",
+            "lists",
+            "Dir::State::lists/d",
+            "archives",
+            "Dir::Cache::archives/d",
+        ])
+        .output()
+        .context("apt-config shell")?;
+    anyhow::ensure!(out.status.success(), "apt-config shell: {}", String::from_utf8_lossy(&out.stderr));
+    let config = std::str::from_utf8(&out.stdout)?;
+    let get = |key: &str| -> Result<&Path> {
+        let dir = config
+            .lines()
+            .find_map(|line| line.strip_prefix(key)?.strip_prefix("='")?.trim_end_matches(';').strip_suffix('\''))
+            .context("apt-config lock path")?;
+        let path = Path::new(dir);
+        anyhow::ensure!(path.is_absolute() && !dir.contains('\''), "invalid apt lock path");
+        Ok(path)
+    };
+    let dpkg = get("status")?.parent().context("dpkg status directory")?;
+    [dpkg.join("lock-frontend"), dpkg.join("lock"), get("lists")?.join("lock"), get("archives")?.join("lock")]
+        .iter()
+        .map(|path| apt_lock(path))
+        .collect()
+}
+
+fn apt_lock(path: &std::path::Path) -> Result<std::fs::File> {
+    use rustix::fs::{FlockOperation, Mode, OFlags, fcntl_lock, open};
+
+    let file = std::fs::File::from(open(
+        path,
+        OFlags::RDWR | OFlags::CREATE | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::RUSR | Mode::WUSR | Mode::RGRP | Mode::ROTH,
+    )?);
+    fcntl_lock(&file, FlockOperation::NonBlockingLockExclusive)
+        .with_context(|| format!("unable to lock database ({})", path.display()))?;
+    Ok(file)
+}
+
 fn apt_get_at(program: &str) -> Command {
     let mut cmd = Command::new(program);
     cmd.env("LC_ALL", "C").env("DEBIAN_FRONTEND", "noninteractive");
@@ -108,8 +154,13 @@ pub fn upgrade(
     }
     if !dry_run {
         let out = apt_get().args(["-qq", "update"]).output().context("apt-get update")?;
+        let said = String::from_utf8_lossy(&out.stderr);
         if !out.status.success() {
-            bail!("apt-get update: {}", String::from_utf8_lossy(&out.stderr).trim());
+            bail!("apt-get update: {}", said.trim());
+        }
+        // The other sources' updates go on; Software Update's own check names the source that failed.
+        if !said.trim().is_empty() {
+            log::warn!("apt-get update: {}", said.trim());
         }
     }
     let sim = apt_get().args(["-s", "dist-upgrade"]).output().context("apt-get -s dist-upgrade")?;
@@ -156,7 +207,9 @@ fn upgrade_andromeda(
     if !dry_run {
         let source = format!("Dir::Etc::sourcelist={}", andromeda_update::repo::APT_SOURCE);
         let out = apt_get()
-            .args(["-qq", "-o", &source, "-o", "Dir::Etc::sourceparts=-", "-o", "APT::Get::List-Cleanup=0", "update"])
+            .args(["-qq", "-o", &source, "-o", "Dir::Etc::sourceparts=-", "-o", "APT::Get::List-Cleanup=0"])
+            // Else a list that is unsigned or did not come counts as "nothing new".
+            .args(["-o", "APT::Update::Error-Mode=any", "update"])
             .output()
             .context("apt-get update")?;
         if !out.status.success() {
@@ -490,13 +543,15 @@ mod tests {
 
     /// Stand-ins for dpkg and apt-get that write down how they are called. The plan of `-s` is `plan`.
     fn stand_ins(dir: &std::path::Path, plan: &str) -> (String, String) {
-        use std::os::unix::fs::PermissionsExt;
         let calls = dir.join("calls").display().to_string();
         std::fs::write(dir.join("plan"), plan).unwrap();
         let tool = |name: &str, body: &str| {
             let file = dir.join(name);
-            std::fs::write(&file, format!("#!/bin/sh\n{body}\n")).unwrap();
-            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let text = dir.join(format!("{name}.sh"));
+            std::fs::write(&text, format!("#!/bin/sh\n{body}\n")).unwrap();
+            // Another process makes the program: a child that another test starts could hold a file written here open
+            // for writing, and then it does not start.
+            assert!(Command::new("install").args(["-m", "755"]).args([&text, &file]).status().unwrap().success());
             file.display().to_string()
         };
         let apt = format!(

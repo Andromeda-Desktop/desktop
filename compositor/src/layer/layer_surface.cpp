@@ -1,9 +1,10 @@
 #include "layer/layer_surface.h"
+#include "model/layer_surfaces.h"
 #include "scene/surface_shape.h"
 #include "scene/rounded_glass_coverage.h"
 
 #include "view/view.h"
-#include "server/background_effect.h"
+#include "surface/background_effect.h"
 
 #include "scene/effect_draw.h"
 #include "scene/effect_registry.h"
@@ -19,20 +20,29 @@ extern "C" {
 #include "core/animation_loop.h"
 #include "core/dirty.h"
 #include "core/log.h"
-#include "input/seat.h"
+#include "core/session_state.h"
+#include "model/activity_port.h"
+#include "model/focus_port.h"
+#include "model/model_context.h"
+#include "model/model_events.h"
+#include "model/output_policy_port.h"
+#include "model/overview_port.h"
 #include "output/output.h"
-#include "overview/overview.h"
+#include "output/screens.h"
 #include "scene/border_rect.h"
 #include "scene/buffer_copy.h"
-#include "server/dsk_surface.h"
-#include "server/server.h"
+#include "scene/scene_layers.h"
+#include "surface/client_protocols.h"
+#include "surface/dsk_surface.h"
 #include "view/close_snapshots.h"
 #include "view/popup.h"
+#include "view/windows.h"
 #include "workspace/workspace.h"
 #include "wlr.h"
 
 #include <algorithm>
 #include <functional>
+#include <ranges>
 #include <array>
 #include <cmath>
 #include <vector>
@@ -315,25 +325,13 @@ namespace andromeda {
   } // namespace
 
   LayerSurface* LayerSurface::fromSurface(wlr_surface* surface) {
-    wlr_surface* walk = surface;
-    while (walk != nullptr) {
-      walk = wlr_surface_get_root_surface(walk);
-      if (wlr_layer_surface_v1* layer = wlr_layer_surface_v1_try_from_wlr_surface(walk)) {
-        return static_cast<LayerSurface*>(layer->data);
-      }
-      if (wlr_xdg_popup* popup = wlr_xdg_popup_try_from_wlr_surface(walk)) {
-        walk = popup->parent;
-        continue;
-      }
-      break;
-    }
-    return nullptr;
+    return static_cast<LayerSurface*>(LayerHost::fromSurface(surface));
   }
 
-  LayerSurface::LayerSurface(Server& server, wlr_layer_surface_v1* layerSurface)
-      : SceneNode(SceneNodeKind::LayerSurface), m_server(&server), m_layerSurface(layerSurface) {
+  LayerSurface::LayerSurface(const ModelContext& model, wlr_layer_surface_v1* layerSurface)
+      : SceneNode(SceneNodeKind::LayerSurface), m_model(model), m_layerSurface(layerSurface) {
     if (m_layerSurface->output == nullptr) {
-      m_layerSurface->output = m_server->preferredOutput();
+      m_layerSurface->output = m_model.screens.preferred();
     }
     if (m_layerSurface->output == nullptr) {
       kLog.error("no output for layer surface, destroying");
@@ -382,9 +380,10 @@ namespace andromeda {
     m_sceneDestroy.notify = onSceneDestroy;
     wl_signal_add(&m_scene->tree->node.events.destroy, &m_sceneDestroy);
 
-    m_rule = resolveLayerRules(config(), ruleText(m_layerSurface->namespace_), layerOf(layer), m_server->uptimeMs());
+    m_rule =
+        resolveLayerRules(config(), ruleText(m_layerSurface->namespace_), layerOf(layer), m_model.animation.uptimeMs());
     m_scene->tree->node.data = sceneNodeData(this);
-    m_layerSurface->data = this;
+    m_layerSurface->data = static_cast<LayerHost*>(this);
 
     m_map.notify = onMap;
     wl_signal_add(&m_layerSurface->surface->events.map, &m_map);
@@ -399,12 +398,12 @@ namespace andromeda {
     m_newPopup.notify = onNewPopup;
     wl_signal_add(&m_layerSurface->events.new_popup, &m_newPopup);
 
-    m_server->animationLoop().add(*this);
+    m_model.animation.add(*this);
     notifyOutputScale();
   }
 
   LayerSurface::~LayerSurface() {
-    m_server->animationLoop().remove(*this);
+    m_model.animation.remove(*this);
     if (m_sceneDestroy.link.next != nullptr) {
       wl_list_remove(&m_sceneUpdate.link);
       wl_list_remove(&m_sceneDestroy.link);
@@ -423,7 +422,7 @@ namespace andromeda {
     if (m_fade.animating() || m_density.animating() || m_inks.animating() || m_glassMask.animating()) {
       return true;
     }
-    const DskSurfaceManager* dsk = m_server->dskSurfaces();
+    const DskSurfaceManager* dsk = m_model.protocols.dskSurfaces.get();
     if (dsk == nullptr) {
       return false;
     }
@@ -454,7 +453,7 @@ namespace andromeda {
   bool LayerSurface::tickAnimations(double nowMsec) {
     // A tracker in its interacting phase moves values from input, between ticks.
     // A surface hidden before and after the tick keeps its motion clock but skips scene updates: they damage the output.
-    if (const DskSurfaceManager* dsk = m_server->dskSurfaces(); dsk != nullptr) {
+    if (const DskSurfaceManager* dsk = m_model.protocols.dskSurfaces.get(); dsk != nullptr) {
       const DskSurfaceManager::State* state = dsk->state(m_layerSurface->surface);
       const auto shows = [&] { return state == nullptr || showsOnOutput(state->motion.value(SurfaceMotion::Property::Opacity)[0]); };
       const bool showedBefore = shows();
@@ -500,7 +499,7 @@ namespace andromeda {
          .customEffect = effectRegistry().animationEffect(AnimationEvent::Layers) != nullptr},
         static_cast<float>(m_fade.current())
     );
-    const DskSurfaceManager* dsk = m_server->dskSurfaces();
+    const DskSurfaceManager* dsk = m_model.protocols.dskSurfaces.get();
     if (const DskSurfaceManager::State* state = dsk != nullptr ? dsk->state(m_layerSurface->surface) : nullptr) {
       const float opacity =
           std::clamp(static_cast<float>(state->motion.value(SurfaceMotion::Property::Opacity)[0]), 0.0F, 1.0F);
@@ -532,7 +531,7 @@ namespace andromeda {
   }
 
   void LayerSurface::applyStroke(wlr_scene_tree* tree, const wlr_box* clip, int radius) {
-    const DskSurfaceManager* dsk = m_server->dskSurfaces();
+    const DskSurfaceManager* dsk = m_model.protocols.dskSurfaces.get();
     const DskSurfaceManager::State* state = dsk != nullptr ? dsk->state(m_layerSurface->surface) : nullptr;
     const auto rgba = state != nullptr ? state->motion.value(SurfaceMotion::Property::Stroke) : SurfaceMotion::Value{};
     const float alpha = std::clamp(static_cast<float>(rgba[3]), 0.0F, 1.0F) * m_surfaceAlpha;
@@ -579,7 +578,7 @@ namespace andromeda {
   }
 
   void LayerSurface::applySurfaceMotion() {
-    const DskSurfaceManager* dsk = m_server->dskSurfaces();
+    const DskSurfaceManager* dsk = m_model.protocols.dskSurfaces.get();
     const DskSurfaceManager::State* state = dsk != nullptr ? dsk->state(m_layerSurface->surface) : nullptr;
     wlr_scene_tree* tree = state != nullptr ? surfaceTree() : nullptr;
     if (tree == nullptr) {
@@ -729,13 +728,13 @@ namespace andromeda {
     wlr_scene_node_set_position(&snap->node, tree->node.x, tree->node.y);
     wlr_scene_node_set_capture_excluded(&snap->node, wlr_scene_node_capture_excluded(&tree->node));
 
-    if (copyShownBuffers(tree, snap, m_server->dskSurfaces()).empty()) {
+    if (copyShownBuffers(tree, snap, m_model.protocols.dskSurfaces.get()).empty()) {
       wlr_scene_node_destroy(&snap->node);
       return;
     }
 
     wlr_scene_node_copy_animations_for_snapshot(&snap->node, &tree->node);
-    (void)m_server->closeSnapshots().animate(
+    (void)m_model.windows.closeSnapshots().animate(
         out, snap, snap, {}, {},
         CloseStyle{
             .durationMs = layers.durationMs, .curve = layers.hideCurve, .style = "fade", .event = AnimationEvent::Layers
@@ -770,7 +769,7 @@ namespace andromeda {
         || m_surfaceAlpha <= 0.0F) {
       return false;
     }
-    const DskSurfaceManager* dsk = m_server->dskSurfaces();
+    const DskSurfaceManager* dsk = m_model.protocols.dskSurfaces.get();
     const DskSurfaceManager::State* state = dsk != nullptr ? dsk->state(m_layerSurface->surface) : nullptr;
     if (state != nullptr
         && state->visibleRegion
@@ -783,7 +782,9 @@ namespace andromeda {
   }
 
   bool LayerSurface::exclusiveKeyboard() const {
+    // "Allow screen overlay?" is about what an app shows: it gets the keyboard when it is clicked, never by itself.
     return acceptsKeyboard()
+        && m_sandboxApp.empty()
         && m_layerSurface->current.keyboard_interactive == ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE;
   }
 
@@ -802,7 +803,7 @@ namespace andromeda {
   }
 
   bool LayerSurface::hasKeyboardFocus() const {
-    return m_layerSurface != nullptr && fromSurface(m_server->seat()->wlr()->keyboard_state.focused_surface) == this;
+    return m_layerSurface != nullptr && fromSurface(m_model.ports.focus->focusedSurface()) == this;
   }
 
   LayerSurface::Stacking LayerSurface::stacking() const {
@@ -817,6 +818,14 @@ namespace andromeda {
     }
     return name.starts_with("andromeda-bar-") || std::ranges::find(kStatus, name) != kStatus.end() ? Stacking::Status
                                                                                                     : Stacking::Normal;
+  }
+
+  bool LayerSurface::arrangesDesktop() const {
+    return m_mapped
+        && m_layerSurface != nullptr
+        && m_sandboxApp.empty()
+        && m_layerSurface->current.layer == ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM
+        && stacking() == Stacking::Cover;
   }
 
   wlr_scene_tree* LayerSurface::homeTree(const Output& out, uint32_t layer) const {
@@ -845,7 +854,7 @@ namespace andromeda {
     }
     wlr_scene_node_reparent(&m_popupTree->node, out->layerPopupTree(layer));
     wlr_scene_node_reparent(&m_scene->tree->node, homeTree(*out, layer));
-    m_server->raiseStatusSurfaces();
+    m_model.layerSurfaces.raiseStatus();
   }
 
   void LayerSurface::lift(Output& output, wlr_scene_tree* tree) {
@@ -892,11 +901,11 @@ namespace andromeda {
   }
 
   void LayerSurface::focus() {
-    if (m_server->sessionLocked() || !acceptsKeyboard()) {
+    if (m_model.session.locked() || !acceptsKeyboard()) {
       return;
     }
 
-    wlr_seat* seat = m_server->seat()->wlr();
+    wlr_seat* seat = m_model.ports.focus->seat();
     wlr_surface* surface = m_layerSurface->surface;
     // The last window stays activated under a layer: panels and overlays do not change which window is active.
     if (seat->keyboard_state.focused_surface == surface) {
@@ -908,23 +917,24 @@ namespace andromeda {
     wlr_seat_keyboard_end_grab(seat);
 
     // Give the layer seat keyboard focus so clients (e.g. Noctalia) receive Escape.
-    m_server->layerTakesSeat();
-    m_server->notifyKeyboardEnter(surface);
-    m_server->refreshOutputPolicies();
+    m_model.ports.focus->layerTakesSeat();
+    m_model.ports.focus->enterKeyboard(surface, KeyboardGrab::Respect);
+    m_model.ports.outputPolicy->refreshOutputPolicies();
   }
 
   void LayerSurface::focusForPopupGrab() {
-    if (m_server->sessionLocked() || !acceptsKeyboard() || hasKeyboardFocus()) {
+    if (m_model.session.locked() || !acceptsKeyboard() || hasKeyboardFocus()) {
       return;
     }
-    if (const LayerSurface* exclusive = m_server->exclusiveKeyboardLayer(); exclusive != nullptr && exclusive != this) {
+    if (const LayerSurface* exclusive = m_model.ports.focus->exclusiveKeyboardLayer();
+        exclusive != nullptr && exclusive != this) {
       return;
     }
 
     // focus() would end the popup's keyboard grab, and wlroots answers that by dismissing the popup. Enter past it.
-    m_server->layerTakesSeat();
-    m_server->notifyKeyboardEnter(m_layerSurface->surface, Server::KeyboardGrab::Bypass);
-    m_server->refreshOutputPolicies();
+    m_model.ports.focus->layerTakesSeat();
+    m_model.ports.focus->enterKeyboard(m_layerSurface->surface, KeyboardGrab::Bypass);
+    m_model.ports.outputPolicy->refreshOutputPolicies();
   }
 
   SurfaceBlurOptions LayerSurface::blurOptions() const {
@@ -944,7 +954,7 @@ namespace andromeda {
   }
 
   const pixman_region32_t* LayerSurface::clientBlurRegion(wlr_surface* surface) const {
-    const BackgroundEffectManager* effects = m_server->backgroundEffects();
+    const BackgroundEffectManager* effects = m_model.protocols.backgroundEffects.get();
     return effects != nullptr ? effects->blurRegion(surface) : nullptr;
   }
 
@@ -972,6 +982,10 @@ namespace andromeda {
   int LayerSurface::pollBackdrop() {
     if (const auto bright = m_look.poll(output())) {
       m_inks.choose(*bright);
+      applyInks();
+    }
+    if (const auto bright = m_arrival.poll(output(), std::nullopt)) {
+      m_inks.arrive(*bright);
       applyInks();
     }
     m_nodeLuminance.resize(m_shapeBlurs.size() + 1);
@@ -1014,7 +1028,7 @@ namespace andromeda {
       }
       // An opening sheet samples a moving region: each sample would retint the client's labels in every frame of the
       // motion. After the first measurement, the density follows the settled sheet only.
-      const DskSurfaceManager* dsk = m_server->dskSurfaces();
+      const DskSurfaceManager* dsk = m_model.protocols.dskSurfaces.get();
       const DskSurfaceManager::State* state = dsk != nullptr ? dsk->state(m_layerSurface->surface) : nullptr;
       if (m_density.measured() && state != nullptr && state->motion.settling()) {
         m_heldDensitySample = {darkest, brightest};
@@ -1023,7 +1037,7 @@ namespace andromeda {
         densityChanged(m_density.sample(m_glass, darkest, brightest));
       }
     }
-    soonest(m_glassMask.pollBackdrop(m_server->dskSurfaces(), m_layerSurface->surface));
+    soonest(m_glassMask.pollBackdrop(m_model.protocols.dskSurfaces.get(), m_layerSurface->surface));
     if (Output* out = output(); m_glassMask.animating() && out != nullptr) {
       out->requestFrame();
     }
@@ -1034,13 +1048,13 @@ namespace andromeda {
     return recheckMs;
   }
 
-  void LayerSurface::lookBehind(wlr_box box) {
+  void LayerSurface::lookBehind(OpeningLook& look, wlr_box box) {
     int x = 0;
     int y = 0;
     wlr_scene_node_coords(&m_scene->tree->node, &x, &y);
     box.x += x;
     box.y += y;
-    m_look.start(output(), box);
+    look.start(output(), box);
   }
 
   void LayerSurface::syncInks(DskSurfaceManager::State* state) {
@@ -1057,17 +1071,26 @@ namespace andromeda {
     }
     // The first commit has no place on the output yet: handleCommit looks once it is arranged.
     if (m_inks.choosing() && !m_layerSurface->initial_commit) {
-      lookBehind(read.opening);
+      lookBehind(m_look, read.opening);
     }
     m_opening = read.opening;
     const WorkspaceGroup* group = out != nullptr ? out->workspaceGroup() : nullptr;
+    // While workspaces slide, the last frame shows another one there: the ink waits for the end of the slide.
+    if (const auto seat = m_inks.takeArrival(); seat && (group == nullptr || !group->slideActive())) {
+      const auto& [left, top, width, height] = *seat;
+      m_arrival.reset();
+      lookBehind(m_arrival, {
+          static_cast<int>(std::floor(left)), static_cast<int>(std::floor(top)), static_cast<int>(std::ceil(width)),
+          static_cast<int>(std::ceil(height)),
+      });
+    }
     if (m_inks.followsBackdrop() && group != nullptr && group->active() != nullptr) {
       m_inks.recall(group->active()->id(), true);
     }
   }
 
   int LayerSurface::measureInks(bool sampled) {
-    const DskSurfaceManager* dsk = m_server->dskSurfaces();
+    const DskSurfaceManager* dsk = m_model.protocols.dskSurfaces.get();
     const DskSurfaceManager::State* state = dsk != nullptr ? dsk->state(m_layerSurface->surface) : nullptr;
     if (state == nullptr || !m_inks.followsBackdrop()) {
       return 0;
@@ -1137,7 +1160,7 @@ namespace andromeda {
         (i == 0 ? m_blur : m_shapeBlurs[i - 1]).setGlass(shape.look);
       }
     }
-    if (const DskSurfaceManager* dsk = m_server->dskSurfaces()) {
+    if (const DskSurfaceManager* dsk = m_model.protocols.dskSurfaces.get()) {
       if (DskSurfaceManager::State* state = dsk->state(m_layerSurface->surface)) {
         state->openedOver = m_inks.openedOver();
       }
@@ -1151,7 +1174,7 @@ namespace andromeda {
   }
 
   int LayerSurface::sendLuminance() {
-    const DskSurfaceManager* dsk = m_server->dskSurfaces();
+    const DskSurfaceManager* dsk = m_model.protocols.dskSurfaces.get();
     const DskSurfaceManager::State* state = dsk != nullptr ? dsk->state(m_layerSurface->surface) : nullptr;
     if (state == nullptr || !state->probe) {
       return 0;
@@ -1172,7 +1195,7 @@ namespace andromeda {
   }
 
   void LayerSurface::densityChanged(bool glides) {
-    const DskSurfaceManager* dsk = m_server->dskSurfaces();
+    const DskSurfaceManager* dsk = m_model.protocols.dskSurfaces.get();
     if (dsk != nullptr && m_density.measured()) {
       dsk->sendDensity(m_layerSurface->surface, m_density.target());
     }
@@ -1209,7 +1232,7 @@ namespace andromeda {
     // A client blur region (ext-background-effect-v1) turns blur on unless a layer rule turns it off; the blur draws
     // only inside the region.
     std::optional<wlr_box> clip;
-    const BackgroundEffectManager* effects = m_server->backgroundEffects();
+    const BackgroundEffectManager* effects = m_model.protocols.backgroundEffects.get();
     const pixman_region32_t* region = effects != nullptr ? effects->blurRegion(m_layerSurface->surface) : nullptr;
     // The blur is not under the surface tree, so a dsk_surface_v1 clip and its corners are applied here too.
     std::optional<wlr_box> dskClip;
@@ -1218,7 +1241,7 @@ namespace andromeda {
     wlr_box nodeBox = box;
     fx_corner_radii corners = corner_radii_none();
     double motionScale = 1.0;
-    const DskSurfaceManager* dsk = m_server->dskSurfaces();
+    const DskSurfaceManager* dsk = m_model.protocols.dskSurfaces.get();
     DskSurfaceManager::State* state = dsk != nullptr ? dsk->state(m_layerSurface->surface) : nullptr;
     if (state != nullptr) {
       m_glass = readDskGlass(*state, state->motion);
@@ -1699,14 +1722,16 @@ namespace andromeda {
 
   void LayerSurface::applyConfig() {
     m_rule = resolveLayerRules(
-        config(), ruleText(m_layerSurface->namespace_), layerOf(m_layerSurface->current.layer), m_server->uptimeMs()
+        config(), ruleText(m_layerSurface->namespace_), layerOf(m_layerSurface->current.layer),
+        m_model.animation.uptimeMs()
     );
     updateBlur();
   }
 
   void LayerSurface::refreshStartupRuleEffects() {
     m_rule = resolveLayerRules(
-        config(), ruleText(m_layerSurface->namespace_), layerOf(m_layerSurface->current.layer), m_server->uptimeMs()
+        config(), ruleText(m_layerSurface->namespace_), layerOf(m_layerSurface->current.layer),
+        m_model.animation.uptimeMs()
     );
     if (m_mapped) {
       updateBlur();
@@ -1746,9 +1771,9 @@ namespace andromeda {
   void LayerSurface::handleMap() {
     m_mapped = true;
     syncPopupTree();
-    m_server->layerSurfaceMapped();
-    m_server->scheduleIpcLayersEvent();
-    m_server->updateIdleInhibit();
+    m_model.ports.events->layerSurfaceMapped();
+    m_model.ports.events->layersChanged();
+    m_model.ports.activity->updateIdleInhibit();
     if (Output* out = output()) {
       out->markDirty(Dirty::LayerArrange);
       if (m_layerSurface->current.layer == ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND) {
@@ -1760,7 +1785,8 @@ namespace andromeda {
     // A click or a focus action moves focus off them again, unlike an exclusive layer.
     // Over a fullscreen window an on-demand layer waits for a click, so a game overlay never takes the game's keys.
     const Output* out = output();
-    if (exclusiveKeyboard() || (acceptsKeyboard() && (out == nullptr || out->fullscreenViewShowing() == nullptr))) {
+    // Nor does a sandboxed app's overlay take the user's.
+    if (exclusiveKeyboard() || (acceptsKeyboard() && m_sandboxApp.empty() && (out == nullptr || out->fullscreenViewShowing() == nullptr))) {
       focus();
     }
     updateBlur();
@@ -1790,8 +1816,8 @@ namespace andromeda {
     const bool hadFocus = hasKeyboardFocus();
     m_mapped = false;
     syncPopupTree();
-    m_server->scheduleIpcLayersEvent();
-    m_server->updateIdleInhibit();
+    m_model.ports.events->layersChanged();
+    m_model.ports.activity->updateIdleInhibit();
     m_blur.hide();
     m_glassMask.hide();
     for (SurfaceBlur& blur : m_shapeBlurs) {
@@ -1800,6 +1826,7 @@ namespace andromeda {
     m_density.reset();
     m_inks.reset();
     m_look.reset();
+    m_arrival.reset();
     m_announced.reset();
     m_nodeShape.clear();
     m_luminance = {};
@@ -1809,7 +1836,7 @@ namespace andromeda {
     }
     // The tools around a game: without them, a crashed shell included, the game has its whole display back.
     if (ruleText(m_layerSurface->namespace_) == kGameViewNamespace) {
-      for (const auto& view : m_server->views()) {
+      for (const auto& view : m_model.windows.all()) {
         if (view->aside() && view->currentOutput() == output()) {
           view->setAside(std::nullopt);
         }
@@ -1817,24 +1844,29 @@ namespace andromeda {
     }
     notifyDesktopStack();
     if (hadFocus) {
-      m_server->refocus();
+      m_model.ports.focus->refocus();
     }
   }
 
   void LayerSurface::notifyDesktopStack() {
     const uint32_t layer = m_layerSurface->current.layer;
-    if (layer != ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND && layer != ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM) {
-      return;
+    if (layer == ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND || layer == ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM) {
+      m_model.ports.overview->onDesktopLayerChanged(output());
     }
-    if (Overview* overview = m_server->overview()) {
-      overview->onDesktopLayerChanged(output());
+    // Also for a surface that left the bottom layer.
+    if (const bool alone = m_model.layerSurfaces.arrangesDesktop(); alone != m_model.layers.desktopAlone()) {
+      m_model.layers.setDesktopAlone(alone);
+      if (alone) {
+        m_model.ports.overview->onDesktopAlone();
+      }
+      m_model.ports.outputPolicy->refreshOutputPolicies();
     }
   }
 
   void LayerSurface::handleCommit() {
     updateBlur();
     // dsk_surface_v1 state applied on this commit: show set values now, and run the frame loop for animations.
-    if (const DskSurfaceManager* dsk = m_server->dskSurfaces();
+    if (const DskSurfaceManager* dsk = m_model.protocols.dskSurfaces.get();
         dsk != nullptr && dsk->state(m_layerSurface->surface) != nullptr) {
       applySurfaceMotion();
       applyFadeAlpha();
@@ -1848,7 +1880,7 @@ namespace andromeda {
         out->arrangeLayers();
       }
       if (m_inks.choosing()) {
-        lookBehind(m_opening);
+        lookBehind(m_look, m_opening);
       }
       applyInks();
       return;
@@ -1858,7 +1890,8 @@ namespace andromeda {
 
     if ((m_layerSurface->current.committed & WLR_LAYER_SURFACE_V1_STATE_LAYER) != 0) {
       m_rule = resolveLayerRules(
-          config(), ruleText(m_layerSurface->namespace_), layerOf(m_layerSurface->current.layer), m_server->uptimeMs()
+          config(), ruleText(m_layerSurface->namespace_), layerOf(m_layerSurface->current.layer),
+          m_model.animation.uptimeMs()
       );
       updateBlur();
       reparentToLayer(output(), m_layerSurface->current.layer);
@@ -1871,7 +1904,7 @@ namespace andromeda {
       if (exclusiveKeyboard()) {
         focus();
       } else if (hasKeyboardFocus() && !acceptsKeyboard()) {
-        m_server->refocus();
+        m_model.ports.focus->refocus();
       }
     }
 
@@ -1886,7 +1919,7 @@ namespace andromeda {
   // panel slot from costing a full redraw (and the overlay plane from covering it).
   void LayerSurface::applyVisibleRegion() {
     wlr_surface* surface = m_layerSurface->surface;
-    const DskSurfaceManager::State& state = *m_server->dskSurfaces()->state(surface);
+    const DskSurfaceManager::State& state = *m_model.protocols.dskSurfaces->state(surface);
     if (!state.visibleRegion) {
       applySurfaceTreeShape(&m_scene->tree->node, surface, nullptr);
     } else {
@@ -1939,7 +1972,7 @@ namespace andromeda {
   }
 
   void LayerSurface::handleDestroy() {
-    Server* server = m_server;
+    const ModelContext& model = m_model;
     const bool awaiting = awaitingAccess();
     const std::string app = std::move(m_sandboxApp);
     wlr_output* wlrOutput = m_layerSurface != nullptr ? m_layerSurface->output : nullptr;
@@ -1962,10 +1995,10 @@ namespace andromeda {
     if (m_layerSurface != nullptr) {
       m_layerSurface->data = nullptr;
     }
-    // removeLayerSurface deletes this. Arrange after erase, never via this->m_server.
-    server->removeLayerSurface(this, wlrOutput);
+    // removeLayerSurface deletes this: only locals are valid after it.
+    model.ports.events->removeLayerSurface(this, wlrOutput);
     if (awaiting) {
-      server->layerShellRequestGone(app);
+      model.ports.events->layerShellRequestGone(app);
     }
   }
 
@@ -1973,7 +2006,40 @@ namespace andromeda {
     auto* popup = static_cast<wlr_xdg_popup*>(data);
     // The popup tree shares the surface origin and stacks above its shell layer's regular surfaces.
     wlr_scene_node_raise_to_top(&m_popupTree->node);
-    new Popup(popup, m_popupTree, nullptr, m_server);
+    new Popup(m_model, popup, m_popupTree, nullptr);
+  }
+
+  LayerSurfaces::LayerSurfaces() = default;
+
+  LayerSurfaces::~LayerSurfaces() = default;
+
+  void LayerSurfaces::add(std::unique_ptr<LayerSurface> surface) { m_surfaces.push_back(std::move(surface)); }
+
+  void LayerSurfaces::remove(const LayerSurface* surface) {
+    std::erase_if(m_surfaces, [surface](const std::unique_ptr<LayerSurface>& entry) { return entry.get() == surface; });
+  }
+
+  void LayerSurfaces::clear() { m_surfaces.clear(); }
+
+  void LayerSurfaces::raiseStatus() {
+    LayerSurface::RaisedStack raised;
+    for (const auto rank : {LayerSurface::Stacking::Cover, LayerSurface::Stacking::Status}) {
+      for (const auto& layer : m_surfaces | std::views::reverse) {
+        if (layer->stacking() == rank) {
+          layer->raiseUnder(raised);
+        }
+      }
+    }
+  }
+
+  bool LayerSurfaces::arrangesDesktop() const {
+    return std::ranges::any_of(m_surfaces, [](const auto& layer) { return layer->arrangesDesktop(); });
+  }
+
+  void LayerSurfaces::refreshScales() {
+    for (const auto& layer : m_surfaces) {
+      layer->notifyOutputScale();
+    }
   }
 
 } // namespace andromeda

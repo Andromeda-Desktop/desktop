@@ -1,5 +1,6 @@
-#include "config/config_types.h"
+#include "config/output_selector.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "wayland/wayland_connection.h"
 
 #include <string>
@@ -21,7 +22,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(monitor_selector) {
   // Compositor without wlr-output-management.
   {
     const auto output = makeOutput("eDP-1", "BOE 0x0BCA eDP-1");

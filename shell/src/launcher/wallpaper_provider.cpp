@@ -1,7 +1,7 @@
 #include "launcher/wallpaper_provider.h"
 
 #include "config/config_service.h"
-#include "core/files/directory_scanner.h"
+#include "core/files/wallpaper_library.h"
 #include "core/shared_worker.h"
 #include "i18n/i18n.h"
 #include "util/file_utils.h"
@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <system_error>
+#include <unordered_set>
 #include <vector>
 
 namespace {
@@ -24,31 +25,36 @@ namespace {
 
   std::vector<WallpaperCandidate> collectWallpapers(const std::filesystem::path& directory) {
     std::vector<WallpaperCandidate> candidates;
-    if (directory.empty()) {
-      return candidates;
-    }
+    std::unordered_set<std::string> seen;
+    const auto add = [&candidates, &seen](const std::filesystem::path& path) {
+      if (!seen.insert(path.string()).second) {
+        return;
+      }
+      WallpaperCandidate candidate;
+      candidate.name = wallpaper_library::displayName(path);
+      candidate.path = path.string();
+      candidate.searchable = StringUtils::toLower(candidate.name + " " + path.parent_path().filename().string());
+      candidates.push_back(std::move(candidate));
+    };
 
     std::error_code ec;
-    if (!std::filesystem::exists(directory, ec) || !std::filesystem::is_directory(directory, ec)) {
-      return candidates;
-    }
-
-    FileUtils::walkDirectoryTree(
-        directory, [](const std::filesystem::directory_entry&) { return true; },
-        [&candidates](const std::filesystem::directory_entry& entry) {
-          std::error_code typeEc;
-          if (!entry.is_regular_file(typeEc) || typeEc || !DirectoryScanner::isImagePath(entry.path())) {
-            return;
+    std::ranges::for_each(wallpaper_library::ours(), add);
+    // The chosen folder, and what every picker offers beside it.
+    for (const std::filesystem::path& folder :
+         {directory, wallpaper_library::addedDirectory(), wallpaper_library::packagedDirectory()}) {
+      if (folder.empty() || !std::filesystem::is_directory(folder, ec)) {
+        continue;
+      }
+      FileUtils::walkDirectoryTree(
+          folder, [](const std::filesystem::directory_entry&) { return true; },
+          [&add](const std::filesystem::directory_entry& entry) {
+            std::error_code typeEc;
+            if (entry.is_regular_file(typeEc) && !typeEc && wallpaper_library::isPicture(entry.path())) {
+              add(entry.path());
+            }
           }
-
-          WallpaperCandidate candidate;
-          candidate.name = entry.path().filename().string();
-          candidate.path = entry.path().string();
-          candidate.searchable =
-              StringUtils::toLower(candidate.name + " " + entry.path().parent_path().filename().string());
-          candidates.push_back(std::move(candidate));
-        }
-    );
+      );
+    }
 
     std::ranges::sort(candidates, [](const auto& a, const auto& b) {
       return StringUtils::toLower(a.name) < StringUtils::toLower(b.name);
@@ -153,7 +159,7 @@ bool WallpaperProvider::activate(const LauncherResult& result) {
 
   const std::filesystem::path path(result.id);
   std::error_code ec;
-  if (!DirectoryScanner::isImagePath(path) || !std::filesystem::is_regular_file(path, ec) || ec) {
+  if (!wallpaper_library::isPicture(path) || !std::filesystem::is_regular_file(path, ec) || ec) {
     return false;
   }
 

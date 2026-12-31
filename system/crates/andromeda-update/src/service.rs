@@ -7,10 +7,15 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
+use tokio::sync::Notify;
+use zbus::message::Header;
 use zbus::object_server::{InterfaceRef, SignalEmitter};
 use zbus::{Connection, interface};
 
-use andromeda_update::{history, news};
+use andromeda_update::{
+    history, news,
+    repo::{self, Channel},
+};
 
 use crate::db_watch::Watch;
 use crate::{flatpak, fwupd, packages, snap};
@@ -77,6 +82,10 @@ struct Saved {
     news_known: bool,
     errors: Vec<String>,
     sources: Vec<Source>,
+    #[serde(default)]
+    channel: Option<Channel>,
+    #[serde(default)]
+    waiting_for_stable: bool,
 }
 
 #[derive(Default)]
@@ -91,6 +100,44 @@ struct State {
     run: Run,
     errors: Vec<String>,
     sources: Vec<Source>,
+    channel: Option<Channel>,
+    waiting_for_stable: bool,
+    channel_revision: u64,
+    check_ended: Arc<Notify>,
+}
+
+impl State {
+    fn select_channel(&mut self, channel: Option<Channel>) -> bool {
+        if channel == self.channel {
+            return false;
+        }
+        self.channel = channel;
+        self.channel_revision += 1;
+        self.waiting_for_stable = false;
+        self.last_check = 0;
+        self.updates.retain(|row| row.0 != "andromeda");
+        true
+    }
+
+    fn source_done<T>(&mut self, name: &str, groups: &[&str], answer: Answer<T>, rows: impl FnOnce(T) -> Vec<Row>) {
+        let (word, why, message) = match answer {
+            Ok(found) => {
+                let word = if found.is_some() { "ok" } else { "absent" };
+                self.updates.retain(|row| !groups.contains(&row.0.as_str()));
+                self.updates.extend(found.map(rows).unwrap_or_default());
+                (word, "", String::new())
+            }
+            Err(e) => {
+                let message = format!("{e:#}");
+                log::warn!("{name}: {message}");
+                self.errors.push(format!("{name}: {message}"));
+                ("failed", reason(&message), message)
+            }
+        };
+        if let Some(source) = self.sources.iter_mut().find(|source| source.0 == name) {
+            *source = (name.into(), word.into(), now(), why.into(), message);
+        }
+    }
 }
 
 #[derive(Default, Clone, Copy, PartialEq, Eq, Debug)]
@@ -118,6 +165,7 @@ impl CheckGuard {
     /// Returns to `Idle` under the caller's lock and tells whether the check was scheduled.
     fn finish(mut self, state: &mut State) -> bool {
         self.0 = None;
+        state.check_ended.notify_waiters();
         matches!(std::mem::take(&mut state.run), Run::Checking { scheduled: true })
     }
 }
@@ -125,7 +173,9 @@ impl CheckGuard {
 impl Drop for CheckGuard {
     fn drop(&mut self) {
         if let Some(state) = self.0.take() {
-            state.lock().unwrap_or_else(PoisonError::into_inner).run = Run::Idle;
+            let mut state = state.lock().unwrap_or_else(PoisonError::into_inner);
+            state.run = Run::Idle;
+            state.check_ended.notify_waiters();
         }
     }
 }
@@ -152,7 +202,10 @@ async fn bounded<T>(what: &str, work: impl Future<Output = anyhow::Result<T>>) -
 
 impl Update {
     pub fn new(cache: PathBuf, state_dir: PathBuf) -> Self {
-        let state = load(&state_dir.join(SAVED), packages::WATCH).unwrap_or_default();
+        let channel = repo::channel();
+        let mut state =
+            load(&state_dir.join(SAVED), packages::WATCH).filter(|state| state.channel == channel).unwrap_or_default();
+        state.channel = channel;
         Self { cache, state_dir, state: Arc::new(Mutex::new(state)) }
     }
 
@@ -170,6 +223,8 @@ impl Update {
                 news_known: state.news_known,
                 errors: state.errors.clone(),
                 sources: state.sources.clone(),
+                channel: state.channel,
+                waiting_for_stable: state.waiting_for_stable,
             }
         };
         let file = self.state_dir.join(SAVED);
@@ -206,6 +261,40 @@ impl Update {
         this.errors_changed(emitter).await.logged("emit errors_changed");
         this.last_check_changed(emitter).await.logged("emit last_check_changed");
         this.checking_changed(emitter).await.logged("emit checking_changed");
+        this.channel_changed(emitter).await.logged("emit channel_changed");
+        this.waiting_for_stable_changed(emitter).await.logged("emit waiting_for_stable_changed");
+    }
+
+    fn package_db(&self, channel: Option<Channel>) -> PathBuf {
+        self.cache.join(if channel == Some(Channel::Stable) { "checkup-db-stable" } else { DB })
+    }
+
+    pub async fn refresh_channel(&self, conn: &Connection, emitter: &SignalEmitter<'_>) {
+        let changed = Instant::now();
+        let ended = {
+            let mut state = self.lock();
+            if !state.select_channel(repo::channel()) {
+                return;
+            }
+            state.check_ended.clone()
+        };
+        let (this, conn, signal) = (self.clone(), conn.clone(), emitter.to_owned());
+        tokio::spawn(async move {
+            let guard = loop {
+                let done = ended.notified();
+                if this.lock().started.is_some_and(|started| started >= changed) {
+                    return;
+                }
+                if let Some(guard) = CheckGuard::begin(&this.state, false) {
+                    break guard;
+                }
+                done.await;
+            };
+            this.checking_changed(&signal).await.logged("emit checking_changed");
+            this.spawn_check(conn, guard);
+        });
+        self.channel_changed(emitter).await.logged("emit channel_changed");
+        self.waiting_for_stable_changed(emitter).await.logged("emit waiting_for_stable_changed");
     }
 
     /// A package database change at `changed` (`db_watch`): starts a check unless one began after it. False while a
@@ -223,7 +312,7 @@ impl Update {
         }
         if metered().await {
             log::info!("package database changed; check skipped: metered network");
-            if self.relist(packages::relist(&self.cache.join(DB))).await
+            if self.relist(packages::relist(&self.package_db(repo::channel()))).await
                 && let Ok(iface) = conn.object_server().interface::<_, Self>(PATH).await
             {
                 self.updates_changed(iface.signal_emitter()).await.logged("emit updates_changed");
@@ -283,23 +372,65 @@ impl Update {
         });
     }
 
-    async fn run_check(&self, conn: Connection, guard: CheckGuard) {
-        let db = self.cache.join(DB);
+    /// The packages part of a check; its answer is dropped when the channel changed meanwhile.
+    async fn check_system(&self, conn: &Connection, db: &Path, channel: Option<Channel>, revision: u64) {
+        let answer = bounded("system", async { packages::check(db).await.map(Some) }).await;
+        let waiting = if channel == Some(Channel::Stable) && answer.is_ok() {
+            match bounded("stable version comparison", packages::waiting_for_stable(db)).await {
+                Ok(waiting) => Some(waiting),
+                Err(e) => {
+                    log::warn!("stable version comparison: {e:#}");
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        // One apt source of many failed, perhaps: what the others have is still worth a row.
+        let relisted = if cfg!(feature = "apt") && answer.is_err() {
+            match bounded("system", packages::relist(db)).await {
+                Ok(list) => Some(list),
+                Err(e) => {
+                    log::warn!("the packages other sources offer: {e:#}");
+                    None
+                }
+            }
+        } else {
+            None
+        };
         {
             let mut state = self.lock();
+            if state.channel_revision != revision {
+                return;
+            }
+            if let Some(waiting) = waiting {
+                state.waiting_for_stable = waiting;
+            }
+            if let Some(list) = relisted {
+                state.updates.retain(|row| !PACKAGES.contains(&row.0.as_str()));
+                state.updates.extend(package_rows(list));
+            }
+            state.source_done("system", &PACKAGES, answer, package_rows);
+        }
+        self.emit_sources(conn).await;
+    }
+
+    async fn run_check(&self, conn: Connection, guard: CheckGuard) {
+        let (channel, revision) = {
+            let mut state = self.lock();
+            state.select_channel(repo::channel());
             state.errors.clear();
             state.sources.clear();
             let snaps = cfg!(feature = "apt").then_some("snaps");
             for name in ["system", "apps"].into_iter().chain(snaps).chain(["firmware", "news"]) {
                 state.sources.push((name.into(), "checking".into(), 0, String::new(), String::new()));
             }
-        }
+            (state.channel, state.channel_revision)
+        };
+        let db = self.package_db(channel);
         self.emit_sources(&conn).await;
         tokio::join!(
-            async {
-                let answer = bounded("system", async { packages::check(&db).await.map(Some) }).await;
-                self.source_done(&conn, "system", &PACKAGES, answer, package_rows).await;
-            },
+            self.check_system(&conn, &db, channel, revision),
             async {
                 let answer = bounded("apps", flatpak::check()).await;
                 self.source_done(&conn, "apps", &["apps"], answer, |list| {
@@ -339,16 +470,25 @@ impl Update {
                 self.source_done(&conn, "news", &[], feed, |_| Vec::new()).await;
             },
         );
+        let current = {
+            let mut state = self.lock();
+            let current = state.channel_revision == revision;
+            if current {
+                state.last_check = now();
+            }
+            current
+        };
+        if current {
+            self.save().await;
+        }
         let (scheduled, count) = {
             let mut state = self.lock();
-            state.last_check = now();
             (guard.finish(&mut state), state.updates.iter().filter(|row| row.0 != "held").count())
         };
-        self.save().await;
         if let Ok(iface) = conn.object_server().interface::<_, Self>(PATH).await {
             Self::emit_all(&iface).await;
         }
-        if scheduled && count > 0 {
+        if current && scheduled && count > 0 {
             self.notify(&conn, count).await;
         }
     }
@@ -368,26 +508,7 @@ impl Update {
         answer: Answer<T>,
         rows: impl FnOnce(T) -> Vec<Row>,
     ) {
-        {
-            let mut state = self.lock();
-            let (word, why, message) = match answer {
-                Ok(found) => {
-                    let word = if found.is_some() { "ok" } else { "absent" };
-                    state.updates.retain(|row| !groups.contains(&row.0.as_str()));
-                    state.updates.extend(found.map(rows).unwrap_or_default());
-                    (word, "", String::new())
-                }
-                Err(e) => {
-                    let message = format!("{e:#}");
-                    log::warn!("{name}: {message}");
-                    state.errors.push(format!("{name}: {message}"));
-                    ("failed", reason(&message), message)
-                }
-            };
-            if let Some(source) = state.sources.iter_mut().find(|source| source.0 == name) {
-                *source = (name.into(), word.into(), now(), why.into(), message);
-            }
-        }
+        self.lock().source_done(name, groups, answer, rows);
         self.emit_sources(conn).await;
     }
 
@@ -427,6 +548,40 @@ impl Update {
 
 #[interface(name = "org.andromeda.Update1")]
 impl Update {
+    /// `early`, `stable`, or `other` for a source outside the two Andromeda channels.
+    #[zbus(property)]
+    #[allow(clippy::unused_self)] // read from the source file each time: it can be edited by hand
+    fn channel(&self) -> &str {
+        repo::channel().map_or("other", Channel::name)
+    }
+
+    #[zbus(property)]
+    fn waiting_for_stable(&self) -> bool {
+        self.lock().waiting_for_stable
+    }
+
+    /// Switches between `early` and `stable` and starts a fresh check. Installed packages stay at their current
+    /// versions when switching to Stable and receive upgrades once Stable catches up.
+    async fn set_channel(
+        &self,
+        channel: &str,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> zbus::fdo::Result<()> {
+        if andromeda_rt::bus::caller(conn, &header).await?.uid != rustix::process::geteuid().as_raw() {
+            return Err(zbus::fdo::Error::AccessDenied(
+                "only this session's user may change the update channel".into(),
+            ));
+        }
+        Channel::parse(channel)
+            .ok_or_else(|| zbus::fdo::Error::InvalidArgs("channel must be early or stable".into()))?;
+        let system = Connection::system().await?;
+        helper_proxy(&system).await?.call::<_, _, ()>("SetChannel", &(channel,)).await?;
+        self.refresh_channel(conn, &emitter).await;
+        Ok(())
+    }
+
     #[zbus(property)]
     fn updates(&self) -> Vec<Row> {
         self.lock().updates.clone()
@@ -542,6 +697,16 @@ const SAVED: &str = "last-check.json";
 /// The private copy of the package databases, in the cache.
 const DB: &str = "checkup-db";
 
+pub async fn helper_proxy(system: &Connection) -> zbus::Result<zbus::Proxy<'static>> {
+    zbus::Proxy::new_owned(
+        system.clone(),
+        "org.andromeda.UpdateHelper1",
+        "/org/andromeda/UpdateHelper1",
+        "org.andromeda.UpdateHelper1",
+    )
+    .await
+}
+
 /// The saved result, or nothing when a package was installed or a database synced after it: its list is stale then.
 fn load(file: &Path, watches: &[Watch]) -> Option<State> {
     let saved: Saved =
@@ -560,6 +725,8 @@ fn load(file: &Path, watches: &[Watch]) -> Option<State> {
         last_check: saved.last_check,
         errors: saved.errors,
         sources: saved.sources,
+        channel: saved.channel,
+        waiting_for_stable: saved.waiting_for_stable,
         ..State::default()
     })
 }
@@ -602,6 +769,8 @@ mod tests {
                 news_known: true,
                 errors: vec![],
                 sources: vec![],
+                channel: None,
+                waiting_for_stable: false,
             };
             anyhow::Ok(std::fs::write(&file, serde_json::to_vec(&saved)?)?)
         };

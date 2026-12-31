@@ -22,10 +22,11 @@
 #include "shell/panel/panel_manager.h"
 #include "shell/tooltip/tooltip_manager.h"
 #include "shell/control_center/bluetooth_glyph.h"
-#include "shell/phone/phone_state.h"
+#include "phone/phone_state.h"
 #include "system/brightness_service.h"
 #include "system/rfkill_helper.h"
 #include "notification/notification_manager.h"
+#include "render/scene/accessible.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/button.h"
@@ -45,6 +46,16 @@
 #include "ui/controls/spinner.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "tokens/button.h"
+#include "tokens/edit.h"
+#include "tokens/media.h"
+#include "tokens/menu.h"
+#include "tokens/mixer.h"
+#include "tokens/now.h"
+#include "tokens/page_dots.h"
+#include "tokens/round_icon.h"
+#include "tokens/sheet.h"
+#include "tokens/tile.h"
 
 #include <linux/input-event-codes.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
@@ -272,7 +283,7 @@ namespace {
             card->setTransformOrigin(card->width() * 0.5F, card->height() * 0.5F);
             card->setScale(1.0F - (1.0F - depth) * t);
           },
-          {}, rowPtr
+          {}, rowPtr, 0.0F, Unit::Scale
       );
     };
     row.setOnPress([pressCard, onPressExtra = std::move(onPressExtra)](float x, float y, bool pressed) {
@@ -699,6 +710,8 @@ std::unique_ptr<Flex> QuickPage::makeMediaTile() {
     }
   }, kMediaControl, ButtonVariant::Ghost));
   m_playButton = m_mediaKeys[1];
+  m_mediaKeys[0]->accessibleState().name = i18n::tr("desktop-widgets.cards.music.previous");
+  m_mediaKeys[2]->accessibleState().name = i18n::tr("desktop-widgets.cards.music.next");
   m_mediaControls = controls.get();
   media->addChild(std::move(controls));
 
@@ -867,6 +880,7 @@ std::unique_ptr<Flex> QuickPage::create() {
   brightnessIcon->setStateFillless(true);
   brightnessIcon->setJustify(FlexJustify::Center);
   brightnessIcon->setGlyph("sun");
+  brightnessIcon->accessibleState().name = i18n::tr("settings.schema.services.automatic-brightness.label");
   brightnessIcon->setGlyphSize(iconGlyph);
   // Glyph-high, so the icon-only button squares to the glyph and the track starts where the volume row's does.
   brightnessIcon->setControlHeight(iconGlyph);
@@ -904,6 +918,7 @@ std::unique_ptr<Flex> QuickPage::create() {
   m_brightnessValue = brightnessValue.get();
   auto brightness = makeMixerRow(m_brightnessSlider, std::move(brightnessIcon), std::move(brightnessValue));
   m_brightnessRow = brightness.get();
+  m_brightnessSlider->accessibleState().name = i18n::tr("control-center.detail.display.brightness");
   m_brightnessSlider->setOnValueChanged([this](double value) {
     if (m_syncingSliders) {
       return;
@@ -940,6 +955,7 @@ std::unique_ptr<Flex> QuickPage::create() {
   m_volumeChip = chip.get();
   auto volume = makeMixerRow(m_volumeSlider, std::move(volumeIcon), std::move(chip));
   m_volumeRow = volume.get();
+  m_volumeSlider->accessibleState().name = i18n::tr("settings.widgets.types.volume");
   m_volumeSlider->setOnValueChanged([this](double value) {
     if (m_syncingSliders) {
       return;
@@ -1025,6 +1041,13 @@ void QuickPage::fillDots(std::size_t pages) {
     area->setOnClick([this, i](const InputArea::PointerData&) { goToPage(i); });
     dot->addChild(std::move(area));
     m_dotsRow->addChild(std::move(dot));
+  }
+  colorDots();
+}
+
+void QuickPage::colorDots() {
+  for (std::size_t i = 0; i < m_dots.size(); ++i) {
+    m_dots[i]->setFill(colorSpecFromRole(i == m_page ? ColorRole::Label1 : ColorRole::Label3));
   }
 }
 
@@ -1505,9 +1528,7 @@ void QuickPage::refreshDots(float offset) {
     return;
   }
   m_page = std::min(static_cast<std::size_t>(std::lround(std::max(offset, 0.0F) / m_pageStep)), m_pages.size() - 1);
-  for (std::size_t i = 0; i < m_dots.size(); ++i) {
-    m_dots[i]->setFill(colorSpecFromRole(i == m_page ? ColorRole::Label1 : ColorRole::Label3));
-  }
+  colorDots();
 }
 
 void QuickPage::syncPager() {
@@ -1605,7 +1626,8 @@ void QuickPage::animateScale(Flex& card, float to) {
   Flex* target = &card;
   AnimationManager::Id& id = m_editMotion[target].scale;
   id = manager->drive(
-      id, card.scaleX(), to, springOf(Tokens::springSnap), [target](float v) { target->setScale(v); }, {}, target
+      id, card.scaleX(), to, springOf(Tokens::springSnap), [target](float v) { target->setScale(v); }, {}, target, 0.0F,
+      Unit::Scale
   );
 }
 
@@ -1944,8 +1966,13 @@ void QuickPage::syncMedia(Renderer& renderer) {
   }
   m_mediaArtist->setText(artist);
   const char* playGlyph = player->playbackStatus == PlaybackStatus::Playing ? "player-pause" : "player-play";
-  m_playButton->setGlyph(playGlyph);
-  m_artPlayButton->setGlyph(playGlyph);
+  const std::string playName = i18n::tr(
+      player->playbackStatus == PlaybackStatus::Playing ? "desktop-widgets.cards.music.pause" : "desktop-widgets.cards.music.play"
+  );
+  for (Button* play : {m_playButton, m_artPlayButton}) {
+    play->setGlyph(playGlyph);
+    play->accessibleState().name = playName;
+  }
   syncProgress(*player);
 
   const std::string url = mpris::effectiveArtUrl(*player);

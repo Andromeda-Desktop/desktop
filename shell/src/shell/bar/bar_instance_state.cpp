@@ -3,6 +3,7 @@
 #include "shell/bar/bar_internal.h"
 #include "compositors/compositor_platform.h"
 #include "config/config_service.h"
+#include "config/shadow_settings.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "core/process/process.h"
@@ -16,17 +17,19 @@
 #include "render/scene/input_area.h"
 #include "bar/bar_corner_shape.h"
 #include "bar/bar_reserved_zone.h"
+#include "bar/hiding_bar_region.h"
 #include "shell/bar/widget.h"
 #include "shell/bar/widget_gesture_defaults.h"
+#include "shell/chrome_edges.h"
 #include "shell/chrome_motion.h"
 #include "shell/bar/widgets/plugin_widget.h"
 #include "shell/bar/widgets/dock_trash_widget.h"
 #include "shell/bar/widgets/shelf_widget.h"
 #include "shell/bar/widgets/taskbar_widget.h"
 #include "net/uri.h"
-#include "shell/dock/dock_trash.h"
+#include "dock/dock_trash.h"
 #include "app_catalog/desktop_entry.h"
-#include "shell/shelf/shelf_store.h"
+#include "shelf/shelf_store.h"
 #include "shell/bar/widgets/taskbar_widget.h"
 #include "shell/bar/widgets/spacer_widget.h"
 #include "shell/bar/widgets/tray_widget.h"
@@ -41,6 +44,7 @@
 #include "ui/style.h"
 #include "util/string_utils.h"
 #include "wayland/wayland_connection.h"
+#include "tokens/bar_scrim.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -212,7 +216,7 @@ namespace {
 
 
   [[nodiscard]] InputRect
-  barContentInputRegion(const BarConfig& cfg, const ShellConfig::ShadowConfig& shadow, int surfW, int surfH) {
+  barContentInputRegion(const BarConfig& cfg, const ShadowStyle&shadow, int surfW, int surfH) {
     const float innerSurfaceExtension =
         barInnerSurfaceExtension(cfg, shadow, static_cast<float>(surfW), static_cast<float>(surfH));
     const auto barVisual = computeBarVisualGeometry(
@@ -565,44 +569,54 @@ namespace {
 
 } // namespace
 
-bool Bar::syncIslandLiquid(BarInstance& instance) {
-  dsk_surface_manager_v1* manager = m_platform != nullptr ? m_platform->wayland().dskSurfaceManager() : nullptr;
-  const bool want = instance.barConfig.islands && !Style::reduceTransparency();
-  const bool bare = barIsBare(instance.barConfig);
-  if (instance.dsk == nullptr && (instance.barConfig.islands || bare) && manager != nullptr && instance.surface != nullptr
-      && instance.surface->wlSurface() != nullptr) {
-    instance.dsk = instance.surface->dsk();
-    instance.dsk->setOnLuminance([this, inst = &instance](float luminance) {
-      if (!barInkFollowsBackdrop(barIsBare(inst->barConfig), Style::reduceTransparency())) {
+void Bar::syncBackdropProbe(BarInstance& instance) {
+  DskSurfaceClient* dsk = instance.surface != nullptr ? instance.surface->dsk() : nullptr;
+  if (dsk == nullptr) {
+    return;
+  }
+  const bool probe = barInkFollowsBackdrop(instance.barConfig);
+  if (probe && !instance.inkBound) {
+    instance.inkBound = true;
+    dsk->setOnLuminance([this, inst = &instance](float luminance) {
+      if (!barInkFollowsBackdrop(inst->barConfig)) {
         return;
       }
       const BarInk ink = barInkOver(luminance, Tokens::componentBarScrimInkFlip);
       if (ink != inst->ink) {
         inst->ink = ink;
-        applyBareInk(*inst);
+        applyBackgroundPalette(*inst);
+        inst->surface->requestRedraw();
       }
     });
+  }
+  if (probe) {
+    // The visible scrim can extend over a workspace. Only the backdrop directly under
+    // the menu text should choose its contrast, not a window below the bar.
+    dsk->setBackdropProbeRect(barContentInputRegion(
+        instance.barConfig, shadowSettings(m_config->config()), static_cast<int>(instance.surface->width()),
+        static_cast<int>(instance.surface->height())
+    ));
+  } else {
+    instance.ink.reset();
+  }
+  dsk->setBackdropProbe(probe);
+}
+
+bool Bar::syncIslandLiquid(BarInstance& instance) {
+  dsk_surface_manager_v1* manager = m_platform != nullptr ? m_platform->wayland().dskSurfaceManager() : nullptr;
+  const bool want = instance.barConfig.islands && !Style::reduceTransparency();
+  if (instance.dsk == nullptr && (instance.barConfig.islands || barIsBare(instance.barConfig)) && manager != nullptr
+      && instance.surface != nullptr && instance.surface->wlSurface() != nullptr) {
+    instance.dsk = instance.surface->dsk();
   }
   const bool roles = instance.dsk != nullptr && instance.dsk->hasGlassRoles() && instance.barConfig.islands
       && instance.barConfig.compositorBlur;
   if (instance.roleGlass && !roles && instance.sceneRoot != nullptr) {
     instance.sceneRoot->setInkLift(std::nullopt);
     applyIslandTone(*instance.sceneRoot);
-    applyBareInk(instance);
+    applyBackdropInk(instance);
   }
   instance.roleGlass = roles;
-  if (instance.dsk != nullptr) {
-    const bool probe = barInkFollowsBackdrop(bare, Style::reduceTransparency());
-    if (probe && instance.surface != nullptr) {
-      // The visible scrim can extend over a workspace. Only the backdrop directly under
-      // the menu text should choose its contrast, not a window below the bar.
-      instance.dsk->setBackdropProbeRect(barContentInputRegion(
-          instance.barConfig, m_config->config().shell.shadow,
-          static_cast<int>(instance.surface->width()), static_cast<int>(instance.surface->height())
-      ));
-    }
-    instance.dsk->setBackdropProbe(probe);
-  }
   instance.compositorTint = false;
   if (instance.dsk == nullptr || !instance.dsk->hasLiquidProperty()) {
     return false;
@@ -685,6 +699,7 @@ bool Bar::syncIslandShapes(BarInstance& instance, bool material) const {
     auto shape = std::make_unique<DskShapeClient>(*instance.dsk);
     shape->setOnInk([inst = &instance](glass::Ink ink, bool animate) {
       inst->glassInk.take(ink);
+      kLog.debug("bar ink {} {}", ink == glass::Ink::Black ? "black" : "white", animate ? "glides" : "at once");
       if (inst->roleGlass && inst->sceneRoot != nullptr) {
         inst->glassInk.show(*inst->sceneRoot, glass::Role::Bar, animate);
         inst->surface->requestRedraw();
@@ -701,7 +716,11 @@ bool Bar::syncIslandShapes(BarInstance& instance, bool material) const {
     const Box* island = i < instance.islandCount() ? instance.islandBox(i) : nullptr;
     DskSurfaceClient::Value clip{};
     const float opacity = island != nullptr ? islandOpacity(instance, *island) : 1.0F;
-    if (shown && opacity > 0.0F && island != nullptr && island->visible() && island->width() >= 1.0F
+    // One island can be gone while the others are shown: it waits past the screen's edge, where its glass has no backdrop.
+    const std::size_t lane = i < instance.islandCount() ? instance.islandLane(i) : instance.pieces.size();
+    const bool gone = barHidesByIsland(instance.barConfig) && lane < instance.pieces.size()
+        && !instance.pieces[lane].wanted && instance.pieces[lane].shown < 0.02F;
+    if (shown && !gone && opacity > 0.0F && island != nullptr && island->visible() && island->width() >= 1.0F
         && island->height() >= 1.0F) {
       float x = 0.0F;
       float y = 0.0F;
@@ -743,8 +762,9 @@ void Bar::applyBackgroundPalette(BarInstance& instance) {
   const Node* tone = instance.sceneRoot.get();
   if (instance.sceneRoot != nullptr && !instance.roleGlass) {
     applyIslandTone(*instance.sceneRoot);
-    applyBareInk(instance);
+    applyBackdropInk(instance);
   }
+  syncBackdropProbe(instance);
   const Color material = colorForRole(materialRole(), barBodyTint(instance.barConfig), tone);
   // Islands are small shapes: liquid glass with the launcher pill's clear tint.
   const bool liquid = syncIslandLiquid(instance);
@@ -783,7 +803,20 @@ void Bar::syncBarAutoHideInputRegion(BarInstance& instance) const {
     instance.surface->setInputRegion(hidingInputRegion(instance, surfW, surfH));
     return;
   }
-  const auto barRect = barContentInputRegion(instance.barConfig, m_config->config().shell.shadow, surfW, surfH);
+  auto barRect = barContentInputRegion(instance.barConfig, shadowSettings(m_config->config()), surfW, surfH);
+  const auto* output = m_platform->findOutputByWl(instance.output);
+  if (output != nullptr && shell::dockHidesOn(m_config->config(), *output, shell::edgeOf(instance.barConfig))) {
+    // A pointer pushed against the screen's edge is past the bar and still means the dock.
+    const shell::ChromeRect rest{
+        static_cast<float>(barRect.x), static_cast<float>(barRect.y), static_cast<float>(barRect.width),
+        static_cast<float>(barRect.height)
+    };
+    const bool vertical = instance.barConfig.position == "left" || instance.barConfig.position == "right";
+    barRect = hidingBarPieceRegion(
+        instance.barConfig.position, rest, true, vertical ? barRect.y : barRect.x,
+        vertical ? barRect.height : barRect.width, surfW, surfH
+    );
+  }
   instance.surface->setInputRegion({barRect});
 }
 

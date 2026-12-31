@@ -2,6 +2,7 @@
 
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_selection_style.h"
+#include "render/scene/accessible.h"
 #include "ui/builders.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/label.h"
@@ -161,8 +162,13 @@ namespace settings::page_rows {
 
   void addSwitchRow(Flex& card, std::string_view glyph, std::string label, bool on, float scale,
                     std::function<void(bool)> onChange) {
-    auto r = labelRow(glyph, std::move(label), scale);
-    r->addChild(ui::toggle({.checked = on, .scale = scale, .onChange = std::move(onChange)}));
+    auto r = labelRow(glyph, label, scale);
+    r->addChild(ui::toggle({
+        .checked = on,
+        .scale = scale,
+        .onChange = std::move(onChange),
+        .configure = [&](Toggle& toggle) { toggle.accessibleState().name = std::move(label); },
+    }));
     card.addChild(std::move(r));
   }
 
@@ -249,7 +255,12 @@ namespace settings::page_rows {
       r->addChild(std::move(hero.action));
     }
     if (hero.onToggle) {
-      r->addChild(ui::toggle({.checked = hero.on, .scale = scale, .onChange = std::move(hero.onToggle)}));
+      r->addChild(ui::toggle({
+          .checked = hero.on,
+          .scale = scale,
+          .onChange = std::move(hero.onToggle),
+          .configure = [&](Toggle& toggle) { toggle.accessibleState().name = hero.title; },
+      }));
     }
     if (hero.onOpen) {
       r->addChild(chevronButton(hero.title, scale, std::move(hero.onOpen)));

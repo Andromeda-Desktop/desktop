@@ -9,10 +9,9 @@ source "$(dirname "$0")/lib.sh"
 boot_headless 1
 
 SRC=$ROOT/shell
-LIBS=$(dirname "$NOCTALIA")/subprojects
 g++ -std=c++23 -I"$SRC/src" -I"$ROOT/andromeda-services/src" -I"$ROOT/andromeda-ui/src" -I"$ROOT/andromeda-ui" -o "$RUNTIME/timedate-set" \
   "$(dirname "$0")/timedate_set.cpp" \
-  -Wl,--start-group "$LIBS/andromeda-services/libdesk_system.a" "$LIBS/andromeda-ui/libdesk_ui.a" -Wl,--end-group -lsdbus-c++ -lsystemd
+  -Wl,--start-group "$SUBPROJECTS/andromeda-services/libdesk_system.a" "$SUBPROJECTS/andromeda-ui/libdesk_ui.a" -Wl,--end-group -lsdbus-c++ -lsystemd
 
 MOCK="$(cd "$(dirname "$0")" && pwd)/mock_timedate1.py"
 with_noctalia '

@@ -100,7 +100,23 @@ if [ "${3:-}" = "start" ] && [ "${4:-}" = "andromeda.service" ]; then
   ) 2>/dev/null || :
   exit 0
 fi
+if [ "${2:-}" = "start" ] && [ "${4:-}" = "andromeda-shutdown.target" ]; then
+  # The end of a logind session sends its later signals while this call runs.
+  kill -TERM $$
+  kill -HUP $$
+  echo asked >> "$HOME/shutdown-calls"
+  [ ! -e "$HOME/shutdown-fails" ] || exit 1
+fi
+if [ "${2:-}" = "stop" ]; then
+  shift 2
+  echo "$@" >> "$HOME/stopped"
+fi
 exit 0
+EOF
+
+cat > "$TEST_BIN/systemd-cat" <<'EOF'
+#!/bin/sh
+cat >> "$HOME/journal"
 EOF
 
 cat > "$TEST_BIN/dbus-update-activation-environment" <<'EOF'
@@ -124,7 +140,7 @@ printf '%s\n' "$@" > "$ANDROMEDA_TEST_DIRECT_ARGUMENTS"
 } > "$ANDROMEDA_TEST_SESSION_ENV"
 EOF
 
-chmod 700 "$TEST_BIN/systemctl" "$TEST_BIN/dbus-update-activation-environment" \
+chmod 700 "$TEST_BIN/systemctl" "$TEST_BIN/systemd-cat" "$TEST_BIN/dbus-update-activation-environment" \
   "$PROFILE_BIN/andromeda-session-profile-path-probe"
 
 env -i \
@@ -152,6 +168,25 @@ env -i \
 
 if [[ ! -f $PROFILE_TRACE || $(< "$PROFILE_TRACE") != profile ]]; then
   echo "login profile did not run exactly once"
+  exit 1
+fi
+if [[ ! -f $TEST_HOME/shutdown-calls || $(wc -l < "$TEST_HOME/shutdown-calls") != 1 || -e $TEST_HOME/stopped ]]; then
+  echo "the signals of a session's end did not leave exactly one start of the shutdown target"
+  exit 1
+fi
+
+# A shutdown target that does not start: three tries, a line in the journal, and the units stop directly.
+rm "$TEST_HOME/shutdown-calls"
+touch "$TEST_HOME/shutdown-fails"
+env -i HOME="$TEST_HOME" PATH="$TEST_BIN:$PATH" DBUS_SESSION_BUS_ADDRESS="unix:path=$TEST_DIR/nonexistent-bus" \
+  ANDROMEDA_TEST_IMPORT_TRACE=/dev/null ANDROMEDA_TEST_SERVICE_ENV=/dev/null ANDROMEDA_TEST_SERVICE_PATH=/dev/null \
+  ANDROMEDA_TEST_SERVICE_SESSION_ENV=/dev/null ANDROMEDA_TEST_DBUS_ENV=/dev/null \
+  ANDROMEDA_TEST_DBUS_IMPORT_TRACE=/dev/null "$LAUNCHER"
+rm "$TEST_HOME/shutdown-fails"
+if [[ $(wc -l < "$TEST_HOME/shutdown-calls") != 3
+  || $(< "$TEST_HOME/stopped") != "andromeda-session.target andromeda.service"
+  || $(< "$TEST_HOME/journal") != *"did not start"* ]]; then
+  echo "a shutdown target that does not start left the session running"
   exit 1
 fi
 if ! grep -Fxq ANDROMEDA_LOGIN_PROFILE_MARKER "$IMPORT_TRACE"; then

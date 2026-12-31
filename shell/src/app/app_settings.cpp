@@ -3,6 +3,8 @@
 #include "capture/picture_text_settings.h"
 #include "config/accessibility_settings.h"
 #include "config/config_service.h"
+#include "config/locale_settings.h"
+#include "config/look_settings.h"
 #include "config/config_types.h"
 #include "config/theme_settings.h"
 #include "core/log.h"
@@ -44,7 +46,7 @@ void AppSettings::start() {
         return change.changed([](const Config& config) {
           return std::tie(
               accessibilitySettings(config).uiScale, accessibilitySettings(config).textScale,
-              config.shell.cornerRadiusScale, config.shell.lang, config.shell.timeFormat,
+              lookSettings(config).cornerRadiusScale, localeSettings(config).lang, localeSettings(config).timeFormat,
               notesSettings(config).reminders, pictureTextSettings(config).keepLineBreaks,
               pictureTextSettings(config).selectInViewer
           );
@@ -89,9 +91,9 @@ void AppSettings::stageAccent() {
 void AppSettings::publishSettings() {
   const auto& config = m_config.config();
   const AccessibilityConfig& accessibility = accessibilitySettings(config);
-  m_portal->setScales(accessibility.uiScale, accessibility.textScale, config.shell.cornerRadiusScale);
-  m_portal->setLanguage(config.shell.lang);
-  m_portal->setClock(formatIs24Hour(config.shell.timeFormat));
+  m_portal->setScales(accessibility.uiScale, accessibility.textScale, lookSettings(config).cornerRadiusScale);
+  m_portal->setLanguage(localeSettings(config).lang);
+  m_portal->setClock(formatIs24Hour(localeSettings(config).timeFormat));
   m_portal->setNoteReminders(notesSettings(config).reminders);
   const PictureTextConfig& pictureText = pictureTextSettings(config);
   m_portal->setPictureText(pictureText.keepLineBreaks, pictureText.selectInViewer);

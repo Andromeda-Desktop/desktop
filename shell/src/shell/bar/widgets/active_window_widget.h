@@ -2,10 +2,13 @@
 
 #include "core/signal.h"
 #include "shell/bar/widget.h"
+#include "shell/bar/widgets/front_window.h"
+#include "shell/motion_presence.h"
 #include "system/icon_resolver.h"
 #include "ui/style.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -42,6 +45,7 @@ public:
     bool showEmptyLabel = false;
     float iconGap = Style::spaceXs;
     bool appName = false; // show the app's desktop-entry name instead of the window title
+    bool morphs = false;  // an island of its own: it changes shape between two apps and their names cross (rulebook 7.6 P7b)
     float leadingInset = 0.0F; // empty space before the icon that shows and hides with the widget (island group gap)
   };
 
@@ -56,6 +60,8 @@ protected:
   void doLayout(Renderer& renderer, float containerWidth, float containerHeight) override;
   void doUpdate(Renderer& renderer) override;
   void addMenuChevron();
+  // The window it speaks of.
+  [[nodiscard]] virtual std::optional<ActiveToplevel> frontWindow();
 
 private:
   void applyTitleScrollMode(bool titleVisible);
@@ -64,6 +70,7 @@ private:
   // Gaps the section draws beside this widget: first while it is shown, second once it is hidden.
   [[nodiscard]] std::pair<float, float> gapsBeside() const;
   void setGapExcluded(bool excluded);
+  void shiftContent();
   // The widget fades with its width while it leaves.
   [[nodiscard]] float collapseOpacity() const noexcept;
   void morphWidth(float fromExtent, float toExtent);
@@ -72,6 +79,14 @@ private:
   // up once it has faded out.
   [[nodiscard]] bool fadesInPlace() const noexcept;
   void fadePresence(bool in);
+  // m_morphs. The app's icon and name are a face: the one of the last app leaves while the next one arrives, both inside
+  // the island as it changes its width.
+  void crossFaces();
+  void travelFaces(float gate, bool arrives, const Tokens::Spring& spring);
+  void drawFaces();
+  void fadeIsland(bool in);
+  void placeChevron();
+  void clipFaces();
   [[nodiscard]] std::string resolveIconPath(const std::string& appId);
   void buildDesktopIconIndex();
 
@@ -90,6 +105,18 @@ private:
   Image* m_icon = nullptr;
   Label* m_title = nullptr;
   Glyph* m_chevron = nullptr;
+  Node* m_faces = nullptr; // m_morphs: holds both faces and cuts them where the island ends
+  // The face on its way out.
+  Image* m_lastIcon = nullptr;
+  Label* m_lastName = nullptr;
+  MotionPresence m_faceIn{1.0F};
+  MotionPresence m_faceOut{0.0F};
+  std::uint32_t m_faceAnimId = 0;
+  float m_island = 1.0F;       // how much of the island is there while it comes or goes
+  bool m_chevronFades = false; // it comes and goes with the island; between two apps it only moves
+  float m_chevronRest = 0.0F;
+  bool m_morphs = false;
+  FrontWindow m_front;
   float m_widthLimit = 0.0F;
 
   IconResolver m_iconResolver;
@@ -103,9 +130,11 @@ private:
   std::string m_lastTooltipTitle;
   bool m_lastEmptyState = false;
   bool m_iconColorizeRefreshPending = false;
+  bool m_iconStale = false; // m_icon shows another app's icon
   // While m_widthAnimId runs, the section gap is excluded and m_shownWidth is the extent (width + gaps), so
   // show, hide and title changes move the island and its neighbours on one spring.
   float m_shownWidth = 0.0F;
+  float m_gapsShown = 0.0F; // the gaps in m_targetWidth
   float m_targetWidth = 0.0F;
   float m_targetContent = 0.0F; // width without gaps that the running spring ends at
   float m_collapseFrom = 0.0F;

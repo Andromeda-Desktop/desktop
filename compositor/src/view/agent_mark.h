@@ -1,6 +1,6 @@
 #pragma once
 
-#include "view/chrome_attachment.h"
+#include "scene/chrome_attachment.h"
 
 #include <optional>
 #include <string>

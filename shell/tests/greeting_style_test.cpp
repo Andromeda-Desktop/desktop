@@ -1,5 +1,6 @@
 #include "shell/auth/greeting_style.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cmath>
 #include <string>
@@ -13,7 +14,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(greeting_style) {
   // Clusters: marks, Indic signs and conjuncts stay with their base.
   TEST_CHECK((greetingClusters("Hello") == Clusters{"H", "e", "l", "l", "o"}));
   TEST_CHECK((greetingClusters("e\u0301a") == Clusters{"e\u0301", "a"}));

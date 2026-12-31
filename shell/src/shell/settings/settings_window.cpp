@@ -58,6 +58,7 @@
 #include "util/string_utils.h"
 #include "wayland/drag_and_drop.h"
 #include "wayland/toplevel_surface.h"
+#include "tokens/settings.h"
 
 #include <algorithm>
 #include <cmath>
@@ -78,8 +79,8 @@ namespace {
   // The least size the window insists on is at most this much of the room.
   constexpr float kWindowOutputFraction = 0.66F;
   // The sidebar shows every name at this size.
-  constexpr float kWindowWidth = 1160.0F;
-  constexpr float kWindowHeight = 922.0F;
+  constexpr const float& kWindowWidth = Tokens::componentSettingsWindowWidth;
+  constexpr const float& kWindowHeight = Tokens::componentSettingsWindowHeight;
   constexpr float kWindowRoom = 0.92F; // of the output
   constexpr float kWindowMinWidth = 360.0F;
   constexpr float kWindowMinHeight = 500.0F;
@@ -619,6 +620,7 @@ void SettingsWindow::open(std::string context, const std::string& activationToke
   m_output = output;
 
   m_surface = std::make_unique<ToplevelSurface>(*m_wayland);
+  m_surface->setOwner();
   m_surface->setRenderContext(m_renderContext);
   m_surface->setPresenceChangedCallback([this](SurfacePresence presence) {
     syncPageHolds();
@@ -801,12 +803,21 @@ void SettingsWindow::onModelsChanged() {
 
 void SettingsWindow::destroyWindow() {
   const bool hadWindow = m_surface != nullptr;
+  m_selectedSection.clear();
+  m_detail.clear();
   syncPageHolds();
+  releaseHiddenParts();
   leavePrivacy();
   leaveSignIn();
   if (m_agents != nullptr) {
     m_agents->hide();
   }
+  m_printers.reset();
+  m_android.reset();
+  m_colorProfiles = {};
+  m_localeNames = {};
+  m_localeNamesRequested = false;
+  m_replacedWallpapers = {};
   if (!m_newUser.busy) {
     clearNewUser();
   }
@@ -822,6 +833,7 @@ void SettingsWindow::destroyWindow() {
   m_barMore = false;
   m_barRemoval.reset();
   m_openPart.clear();
+  m_gameRuleFailed.clear();
   releaseHostedContent(false);
   if (SpeechModels* models = m_speechModels ? m_speechModels() : nullptr) {
     models->setWatched(false);
@@ -918,6 +930,7 @@ void SettingsWindow::destroyWindow() {
   m_defaultsRegistry = std::vector<settings::SettingEntry>();
   m_rebuildRequested = false;
   m_contentRebuildRequested = false;
+  m_rebuildHeld = false;
   m_settingsRegistryRefreshRequested = false;
   m_filterRowRefreshRequested = false;
   m_focusSearchOnRebuild = false;
@@ -1007,7 +1020,9 @@ void SettingsWindow::prepareFrame(bool needsUpdate, bool needsLayout) {
     leaveHomeForPage();
   }
   // A change of ui_scale reaches every part of the window, the header and open sheets too.
-  const bool needRebuild = firstBuild || m_rebuildRequested || scale != m_builtScale;
+  const bool menuOpen = m_selectPopup != nullptr && m_selectPopup->isSelectDropdownOpen();
+  const bool needRebuild = firstBuild || (m_rebuildRequested && !menuOpen) || scale != m_builtScale;
+  m_rebuildHeld = !needRebuild && menuOpen && (m_rebuildHeld || m_rebuildRequested || m_contentRebuildRequested);
   const float logicalWidth = static_cast<float>(width) / scale;
   // The sidebar gives way in a narrow window.
   if (const bool shown = sidebarShown(); !firstBuild && shown != m_sidebarBuilt) {
@@ -1085,7 +1100,7 @@ void SettingsWindow::prepareFrame(bool needsUpdate, bool needsLayout) {
       fitSidebar(h);
     }
     m_modalHost.resize(w, h);
-    if (m_contentRebuildRequested) {
+    if (m_contentRebuildRequested && !menuOpen) {
       m_inputDispatcher.stashTabFocus();
       if (m_settingsRegistryRefreshRequested) {
         const Config fallbackCfg{};
@@ -1170,6 +1185,10 @@ void SettingsWindow::scheduleDeferredRebuild() {
   m_deferredRebuildQueued = true;
   DeferredCall::callLaterIfAlive(m_aliveGuard, [this] {
     m_deferredRebuildQueued = false;
+    if (m_selectPopup != nullptr && m_selectPopup->isSelectDropdownOpen()) {
+      m_rebuildHeld = true;
+      return;
+    }
     const bool sceneRebuild = m_deferredSceneRebuild || m_sceneLanguage != i18n::Service::instance().language();
     const bool refreshRegistry = m_deferredRefreshRegistry;
     const bool refreshFilterRow = m_deferredRefreshFilterRow;
@@ -1262,6 +1281,7 @@ void SettingsWindow::clearTransientSettingsState() {
   m_pendingOpenWidgetInspectorName.clear();
   m_pendingOpenPluginSettingsId.clear();
   m_pendingOpenWindowRule.clear();
+  m_gameRuleFailed.clear();
   m_editingWidgetName.clear();
   m_editingCapsuleGroupId.clear();
   m_renamingWidgetName.clear();

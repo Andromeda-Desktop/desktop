@@ -18,7 +18,7 @@ from app_definition import APPS, definition, require
 
 TOOLS = Path(__file__).resolve().parent
 TOOLKIT_ASSETS = TOOLS.parent / "andromeda-ui/assets"
-TOOLKIT_IGNORE = shutil.ignore_patterns("*-wallpaper.png")
+TOOLKIT_IGNORE = shutil.ignore_patterns("*-wallpaper.png", "live")
 UTI = {"audio/mpeg": "public.mp3", "video/mp4": "public.mpeg-4"}
 
 
@@ -202,8 +202,9 @@ def verify(contents, info, target, lock, helpers=()):
     for asset in ("AppIcon.icns", "translations/player/en.json", "fonts/fonts.conf", "licenses/angle/LICENSE"):
         checked(resources / asset, resources)
     for source in TOOLKIT_ASSETS.rglob("*"):
-        if source.is_file() and source.name not in TOOLKIT_IGNORE(str(source.parent), [source.name]):
-            relative = source.relative_to(TOOLKIT_ASSETS)
+        relative = source.relative_to(TOOLKIT_ASSETS)
+        # copytree leaves out an ignored folder with everything in it.
+        if source.is_file() and not TOOLKIT_IGNORE("", relative.parts):
             staged = resources / "assets" / relative
             require(staged.is_file(), f"missing toolkit asset: {relative}")
             checked(staged, resources)

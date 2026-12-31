@@ -1,12 +1,28 @@
 #include "lock/session_lock.h"
 
-#include "server/background_effect.h"
-
+#include "config/config.h"
 #include "core/animation_loop.h"
 #include "core/log.h"
-#include "input/seat.h"
+#include "core/render_device.h"
+#include "core/session_state.h"
+#include "design_tokens.h"
+#include "model/activity_port.h"
+#include "model/output_policy_port.h"
 #include "output/output.h"
-#include "server/server.h"
+#include "output/screens.h"
+#include "policy/policy_context.h"
+#include "policy/seat_part.h"
+#include "policy/server_requests.h"
+#include "scene/buffer_copy.h"
+#include "scene/scene_layers.h"
+#include "seat/focus.h"
+#include "seat/keyboards.h"
+#include "settings/animation_settings.h"
+#include "surface/background_effect.h"
+#include "surface/client_protocols.h"
+#include "surface/dsk_surface.h"
+#include "view/close_snapshots.h"
+#include "view/windows.h"
 #include "wlr.h"
 
 #include <algorithm>
@@ -37,8 +53,10 @@ namespace andromeda {
     }
   } // namespace
 
-  LockSurface::LockSurface(Server& server, wlr_session_lock_surface_v1* lockSurface, wlr_scene_tree* parent)
-      : SceneNode(SceneNodeKind::LockSurface), m_server(&server), m_lockSurface(lockSurface) {
+  LockSurface::LockSurface(
+      const PolicyContext& context, wlr_session_lock_surface_v1* lockSurface, wlr_scene_tree* parent
+  )
+      : SceneNode(SceneNodeKind::LockSurface), m_context(context), m_lockSurface(lockSurface) {
     m_lockSurface->data = this;
     m_sceneTree = parent != nullptr ? wlr_scene_subsurface_tree_create(parent, m_lockSurface->surface) : nullptr;
     if (m_sceneTree == nullptr) {
@@ -58,12 +76,12 @@ namespace andromeda {
     m_commit.notify = onCommit;
     wl_signal_add(&m_lockSurface->surface->events.commit, &m_commit);
 
-    m_server->animationLoop().add(*this);
+    m_context.model.animation.add(*this);
     configure();
   }
 
   int LockSurface::pollBackdrop() {
-    const int recheckMs = m_glassMask.pollBackdrop(m_server->dskSurfaces(), surface());
+    const int recheckMs = m_glassMask.pollBackdrop(m_context.model.protocols.dskSurfaces.get(), surface());
     if (m_glassMask.animating() && output() != nullptr) {
       Output::requestFrameOn(output());
     }
@@ -73,7 +91,7 @@ namespace andromeda {
   bool LockSurface::animatesOn(const Output* out) const { return out != nullptr && output() == out->wlr(); }
 
   LockSurface::~LockSurface() {
-    m_server->animationLoop().remove(*this);
+    m_context.model.animation.remove(*this);
     if (m_map.link.next != nullptr) {
       wl_list_remove(&m_map.link);
       wl_list_remove(&m_unmap.link);
@@ -138,7 +156,7 @@ namespace andromeda {
       return;
     }
 
-    wlr_seat* seat = m_server->seat()->wlr();
+    wlr_seat* seat = m_context.above.seat->wlr();
     // Session lock takes the entire seat. Cancel any popup or drag keyboard
     // grab left by the unlocked desktop before delivering the lock surface's
     // enter, otherwise the first key can disappear into that stale grab.
@@ -151,8 +169,8 @@ namespace andromeda {
       return;
     }
 
-    m_server->notifyKeyboardEnter(surface);
-    m_server->refreshOutputPolicies();
+    m_context.focus.enterKeyboard(surface, KeyboardGrab::Respect);
+    m_context.model.ports.outputPolicy->refreshOutputPolicies();
   }
 
   void LockSurface::configure() {
@@ -173,9 +191,49 @@ namespace andromeda {
 
     if (m_sceneTree != nullptr) {
       wlr_box layoutBox{};
-      wlr_output_layout_get_box(m_server->outputLayout(), output, &layoutBox);
+      wlr_output_layout_get_box(m_context.model.screens.layout(), output, &layoutBox);
       wlr_scene_node_set_position(&m_sceneTree->node, layoutBox.x, layoutBox.y);
     }
+  }
+
+  void LockSurface::fadeOut() const {
+    const DskSurfaceManager* dsk = m_context.model.protocols.dskSurfaces.get();
+    const DskSurfaceManager::State* asked =
+        dsk != nullptr && m_lockSurface != nullptr ? dsk->state(m_lockSurface->surface) : nullptr;
+    if (asked == nullptr || !asked->fadesOnUnlock) {
+      return;
+    }
+    Output* out = m_context.model.screens.fromWlr(output());
+    // Off with the animations, as every other fade of the compositor.
+    if (!m_mapped || m_sceneTree == nullptr || out == nullptr || !config().animation.enabled) {
+      return;
+    }
+    // Under the lock tree, so a lock that starts during the fade covers it.
+    wlr_scene_tree* frame = wlr_scene_tree_create(m_context.model.layers.heldFrame());
+    if (frame == nullptr) {
+      return;
+    }
+    wlr_scene_node_set_position(&frame->node, m_sceneTree->node.x, m_sceneTree->node.y);
+    if (copyShownBuffers(m_sceneTree, frame, m_context.model.protocols.dskSurfaces.get()).empty()) {
+      wlr_scene_node_destroy(&frame->node);
+      return;
+    }
+    m_glassMask.copyInto(frame);
+    // A capture never saw the lock screen and does not now.
+    wlr_scene_node_set_capture_excluded(&frame->node, true);
+    // The lock screen's wallpaper lies where the desktop's does, so this reads as the windows coming in over it.
+    const SpringConfig spring = motionSpring(Tokens::springAdapt);
+    (void)m_context.model.windows.closeSnapshots().animate(
+        out, frame, frame, {}, {},
+        CloseStyle{
+            .durationMs = springDurationMs(spring),
+            .curve = {.easing = Easing::Spring, .spring = spring},
+            .style = "fade",
+            .event = AnimationEvent::Layers
+        }
+    );
+    out->requestFrame();
+    kLog.debug("lock screen fades on {}", out->wlr()->name);
   }
 
   void LockSurface::onMap(wl_listener* listener, void* /*data*/) {
@@ -224,13 +282,13 @@ namespace andromeda {
 
   void LockSurface::updateBlur() {
     wlr_surface* surface = this->surface();
-    const DskSurfaceManager* dsk = m_server->dskSurfaces();
+    const DskSurfaceManager* dsk = m_context.model.protocols.dskSurfaces.get();
     m_glassMask.update(m_sceneTree, surface, dsk != nullptr && surface != nullptr ? dsk->state(surface) : nullptr);
     // A removed front starts to fade without damage of its own.
     if (m_glassMask.animating() && output() != nullptr) {
       Output::requestFrameOn(output());
     }
-    const BackgroundEffectManager* effects = m_server->backgroundEffects();
+    const BackgroundEffectManager* effects = m_context.model.protocols.backgroundEffects.get();
     const pixman_region32_t* region =
         surface != nullptr && effects != nullptr ? effects->blurRegion(surface) : nullptr;
     if (m_sceneTree == nullptr || region == nullptr) {
@@ -250,21 +308,22 @@ namespace andromeda {
 
   void LockSurface::handleMap() {
     m_mapped = true;
-    if (SessionLock* lock = m_server->sessionLock()) {
+    if (SessionLock* lock = m_context.parts.sessionLock.get()) {
       lock->surfaceMapped(this);
       if (lock->presenting() || lock->locked()) {
         focus();
       }
     }
-    m_server->updateIdleInhibit();
+    m_context.model.ports.activity->updateIdleInhibit();
   }
 
   void LockSurface::handleUnmap() {
     m_mapped = false;
-    if (SessionLock* lock = m_server->sessionLock(); lock != nullptr && (lock->presenting() || lock->locked())) {
+    if (SessionLock* lock = m_context.parts.sessionLock.get();
+        lock != nullptr && (lock->presenting() || lock->locked())) {
       lock->focusMappedSurface();
     }
-    m_server->updateIdleInhibit();
+    m_context.model.ports.activity->updateIdleInhibit();
   }
 
   void LockSurface::handleDestroy() {
@@ -285,17 +344,17 @@ namespace andromeda {
     m_sceneTree = nullptr;
     m_mapped = false;
 
-    if (SessionLock* lock = m_server->sessionLock()) {
+    if (SessionLock* lock = m_context.parts.sessionLock.get()) {
       lock->removeSurface(this);
     }
   }
 
   void LockSurface::handleOutputCommit() { configure(); }
 
-  SessionLock::SessionLock(Server& server, wlr_session_lock_v1* lock) : m_server(&server), m_lock(lock) {
+  SessionLock::SessionLock(const PolicyContext& context, wlr_session_lock_v1* lock) : m_context(context), m_lock(lock) {
     m_lock->data = this;
 
-    m_sceneTree = wlr_scene_tree_create(m_server->lockTree());
+    m_sceneTree = wlr_scene_tree_create(m_context.model.layers.lock());
     if (m_sceneTree == nullptr) {
       kLog.error("failed to create session lock scene tree");
     } else {
@@ -308,11 +367,13 @@ namespace andromeda {
     wl_signal_add(&m_lock->events.unlock, &m_unlock);
     m_destroy.notify = onDestroy;
     wl_signal_add(&m_lock->events.destroy, &m_destroy);
+    m_context.ports.lock = this;
 
     kLog.info("session lock requested");
   }
 
   SessionLock::~SessionLock() {
+    m_context.ports.lock = &noLock();
     m_presentationDeadline.cancelBackup();
     if (m_deadline != nullptr) {
       wl_event_source_remove(m_deadline);
@@ -338,7 +399,7 @@ namespace andromeda {
   bool SessionLock::locked() const { return m_phase == Phase::Locked; }
 
   void SessionLock::start() {
-    m_deadline = wl_event_loop_add_timer(wl_display_get_event_loop(m_server->display()), onDeadline, this);
+    m_deadline = wl_event_loop_add_timer(wl_display_get_event_loop(m_context.model.device.display()), onDeadline, this);
     if (surfacesReady()) {
       beginPresenting(false);
       return;
@@ -354,6 +415,19 @@ namespace andromeda {
     if (m_phase != Phase::WaitingForSurfaces) {
       focusMappedSurface();
     }
+  }
+
+  int SessionLock::pollBackdrops(const Output& output) {
+    int soonestMs = 0;
+    for (const auto& surface : m_surfaces) {
+      if (!surface->animatesOn(&output)) {
+        continue;
+      }
+      if (const int ms = surface->pollBackdrop(); ms > 0 && (soonestMs == 0 || ms < soonestMs)) {
+        soonestMs = ms;
+      }
+    }
+    return soonestMs;
   }
 
   void SessionLock::handleOutputCommit(Output& output, uint32_t commitSeq) {
@@ -432,7 +506,7 @@ namespace andromeda {
     syncOutputPresentations();
     for (OutputPresentation& presentation : m_outputPresentations) {
       if (!presentation.presented && !presentation.hasCommit) {
-        if (Output* output = m_server->outputFromWlr(presentation.output)) {
+        if (Output* output = m_context.model.screens.fromWlr(presentation.output)) {
           output->scheduleFullFrame();
         }
       }
@@ -482,18 +556,22 @@ namespace andromeda {
   void SessionLock::handleNewSurface(void* data) {
     auto* lockSurface = static_cast<wlr_session_lock_surface_v1*>(data);
     kLog.debug("lock surface output={}", lockSurface->output != nullptr ? lockSurface->output->name : "(none)");
-    m_surfaces.push_back(std::make_unique<LockSurface>(*m_server, lockSurface, m_sceneTree));
+    m_surfaces.push_back(std::make_unique<LockSurface>(m_context, lockSurface, m_sceneTree));
   }
 
   void SessionLock::handleUnlock() {
-    if (!m_server->sessionUnlockAllowed()) {
+    if (!m_context.model.session.unlockAllowed()) {
       // The client destroys the lock next; removeSessionLock then keeps the session locked and asks for a relock.
       kLog.warn("session unlock refused in this session phase; the session stays locked");
       return;
     }
     m_phase = Phase::Unlocked;
     kLog.info("session unlocked");
-    m_server->unlockSession();
+    // Before the lock tree hides: the copies are of what it shows.
+    for (const auto& surface : m_surfaces) {
+      surface->fadeOut();
+    }
+    m_context.requests.unlockSession();
   }
 
   void SessionLock::handleDestroy() {
@@ -510,15 +588,15 @@ namespace andromeda {
     m_surfaces.clear();
 
     const bool unlocked = m_phase == Phase::Unlocked;
-    Server* server = m_server;
+    const PolicyContext& context = m_context;
     if (!unlocked) {
-      if (server->sessionLocked()) {
+      if (context.model.session.locked()) {
         kLog.warn("session lock client destroyed while locked; keeping session locked");
       } else {
         kLog.warn("session lock client destroyed before lock confirmation; locking behind the blank");
       }
     }
-    server->removeSessionLock(this);
+    context.requests.removeSessionLock(this);
   }
 
   void SessionLock::surfaceMapped(LockSurface* /*surface*/) {
@@ -531,8 +609,9 @@ namespace andromeda {
     if (m_phase != Phase::WaitingForSurfaces || m_lock == nullptr) {
       return;
     }
-    switch (m_presentationDeadline.arm(wl_display_get_event_loop(m_server->display()), m_deadline,
-                                       kPresentDeadlineMs, onDeadline, this)) {
+    switch (m_presentationDeadline.arm(
+        wl_display_get_event_loop(m_context.model.device.display()), m_deadline, kPresentDeadlineMs, onDeadline, this
+    )) {
     case PresentationDeadline::ArmResult::Primary:
       break;
     case PresentationDeadline::ArmResult::Backup:
@@ -550,10 +629,10 @@ namespace andromeda {
     if (m_sceneTree != nullptr) {
       wlr_scene_node_set_enabled(&m_sceneTree->node, true);
     }
-    m_server->activateSessionLock(this);
+    m_context.requests.activateSessionLock(this);
     syncOutputPresentations();
     for (OutputPresentation& presentation : m_outputPresentations) {
-      if (Output* output = m_server->outputFromWlr(presentation.output)) {
+      if (Output* output = m_context.model.screens.fromWlr(presentation.output)) {
         output->scheduleFullFrame();
       }
     }
@@ -563,10 +642,10 @@ namespace andromeda {
 
   void SessionLock::syncOutputPresentations() {
     std::erase_if(m_outputPresentations, [this](const OutputPresentation& presentation) {
-      Output* output = m_server->outputFromWlr(presentation.output);
+      Output* output = m_context.model.screens.fromWlr(presentation.output);
       return output == nullptr || !outputActive(*output);
     });
-    for (const std::unique_ptr<Output>& output : m_server->outputs()) {
+    for (const std::unique_ptr<Output>& output : m_context.model.screens.all()) {
       if (!outputActive(*output) || presentationFor(output->wlr()) != nullptr) {
         continue;
       }
@@ -608,7 +687,7 @@ namespace andromeda {
     wlr_session_lock_v1_send_locked(m_lock);
     m_phase = Phase::Locked;
     kLog.info("session is locked");
-    m_server->readyForSleepIfLocked();
+    m_context.requests.readyForSleepIfLocked();
   }
 
   void SessionLock::focusMappedSurface() {
@@ -617,14 +696,14 @@ namespace andromeda {
       return;
     }
     const auto surface = std::ranges::find_if(m_surfaces, [this](const std::unique_ptr<LockSurface>& entry) {
-      Output* output = m_server->outputFromWlr(entry->output());
+      Output* output = m_context.model.screens.fromWlr(entry->output());
       return entry->mapped() && output != nullptr && outputActive(*output);
     });
     if (surface != m_surfaces.end()) {
       (*surface)->focus();
     } else {
-      m_server->notifyKeyboardClearFocus();
-      m_server->refreshOutputPolicies();
+      m_context.keyboards.clearFocus();
+      m_context.model.ports.outputPolicy->refreshOutputPolicies();
     }
   }
 
@@ -639,7 +718,7 @@ namespace andromeda {
   }
 
   bool SessionLock::surfacesReady() const {
-    return std::ranges::all_of(m_server->outputs(), [this](const std::unique_ptr<Output>& output) {
+    return std::ranges::all_of(m_context.model.screens.all(), [this](const std::unique_ptr<Output>& output) {
       if (!outputActive(*output)) {
         return true;
       }

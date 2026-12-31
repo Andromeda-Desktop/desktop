@@ -417,7 +417,7 @@ std::optional<std::pair<std::uint32_t, std::uint32_t>> readImageSize(const fs::p
       const std::uint32_t x = le32(b, 21);
       return std::pair{(x & 0x3FFFU) + 1, ((x >> 14U) & 0x3FFFU) + 1};
     }
-    if (b[15] == 'X') {
+    if (b[15] == 'X' && has(b, 0, 31)) {
       return std::pair{(le32(b, 24) & 0xFFFFFFU) + 1, (le32(b, 27) & 0xFFFFFFU) + 1};
     }
   }
