@@ -5752,7 +5752,7 @@ bool FilesWindow::canOpenWith() const {
   if (inTrash() || m_picker.has_value() || !hasSelection()) {
     return false;
   }
-  return std::ranges::none_of(selectedPaths(), isDir);
+  return std::ranges::none_of(m_browser->selectedRows(), [](const auto& row) { return row->isDir; });
 }
 
 void FilesWindow::openWith() {
