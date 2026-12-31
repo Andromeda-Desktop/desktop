@@ -7,6 +7,7 @@
 #include "core/log.h"
 #include "i18n/i18n.h"
 #include "render/render_context.h"
+#include "tokens/agents.h"
 #include "ui/builders.h"
 #include "ui/controls/image.h"
 #include "ui/controls/window_buttons.h"
@@ -20,13 +21,13 @@
 
 namespace {
   constexpr Logger kLog("agents");
-  constexpr float kHeaderHeight = 40.0F;
-  constexpr float kBarHeight = 48.0F;
+  const float& kHeaderHeight = Tokens::componentAgentsDesktopHeader;
+  const float& kBarHeight = Tokens::componentAgentsDesktopBar;
   constexpr float kEdge = 2.0F;
-  constexpr float kPictureWidth = 1280.0F;
-  constexpr float kPictureHeight = 720.0F;
-  constexpr float kMinPictureWidth = 480.0F;
-  constexpr float kMinPictureHeight = 270.0F;
+  const float& kPictureWidth = Tokens::componentAgentsDesktopWidth;
+  const float& kPictureHeight = Tokens::componentAgentsDesktopHeight;
+  const float& kMinPictureWidth = Tokens::componentAgentsDesktopMinWidth;
+  const float& kMinPictureHeight = Tokens::componentAgentsDesktopMinHeight;
   constexpr float kMostOfScreen = 0.9F;
   // The first eight modifiers of every keymap are Shift, Lock, Control and Mod1 to Mod5.
   constexpr std::uint32_t kShift = 1U << 0U;

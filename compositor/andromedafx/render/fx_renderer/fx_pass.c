@@ -421,6 +421,10 @@ static bool render_pass_apply_output_transform(struct fx_gles_render_pass* pass)
   }
   struct fx_texture* texture = fx_get_texture(wlr_texture);
   struct output_shader* shader = &renderer->shaders.output;
+  if (shader->program == 0 && !link_output_program(shader)) {
+    wlr_log(WLR_ERROR, "Could not link output shader");
+    return false;
+  }
   struct wlr_box box = {
       .width = pass->output_buffer->buffer->width,
       .height = pass->output_buffer->buffer->height,
@@ -3622,20 +3626,46 @@ struct shadow_mask {
   float buffer[2];     // texels of the texture
 };
 
+// The buffer size of a mask, in 64 px steps: a new one is an allocation and, on gen9, a CCS clear.
+static void shadow_mask_buffer_size(const struct fx_shadow_key* key, int* width, int* height) {
+  *width = ((int)ceilf(key->width + 2.0f * SHADOW_MASK_REACH) + 63) & ~63;
+  *height = ((int)ceilf(key->height + 2.0f * SHADOW_MASK_REACH) + 63) & ~63;
+}
+
+static bool shadow_mask_fits(const struct fx_framebuffer* buffer, const struct fx_shadow_key* key) {
+  int width, height;
+  shadow_mask_buffer_size(key, &width, &height);
+  return buffer != NULL
+      && buffer->drm_format == key->format
+      && buffer->buffer->width >= width
+      && buffer->buffer->height >= height;
+}
+
 // The slot of `key`, or NULL when every slot is in use, or for the first use of a mask that is not `cheap`. `*fill` is
-// set when the slot must be filled before it is read.
+// set when the slot must be filled before it is read. A box that changes its size has a new key every frame, so a new
+// key first takes an idle slot that one frame alone read and whose buffer it fits.
 static struct fx_shadow_cache*
 shadow_cache_acquire(struct fx_offscreen_buffers* fbos, const struct fx_shadow_key* key, bool cheap, bool* fill) {
   *fill = false;
   const uint64_t frame = fbos->frame;
   struct fx_shadow_cache* entry = NULL;
   struct fx_shadow_cache* oldest = NULL;
+  struct fx_shadow_cache* passing = NULL;
   for (size_t i = 0; i < sizeof(fbos->shadows) / sizeof(fbos->shadows[0]) && entry == NULL; i++) {
     struct fx_shadow_cache* e = &fbos->shadows[i];
     if (e->last_used != 0 && memcmp(&e->key, key, sizeof(*key)) == 0) {
       entry = e;
-    } else if (oldest == NULL || e->last_used < oldest->last_used) {
+      continue;
+    }
+    if (oldest == NULL || e->last_used < oldest->last_used) {
       oldest = e;
+    }
+    if (!e->held
+        && e->last_used != 0
+        && frame - e->last_used > 2
+        && (passing == NULL || e->last_used < passing->last_used)
+        && shadow_mask_fits(e->buffer, key)) {
+      passing = e;
     }
   }
   const bool repeated = entry != NULL && frame != entry->last_used && frame - entry->last_used <= 2;
@@ -3643,9 +3673,12 @@ shadow_cache_acquire(struct fx_offscreen_buffers* fbos, const struct fx_shadow_k
     if (oldest->last_used != 0 && frame - oldest->last_used <= 2) {
       return NULL;
     }
-    entry = oldest;
+    entry = passing != NULL ? passing : oldest;
     entry->key = *key;
     entry->filled = false;
+    entry->held = false;
+  } else if (frame != entry->last_used) {
+    entry->held = true;
   }
   entry->last_used = frame;
   *fill = !entry->filled;
@@ -3656,9 +3689,13 @@ static bool shadow_cache_fill(struct fx_gles_render_pass* pass, struct fx_shadow
   const struct fx_shadow_key* key = &entry->key;
   const float size[2] = {key->width + 2.0f * SHADOW_MASK_REACH, key->height + 2.0f * SHADOW_MASK_REACH};
   const struct wlr_box box = {.width = (int)ceilf(size[0]), .height = (int)ceilf(size[1])};
-  // Sized in 64 px steps, so the slot's next mask seldom needs a new buffer (an allocation and, on gen9, a CCS clear).
-  struct fx_framebuffer* target =
-      ensure_offscreen_buffer_size(pass, &entry->buffer, true, (box.width + 63) & ~63, (box.height + 63) & ~63);
+  int width, height;
+  shadow_mask_buffer_size(key, &width, &height);
+  if (shadow_mask_fits(entry->buffer, key)) {
+    width = entry->buffer->buffer->width;
+    height = entry->buffer->buffer->height;
+  }
+  struct fx_framebuffer* target = ensure_offscreen_buffer_size(pass, &entry->buffer, true, width, height);
   if (target == NULL) {
     return false;
   }
@@ -3777,7 +3814,12 @@ void fx_render_pass_add_perspective_box_shadow(
   }
 
   struct fx_renderer* renderer = pass->buffer->renderer;
-  const struct box_shadow_persp_shader* shader = &renderer->shaders.box_shadow_persp;
+  struct box_shadow_persp_shader* shader = &renderer->shaders.box_shadow_persp;
+  if (shader->program == 0 && !link_box_shadow_persp_program(shader)) {
+    wlr_log(WLR_ERROR, "Could not link perspective box shadow shader");
+    pixman_region32_fini(&clip_region);
+    return;
+  }
   const struct wlr_render_color color = pass_color(pass, &options->color);
   struct shadow_mask mask = {0};
   const bool baked =
@@ -3976,12 +4018,10 @@ void fx_render_pass_add_rect_grad(
   struct fx_renderer* renderer = pass->buffer->renderer;
 
   if (renderer->shaders.quad_grad.max_len <= fx_options->gradient.count) {
+    const int max_len = fx_options->gradient.count < GRADIENT_MIN_COLORS ? GRADIENT_MIN_COLORS : fx_options->gradient.count + 1;
     glDeleteProgram(renderer->shaders.quad_grad.program);
-    if (!link_quad_grad_program(&renderer->shaders.quad_grad, fx_options->gradient.count + 1)) {
-      wlr_log(
-          WLR_ERROR, "Could not link quad shader after updating max_len to %d. Aborting renderer",
-          fx_options->gradient.count + 1
-      );
+    if (!link_quad_grad_program(&renderer->shaders.quad_grad, max_len)) {
+      wlr_log(WLR_ERROR, "Could not link gradient shader for %d colors. Aborting renderer", max_len);
       abort();
     }
   }
@@ -4155,12 +4195,10 @@ void fx_render_pass_add_rounded_rect_grad(
   struct fx_renderer* renderer = pass->buffer->renderer;
 
   if (renderer->shaders.quad_grad_round.max_len <= fx_options->gradient.count) {
+    const int max_len = fx_options->gradient.count < GRADIENT_MIN_COLORS ? GRADIENT_MIN_COLORS : fx_options->gradient.count + 1;
     glDeleteProgram(renderer->shaders.quad_grad_round.program);
-    if (!link_quad_grad_round_program(&renderer->shaders.quad_grad_round, fx_options->gradient.count + 1)) {
-      wlr_log(
-          WLR_ERROR, "Could not link quad shader after updating max_len to %d. Aborting renderer",
-          fx_options->gradient.count + 1
-      );
+    if (!link_quad_grad_round_program(&renderer->shaders.quad_grad_round, max_len)) {
+      wlr_log(WLR_ERROR, "Could not link gradient shader for %d colors. Aborting renderer", max_len);
       abort();
     }
   }

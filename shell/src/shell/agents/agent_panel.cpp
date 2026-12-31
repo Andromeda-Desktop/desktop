@@ -4,6 +4,7 @@
 #include "i18n/i18n.h"
 #include "shell/agents/agent_text.h"
 #include "shell/panel/panel_manager.h"
+#include "tokens/agents.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/flex.h"
@@ -19,8 +20,8 @@
 
 namespace {
 
-  constexpr float kWidth = 336.0F;
-  constexpr float kLargeWidth = 800.0F;
+  const float& kWidth = Tokens::componentAgentsPanelWidth;
+  const float& kLargeWidth = Tokens::componentAgentsPanelLargeWidth;
   constexpr float kPictureRatio = 9.0F / 16.0F;
   const float& kPadding = Tokens::spaceP12;
 

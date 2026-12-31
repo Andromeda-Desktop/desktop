@@ -13,6 +13,7 @@
 #include "shell/lockscreen/lock_intro.h"
 #include "shell/lockscreen/lock_lifecycle.h"
 #include "shell/lockscreen/lockscreen_transition.h"
+#include "shell/lockscreen/password_attempt.h"
 #include "shell/lockscreen/password_pause.h"
 #include "shell/lockscreen/password_requirement.h"
 #include "wallpaper/live_pace.h"
@@ -255,7 +256,6 @@ private:
   );
   void answerPamPrompt();
   void acceptBiometric();
-  void invalidatePendingAuthentication();
   void startFingerprint();
   void stopFingerprint();
   void handleBiometricStatus(const std::string& message, bool isError);
@@ -336,14 +336,7 @@ private:
   BiometricActivity m_fingerprintActivity = BiometricActivity::Idle;
   std::uint32_t m_faceMisses = 0;
   std::uint32_t m_fingerprintMisses = 0;
-  bool m_authenticating = false;
-  // A password check that waits for the user's answer to a prompt of the PAM stack.
-  struct PamPrompt {
-    std::string text;
-    std::shared_ptr<PamPromptChannel> channel;
-  };
-  std::optional<PamPrompt> m_pamPrompt;
-  LatestRequest m_authRequest;
+  PasswordAttempt m_attempt;
   LockLifecycle m_lifecycle;
   bool m_desktopCapturesPrimed = false;
   RequestEpoch m_desktopCaptureEpoch;

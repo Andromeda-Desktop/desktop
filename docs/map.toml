@@ -2362,6 +2362,15 @@ test = ""
 build = "shell"
 
 [[feature]]
+name = "cache limits"
+keywords = ["cache size", "cache cleanup", "disk space", ".cache/andromeda", "grows for ever", "least recently used"]
+module = "shell"
+entry = ["shell/src/system/cache_limits.cpp", "shell/src/app/application_ui.cpp"]
+test = "cache_limits"
+build = "shell"
+notes = "The table of folders, sizes and ages is in cache_limits.cpp; one pass at the first long idle. A new folder under ~/.cache/andromeda needs a row there or a cap of its own."
+
+[[feature]]
 name = "checks: runtime counts and growth"
 keywords = ["counts", "growth", "wake-ups", "draw calls", "frames per scene", "memory per panel"]
 module = "shell"

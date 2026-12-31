@@ -579,7 +579,7 @@ struct PolkitAgent::Impl {
     registerAgain.start(registerDelay.nextDelay(), [this] {
       // A call that timed out may have registered this agent after all: polkitd asks through it, or takes no second
       // one.
-      if (pending != nullptr) {
+      if (pending != nullptr || !waiting.empty()) {
         registration = Registration::Registered;
         ready(true, std::string{});
         return;
@@ -809,6 +809,7 @@ struct PolkitAgent::Impl {
       face = PolkitFaceState::Verified;
       faceConfirm = true;
       faceConfirmIsPrompt = true;
+      faceOnRequest = false;
       inputPrompt = i18n::tr("auth.face.verified-confirm");
       responseVisible = false;
       attempt.prompt();

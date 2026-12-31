@@ -748,9 +748,28 @@ pub fn packed(mut dict: Dict, data: Vec<u8>) -> Stream {
     Stream { dict, data: Some(Arc::new(data)) }
 }
 
+/// The most one stream may unpack to: a few kilobytes can claim gigabytes.
+pub(crate) const MAX_INFLATED: u64 = 512 << 20;
+
 pub(crate) fn inflate(data: &[u8]) -> Option<Vec<u8>> {
+    inflate_up_to(data, MAX_INFLATED)
+}
+
+fn inflate_up_to(data: &[u8], limit: u64) -> Option<Vec<u8>> {
     use std::io::Read as _;
     let mut out = Vec::new();
-    flate2::read::ZlibDecoder::new(data).read_to_end(&mut out).ok()?;
-    Some(out)
+    flate2::read::ZlibDecoder::new(data).take(limit + 1).read_to_end(&mut out).ok()?;
+    (out.len() as u64 <= limit).then_some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stream_that_unpacks_past_the_limit_is_refused() {
+        let Some(small) = packed(Dict::default(), vec![0; 4096]).data else { panic!("no data") };
+        assert_eq!(inflate_up_to(&small, 4096), Some(vec![0; 4096]));
+        assert_eq!(inflate_up_to(&small, 4095), None);
+    }
 }

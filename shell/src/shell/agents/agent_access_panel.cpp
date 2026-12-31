@@ -6,6 +6,7 @@
 #include "render/scene/input_dispatcher.h"
 #include "render/scene/node.h"
 #include "shell/panel/panel_manager.h"
+#include "tokens/agents.h"
 #include "tokens/dialog.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
@@ -25,8 +26,8 @@
 
 namespace {
 
-  constexpr float kWidth = 560.0F;
-  constexpr float kPictureHeight = 84.0F;
+  const float& kWidth = Tokens::componentAgentsAccessWidth;
+  const float& kPictureHeight = Tokens::componentAgentsAccessPictureHeight;
   constexpr std::size_t kMostWindows = 8;
   constexpr std::array kScopes = {agents::Scope::Separate, agents::Scope::Windows, agents::Scope::All};
 

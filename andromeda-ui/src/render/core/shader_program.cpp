@@ -1,5 +1,6 @@
 #include "render/core/shader_program.h"
 
+#include "core/log.h"
 #include "protocols/async_file_writer.h"
 #include "protocols/xdg_dirs.h"
 #include "render/core/startup_metrics.h"
@@ -13,6 +14,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
+#include <fcntl.h>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -23,6 +26,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <unordered_map>
 #include <utility>
@@ -279,6 +283,20 @@ void main() {
     return linked == GL_TRUE;
   }
 
+  // Counts as use for the shell's cache limits, also where the file system records no access times (noatime).
+  void markUsed(const std::filesystem::path& path) {
+    struct stat st{};
+    if (::stat(path.c_str(), &st) != 0 || std::time(nullptr) - std::max(st.st_atime, st.st_mtime) <= 24 * 60 * 60) {
+      return;
+    }
+    const std::array<timespec, 2> times{timespec{.tv_sec = 0, .tv_nsec = UTIME_NOW},
+                                        timespec{.tv_sec = 0, .tv_nsec = UTIME_OMIT}};
+    if (::utimensat(AT_FDCWD, path.c_str(), times.data(), 0) != 0) {
+      static constexpr Logger kLog("shader-cache");
+      kLog.debug("cannot set the access time of {}", path.string());
+    }
+  }
+
   // File layout: the GLenum binary format, then the driver's blob.
   bool loadBinary(GLuint program, const std::filesystem::path& path) {
     std::ifstream in(path, std::ios::binary);
@@ -288,6 +306,7 @@ void main() {
       return false;
     }
     std::memcpy(&format, data.data(), sizeof(format));
+    markUsed(path);
     return useBinary(program, format, std::span(data).subspan(sizeof(format)));
   }
 
@@ -537,7 +556,9 @@ void ShaderProgram::preloadCached(const std::string& appId, const std::function<
     return;
   }
   g_preloadAppId = appId;
-  std::ifstream list(preloadListPath(cache->dir, appId));
+  const std::filesystem::path listPath = preloadListPath(cache->dir, appId);
+  std::ifstream list(listPath);
+  markUsed(listPath);
   for (std::string name; std::getline(list, name);) {
     if (name.empty() || name.find('/') != std::string::npos || g_preloaded.contains(name)) {
       continue;
