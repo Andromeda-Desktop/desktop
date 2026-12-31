@@ -19,6 +19,7 @@
 #include <iterator>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -267,16 +268,8 @@ void main() {
     return cache.dir / name;
   }
 
-  // File layout: the GLenum binary format, then the driver's blob.
-  bool loadBinary(GLuint program, const std::filesystem::path& path) {
-    std::ifstream in(path, std::ios::binary);
-    std::vector<char> data{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-    GLenum format = 0;
-    if (data.size() <= sizeof(format)) {
-      return false;
-    }
-    std::memcpy(&format, data.data(), sizeof(format));
-    glProgramBinary(program, format, data.data() + sizeof(format), static_cast<GLsizei>(data.size() - sizeof(format)));
+  bool useBinary(GLuint program, GLenum format, std::span<const char> binary) {
+    glProgramBinary(program, format, binary.data(), static_cast<GLsizei>(binary.size()));
     GLint linked = GL_FALSE;
     glGetProgramiv(program, GL_LINK_STATUS, &linked);
     if (linked == GL_FALSE) {
@@ -286,21 +279,42 @@ void main() {
     return linked == GL_TRUE;
   }
 
-  void saveBinary(GLuint program, const std::filesystem::path& path) {
+  // File layout: the GLenum binary format, then the driver's blob.
+  bool loadBinary(GLuint program, const std::filesystem::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    std::vector<char> data{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    GLenum format = 0;
+    if (data.size() <= sizeof(format)) {
+      return false;
+    }
+    std::memcpy(&format, data.data(), sizeof(format));
+    return useBinary(program, format, std::span(data).subspan(sizeof(format)));
+  }
+
+  // Returns the program to use: one loaded from the saved binary, because Mesa keeps about 2 MiB of compiler data with
+  // a program it compiled; `program` when that fails.
+  GLuint saveBinary(GLuint program, const std::filesystem::path& path) {
     GLint length = 0;
     glGetProgramiv(program, GL_PROGRAM_BINARY_LENGTH, &length);
     if (length <= 0) {
-      return;
+      return program;
     }
     GLenum format = 0;
     std::vector<char> data(sizeof(format) + static_cast<std::size_t>(length));
     GLsizei written = 0;
     glGetProgramBinary(program, length, &written, &format, data.data() + sizeof(format));
     if (written <= 0) {
-      return;
+      return program;
     }
     std::memcpy(data.data(), &format, sizeof(format));
+    const auto binary = std::span(data).subspan(sizeof(format), static_cast<std::size_t>(written));
+    if (const GLuint loaded = glCreateProgram(); loaded != 0) {
+      const bool usable = useBinary(loaded, format, binary);
+      glDeleteProgram(usable ? program : loaded);
+      program = usable ? loaded : program;
+    }
     andromeda::writeFileAsync(path, std::string(data.data(), sizeof(format) + static_cast<std::size_t>(written)));
+    return program;
   }
 
   GLuint compileShader(GLenum type, const char* source) {
@@ -508,7 +522,7 @@ void ShaderProgram::create(const char* vertexSource, const char* source, Clips c
     throw std::runtime_error("shader link failed: " + log);
   }
   if (cache.has_value()) {
-    saveBinary(m_program, cached);
+    m_program = saveBinary(m_program, cached);
   }
   startup_metrics::recordProgramBuild(
       std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - buildStart).count()
