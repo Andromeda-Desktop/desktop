@@ -81,6 +81,11 @@ S1 | shell/src/shell/bar/widgets/show_desktop_widget.cpp | kSmileSize = | the ey
 S1 | shell/src/shell/bar/widgets/show_desktop_widget.cpp | kPupilWidth = | an open pupil in the 28 x 14 eye
 S1 | shell/src/shell/bar/widgets/show_desktop_widget.cpp | kPupilHeight = | an open pupil in the 28 x 14 eye
 S1 | shell/src/shell/bar/widgets/show_desktop_widget.cpp | kPupilOffset = | an open pupil in the 28 x 14 eye
+S1 | shell/src/shell/bar/widgets/show_desktop_widget.cpp | kWideWidth = | a wide pupil in the 28 x 14 eye
+S1 | shell/src/shell/bar/widgets/show_desktop_widget.cpp | kWideHeight = | a wide pupil in the 28 x 14 eye
+S1 | shell/src/shell/bar/widgets/show_desktop_widget.cpp | kSleepyWidth = | a pupil under its lid in the 28 x 14 eye
+S1 | shell/src/shell/bar/widgets/show_desktop_widget.cpp | kLidWidth = | a lid in the 28 x 14 eye
+S1 | shell/src/shell/bar/widgets/show_desktop_widget.cpp | kLidHeight = | a lid in the 28 x 14 eye
 S1 | shell/src/shell/auth/logo_motion.cpp | kHalfHeight = | the logo's own 512-unit artwork, scaled to its box
 S1 | andromeda-ui/src/ui/controls/button.cpp | kBadgeSize = | button count badge 20: a symbol_l-sized circle
 S1 | andromeda-ui/src/ui/controls/button.cpp | width() + 2.0F * out | the ring offset on both sides, not a size

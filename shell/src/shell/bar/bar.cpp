@@ -25,6 +25,7 @@
 #include "bar/bar_reserved_zone.h"
 #include "shell/bar/widget.h"
 #include "shell/bar/widget_gesture_defaults.h"
+#include "shell/bar/widgets/show_desktop_widget.h"
 #include "shell/bar/widgets/stats_widget.h"
 #include "shell/bar/widgets/launcher_widget.h"
 #include "shell/bar/widgets/clock_widget.h"
@@ -587,13 +588,15 @@ void Bar::setUnseen(bool unseen) {
   }
 }
 
-// Nobody sees the numbers of a bar under a fullscreen window, and a game needs the time they take.
+// Nobody sees the numbers and the eye of a bar under a fullscreen window, and a game needs the time they take.
 void Bar::pauseStats(BarInstance& instance) const {
   const bool hidden = m_unseen || std::ranges::contains(m_fullscreenOutputs, instance.output);
   for (const auto* lane : {&instance.startWidgets, &instance.centerWidgets, &instance.endWidgets}) {
     for (const auto& widget : *lane) {
       if (auto* stats = dynamic_cast<StatsWidget*>(widget.get()); stats != nullptr) {
         stats->setPaused(hidden);
+      } else if (auto* eye = dynamic_cast<ShowDesktopWidget*>(widget.get()); eye != nullptr) {
+        eye->setPaused(hidden);
       }
     }
   }

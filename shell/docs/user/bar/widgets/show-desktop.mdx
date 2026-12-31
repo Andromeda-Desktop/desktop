@@ -14,4 +14,21 @@ The Windows layout has it at the end of its taskbar. In any other bar, add it in
 end = ["tray", "notifications", "show_desktop"]
 ```
 
-It has no settings of its own. The click is a [widget action](/noctalia/bar/actions/).
+## Moods
+
+The eye moves on its own: it looks around now and then, follows the pointer on the bar, turns to a notification, gets sleepy late in the evening or when nobody touches the computer, wakes up with you, shuts its eyes beside a password box, and is happy when a Focus timer ends or the battery is full. It keeps still in fullscreen, in power saver, in Do Not Disturb, while the screen is shared, and with Reduce Motion.
+
+Turn that off with **Moves on Its Own** in the settings of the widget, or in the file:
+
+```toml
+[widget.show_desktop]
+moves = false
+```
+
+Without it the eye still opens under the pointer and blinks when you press it.
+
+| Setting | Default | Description |
+|---------|---------|-------------|
+| `moves` | `true` | The eye has moods |
+
+The click is a [widget action](/noctalia/bar/actions/).

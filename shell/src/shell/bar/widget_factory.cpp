@@ -157,7 +157,8 @@ WidgetFactory::WidgetFactory(const BarServices& services)
       m_link(services.link), m_brightness(services.brightness), m_lockKeys(services.lockKeys),
       m_clipboard(services.clipboard), m_fileWatcher(services.fileWatcher), m_screenshots(services.screenshots),
       m_renderContext(services.renderContext), m_scriptApi(services.scriptApi), m_bus(services.bus),
-      m_appMenuRegistrar(services.appMenuRegistrar), m_shelf(services.shelf), m_trash(services.trash), m_left(services.left) {
+      m_appMenuRegistrar(services.appMenuRegistrar), m_shelf(services.shelf), m_trash(services.trash), m_left(services.left),
+      m_eyeFeed(services.eyeFeed) {
   scripting::PluginRegistry::instance().ensureScanned();
 }
 
@@ -592,9 +593,9 @@ std::unique_ptr<Widget> WidgetFactory::create(
                 settingsWidgetDefinition().resolve(context.config, context.settingContext)
             );
           }},
-      {"show_desktop", [](const WidgetFactory&, const BuiltinWidgetContext& context) {
+      {"show_desktop", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
             return createWidget<ShowDesktopWidget>(
-                context.contentScale, context.verticalBar,
+                context.contentScale, context.barPosition, f.m_eyeFeed,
                 showDesktopWidgetDefinition().resolve(context.config, context.settingContext)
             );
           }},

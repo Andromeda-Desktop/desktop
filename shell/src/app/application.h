@@ -64,6 +64,7 @@
 #include "shell/activity/activity_window.h"
 #include "shell/agents/agent_desktop_window.h"
 #include "shell/bar/bar.h"
+#include "shell/bar/bar_eye_feed.h"
 #include "shell/shortcuts/shortcut_services.h"
 #include "shell/desktop_layer/desktop_icons.h"
 #include "shell/desktop/desktop_widget_services.h"
@@ -241,6 +242,8 @@ private:
   // The app id of a fullscreen window on an output's active workspace (compositor fact), else nullopt.
   [[nodiscard]] std::optional<std::string> fullscreenApp() const;
   void syncFullscreenOutputs();
+  // The eye in the bar is happy about a battery that has just become full.
+  void tellBatteryFull();
   // Sub-phases of initServices(), called in order.
   void initStyleThemeAndWayland();
   void openDisplay();
@@ -631,6 +634,11 @@ private:
   std::vector<std::unique_ptr<shell_features::Feature>> m_features;
   // Before the bar and dock, which tell it of their layouts until they are gone.
   std::unique_ptr<ShellFocus> m_shellFocus;
+  // What the eye in the bar hears of; before the bar, whose eyes listen.
+  BarEyeFeed m_eyeFeed;
+  BatteryState m_lastBatteryState = BatteryState::Unknown;
+  bool m_focusTimerRan = false;
+  Signal<>::ScopedConnection m_focusTimerEnds;
   Bar m_bar;
   Dock m_dock;
   // Before the controller: its host sets this and clears it as it goes.

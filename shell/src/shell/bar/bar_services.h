@@ -4,6 +4,7 @@ namespace compositors::andromeda {
   class AndromedaGames;
 }
 class AppMenuRegistrar;
+class BarEyeFeed;
 class BluetoothService;
 class LeftBehind;
 class LinkService;
@@ -91,4 +92,6 @@ struct BarServices {
   const shell::dock::TrashAccess* trash = nullptr;
   // The code, download and file the user left a moment ago.
   LeftBehind* left = nullptr;
+  // What the eye of Show Desktop hears of.
+  BarEyeFeed* eyeFeed = nullptr;
 };

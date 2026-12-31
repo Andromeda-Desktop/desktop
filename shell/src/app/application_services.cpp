@@ -1408,6 +1408,7 @@ void Application::addPowerModules() {
                     batterySettings(m_configService.config()), *upower(), m_notificationManager
                 );
                 sleepAfterTimers();
+                tellBatteryFull();
                 if (bluetooth() != nullptr) {
                   bluetooth()->refreshBatteryFromUPower();
                 }
@@ -1424,6 +1425,7 @@ void Application::addPowerModules() {
                     batterySettings(m_configService.config()), *upower(), m_notificationManager
                 );
                 sleepAfterTimers();
+                tellBatteryFull();
                 m_bar.refresh();
               },
           .onBattery =
@@ -2167,6 +2169,13 @@ void Application::startTrayService() {
     m_trayService->start();
   } catch (const std::exception& e) {
     kLog.warn("tray watcher disabled: {}", e.what());
+  }
+}
+
+void Application::tellBatteryFull() {
+  const BatteryState now = upower()->state().state;
+  if (std::exchange(m_lastBatteryState, now) == BatteryState::Charging && now == BatteryState::FullyCharged) {
+    m_eyeFeed.tell(BarEyeFeed::News::Done);
   }
 }
 
