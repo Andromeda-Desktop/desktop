@@ -233,7 +233,7 @@ void ActiveWindowWidget::doLayout(Renderer& renderer, float containerWidth, floa
         layoutBoundsNode()->setOpacity(0.0F);
         fadeIsland(true);
         m_faceIn = MotionPresence(0.0F);
-        travelFaces(Tokens::motionContentGate, true, Tokens::springOpen);
+        travelFaces(Tokens::motionContentGate, true, Tokens::springFollow);
       }
       m_gapsShown = gapsShown;
       m_opening = true;
@@ -266,7 +266,7 @@ void ActiveWindowWidget::syncWidgetVisibility(bool showWidget) {
     m_collapsing = false;
     if (m_morphs && !fadesInPlace()) {
       fadeIsland(true);
-      travelFaces(Tokens::motionContentGate, true, Tokens::springOpen);
+      travelFaces(Tokens::motionContentGate, true, Tokens::springFollow);
       return;
     }
     if (m_presenceAnimId != 0) {
@@ -290,7 +290,7 @@ void ActiveWindowWidget::syncWidgetVisibility(bool showWidget) {
     m_collapseFrom = m_widthAnimId != 0 ? m_shownWidth : rootNode->width() + gapsShown;
     if (m_morphs) {
       fadeIsland(false);
-      travelFaces(0.0F, false, Tokens::springClose);
+      travelFaces(0.0F, false, Tokens::springFollow);
     }
     morphWidth(m_collapseFrom, gapsHidden);
     return;
@@ -374,7 +374,12 @@ void ActiveWindowWidget::clipFaces() {
   m_faces->setSize(std::max(0.0F, end), root()->height());
   m_faces->setClipChildren(m_widthAnimId != 0);
   m_faces->setClipOutset(0.0F, 0.0F, Style::spaceXs * m_contentScale, Style::spaceXs * m_contentScale);
-  m_faces->setEdgeFade(0.0F, Style::spaceSm * m_contentScale, true);
+  auto overflows = [end](const Node* part) {
+    return part != nullptr && part->visible() && part->opacity() > 0.0F && (part->x() + part->width()) > end + 0.5F;
+  };
+  const bool needsFade = m_widthAnimId != 0
+      && (overflows(m_title) || overflows(m_lastName) || overflows(m_icon) || overflows(m_lastIcon));
+  m_faces->setEdgeFade(0.0F, needsFade ? Style::spaceSm * m_contentScale : 0.0F, needsFade);
 }
 
 void ActiveWindowWidget::crossFaces() {
@@ -447,16 +452,22 @@ void ActiveWindowWidget::drawFaces() {
   if (m_chevron != nullptr) {
     m_chevron->setOpacity(m_chevronFades ? m_faceIn.value() : 1.0F);
   }
+  if (m_widthAnimId != 0) {
+    clipFaces();
+  }
   requestRedraw();
 }
 
 // The glass comes with its first width and leaves over the last half of the way in, so no empty circle is left to blink.
 void ActiveWindowWidget::fadeIsland(bool in) {
   m_presenceAnimId = m_animations->drive(
-      m_presenceAnimId, m_island, in ? 1.0F : 0.0F, Style::spring(in ? Tokens::springFade : Tokens::springClose),
+      m_presenceAnimId, m_island, in ? 1.0F : 0.0F, Style::spring(Tokens::springFollow),
       [this, in](float v) {
         m_island = v;
-        const float alpha = std::clamp(v * 2.0F, 0.0F, 1.0F);
+        const float rawAlpha = std::clamp(v * 2.0F, 0.0F, 1.0F);
+        const float alpha = (!in && rawAlpha < (1.0F / 255.0F)) ? 0.0F
+            : (in && rawAlpha > (254.0F / 255.0F))              ? 1.0F
+                                                                : rawAlpha;
         Node* bounds = layoutBoundsNode();
         const float prev = bounds->opacity();
         if (std::abs(alpha - prev) >= (1.0F / 255.0F) || (alpha == 0.0F && prev != 0.0F)
@@ -514,11 +525,9 @@ void ActiveWindowWidget::fadePresence(bool in) {
 void ActiveWindowWidget::morphWidth(float fromExtent, float toExtent) {
   setGapExcluded(true);
   m_targetWidth = toExtent;
-  const Tokens::Spring& spring = !m_morphs ? Tokens::springFollow
-      : m_collapsing                       ? Tokens::springClose
-      : (m_fromHidden || m_opening)        ? Tokens::springOpen
-      : toExtent >= fromExtent             ? Tokens::springMorph
-                                           : Tokens::springCollapse;
+  const Tokens::Spring& spring = (!m_morphs || m_collapsing || m_fromHidden || m_opening) ? Tokens::springFollow
+      : toExtent >= fromExtent                                                            ? Tokens::springMorph
+                                                                                          : Tokens::springCollapse;
   m_widthAnimId = m_animations->drive(
       m_widthAnimId, fromExtent, toExtent, Style::spring(spring),
       [this](float w) {
