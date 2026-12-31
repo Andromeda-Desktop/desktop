@@ -533,7 +533,8 @@ float authBackdropDim(
     add({0.0F, 0.0F, sw, sh}, lock_ink::ink1());
   }
   float result = authBackdropDim(dim, texts);
-  if (!glance || !place.clock || place.dateDark) {
+  // Dark ink is only beside glass: solid and tinted digits are light, and the picture is dimmed for them.
+  if (!glance || !place.clock || (place.dateDark && slots.glassClock)) {
     return result;
   }
   // The glass is picked from the picture as dimmed for the rest. Dark glass puts dark ink on the date, which no black

@@ -2652,34 +2652,8 @@
   },
   "lockscreen": {
     "editor": {
-      "slots": "Slots",
-      "free": "Free",
-      "wallpaper": "Wallpaper",
-      "layout": "Layout",
-      "theme": "Theme",
-      "done": "Done",
-      "clock-style": "Clock style",
-      "hour24": "24-hour",
-      "seconds": "Seconds",
-      "wallpaper-photos": "Photos",
-      "wallpaper-add": "Add Picture…",
-      "wallpaper-add-live": "Add Video or Shader…",
       "wallpaper-add-title": "Add a Picture",
-      "wallpaper-add-live-title": "Add a Video or Shader",
-      "wallpaper-folder": "Choose Folder…",
       "wallpaper-folder-title": "Choose a Folder for the Lock Screen",
-      "wallpaper-live": "Live",
-      "wallpaper-shader": "Shader",
-      "wallpaper-colours": "Colours",
-      "wallpaper-applies-to": "Applies to:",
-      "wallpaper-all-displays": "All displays",
-      "wallpaper-this-display": "This display",
-      "wallpaper-desktop": "Same as desktop",
-      "wallpaper-blur": "Blur",
-      "wallpaper-dim": "Dim",
-      "wallpaper-foot": "0 = sharp wallpaper · Same as desktop · Live wallpapers pause on battery saver and while the screen is off",
-      "wallpaper-foot-software": "This video plays without GPU decoding, which uses more battery. A VA-API driver for your graphics card may fix it.",
-      "wallpaper-empty": "No wallpapers in {dir}",
       "layouts": {
         "centered": "Centered",
         "glance": "Glance",
@@ -2691,44 +2665,19 @@
         "andromeda": "Andromeda",
         "ryoku": "Ryoku"
       },
-      "theme-note": "Blur · Dim · Clock colour follows the wallpaper",
-      "theme-note-ryoku": "The greeter's look; layouts and slots do not apply",
       "ryoku-preview": "Ryoku draws its own scene when the screen locks",
-      "widgets": "Widgets",
-      "remove": "Remove",
-      "bottom-slot": "Bottom slot",
       "snap-zones": "Snap to zones",
       "zone-top": "Top",
       "zone-middle": "Middle",
       "zone-auth": "Auth · fixed",
-      "layout-alert-title": "Use the {name} layout?",
-      "layout-alert-body": "The widgets you placed on this display are removed.",
-      "layout-alert-confirm": "Use Layout",
       "bottom": {
         "media": "Media",
         "phone": "Phone",
         "notifications": "Notifications",
         "none": "None"
       },
-      "filter-all": "All",
-      "filter-digital": "Digital",
-      "filter-serif": "Serif",
-      "filter-stacked": "Stacked",
-      "filter-analog": "Analog",
-      "filter-animated": "Animated",
-      "filter-matrix": "Matrix",
-      "axis-weight": "Weight",
-      "axis-width": "Width",
-      "axis-round": "Round",
-      "axis-slant": "Slant",
-      "axis-frost": "Frost",
-      "colour": "Colour",
-      "size-fill": "Fill",
-      "material": "Material",
-      "material-solid": "Solid",
-      "material-tint": "Tint",
-      "material-glass": "Glass",
-      "motion": "Motion"
+      "wallpaper-desktop": "Same as desktop",
+      "bottom-slot": "Bottom slot"
     },
     "widgets": {
       "weather": "Weather",
@@ -3637,13 +3586,44 @@
       "summary-apps": "{count} app breaks through",
       "summary-apps-plural": "{count} apps break through",
       "summary-none": "No apps break through",
-      "apps": {"label": "Apps that break through", "description": "Their notifications show while this focus is on"},
-      "calls": {"label": "Phone calls", "description": "Whose calls to a linked phone show here", "everyone": "Everyone", "contacts": "Contacts", "nobody": "Nobody"},
-      "days": {"label": "Days", "description": "The days the schedule starts on", "sun": "Sun", "mon": "Mon", "tue": "Tue", "wed": "Wed", "thu": "Thu", "fri": "Fri", "sat": "Sat"},
-      "end": {"label": "Turn off at", "description": "An end before the start is on the next day"},
-      "repeated-calls": {"label": "Repeated calls", "description": "A second call from the same number within 3 minutes shows"},
-      "start": {"label": "Turn on at", "description": "Both times set turn this focus on by itself"},
-      "time-sensitive": {"label": "Alarms and critical alerts", "description": "They show in every case"}
+      "apps": {
+        "label": "Apps that break through",
+        "description": "Their notifications show while this focus is on"
+      },
+      "calls": {
+        "label": "Phone calls",
+        "description": "Whose calls to a linked phone show here",
+        "everyone": "Everyone",
+        "contacts": "Contacts",
+        "nobody": "Nobody"
+      },
+      "days": {
+        "label": "Days",
+        "description": "The days the schedule starts on",
+        "sun": "Sun",
+        "mon": "Mon",
+        "tue": "Tue",
+        "wed": "Wed",
+        "thu": "Thu",
+        "fri": "Fri",
+        "sat": "Sat"
+      },
+      "end": {
+        "label": "Turn off at",
+        "description": "An end before the start is on the next day"
+      },
+      "repeated-calls": {
+        "label": "Repeated calls",
+        "description": "A second call from the same number within 3 minutes shows"
+      },
+      "start": {
+        "label": "Turn on at",
+        "description": "Both times set turn this focus on by itself"
+      },
+      "time-sensitive": {
+        "label": "Alarms and critical alerts",
+        "description": "They show in every case"
+      }
     },
     "privacy": {
       "use-admin": "Admin prompts (sudo, apps)",
@@ -10365,6 +10345,7 @@
     "sort-kind": "Kind",
     "sort-date": "Date Modified",
     "change-wallpaper": "Change Wallpaper…",
+    "edit-lock-screen": "Edit Lock Screen",
     "edit-widgets": "Edit Widgets",
     "settings": "Desktop Settings…",
     "open": "Open",
@@ -10791,5 +10772,92 @@
       "would-be-empty": "The name would be empty."
     },
     "wallpaper-live": "{name}, live"
+  },
+  "editor": {
+    "desktop": "Desktop",
+    "lock-screen": "Lock Screen",
+    "done": "Done",
+    "undo": "Undo",
+    "redo": "Redo",
+    "tabs": {
+      "pictures": "Pictures",
+      "looks": "Looks",
+      "clock": "Clock",
+      "widgets": "Widgets"
+    },
+    "pictures": {
+      "add": "Add a picture",
+      "drop": "from your files",
+      "all": "All pictures",
+      "photos": "Photos",
+      "live": "Live",
+      "colours": "Colours",
+      "folder": "Choose Folder…",
+      "all-displays": "All displays",
+      "this-display": "This display",
+      "blur": "Blur",
+      "dim": "Dim",
+      "live-badge": "Live",
+      "same-as-desktop": "Same as Desktop",
+      "same-as-lock": "Same as Lock Screen",
+      "none": "Nothing here yet"
+    },
+    "looks": {
+      "summit": "Summit",
+      "quiet": "Quiet",
+      "tall": "Tall",
+      "cover": "Cover",
+      "soft": "Soft",
+      "letter": "Letter",
+      "yours": "Yours {number}",
+      "layout": "Layout",
+      "keep": "Keep This Look",
+      "remove": "Remove This Look",
+      "same-as-desktop": "Same as Desktop",
+      "same-as-lock": "Same as Lock Screen"
+    },
+    "clock": {
+      "font": "Font",
+      "all-fonts": "All",
+      "fonts-close": "Done with fonts",
+      "shape": "Shape",
+      "heavy": "Heavy",
+      "thin": "Thin",
+      "weight": "Weight",
+      "width": "Width",
+      "round": "Round",
+      "size": "Size",
+      "slant": "Slant",
+      "frost": "Frost",
+      "auto-size": "Automatic size",
+      "seconds": "Seconds",
+      "hour24": "24-hour",
+      "motion": "Motion",
+      "stacked": "Stacked",
+      "date": "Date",
+      "depth": "Depth",
+      "glass": "Glass",
+      "tint": "Tint",
+      "solid": "Solid",
+      "colours": "Colours from this picture",
+      "white": "White",
+      "picture-colour": "Colour {number} of the picture",
+      "gradient": "Gradient",
+      "own-colour": "Your colour",
+      "any-colour": "Any colour"
+    },
+    "fonts": {
+      "bold": "Bold",
+      "light": "Light",
+      "soft": "Soft",
+      "slim": "Slim",
+      "serif": "Serif",
+      "italic": "Italic",
+      "poster": "Poster",
+      "grotesk": "Outline"
+    },
+    "widgets": {
+      "card": "Card: {name}"
+    }
   }
 }

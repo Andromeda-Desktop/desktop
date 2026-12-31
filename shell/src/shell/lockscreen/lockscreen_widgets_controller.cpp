@@ -205,14 +205,24 @@ void LockscreenWidgetsController::requestRedraw() {
   }
 }
 
-void LockscreenWidgetsController::enterEdit() {
+void LockscreenWidgetsController::enterEdit() { openEdit(std::nullopt, false); }
+
+void LockscreenWidgetsController::enterEditFromDesktop(std::optional<editor::Tab> tab) { openEdit(tab, true); }
+
+void LockscreenWidgetsController::setShowDesktopCallback(std::function<void(std::optional<editor::Tab>)> callback) {
+  if (m_lockEditor != nullptr) {
+    m_lockEditor->setDesktopCallback(std::move(callback));
+  }
+}
+
+void LockscreenWidgetsController::openEdit(std::optional<editor::Tab> tab, bool fromDesktop) {
   if (!m_initialized || isEditing() || m_lockScreen == nullptr || m_lockScreen->isActive()) {
     return;
   }
   if (m_config != nullptr && !isLockScreenEnabled(m_config->config())) {
     return;
   }
-  m_lockEditor->open();
+  m_lockEditor->open(tab, fromDesktop);
 }
 
 void LockscreenWidgetsController::exitEdit() {

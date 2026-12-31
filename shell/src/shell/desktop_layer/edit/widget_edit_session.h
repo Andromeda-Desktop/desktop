@@ -12,12 +12,23 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <variant>
 #include <vector>
 
 namespace desktop_edit {
 
   using SavedWidgets = std::vector<GridWidgetState>;
+  // The wallpaper of each output, by connector.
+  using Pictures = std::vector<std::pair<std::string, std::string>>;
+
+  // What one step of undo or redo brings back.
+  struct Step {
+    SavedWidgets widgets;
+    Pictures pictures = {};
+
+    bool operator==(const Step&) const = default;
+  };
   inline constexpr std::size_t kMaxUndo = 50;
 
   enum class Direction : std::uint8_t { Left, Right, Up, Down };
@@ -111,12 +122,18 @@ namespace desktop_edit {
 
   struct State {
     Mode mode = Closed{};
-    std::vector<SavedWidgets> undo;
+    std::vector<Step> undo;
+    std::vector<Step> redo = {};
+    Pictures pictures = {};
+    // What Dress changes now, as while its slider moves: its changes are one undo step, saved at its end.
+    std::optional<std::string> run = std::nullopt;
 
     bool operator==(const State&) const = default;
   };
 
-  struct Enter {};
+  struct Enter {
+    Pictures pictures = {};
+  };
   struct Done {};
   struct Escape {};
   struct ScreenLocked {};
@@ -179,7 +196,19 @@ namespace desktop_edit {
     std::string key;
     bool last = true;
   };
+  // Settings from the editor's own tools, with no panel open. `run` names what a held slider changes, until Settled;
+  // empty: a step of its own.
+  struct Dress {
+    std::string id;
+    std::unordered_map<std::string, WidgetSettingValue> settings;
+    std::string run = {};
+  };
+  struct Settled {};
+  struct Hang {
+    Pictures pictures;
+  };
   struct Undo {};
+  struct Redo {};
   struct TidyUp {
     std::string screen;
     LumaGrid luma;
@@ -205,7 +234,8 @@ namespace desktop_edit {
 
   using Event = std::variant<
       Enter, Done, Escape, ScreenLocked, Select, Tab, ArrowMove, BeginDragExisting, BeginDragNew, DragMove, DragEnd,
-      DragCancel, OpenPopover, OpenCrop, OpenStyle, Resize, Remove, CommitSettings, AdjustSettings, Undo, TidyUp,
+      DragCancel, OpenPopover, OpenCrop, OpenStyle, Resize, Remove, CommitSettings, AdjustSettings, Dress, Settled, Hang,
+      Undo, Redo, TidyUp,
       WidgetRemovedByPlugin, ConfigReload, SaveFailed, ScreenRemoved, ScreensChanged, WidgetAdded>;
 
   struct MoveWidget {
@@ -242,6 +272,9 @@ namespace desktop_edit {
     SavedWidgets widgets;
     std::int32_t schemaVersion = kDesktopWidgetsSchemaVersion;
   };
+  struct HangPictures {
+    Pictures pictures;
+  };
   struct MoveLive {
     std::optional<std::string> id;
     std::string screen;
@@ -268,7 +301,8 @@ namespace desktop_edit {
   struct End {};
 
   using Effect = std::variant<
-      MoveWidget, ResizeWidget, AddWidget, RemoveWidget, UpdateWidget, ApplyPlaces, RestoreLayout, MoveLive, ReturnLive,
+      MoveWidget, ResizeWidget, AddWidget, RemoveWidget, UpdateWidget, ApplyPlaces, RestoreLayout, HangPictures,
+      MoveLive, ReturnLive,
       CancelPreview, OpenPanel, ClosePanel, Save, Notice, End>;
 
   struct Transition {

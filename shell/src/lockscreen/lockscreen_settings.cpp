@@ -139,6 +139,7 @@ const Schema<LockscreenConfig>& lockscreenSettingsSchema() {
                {"minimal", "settings.schema.lockscreen.layout.minimal"}}
           )
       ),
+      field(&LockscreenConfig::placed, "placed"),
       field(
           &LockscreenConfig::notificationContent, "notification_content",
           lockSelect(
@@ -235,6 +236,7 @@ const Schema<LockscreenConfig>& lockscreenSettingsSchema() {
       field(&LockscreenConfig::clockFrost, "clock_frost", Range<std::int64_t>{0, 100}),
       field(&LockscreenConfig::clockColor, "clock_color"),
       field(&LockscreenConfig::clockMotion, "clock_motion"),
+      field(&LockscreenConfig::looks, "looks"),
       field(&LockscreenConfig::widgets, "widgets"),
       field(&LockscreenConfig::bottomSlot, "bottom_slot"),
       field(
@@ -266,3 +268,5 @@ const andromeda::config::FeatureSettings& lockscreenFeatureSettings() {
   );
   return feature;
 }
+
+bool showsPlacedWidgets(const LockscreenConfig& lock) { return lock.placed || lock.layout == "custom"; }

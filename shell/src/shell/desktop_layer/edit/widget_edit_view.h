@@ -21,21 +21,13 @@ namespace desktop_edit {
     float panelGap = 0.0F;
     float panelHeight = 0.0F;
     float buttonHeight = 0.0F;
-    float button = 0.0F;
-    float buttonWide = 0.0F;
     float segment = 0.0F;
     float edge = 0.0F;
-    float gallerySide = 0.0F;
-    float galleryWidth = 0.0F;
-    float galleryHeight = 0.0F;
-    float galleryPadding = 0.0F;
     float searchWidth = 0.0F;
-    float chipsLeft = 0.0F;
     float chipGap = 0.0F;
-    float previewTop = 0.0F;
     float previewHeight = 0.0F;
     float previewGap = 0.0F;
-    float captionTop = 0.0F;
+    float captionGap = 0.0F;
     float captionHeight = 0.0F;
     float styleWidth = 0.0F;
 
@@ -43,28 +35,14 @@ namespace desktop_edit {
     [[nodiscard]] static EditMetrics at(float scale);
   };
 
-  enum class GalleryState : std::uint8_t { Open, Folded, Away };
-
-  [[nodiscard]] constexpr GalleryState galleryState(bool dragging, bool folded) noexcept {
-    if (dragging) {
-      return GalleryState::Away;
-    }
-    return folded ? GalleryState::Folded : GalleryState::Open;
-  }
-
   enum class Part : std::uint8_t {
     Widget,
     Close,
     Gallery,
     Search,
     Chip,
-    HideGallery,
-    Tile,
-    ShowGallery,
-    Bar,
-    Undo,
     Tidy,
-    Done,
+    Tile,
     Popover,
     Size,
     Style,
@@ -111,6 +89,17 @@ namespace desktop_edit {
     bool held = false;
   };
 
+  // Where the editor's own tools are (editor::EditorChrome), empty while they are off the screen.
+  struct ToolsInput {
+    desktop_widgets::WidgetBox top;
+    desktop_widgets::WidgetBox tray;
+    desktop_widgets::WidgetBox card;
+    // The gallery is open in the tray: its previews in `body`, its search, categories and Tidy Up in `row`.
+    bool gallery = false;
+    desktop_widgets::WidgetBox body;
+    desktop_widgets::WidgetBox row;
+  };
+
   struct ViewInput {
     float screenWidth = 0.0F;
     float screenHeight = 0.0F;
@@ -126,9 +115,9 @@ namespace desktop_edit {
     std::vector<float> tileWidths = {};
     float scroll = 0.0F;
     float chipScroll = 0.0F;
-    GalleryState gallery = GalleryState::Open;
-    // Measured width of the folded "Widgets" pill (icon + gap + label + padding).
-    float pillWidth = 0.0F;
+    ToolsInput tools = {};
+    // Measured width of the Tidy Up button.
+    float tidyWidth = 0.0F;
     // Panels and what is in them lie the other way round; the widgets stay where they are.
     bool rtl = false;
   };
@@ -159,7 +148,7 @@ namespace desktop_edit {
     bool operator==(const FocusStop&) const = default;
   };
 
-  // The widgets in `widgetOrder`, then this screen's controls: sizes, settings, bar, search, categories, tiles.
+  // The widgets in `widgetOrder`, then this screen's controls: sizes, settings, search, categories, Tidy Up, tiles.
   [[nodiscard]] std::vector<FocusStop> focusOrder(const View& view, std::span<const std::string> widgetOrder);
   [[nodiscard]] FocusStop
   nextStop(std::span<const FocusStop> order, const std::optional<FocusStop>& from, bool backwards);

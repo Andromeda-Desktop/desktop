@@ -5,11 +5,16 @@
 #include "ui/dialogs/layer_popup_host.h"
 #include "widgets/placed_widgets.h"
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <string>
 #include <unordered_map>
+
+namespace editor {
+  enum class Tab : std::uint8_t;
+}
 
 class ConfigService;
 class IpcService;
@@ -54,6 +59,10 @@ public:
   void requestRedraw();
 
   void enterEdit();
+  // From the desktop side of the editor, whose tools stand where these come, with the same tab open.
+  void enterEditFromDesktop(std::optional<editor::Tab> tab);
+  // See LockEditor::setDesktopCallback.
+  void setShowDesktopCallback(std::function<void(std::optional<editor::Tab>)> callback);
   void exitEdit();
   void toggleEdit();
   // The lock screen editor opened or closed.
@@ -69,6 +78,7 @@ public:
   void onKeyboardEvent(const KeyboardEvent& event);
 
 private:
+  void openEdit(std::optional<editor::Tab> tab, bool fromDesktop);
   void loadSnapshotFromConfig();
   void saveSnapshotToConfig();
   void applyVisibility();

@@ -502,7 +502,7 @@ void DesktopGlassClock::updateHalo(bool animate) {
     const AuthBackdropText text{.grey = grey, .ink = ink, .fill = {.a = 0.0F}, .contrast = contrast};
     return std::min(1.0F, authBackdropDim(0.0F, {&text, 1}) / kReaches);
   };
-  Color digits = lock_ink::ink1();
+  Color digits = m_state.clockInk != 0 ? rgbaHex(m_state.clockInk) : lock_ink::ink1();
   if (m_state.clockTint || m_state.clockGlass) {
     digits.a *= 0.55F;
   }

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cmath>
 #include <format>
 
@@ -197,6 +198,11 @@ float clockSizeFor(std::string_view size) noexcept {
   }
   if (size == "xl") {
     return 120.0F;
+  }
+  int px = 0;
+  const auto [end, error] = std::from_chars(size.data(), size.data() + size.size(), px);
+  if (error == std::errc{} && end == size.data() + size.size() && px >= kClockSizeMin && px <= kClockSizeMax) {
+    return static_cast<float>(px);
   }
   return 0.0F;
 }

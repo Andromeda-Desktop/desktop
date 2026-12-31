@@ -627,6 +627,8 @@ private:
   DesktopIcons m_desktopIcons;
   LockScreen m_lockScreen;
   LockscreenWidgetsController m_lockscreenWidgetsController;
+  // The lock screen side of the editor closes because the user goes to its desktop side.
+  bool m_editorChangesSides = false;
   SessionActionRunner m_sessionActionRunner{m_compositorPlatform, sessionLockOf(m_lockScreen)};
   // Before m_panelManager: the polkit panel holds a pointer to it.
   AskpassBroker m_askpassBroker;
