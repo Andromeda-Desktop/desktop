@@ -54,7 +54,7 @@ public:
   bool beginFrame(RenderTarget& target) override;
   [[nodiscard]] int bufferAge(RenderTarget& target) override;
   [[nodiscard]] bool endFrame(RenderTarget& target, std::span<const DamageRect> damage = {}) override;
-  void submitDraws() override;
+  [[nodiscard]] bool submitDraws() override;
   [[nodiscard]] RenderGraphicsResetStatus graphicsResetStatus() override;
   void invalidateGpuResources() override;
   void abandonAfterGraphicsReset() noexcept override;
@@ -195,6 +195,10 @@ private:
   std::optional<RenderScissor> m_scissor;
   std::optional<RenderScissor> m_glScissor; // the one GL has; none: the test is off
   std::vector<ShaderClip> m_roundedClips;   // of the last setRoundedClips()
+  ShaderClipMask m_clipMask;
+  std::vector<ShaderClip> m_clipScratch; // overflow only; the common path keeps its stack array
+  bool m_clipMaskUsed = false;
+  bool m_clipMaskFailed = false;
   bool m_deepClipsLogged = false;
   GlesTextureManager m_textureManager;
   GlesPictureReader m_pictureReader{*this};

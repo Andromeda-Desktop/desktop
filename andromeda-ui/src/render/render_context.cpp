@@ -729,6 +729,7 @@ bool RenderContext::renderScene(RenderTarget& target, Node* sceneRoot, const Wal
   scheduleIdleCacheExpiry();
   const bool presented = m_backend->endFrame(target, changed.rects());
   if (!presented) {
+    target.damageHistory().reset();
     target.forgetPixels();
   }
   const RenderGraphicsResetStatus resetStatus = m_backend->graphicsResetStatus();
@@ -769,8 +770,12 @@ void RenderContext::drawSpare(RenderTarget& target, Node& sceneRoot, const Wallp
     UiPhaseScope renderPhase(UiPhase::Render);
     drawWhole(target, &sceneRoot, wallpaperMask);
   }
-  m_backend->submitDraws();
-  target.keepSpare();
+  if (m_backend->submitDraws()) {
+    target.keepSpare();
+  } else {
+    target.damageHistory().reset();
+    target.forgetPixels();
+  }
 }
 
 TextMetrics RenderContext::measureTextScaled(

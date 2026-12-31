@@ -18,6 +18,7 @@
 #include <memory>
 #include <print>
 #include <random>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -360,6 +361,77 @@ namespace {
     }
   }
 
+  // Opt-in renderer regression; enable ANDROMEDA_TEST_DEEP_ROUNDED_CLIPS=1 until overflow driver coverage is proven.
+  bool checkDeepRoundedClipDiagnostic(RenderContext& context, RenderTarget& target) {
+    constexpr auto alphaAt = [](const std::vector<std::uint8_t>& pixels, std::size_t x, std::size_t y) {
+      return pixels[(y * kSize + x) * 4 + 3];
+    };
+    struct Nested {
+      std::unique_ptr<Node> root;
+      RectNode* leaf = nullptr;
+    };
+    const auto nested = [](int count, bool inset) {
+      Nested out{.root = std::make_unique<Node>()};
+      out.root->setSize(kSize, kSize);
+      Node* parent = out.root.get();
+      float size = 64.0F;
+      for (int i = 0; i < count; ++i) {
+        auto clip = std::make_unique<Node>();
+        const float step = inset && i > 0 ? 1.0F : 0.0F;
+        size -= 2.0F * step;
+        clip->setPosition(step, step);
+        clip->setSize(size, size);
+        clip->setClipChildren(true);
+        clip->setClipRadii(Radii(i == 0 ? 32.0F : 1.0F));
+        Node* next = clip.get();
+        parent->addChild(std::move(clip));
+        parent = next;
+      }
+      auto leaf = std::make_unique<RectNode>();
+      leaf->setSize(size, size);
+      leaf->setStyle(RoundedRectStyle{.fill = rgba(1, 1, 1, 1), .softness = 0.0F});
+      out.leaf = leaf.get();
+      parent->addChild(std::move(leaf));
+      return out;
+    };
+    bool ok = true;
+    const auto report = [&](std::string_view name, bool pass) {
+      std::println("{}: {}", name, pass ? "PASS" : "FAIL");
+      ok &= pass;
+    };
+    auto control = nested(3, false);
+    target.forgetPixels();
+    const auto want = render(context, target, *control.root);
+    report("three same-bounds clips", alphaAt(want, 5, 5) == 0 && alphaAt(want, 16, 16) == 255);
+
+    auto deep = nested(4, false);
+    target.forgetPixels();
+    const auto before = render(context, target, *deep.root);
+    report("four same-bounds clips", alphaAt(before, 5, 5) == 0 && alphaAt(before, 16, 16) == 255);
+    report("four clips match three-clip reference", before == want);
+
+    deep.leaf->markPaintDirty({24, 24, 40, 40});
+    const auto central = render(context, target, *deep.root);
+    report("central-only repaint", central == before && alphaAt(central, 32, 32) == 255);
+
+    deep.leaf->setStyle(RoundedRectStyle{.fill = rgba(1, 0, 0, 1), .softness = 0.0F});
+    deep.root->clearDirty();
+    deep.leaf->markPaintDirty({0, 0, 16, 16});
+    const auto corner = render(context, target, *deep.root);
+    report("corner-only repaint stays clipped", alphaAt(corner, 5, 5) == 0 && alphaAt(corner, 32, 32) == 255);
+
+    auto inset = nested(4, true);
+    target.forgetPixels();
+    const auto insetPixels = render(context, target, *inset.root);
+    report("four inset clips", alphaAt(insetPixels, 5, 5) == 0 && alphaAt(insetPixels, 16, 16) == 255);
+
+    auto many = nested(33, false);
+    target.forgetPixels();
+    const auto manyPixels = render(context, target, *many.root);
+    report("33 same-bounds clips", manyPixels == want);
+    return ok;
+  }
+
   // A picture drawn as a plain copy looks as the image shader draws it. The monochrome tint changes no pixel of a white
   // picture and forces that shader.
   void checkPlainImages(RenderContext& context, RenderTarget& target) {
@@ -502,6 +574,15 @@ TEST_MAIN(render_occlusion) {
   prepare(context, partial);
   RenderTarget full;
   prepare(context, full);
+
+  if (const char* deep = std::getenv("ANDROMEDA_TEST_DEEP_ROUNDED_CLIPS"); deep != nullptr && std::string_view(deep) == "1") {
+    const bool ok = checkDeepRoundedClipDiagnostic(context, partial);
+    partial.destroy();
+    full.destroy();
+    context.cleanup();
+    shared.cleanup();
+    return ok ? 0 : EXIT_FAILURE;
+  }
 
   checkRoundedOccluder(context, partial, full);
   checkPlainImages(context, full);
