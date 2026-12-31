@@ -348,7 +348,8 @@ void FilesApp::startup() {
         std::filesystem::path(g_get_user_state_dir()) / "andromeda" / "print.ini");
     m_portal->claim();
     m_openFoldersOfFiles = std::make_unique<open_folders::Client>(*bus(), kAppId, [this] { foldersChanged(); });
-    scheduleIdleQuit();
+    // xdg-desktop-portal starts every backend at login only to read its properties.
+    scheduleIdleQuit(std::chrono::seconds(10));
     return;
   }
   if (bus() != nullptr) {
@@ -362,15 +363,15 @@ void FilesApp::startup() {
   }
 }
 
-void FilesApp::scheduleIdleQuit() {
+void FilesApp::scheduleIdleQuit(std::chrono::seconds wait) {
   // D-Bus activation starts the picker again for the next request.
-  m_idleQuit.start(std::chrono::minutes(2), [this] {
+  m_idleQuit.start(wait, [this] {
     if (windows().empty() && m_portal->idle() && m_chooserPortal->idle() && m_systemPortals->idle() && m_emailPortal->idle()
         && m_printPortal->idle()
         && m_pendingTags.empty()) {
       quitWhenIdle();
     } else {
-      scheduleIdleQuit();
+      scheduleIdleQuit(kIdleAfterDialog);
     }
   });
 }
@@ -903,6 +904,9 @@ void FilesApp::gpuLost() {
 }
 
 void FilesApp::windowClosed(AppWindow& window) {
+  if (m_picker) {
+    scheduleIdleQuit(kIdleAfterDialog);
+  }
   if (&window == m_settingsAppWindow) {
     m_settingsWindow.reset();
     m_settingsAppWindow = nullptr;
