@@ -19,6 +19,7 @@
 #include "ui/controls/label.h"
 #include "ui/palette.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -232,11 +233,13 @@ int main() {
         .list = [&]() -> const agents::List& { return list; },
         .pause = [&](const std::string& agent, bool pause) { sent.push_back((pause ? "pause " : "resume ") + agent); },
         .stop = [&](const std::string& agent) { sent.push_back("stop " + agent); },
+        .takeOver = [&](const std::string& agent) { sent.push_back("take " + agent); },
         .pictures = [&](const std::string& agent, int, const auto&) { sent.push_back("pictures " + agent); },
     }};
     {
       Stage stage(context, renderer, panel, light);
       TEST_CHECK(stage.shows("Own desktop · Firefox · 4:12") && stage.shows("Codex"));
+      TEST_CHECK(!stage.shows("Take Over"));
       stage.shot(theme + "-3-card");
       stage.press("Pause");
       stage.press("Codex");
@@ -250,7 +253,9 @@ int main() {
       Stage stage(context, renderer, panel, light);
       TEST_CHECK(stage.shows("Smaller") && !stage.shows("Codex"));
       stage.shot(theme + "-4-watch");
+      stage.press("Take Over");
     }
+    TEST_CHECK(std::ranges::contains(sent, "take g1"));
     sent.resize(6);
     TEST_CHECK((sent == std::vector<std::string>{"pictures g1", "pause g1", "pictures g2", "resume g2", "stop g2",
                                                 "pictures "}));

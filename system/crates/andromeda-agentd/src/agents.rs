@@ -52,6 +52,7 @@ struct Agent {
     reason: String,
     access: Access,
     since: Option<Instant>,
+    taken: Option<Instant>,
     app: Option<String>,
     last: Option<String>,
     acted: Option<Instant>,
@@ -153,7 +154,8 @@ impl<'a> Screen<'a> {
             locked && inner.rules.stop_when_locked
         };
         if stop {
-            self.agents.pause_all();
+            // One that the user took over waits already.
+            self.agents.all_but_taken(&Event::Pause);
         }
     }
 }
@@ -175,10 +177,12 @@ impl Agent {
             Access::Refused => ("refused", None),
             Access::Running(s) => ("running", Some(s)),
             Access::Paused(s) => ("paused", Some(s)),
+            Access::Taken => ("taken", Some(&Scope::Separate)),
         };
         let program = self.program.file_name().unwrap_or_default().to_string_lossy();
+        let since = self.taken.or(self.since);
         let mut view = json!({"id":id,"name":self.name,"program":program,"cwd":self.cwd,"state":state,
-            "reason":self.reason,"since_ms":self.since.map_or(0, |t| t.elapsed().as_millis())});
+            "reason":self.reason,"since_ms":since.map_or(0, |t| t.elapsed().as_millis())});
         if let Some(scope) = scope {
             view["scope"] = scope_name(scope).into();
         }
@@ -206,6 +210,12 @@ impl Agent {
                 Err(err(Code::Unavailable, "asking the user for desktop access", "", ""))
             }
             Access::Paused(_) => Err(err(Code::Unavailable, "desktop access is paused", "", "")),
+            Access::Taken => Err(err(
+                Code::Unavailable,
+                "the user is using your desktop",
+                "wait until the user hands it back, then look again: it can have changed",
+                "",
+            )),
             Access::Refused => {
                 Err(err(Code::PermissionDenied, "desktop access refused", "the user said no; do not ask again", ""))
             }
@@ -228,6 +238,7 @@ impl Agent {
         if !same {
             self.changes.send_replace(());
         }
+        self.taken = (self.access == Access::Taken).then(Instant::now);
         match self.access {
             Access::None => {
                 self.since = None;
@@ -242,7 +253,7 @@ impl Agent {
                 self.since.get_or_insert_with(Instant::now);
                 self.record.get_or_insert_with(|| self.history.begin(&self.name, &self.program, scope_name(scope)));
             }
-            Access::Asking | Access::Starting | Access::Paused(_) | Access::Refused => {}
+            Access::Asking | Access::Starting | Access::Paused(_) | Access::Taken | Access::Refused => {}
         }
         if !matches!(self.access, Access::Asking | Access::Starting)
             && let Some(waiter) = self.waiting.take()
@@ -326,9 +337,7 @@ impl Drop for Watcher<'_> {
         let mut inner = self.agents.lock();
         if self.agents.changes.receiver_count() == 1 {
             for agent in inner.agents.values_mut() {
-                if agent.access == Access::Asking {
-                    agent.transition(Event::Dismiss);
-                }
+                agent.transition(Event::Unwatched);
             }
             self.agents.watching.send_replace(false);
         }
@@ -441,6 +450,7 @@ impl Agents {
                 reason: String::new(),
                 access: Access::None,
                 since: None,
+                taken: None,
                 app: None,
                 last: None,
                 acted: None,
@@ -520,7 +530,8 @@ impl Agents {
             let agent = inner.agents.get(id)?;
             let scope = match &agent.access {
                 Access::Running(scope) | Access::Paused(scope) => scope,
-                Access::None | Access::Asking | Access::Starting | Access::Refused => return None,
+                // What the user does there is in no picture.
+                Access::None | Access::Asking | Access::Starting | Access::Taken | Access::Refused => return None,
             };
             let registry = match scope {
                 Scope::Separate => Arc::clone(&agent.desktop.as_ref()?.registry),
@@ -616,6 +627,7 @@ impl Agents {
             Some("dismiss") => Event::Dismiss,
             Some("pause") => Event::Pause,
             Some("resume") => Event::Resume,
+            Some("take_over") => Event::TakeOver,
             Some("stop") => Event::Stop,
             _ => return conflict(),
         };
@@ -625,6 +637,7 @@ impl Agents {
         let Some(agent) = entries.get_mut(id) else { return conflict() };
         let forget = matches!(event, Event::Stop | Event::Refuse);
         let resumed = event == Event::Resume;
+        let taken = event == Event::TakeOver;
         let allowed = matches!(event, Event::Allow(_));
         if !agent.transition(event) {
             return conflict();
@@ -632,6 +645,10 @@ impl Agents {
         if resumed && let Some(desktop) = &agent.desktop {
             desktop.registry.forget_looks();
             desktop.thaw();
+        } else if taken {
+            if let Some(desktop) = &agent.desktop {
+                desktop.thaw();
+            }
         } else if resumed {
             shared.forget_looks();
         }
@@ -695,12 +712,21 @@ impl Agents {
     }
 
     fn all(&self, event: &Event) {
+        self.each(event, |_| true);
+    }
+
+    fn all_but_taken(&self, event: &Event) {
+        self.each(event, |access| *access != Access::Taken);
+    }
+
+    fn each(&self, event: &Event, of: impl Fn(&Access) -> bool) {
         let mut inner = self.lock();
         let mut changed = false;
-        for agent in inner.agents.values_mut() {
+        for agent in inner.agents.values_mut().filter(|a| of(&a.access)) {
             changed |= agent.transition(event.clone());
         }
         if changed {
+            drop(inner);
             self.notify();
         }
     }

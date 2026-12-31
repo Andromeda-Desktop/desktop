@@ -36,6 +36,9 @@ std::vector<PollSource*> Application::currentPollSources() {
   }
   sources.push_back(&m_poll.notification);
   sources.push_back(&m_agentLink);
+  for (const auto& window : m_agentDesktops) {
+    sources.push_back(&window->desktop());
+  }
   sources.push_back(&m_poll.deferredCall);
   sources.push_back(&m_desktopIcons.watcher());
   sources.push_back(&FileDialogSheet::watcher());

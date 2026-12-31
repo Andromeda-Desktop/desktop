@@ -30,6 +30,14 @@ int main() {
   TEST_CHECK((list->windows == std::vector{agents::Window{.id = "w1", .app = "foot", .title = "Terminal"}}));
   TEST_CHECK(list->find("g9") == nullptr);
 
+  const auto taken = agents::parseList(
+      R"({"agents":[{"id":"g1","name":"One","state":"taken","scope":"separate","since_ms":2000,"display":"wayland-agent-1"}]})",
+      now
+  );
+  TEST_CHECK(taken.has_value() && taken->active().size() == 1);
+  TEST_CHECK(taken->agents[0].state == agents::State::Taken && taken->agents[0].display == "wayland-agent-1");
+  TEST_CHECK(taken->agents[0].since == now - 2s);
+
   TEST_CHECK(agents::parseList(R"({"agents":[]})", now)->agents.empty());
   for (const char* other : {"", "{", "[]", R"({"ok":true})", R"({"agents":7})", R"({"picture":"/x"})"}) {
     TEST_CHECK(!agents::parseList(other, now).has_value());

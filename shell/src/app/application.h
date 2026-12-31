@@ -1,10 +1,10 @@
 #pragma once
 
+#include "agents/agent_link.h"
 #include "alarm/alarm_service.h"
 #include "alarm/alarm_wake.h"
 #include "alerts/background_activity_monitor.h"
 #include "alerts/battery_warning_monitor.h"
-#include "agents/agent_link.h"
 #include "app/app_poll_sources.h"
 #include "app/app_settings.h"
 #include "app/bluetooth_pairing_notice.h"
@@ -40,8 +40,8 @@
 #include "countdown/countdown_service.h"
 #include "dbus/name_owner_watch.h"
 #include "hooks/battery_hook_state.h"
-#include "idle/idle_grace_overlay.h"
 #include "idle/idle_action.h"
+#include "idle/idle_grace_overlay.h"
 #include "idle/plugin_idle_watches.h"
 #include "idle/refused_sleep.h"
 #include "ipc/ipc_service.h"
@@ -62,8 +62,8 @@
 #include "security/secret_store.h"
 #include "security/storage_key_provider.h"
 #include "shell/activity/activity_window.h"
+#include "shell/agents/agent_desktop_window.h"
 #include "shell/bar/bar.h"
-#include "shell/shortcuts/shortcut_services.h"
 #include "shell/desktop/desktop_icons.h"
 #include "shell/desktop/desktop_widget_services.h"
 #include "shell/desktop/desktop_widgets_controller.h"
@@ -93,6 +93,7 @@
 #include "shell/session/session_guard.h"
 #include "shell/settings/settings_window.h"
 #include "shell/settings/speaker_tuning.h"
+#include "shell/shortcuts/shortcut_services.h"
 #include "shell/switcher/window_switcher.h"
 #include "shell/tray/tray_menu.h"
 #include "shell/wallpaper/wallpaper.h"
@@ -313,6 +314,7 @@ private:
   void registerStateCommands();
   void registerActivityCommands();
   void registerAgentPanels();
+  void syncAgentDesktops();
   void onAgentsChanged();
   void syncAgentQuestion();
   [[nodiscard]] std::optional<LiveActivity> agentActivity();
@@ -655,6 +657,7 @@ private:
   LivePanel* m_livePanel = nullptr; // the panel manager owns it; null until first opened
   // The same.
   AgentPanel* m_agentPanel = nullptr;
+  std::vector<std::unique_ptr<AgentDesktopWindow>> m_agentDesktops;
   AgentAccessPanel* m_agentAccessPanel = nullptr;
   DesktopWidgetsController m_desktopWidgetsController;
   DesktopIcons m_desktopIcons;

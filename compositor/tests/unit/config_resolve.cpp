@@ -657,6 +657,16 @@ ANDROMEDA_TEST(theSettingsWindowOpensFloatingUnlessAUserRuleSaysOtherwise) {
   CHECK(floating() == false);
 }
 
+ANDROMEDA_TEST(anAgentsDesktopOpensFloating) {
+  CHECK(
+      andromeda::resolveWindowRules(
+          Config{}, "dev.andromeda.Agent", std::nullopt, std::nullopt, ContentType::None, {}, 0
+      )
+          .defaultFloating
+      == true
+  );
+}
+
 ANDROMEDA_TEST(shellRulesWrittenWithTheOldNamesStillApply) {
   Config config;
   LayerRule bar;

@@ -19,6 +19,8 @@ pub enum Access {
     Starting,
     Running(Scope),
     Paused(Scope),
+    /// The user works on its hidden desktop, and it waits.
+    Taken,
     /// The user said no. It holds until the agent's program ends, so an agent cannot nag.
     Refused,
 }
@@ -33,6 +35,9 @@ pub enum Event {
     Dismiss,
     Pause,
     Resume,
+    TakeOver,
+    /// Nobody shows the user that they are in control.
+    Unwatched,
     Stop,
     WindowClosed(String),
     /// `window` is a dialog of `of`: it comes with the window it belongs to.
@@ -48,14 +53,17 @@ impl Access {
         match (self, event) {
             (Self::None, Event::Ask) => Some(Self::Asking),
             (Self::Asking, Event::Allow(Scope::Separate)) => Some(Self::Starting),
-            (Self::Starting, Event::Started) => Some(Self::Running(Scope::Separate)),
+            (Self::Starting, Event::Started) | (Self::Taken, Event::Resume) => Some(Self::Running(Scope::Separate)),
             (Self::Asking, Event::Allow(Scope::Windows(ids))) if ids.is_empty() => None,
             (Self::Asking, Event::Allow(scope)) => Some(Self::Running(scope)),
             (Self::Asking, Event::Refuse) => Some(Self::Refused),
-            (Self::Asking | Self::Starting, Event::Dismiss)
-            | (Self::Starting | Self::Running(_) | Self::Paused(_), Event::Stop) => Some(Self::None),
+            (Self::Asking, Event::Unwatched)
+            | (Self::Asking | Self::Starting, Event::Dismiss)
+            | (Self::Starting | Self::Running(_) | Self::Paused(_) | Self::Taken, Event::Stop) => Some(Self::None),
             (Self::Running(scope), Event::Pause) => Some(Self::Paused(scope.clone())),
             (Self::Paused(scope), Event::Resume) => Some(Self::Running(scope.clone())),
+            (Self::Running(Scope::Separate) | Self::Paused(Scope::Separate), Event::TakeOver) => Some(Self::Taken),
+            (Self::Taken, Event::Pause | Event::Unwatched) => Some(Self::Paused(Scope::Separate)),
             (Self::Running(Scope::Windows(ids)), Event::WindowClosed(id)) => without(ids, &id, Self::Running),
             (Self::Paused(Scope::Windows(ids)), Event::WindowClosed(id)) => without(ids, &id, Self::Paused),
             (Self::Running(Scope::Windows(ids)), Event::Dialog { window, of }) => {
@@ -96,6 +104,7 @@ mod tests {
     fn scope(access: &Access) -> Option<&Scope> {
         match access {
             Access::Running(scope) | Access::Paused(scope) => Some(scope),
+            Access::Taken => Some(&Scope::Separate),
             Access::None | Access::Asking | Access::Starting | Access::Refused => None,
         }
     }
@@ -103,10 +112,11 @@ mod tests {
     #[test]
     fn every_pair_keeps_the_rules() {
         let scopes = [Scope::Separate, windows(&["w1"]), windows(&["w1", "w2"]), Scope::All];
-        let mut states = vec![Access::None, Access::Asking, Access::Starting, Access::Refused];
+        let mut states = vec![Access::None, Access::Asking, Access::Starting, Access::Refused, Access::Taken];
         states.extend(scopes.iter().cloned().flat_map(|s| [Access::Running(s.clone()), Access::Paused(s)]));
         let mut events = vec![Event::Ask, Event::Refuse, Event::Dismiss, Event::Pause, Event::Resume, Event::Stop];
         events.push(Event::Started);
+        events.extend([Event::TakeOver, Event::Unwatched]);
         events.extend(["w1", "w9"].map(|id| Event::WindowClosed(id.to_owned())));
         events.extend(
             [("w3", "w1"), ("w3", "w9"), ("w1", "w2")]
@@ -145,9 +155,13 @@ mod tests {
                     (Some(old), Some(new)) => assert_eq!(old, new, "access changed by {event:?}"),
                     (_, None) => {}
                 }
-                if matches!((state, &next), (Access::Paused(_), Access::Running(_))) {
+                if matches!((state, &next), (Access::Paused(_) | Access::Taken, Access::Running(_))) {
                     assert_eq!(*event, Event::Resume);
                 }
+                if next == Access::Taken {
+                    assert_eq!(*event, Event::TakeOver);
+                }
+                assert!(*event != Event::Unwatched || !matches!(next, Access::Asking | Access::Taken));
             }
             let ends = |event| state.after(event) == Some(Access::None);
             assert!(scope(state).is_none() || ends(Event::Stop), "{state:?} cannot be stopped");

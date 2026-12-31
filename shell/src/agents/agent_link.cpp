@@ -29,6 +29,8 @@ namespace {
     case AgentLink::Event::Dismiss: return "dismiss";
     case AgentLink::Event::Pause: return "pause";
     case AgentLink::Event::Resume: return "resume";
+    case AgentLink::Event::TakeOver:
+      return "take_over";
     case AgentLink::Event::Stop: return "stop";
     }
     std::unreachable();
@@ -177,7 +179,16 @@ void AgentLink::close() {
 
 void AgentLink::read(const std::string& line) {
   if (std::optional<agents::List> list = agents::parseList(line, std::chrono::steady_clock::now())) {
+    const auto taken = [this] {
+      const agents::Agent* agent = m_viewers.empty() ? nullptr : m_list.find(m_viewers.back().agent);
+      return agent != nullptr && agent->state == agents::State::Taken;
+    };
+    const bool wasTaken = taken();
     m_list = std::move(*list);
+    // The service ends the pictures when the user takes over.
+    if (wasTaken && !taken()) {
+      askPictures();
+    }
     m_changed();
     return;
   }

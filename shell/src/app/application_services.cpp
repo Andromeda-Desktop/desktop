@@ -1130,6 +1130,9 @@ void Application::initWaylandCallbacks() {
     refreshWallpaperBus();
   });
   clipboardService().setChangeCallback([this] {
+    for (const auto& window : m_agentDesktops) {
+      window->onCopied();
+    }
     m_scriptApi.setClipboardText(clipboardService().clipboardText());
     m_bar.refresh();
     if (m_clipboardProvider != nullptr) {
@@ -1357,6 +1360,9 @@ void Application::initAuxServicesAndHooks() {
     ContextMenuPopup::relayoutOpen();
     m_settingsWindow.onThemeChanged();
     m_activityWindow.onThemeChanged();
+    for (const auto& window : m_agentDesktops) {
+      window->onThemeChanged();
+    }
     refreshWallpaperBus();
     m_greeterSync.scheduleAuto();
     updateIconColorScheme();

@@ -15,7 +15,8 @@ class Image;
 class Label;
 class Renderer;
 
-// What an agent does now, under its pill: the picture it sees, and Watch, Pause and Stop. Watch makes the picture large.
+// What an agent does now, under its pill: the picture it sees, and Watch, Pause and Stop. Watch makes the picture large
+// and lets the user take over the agent's own desktop.
 // With several agents the others stand below, one press away. It closes with the last agent.
 class AgentPanel final : public Panel {
 public:
@@ -26,6 +27,7 @@ public:
     std::function<const agents::List&()> list;
     std::function<void(const std::string& agent, bool pause)> pause;
     std::function<void(const std::string& agent)> stop;
+    std::function<void(const std::string& agent)> takeOver;
     // Starts the pictures of one agent; `got` gets each as PNG bytes. An empty id ends them.
     std::function<void(const std::string& agent, int maxPixels, std::function<void(std::string)> got)> pictures;
   };
@@ -71,6 +73,7 @@ private:
   Image* m_picture = nullptr;
   Label* m_noPicture = nullptr;
   Button* m_watch = nullptr;
+  Button* m_takeOver = nullptr;
   Button* m_pause = nullptr;
   Flex* m_others = nullptr;
   std::shared_ptr<int> m_alive = std::make_shared<int>(0);

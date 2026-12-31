@@ -106,21 +106,36 @@ void AgentPanel::create() {
         .onClick = std::move(run),
     });
   };
-  root->addChild(ui::row(
-      {.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * scale},
-      button(&m_watch, ButtonVariant::Default, {}, [this] {
-        // The large card is a new size: the panel opens again at it, without this button.
-        DeferredCall::callLaterIfAlive(m_alive, [context = m_large ? std::string_view() : kWatchContext] {
-          PanelManager::instance().openPanel(kPanelId, PanelOpenRequest{.context = context});
-        });
-      }),
-      button(&m_pause, ButtonVariant::Default, {}, [this] {
-        if (const agents::Agent* agent = m_hooks.list().find(m_agent)) {
-          m_hooks.pause(m_agent, agent->state != agents::State::Paused);
-        }
-      }),
-      button(nullptr, ButtonVariant::Destructive, i18n::tr("agents.card.stop"), [this] { m_hooks.stop(m_agent); })
-  ));
+  root->addChild(
+      ui::row(
+          {.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * scale},
+          button(
+              &m_watch, ButtonVariant::Default, {},
+              [this] {
+                // The large card is a new size: the panel opens again at it, without this button.
+                DeferredCall::callLaterIfAlive(m_alive, [context = m_large ? std::string_view() : kWatchContext] {
+                  PanelManager::instance().openPanel(kPanelId, PanelOpenRequest{.context = context});
+                });
+              }
+          ),
+          button(
+              &m_takeOver, ButtonVariant::Default, i18n::tr("agents.card.take-over"),
+              [this] {
+                m_hooks.takeOver(m_agent);
+                DeferredCall::callLaterIfAlive(m_alive, [] { PanelManager::instance().closePanelById(kPanelId); });
+              }
+          ),
+          button(
+              &m_pause, ButtonVariant::Default, {},
+              [this] {
+                if (const agents::Agent* agent = m_hooks.list().find(m_agent)) {
+                  m_hooks.pause(m_agent, agent->state == agents::State::Running);
+                }
+              }
+          ),
+          button(nullptr, ButtonVariant::Destructive, i18n::tr("agents.card.stop"), [this] { m_hooks.stop(m_agent); })
+      )
+  );
   root->addChild(ui::column({.out = &m_others, .align = FlexAlign::Stretch, .gap = Tokens::spaceP4 * scale}));
   auto keys = words(nullptr, i18n::tr("agents.card.keys"), Tokens::typeCaption, FontWeight::Medium, ColorRole::Label2, scale);
   keys->setTextAlign(TextAlign::Center);
@@ -228,6 +243,8 @@ float AgentPanel::measureContentHeight(Renderer& renderer, float contentWidth) {
   if (m_root == nullptr) {
     return 0.0F;
   }
+  m_frame->setMinHeight(pictureHeight());
+  m_frame->setMaxHeight(pictureHeight());
   m_root->setSize(contentWidth, 0.0F);
   LayoutConstraints constraints;
   constraints.setExactWidth(contentWidth);
@@ -237,6 +254,12 @@ float AgentPanel::measureContentHeight(Renderer& renderer, float contentWidth) {
 void AgentPanel::doLayout(Renderer& renderer, float width, float height) {
   if (m_root == nullptr) {
     return;
+  }
+  // On a short screen the picture gives way, never the buttons under it.
+  if (const float over = measureContentHeight(renderer, width) - height; over > 0.0F) {
+    const float left = std::max(0.0F, pictureHeight() - over);
+    m_frame->setMinHeight(left);
+    m_frame->setMaxHeight(left);
   }
   m_root->setSize(width, height);
   m_root->layout(renderer);
@@ -252,7 +275,15 @@ void AgentPanel::doUpdate(Renderer& renderer) {
   m_name->setText(agent->name);
   m_what->setText(agents::statusText(*agent, agent->app));
   m_watch->setText(i18n::tr(m_large ? "agents.card.smaller" : "agents.card.watch"));
-  m_pause->setText(i18n::tr(agent->state == agents::State::Paused ? "agents.card.resume" : "agents.card.pause"));
+  m_pause->setText(agents::pauseText(agent->state));
+  const bool taken = agent->state == agents::State::Taken;
+  const bool takeable = m_large && !taken && agent->scope == agents::Scope::Separate;
+  m_takeOver->setVisible(takeable);
+  m_takeOver->setParticipatesInLayout(takeable);
+  if (taken) {
+    m_picture->setVisible(false);
+    m_noPicture->setVisible(true);
+  }
   if (const std::string png = std::exchange(m_png, {}); !png.empty()) {
     const bool shown = m_picture->setSourceBytes(
         renderer, reinterpret_cast<const std::uint8_t*>(png.data()), png.size()

@@ -9,11 +9,12 @@ namespace agents {
 
   namespace {
 
-    constexpr std::array<std::pair<std::string_view, State>, 5> kStates{{
+    constexpr std::array<std::pair<std::string_view, State>, 6> kStates{{
         {"none", State::None},
         {"asking", State::Asking},
         {"running", State::Running},
         {"paused", State::Paused},
+        {"taken", State::Taken},
         {"refused", State::Refused},
     }};
     constexpr std::array<std::pair<std::string_view, Scope>, 3> kScopes{{
@@ -27,6 +28,8 @@ namespace agents {
       const auto it = std::ranges::find(names, name, &std::pair<std::string_view, T>::first);
       return it == names.end() ? std::nullopt : std::optional(it->second);
     }
+
+    bool active(State state) { return state == State::Running || state == State::Paused || state == State::Taken; }
 
     std::string text(const nlohmann::json& object, const char* key) {
       const auto it = object.find(key);
@@ -45,12 +48,13 @@ namespace agents {
           .cwd = text(item, "cwd"),
           .reason = text(item, "reason"),
           .app = text(item, "app"),
+          .display = text(item, "display"),
       };
       if (!state.has_value() || agent.id.empty()) {
         return std::nullopt;
       }
       agent.state = *state;
-      if (agent.state == State::Running || agent.state == State::Paused) {
+      if (active(agent.state)) {
         agent.scope = named(kScopes, text(item, "scope"));
         if (!agent.scope.has_value()) {
           return std::nullopt;
@@ -72,7 +76,7 @@ namespace agents {
   std::vector<const Agent*> List::active() const {
     std::vector<const Agent*> found;
     for (const Agent& agent : agents) {
-      if (agent.state == State::Running || agent.state == State::Paused) {
+      if (agents::active(agent.state)) {
         found.push_back(&agent);
       }
     }

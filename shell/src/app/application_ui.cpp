@@ -772,6 +772,9 @@ void Application::initInputDispatch() {
       return;
     if (m_activityWindow.onPointerEvent(event))
       return;
+    if (std::ranges::any_of(m_agentDesktops, [&](const auto& window) { return window->onPointerEvent(event); })) {
+      return;
+    }
     if (m_liveActivity.onPointerEvent(event))
       return;
     if (m_bar.onPointerEvent(event))
@@ -881,6 +884,14 @@ void Application::initInputDispatch() {
   });
   m_wayland.setKeyboardModifiersCallback([this](std::uint32_t modifiers) {
     m_windowSwitcher.onKeyboardModifiers(modifiers);
+    for (const auto& window : m_agentDesktops) {
+      window->onModifiers();
+    }
+  });
+  m_wayland.setRawKeyCallback([this](wl_surface* surface, std::uint32_t key, bool pressed) {
+    return std::ranges::any_of(m_agentDesktops, [&](const auto& window) {
+      return window->onKey(surface, key, pressed);
+    });
   });
   m_wayland.setKeyboardEventCallback([this](const KeyboardEvent& event) {
     if (m_lockScreen.isActive()) {

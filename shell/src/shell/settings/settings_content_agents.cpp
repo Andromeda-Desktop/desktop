@@ -123,17 +123,16 @@ namespace settings {
       };
       Label* status =
           static_cast<Label*>(side->addChild(line(say(agent), Tokens::typeFootnote.size * scale, ColorRole::Label2)));
-      const bool paused = agent.state == agents::State::Paused;
+      const bool works = agent.state == agents::State::Running;
       auto buttons = ui::row({.gap = Tokens::spaceP8 * scale});
       buttons->setPadding(Tokens::spaceP8 * scale, 0.0F, 0.0F, 0.0F);
       buttons->addChild(group::button(i18n::tr("agents.card.watch"), ButtonVariant::Default, scale, [model] {
         model->watch();
       }));
       buttons->addChild(
-          group::button(
-              i18n::tr(paused ? "agents.card.resume" : "agents.card.pause"), ButtonVariant::Default, scale,
-              [model, id = agent.id, paused] { model->pause(id, !paused); }
-          )
+          group::button(agents::pauseText(agent.state), ButtonVariant::Default, scale, [model, id = agent.id, works] {
+            model->pause(id, works);
+          })
       );
       buttons->addChild(
           group::button(i18n::tr("agents.card.stop"), ButtonVariant::Destructive, scale, [model, id = agent.id] {
@@ -171,11 +170,11 @@ namespace settings {
           card, "pointer-plus", agent.name,
           agents::statusText(still, agent.app.empty() ? std::string() : ctx.appName(agent.app)), ctx.scale
       );
-      const bool paused = agent.state == agents::State::Paused;
+      const bool works = agent.state == agents::State::Running;
       row->addChild(
           group::button(
-              i18n::tr(paused ? "agents.card.resume" : "agents.card.pause"), ButtonVariant::Default, ctx.scale,
-              [model, id = agent.id, paused] { model->pause(id, !paused); }
+              agents::pauseText(agent.state), ButtonVariant::Default, ctx.scale,
+              [model, id = agent.id, works] { model->pause(id, works); }
           )
       );
       row->addChild(

@@ -19,10 +19,20 @@ namespace agents {
     std::unreachable();
   }
 
+  std::string pauseText(State state) {
+    return i18n::tr(
+        state == State::Taken        ? "agents.card.hand-back"
+            : state == State::Paused ? "agents.card.resume"
+                                     : "agents.card.pause"
+    );
+  }
+
   std::string statusText(const Agent& agent, const std::string& app) {
     std::string text = agent.scope.has_value() ? scopeText(*agent.scope) : std::string();
     if (agent.state == State::Paused) {
       text += " · " + i18n::tr("agents.card.paused");
+    } else if (agent.state == State::Taken) {
+      text = i18n::tr("agents.card.in-control");
     } else if (!app.empty()) {
       text += " · " + app;
     }

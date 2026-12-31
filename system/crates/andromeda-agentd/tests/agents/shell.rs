@@ -286,3 +286,33 @@ async fn separate_pictures_use_its_focus_and_end_with_the_watcher() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn an_agent_waits_while_the_user_has_its_desktop() {
+    let desktop = Desktop::start();
+    let _provider = desktop.compositor().await;
+    let host = desktop.bind("andromeda-wayland-0.sock");
+    let listener = desktop.bind("andromeda-provider-wayland-agent-7.sock");
+    let mut shell = desktop.watch().await;
+    let _owner = desktop.agent().await;
+    let mut client = desktop.client().await;
+    let _hidden = hidden(&host, &listener, &mut shell, &mut client).await;
+    let read = json!({"op":"state","agent":"g1"});
+    assert!(ok(&client.request(&read).await));
+
+    assert!(ok(&answer(&mut shell, "take_over", "").await));
+    let taken = state(&mut shell, "taken").await;
+    assert_eq!((&taken["scope"], &taken["display"]), (&json!("separate"), &json!("wayland-agent-7")));
+    assert!(!ok(&client.request(&read).await));
+    assert!(!ok(&answer(&mut shell, "take_over", "").await));
+    assert!(ok(&answer(&mut shell, "resume", "").await));
+    state(&mut shell, "running").await;
+    assert!(ok(&client.request(&read).await));
+
+    // A shell that ends while the user is in control gives nothing back.
+    assert!(ok(&answer(&mut shell, "take_over", "").await));
+    drop(shell);
+    let mut shell = desktop.client().await;
+    shell.send(&json!({"op":"watch_agents"})).await;
+    state(&mut shell, "paused").await;
+}

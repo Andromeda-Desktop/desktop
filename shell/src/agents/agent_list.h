@@ -9,7 +9,7 @@
 
 namespace agents {
 
-  enum class State : std::uint8_t { None, Asking, Running, Paused, Refused };
+  enum class State : std::uint8_t { None, Asking, Running, Paused, Taken, Refused }; // Taken: the user is in control
   enum class Scope : std::uint8_t { Separate, Windows, All };
 
   struct Agent {
@@ -20,8 +20,9 @@ namespace agents {
     std::string reason; // its own words
     std::string app;    // the app it last used; empty when unknown
     State state = State::None;
-    std::optional<Scope> scope; // while Running or Paused
-    std::optional<std::chrono::steady_clock::time_point> since;
+    std::string display;                                        // its own desktop, a Wayland display; empty for none
+    std::optional<Scope> scope;                                 // while Running, Paused or Taken
+    std::optional<std::chrono::steady_clock::time_point> since; // while Taken: when the user took over
 
     bool operator==(const Agent&) const = default;
   };
@@ -41,7 +42,7 @@ namespace agents {
 
     // The question on screen: the oldest one.
     [[nodiscard]] const Agent* asking() const;
-    // The agents that reach the desktop, or would if the user had not paused them.
+    // The agents that reach the desktop, or would if the user had not paused them or taken over.
     [[nodiscard]] std::vector<const Agent*> active() const;
     [[nodiscard]] const Agent* find(std::string_view id) const;
   };

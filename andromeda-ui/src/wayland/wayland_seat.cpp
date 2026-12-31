@@ -196,6 +196,15 @@ void WaylandSeat::setCursorShape(std::uint32_t serial, std::uint32_t shape) {
   wp_cursor_shape_device_v1_set_shape(m_cursorShapeDevice, effectiveSerial, shape);
 }
 
+void WaylandSeat::hideCursor() {
+  if (m_pointer == nullptr || m_pointerEnterSerial == 0) {
+    return;
+  }
+  m_lastCursorShape = 0;
+  m_lastCursorShapeSerial = 0;
+  wl_pointer_set_cursor(m_pointer, m_pointerEnterSerial, nullptr, 0, 0);
+}
+
 void WaylandSeat::forgetSurface(wl_surface* surface) noexcept {
   if (surface == nullptr) {
     return;
@@ -917,6 +926,12 @@ void WaylandSeat::handleKeyboardKey(
     self->m_activationSerial = serial;
   }
   self->m_lastInputSource = InputSource::Keyboard;
+  if (self->m_rawKeyCallback &&
+      self->m_rawKeyCallback(self->m_lastKeyboardSurface, key,
+                             state == WL_KEYBOARD_KEY_STATE_PRESSED)) {
+    self->bumpUserActivity();
+    return;
+  }
   if (self->m_xkbState == nullptr || !self->m_keyboardEventCallback) {
     return;
   }
@@ -1106,6 +1121,20 @@ std::vector<std::string> WaylandSeat::layoutNames() const {
   }
 
   return layouts;
+}
+
+WaylandSeat::ModifierMasks WaylandSeat::modifierMasks() const noexcept {
+  if (m_xkbState == nullptr) {
+    return {};
+  }
+  return {
+      .depressed =
+          xkb_state_serialize_mods(m_xkbState, XKB_STATE_MODS_DEPRESSED),
+      .latched = xkb_state_serialize_mods(m_xkbState, XKB_STATE_MODS_LATCHED),
+      .locked = xkb_state_serialize_mods(m_xkbState, XKB_STATE_MODS_LOCKED),
+      .group =
+          xkb_state_serialize_layout(m_xkbState, XKB_STATE_LAYOUT_EFFECTIVE),
+  };
 }
 
 std::uint32_t WaylandSeat::keyboardModifiers() const noexcept {

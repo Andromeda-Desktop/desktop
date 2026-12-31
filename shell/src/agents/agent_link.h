@@ -15,7 +15,7 @@
 // there is no socket and no timer while no agent is about.
 class AgentLink final : public PollSource {
 public:
-  enum class Event : std::uint8_t { Refuse, Dismiss, Pause, Resume, Stop };
+  enum class Event : std::uint8_t { Refuse, Dismiss, Pause, Resume, TakeOver, Stop };
 
   explicit AgentLink(std::function<void()> changed);
 
