@@ -46,7 +46,7 @@ async fn session() -> Result<()> {
     let home = directory("HOME").context("no HOME")?;
     let state = directory("XDG_STATE_HOME").unwrap_or_else(|| home.join(".local/state")).join("andromeda/keyring");
     let wallets = directory("XDG_DATA_HOME").unwrap_or_else(|| home.join(".local/share")).join("kwalletd");
-    std::fs::create_dir_all(&state).with_context(|| state.display().to_string())?;
+    tokio::fs::create_dir_all(&state).await.with_context(|| state.display().to_string())?;
     let bus = Connection::session().await.context("the session bus")?;
     match state::load(&state).context("how far the import is")? {
         Import::Pending => {

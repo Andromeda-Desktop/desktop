@@ -1672,6 +1672,7 @@ message = [
   "state/files/imports.json",
   "state/files/phone-imports.json",
   "state/files/picker.json",
+  "state/keyring/kwallet.json",
   "state/session.json",
   "state/setups/",
   "state/shell/activity.json",
