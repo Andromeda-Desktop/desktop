@@ -40,6 +40,32 @@ chmod +x tools/repo-publish.sh
 for name in check-packages check-arch check-ubuntu check-tla check-changes; do
   printf 'name: %s\non:\n  push:\n    branches: [main]\n    paths:\n      - "inputs/%s/**"\n      - ".github/workflows/%s.yml"\n' "$name" "$name" "$name" > ".github/workflows/$name.yml"
 done
+# A sparse check calls a reusable workflow which calls nested composite actions outside its own push paths.
+cat >> .github/workflows/check-changes.yml <<'YAML'
+jobs:
+  common:
+    uses: ./.github/workflows/reusable.yml
+YAML
+cat > .github/workflows/reusable.yml <<'YAML'
+name: reusable
+on: workflow_call
+jobs:
+  common:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ./.github/actions/outer
+YAML
+mkdir -p .github/actions/outer .github/actions/inner .github/actions/unrelated
+cat > .github/actions/outer/action.yml <<'YAML'
+name: outer
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/inner
+YAML
+printf 'name: inner\nruns:\n  using: composite\n  steps: []\n' > .github/actions/inner/action.yml
+echo old > .github/actions/inner/script.sh
+echo unrelated > .github/actions/unrelated/action.yml
 git init -q -b main .
 commit() { echo "$1" > "$2"; git add -A; git commit -qm "$1"; git rev-parse HEAD; }
 # More commits than fit in one argument of a program.
@@ -141,6 +167,27 @@ expect "a changed input needs a new check, not the old green run" \
   'all(.[]; .run == "" and (.waiting | contains("check-tla (no check for changed inputs)")))'
 { checks; run 15 "$changed_input" check-packages completed success; run 16 "$changed_input" check-tla completed success; } | jq -s . > "$work/runs"
 expect "a check at the changed-input commit makes it eligible" 'all(.[]; .run == "15")'
+git reset -q --hard "$one"
+echo changed_action > code
+changed_action=$(commit changed .github/actions/inner/script.sh)
+reset_indexes "$one"
+packages 17
+{ checks; run 17 "$changed_action" check-packages completed success; } | jq -s . > "$work/runs"
+expect "changed transitive local action invalidates inherited evidence" \
+  'all(.[]; .run == "" and (.waiting | contains("check-changes (no check for changed inputs)")))'
+{ checks; run 17 "$changed_action" check-packages completed success; run 18 "$changed_action" check-changes completed success; } | jq -s . > "$work/runs"
+expect "exact-head reusable workflow check makes it eligible" 'all(.[]; .run == "17")'
+git reset -q --hard "$one"
+echo changed_reusable > code
+changed_reusable=$(commit changed .github/workflows/reusable.yml)
+{ checks; run 17 "$changed_reusable" check-packages completed success; } | jq -s . > "$work/runs"
+expect "changed local reusable workflow invalidates inherited evidence" \
+  'all(.[]; .run == "" and (.waiting | contains("check-changes (no check for changed inputs)")))'
+git reset -q --hard "$one"
+echo changed_unrelated > code
+changed_unrelated=$(commit unrelated .github/actions/unrelated/action.yml)
+{ checks; run 17 "$changed_unrelated" check-packages completed success; } | jq -s . > "$work/runs"
+expect "unreferenced local action does not invalidate older evidence" 'all(.[]; .run == "17")'
 git reset -q --hard "$three"
 reset_indexes "$released"
 checks | jq -s . > "$work/runs"
