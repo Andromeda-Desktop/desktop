@@ -8,11 +8,12 @@
 #include "render/core/shared_texture_cache.h"
 #include "render/scene/input_dispatcher.h"
 #include "shell/auth/auth_column.h"
-#include "shell/auth/clock_glass_sync.h"
 #include "shell/auth/clock_placer.h"
 #include "shell/editor/clock_samples.h"
 #include "shell/editor/editor_chrome.h"
 #include "shell/editor/picture_shelf.h"
+#include "shell/editor/text_tools.h"
+#include "shell/lockscreen/lock_glass.h"
 #include "shell/lockscreen/lock_cards.h"
 #include "shell/lockscreen/lock_editor_free.h"
 #include "shell/lockscreen/lock_editor_slots.h"
@@ -79,6 +80,10 @@ public:
   }
   // A depth mask may have been made for the previewed wallpaper.
   void onDepthMasksChanged();
+  // Of a wallpaper's mask; none = there is nothing that could make one.
+  void setDepthStatus(std::function<std::optional<WallpaperDepth::Status>(const std::string& picture)> status) {
+    m_depthStatus = std::move(status);
+  }
 
   // The editor's surface as the parent of a file dialog.
   [[nodiscard]] std::optional<LayerPopupParentContext> popupParentContextForSurface(Surface* surface) const;
@@ -109,6 +114,8 @@ public:
   void pickMaterial(std::size_t index) override;
   void pickColour(std::size_t index) override;
   void chooseColour() override;
+  void setWords(const std::string& words) override;
+  void addText() override;
   void pickWidget(std::size_t index) override;
   void pressWidgetChip(std::size_t index) override;
   void settled() override;
@@ -125,7 +132,7 @@ private:
     bool snapZones = true;
     bool operator==(const Draft&) const = default;
   };
-  enum class ClockToggle : std::uint8_t { AutoSize, Seconds, Hour24, Motion };
+  enum class ClockToggle : std::uint8_t { Depth, AutoSize, AutoPlace, Stacked, Seconds, Hour24, Motion };
 
   [[nodiscard]] bool createSurfaces(const WaylandOutput& output);
   [[nodiscard]] Draft savedDraft() const;
@@ -135,6 +142,8 @@ private:
   void applyWallpaper();
   void fadePicture();
   void showDim();
+  // The line down the middle that what is moved holds to.
+  void showGuide(bool shown, float scale);
   void layoutFrame(const AuthPlacement& place, float scale);
   void prepareTools();
   [[nodiscard]] editor::EditorTools tools() const;
@@ -167,6 +176,27 @@ private:
   void canvasPointer(const PointerEvent& event);
   [[nodiscard]] bool toolsPointer(const PointerEvent& event);
   void stretchClock(float x, float y);
+  // Moves the clock by that much from where it was as the move began; in a layout of its own it goes into the picture.
+  void moveClock(float dx, float dy, bool snap);
+  // Why nothing stands in front of the clock.
+  [[nodiscard]] std::string depthNote() const;
+  // The same for digits or letters of glass or of ink that can be cut; `answer`: what the cut came to.
+  [[nodiscard]] std::string depthNoteOf(bool glass, bool cuts, ClockDepth::Answer answer) const;
+
+  // The user's own texts (lock_editor_text.cpp).
+  [[nodiscard]] bool onText() const noexcept { return m_tab == editor::Tab::Text; }
+  // The text the tools are for: the picked one, else the first; none is there: -1.
+  [[nodiscard]] int textAt() const;
+  // Its settings, or those of a new one.
+  [[nodiscard]] editor::WidgetSettings textSettings() const;
+  [[nodiscard]] editor::ClockTools textTools() const;
+  // Changes that text, or makes one first.
+  void dressText(const std::function<void(editor::WidgetSettings&)>& change, std::string_view run = {});
+  bool makeText();
+  // Its box goes round it as its settings draw it, about the same middle.
+  void fitText(LockEditorFree::Item& item);
+  void moveText(LockEditorFree::Item& item, float x, float y);
+  void stretchText(LockEditorFree::Item& item, float x, float y);
   void save();
   void refresh();
   void startClock();
@@ -179,13 +209,13 @@ private:
 
   // The preview.
   std::unique_ptr<LayerSurface> m_surface;
-  ClockDepth m_clockDepth{WallpaperDepth::defaultCacheDir()};
-  ClockGlassSync m_clockGlass{&m_clockDepth};
+  LockGlass m_clockGlass;
   ClockPlacer m_clockPlacer{WallpaperDepth::defaultCacheDir()};
   // The last path told to m_depthWallpaperChanged.
   std::string m_depthWallpaper;
   void reportDepthWallpaper(std::string path);
   std::function<void(const std::string&)> m_depthWallpaperChanged;
+  std::function<std::optional<WallpaperDepth::Status>(const std::string& picture)> m_depthStatus;
   AnimationManager m_animations;
   std::unique_ptr<Node> m_root;
   WallpaperNode* m_wallpaper = nullptr;
@@ -194,6 +224,8 @@ private:
   // Around the clock, with its corner to pull.
   RectNode* m_frame = nullptr;
   RectNode* m_handle = nullptr;
+  // Down the middle of the screen while the clock is moved along it.
+  RectNode* m_guide = nullptr;
   AuthRect m_frameRect;
   AuthRect m_handleRect;
   bool m_frameHover = false;
@@ -206,6 +238,11 @@ private:
   LockEditorFree m_free;
   LockEditorFree::State m_freeState;
   AuthRect m_freeDragStart;
+  bool m_textSnapped = false;
+  // The size of the text whose corner is held, as it was.
+  float m_textBase = 0.0F;
+  // A text that nothing was done to but writing it: its making and that are one step.
+  std::string m_freshText;
   lock_free::Zones m_zones;
 
   // The tools. Destroyed in reverse order: the scene before its animations, the surface last of all.
@@ -243,6 +280,25 @@ private:
   float m_stretchBase = 0.0F;
   // The clock size the last layout placed, in logical px.
   float m_clockPx = 0.0F;
+  // The clock is pressed, and moved once the pointer went far enough: where from, and where it stood.
+  struct ClockMove {
+    float x = 0.0F;
+    float y = 0.0F;
+    bool moved = false;
+  };
+  std::optional<ClockMove> m_moveDrag;
+  // The clock as the last layout placed it, and as it is moved: it stays there until its place is found.
+  ClockSpot m_clockSpot;
+  ClockSpot m_moveFrom;
+  // The middle of its digits below ClockSpot::y.
+  float m_clockMiddle = 0.0F;
+  // Half of their width and height.
+  std::pair<float, float> m_clockHalf;
+  std::optional<ClockSpot> m_moved;
+  // Where it was let go, for LockscreenConfig::clockPlace as it was saved then.
+  std::optional<ClockSpot> m_handSpot;
+  std::string m_handPlace;
+  bool m_moveSnapped = false;
   bool m_blurChanging = false;
 
   bool m_focusReported = false;
@@ -259,7 +315,6 @@ private:
   SharedTextureCache::Lease m_wallpaperLease;
   // The image unblurred: what the lock shows at rest.
   SharedTextureCache::Lease m_sharpLease;
-  // The lock rests sharp, and the preview shows it so (not while the Blur setting is being changed).
   // The picture that was there before, until the new one is read and has faded in over it.
   SharedTextureCache::Lease m_beforeLease;
   bool m_beforeSharp = false;
@@ -271,6 +326,7 @@ private:
   bool m_arrived = false;
   float m_dimWanted = 0.0F;
   AnimationManager::Id m_dimAnim = 0;
+  // The lock rests sharp, and the preview shows it so (not while the Blur setting is being changed).
   bool m_restsSharp = false;
   bool m_showSharp = false;
   Timer m_clockTimer;

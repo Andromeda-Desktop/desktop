@@ -483,8 +483,11 @@ refresh_rate = "DP-1:120; HDMI-A-1:60"
           .layout = "glance",
           .clockStyle = "bold",
           .clockSize = "xl",
+          .clockPlace = "400,365",
           .clockFormat24h = false,
           .clockSeconds = true,
+          .clockStacked = true,
+          .clockDepth = false,
           .blurIntensity = 0.8,
           .tintIntensity = 0.1,
           .language = "zh-Hans",
@@ -496,7 +499,8 @@ refresh_rate = "DP-1:120; HDMI-A-1:60"
       expect(
           "lock screen look survives the live sync.toml",
           ls.has_value() && ls->theme == "ryoku" && ls->layout == "glance" && ls->clockStyle == "bold"
-              && ls->clockSize == "xl" && !ls->clockFormat24h && ls->clockSeconds && ls->blurIntensity == 0.8
+              && ls->clockSize == "xl" && ls->clockPlace == "400,365" && !ls->clockFormat24h && ls->clockSeconds
+              && ls->clockStacked && !ls->clockDepth && ls->blurIntensity == 0.8
               && ls->tintIntensity == 0.1 && ls->language == "zh-Hans",
           true, {}, passed
       );

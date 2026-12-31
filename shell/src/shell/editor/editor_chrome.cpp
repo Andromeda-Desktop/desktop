@@ -14,6 +14,7 @@
 #include "ui/controls/flex.h"
 #include "ui/controls/glyph.h"
 #include "ui/controls/image.h"
+#include "ui/controls/input.h"
 #include "ui/controls/label.h"
 #include "ui/controls/scroll_view.h"
 #include "ui/controls/segmented.h"
@@ -58,6 +59,7 @@ namespace editor {
     const float& kCardTop = Tokens::componentEditorCardTop;
     const float& kFontTile = Tokens::componentEditorFontTile;
     constexpr int kFontColumns = 4;
+    const float& kWordsHeight = Tokens::componentEditorWords;
     const float& kPadWidth = Tokens::componentEditorPadWidth;
     const float& kPadHeight = Tokens::componentEditorPadHeight;
     const float& kSwatch = Tokens::componentEditorSwatch;
@@ -80,12 +82,14 @@ namespace editor {
         {"photo", "editor.tabs.pictures"},
         {"sparkles", "editor.tabs.looks"},
         {"clock", "editor.tabs.clock"},
+        {"typography", "editor.tabs.text"},
         {"layout-grid", "editor.tabs.widgets"},
     }};
 
     constexpr std::array<const char*, kClockSliders> kSliderNames{
         "editor.clock.weight", "editor.clock.width", "editor.clock.round",
         "editor.clock.size",   "editor.clock.slant", "editor.clock.frost",
+        "editor.text.spacing", "editor.text.tilt",
     };
 
     float mix(float a, float b, float t) { return a + (b - a) * t; }
@@ -120,6 +124,10 @@ namespace editor {
     // What the card's nodes are built from: `clock` without the values its controls show.
     ClockTools builtFrom(ClockTools clock) {
       clock.font = -1;
+      // The field shows the words itself; the samples of the fonts follow them.
+      if (clock.words) {
+        clock.words = std::string{};
+      }
       clock.note = clock.note.empty() ? "" : "note";
       clock.material = 0;
       clock.colour = -1;
@@ -198,6 +206,7 @@ namespace editor {
     m_blur = m_dim = nullptr;
     m_card = nullptr;
     m_cardScroll = nullptr;
+    m_words = nullptr;
     m_fonts.clear();
     m_toggles.clear();
     m_note = nullptr;
@@ -230,7 +239,7 @@ namespace editor {
   }
 
   bool EditorChrome::open() const noexcept {
-    return m_tools.allFonts || (m_tools.tab.has_value() && *m_tools.tab != Tab::Clock);
+    return m_tools.allFonts || (m_tools.tab.has_value() && !opensCard(m_tools.tab));
   }
 
   float EditorChrome::contentHeight() const noexcept {
@@ -1004,10 +1013,14 @@ namespace editor {
     const auto focus = m_host.dispatcher.captureTabFocus();
     const bool hadFocus = focused();
     m_syncing = true;
-    if (m_cardScroll != nullptr) {
-      const std::unique_ptr<Node> gone = m_card->removeChild(m_cardScroll);
-      m_host.dispatcher.forgetDetached();
+    // The field of the words stays through all of it, with its caret.
+    std::unique_ptr<Node> field;
+    if (m_words != nullptr && m_tools.clock.words && m_wordsScale == s) {
+      field = m_words->parent()->removeChild(m_words);
+    } else {
+      m_words = nullptr;
     }
+    std::unique_ptr<Node> gone = m_cardScroll != nullptr ? m_card->removeChild(m_cardScroll) : nullptr;
     m_fonts.clear();
     m_toggles.clear();
     m_note = nullptr;
@@ -1043,6 +1056,45 @@ namespace editor {
           .flexGrow = 1.0F,
       });
     };
+
+    if (clock.words) {
+      column->addChild(ui::row(
+          {.align = FlexAlign::Center, .gap = gap, .fillWidth = true}, heading("editor.text.words"),
+          ui::button({
+              .text = i18n::tr("editor.text.another"),
+              .glyph = "plus",
+              .fontSize = Tokens::typeFootnote.size * s,
+              .glyphSize = Tokens::spaceP12 * s,
+              .customPalette = choicePalette(false, clearColorSpec()),
+              .minHeight = Tokens::spaceP20 * s,
+              .paddingV = 0.0F,
+              .paddingH = Tokens::spaceP8 * s,
+              .radius = Tokens::spaceP12 * s,
+              .onClick = [this] { m_host.listener.addText(); },
+          })
+      ));
+      if (field == nullptr) {
+        field = ui::input({
+            .out = &m_words,
+            .value = *clock.words,
+            .placeholder = i18n::tr("editor.text.placeholder"),
+            .fontSize = Tokens::typeBody.size * s,
+            .surfaceOpacity = 0.35F,
+            .height = kWordsHeight * s,
+            .onChange = [this](const std::string& text) {
+              if (!m_syncing && text != m_wordsShown) {
+                m_wordsShown = text;
+                m_host.listener.setWords(text);
+              }
+            },
+            .onFocusLoss = [this] { m_host.listener.settled(); },
+            .configure = [](Input& input) { input.setMultiline(true); },
+        });
+        m_wordsScale = s;
+        m_wordsShown = *clock.words;
+      }
+      column->addChild(std::move(field));
+    }
 
     auto fontHead = ui::row({.align = FlexAlign::Center, .gap = gap, .fillWidth = true}, heading("editor.clock.font"));
     if (clock.more) {
@@ -1090,13 +1142,17 @@ namespace editor {
       fontRow->addChild(std::move(tile));
     }
 
-    column->addChild(heading("editor.clock.shape"));
+    const Range& weight = clock.sliders[std::to_underlying(ClockSlider::Weight)];
+    const Range& wide = clock.sliders[std::to_underlying(ClockSlider::Width)];
+    // A text's font with one weight and one width has no shape to set.
+    const bool shaped = !clock.words || weight.usable() || wide.usable();
+    if (shaped) {
+      column->addChild(heading("editor.clock.shape"));
+    }
     const float padW = kPadWidth * s;
     auto shape = std::make_unique<ShapePad>();
     m_pad = shape.get();
     shape->setAccessible({.role = AccessibleRole::Slider, .name = i18n::tr("editor.clock.shape")});
-    const Range& weight = clock.sliders[std::to_underlying(ClockSlider::Weight)];
-    const Range& wide = clock.sliders[std::to_underlying(ClockSlider::Width)];
     shape->setAxes(wide.usable(), weight.usable());
     shape->setNames(
         weight.usable() ? i18n::tr("editor.clock.heavy") : std::string{},
@@ -1110,7 +1166,7 @@ namespace editor {
       m_host.listener.setClockShape(mix(w.min, w.max, y), mix(across.min, across.max, x));
     });
     shape->setOnSettled([this] { m_host.listener.settled(); });
-    const float sideW = inner - padW - pad;
+    const float sideW = shaped ? inner - padW - pad : inner;
     auto side = ui::column({.align = FlexAlign::Stretch, .gap = gap, .width = sideW});
     side->setMinWidth(sideW);
     const auto slider = [&](Flex& into, ClockSlider which, float w) {
@@ -1125,7 +1181,14 @@ namespace editor {
     slider(*side, ClockSlider::Size, sideW);
     slider(*side, ClockSlider::Round, sideW);
     slider(*side, ClockSlider::Slant, sideW);
-    column->addChild(ui::row({.align = FlexAlign::Start, .gap = pad}, std::move(shape), std::move(side)));
+    slider(*side, ClockSlider::Spacing, sideW);
+    slider(*side, ClockSlider::Tilt, sideW);
+    if (shaped) {
+      column->addChild(ui::row({.align = FlexAlign::Start, .gap = pad}, std::move(shape), std::move(side)));
+    } else {
+      m_pad = nullptr;
+      column->addChild(std::move(side));
+    }
 
     if (!clock.toggles.empty()) {
       auto toggles = ui::row({.align = FlexAlign::Center, .wrap = true, .gap = gap, .fillWidth = true});
@@ -1233,6 +1296,10 @@ namespace editor {
     exact.setExactWidth(inner);
     m_cardHeight = std::ceil(column->measure(renderer, exact).height + 2.0F * pad);
     m_card->addChild(std::move(scroll));
+    if (gone != nullptr) {
+      gone.reset();
+      m_host.dispatcher.forgetDetached();
+    }
     m_cardScroll->requestScrollToOffset(offset);
     m_syncing = false;
     if (hadFocus) {
@@ -1243,6 +1310,11 @@ namespace editor {
   void EditorChrome::syncCard() {
     const ClockTools& clock = m_tools.clock;
     m_syncing = true;
+    // Another text, or a step back; not what was just typed here.
+    if (m_words != nullptr && clock.words && *clock.words != m_wordsShown) {
+      m_wordsShown = *clock.words;
+      m_words->setValue(m_wordsShown);
+    }
     for (std::size_t i = 0; i < m_fonts.size(); ++i) {
       const bool on = static_cast<int>(i) == clock.font;
       m_fonts[i]->setCustomPalette(choicePalette(on, quiet()));
@@ -1314,6 +1386,7 @@ namespace editor {
     const bool words = !open() || openW >= kWordyRow * s;
     for (std::size_t i = 0; i < kTabs.size(); ++i) {
       const bool on = m_tools.tab == kTabs[i];
+      m_tabs[i]->setVisible(kTabs[i] != Tab::Text || m_tools.text);
       m_tabs[i]->setCustomPalette(choicePalette(on, clearColorSpec()));
       m_tabs[i]->accessibleState().selected = on;
       if (m_tabs[i]->label() != nullptr) {
@@ -1414,7 +1487,7 @@ namespace editor {
   }
 
   void EditorChrome::layoutCard(Renderer& renderer, const AuthRect& area) {
-    const bool wanted = m_tools.tab == Tab::Clock && !m_tools.allFonts;
+    const bool wanted = opensCard(m_tools.tab) && !m_tools.allFonts;
     if (!wanted && m_cardOpen <= 0.0F && m_cardAnim == 0) {
       m_card->setVisible(false);
       return;
@@ -1443,6 +1516,10 @@ namespace editor {
     m_cardScroll->setPosition(0.0F, 0.0F);
     m_cardScroll->setSize(m_cardRect.w, m_cardRect.h);
     m_cardScroll->layout(renderer);
+    if (std::exchange(m_typeWanted, false) && m_words != nullptr) {
+      m_host.dispatcher.setFocus(m_words->inputArea());
+      m_words->selectAll();
+    }
   }
 
   void EditorChrome::layout(Renderer& renderer, const AuthRect& area, float scale) {
@@ -1458,7 +1535,7 @@ namespace editor {
     m_builtScale = scale;
     drive(m_shownAnim, m_shown, m_away ? 0.0F : 1.0F);
     drive(m_trayAnim, m_trayOpenness, open() ? 1.0F : 0.0F);
-    drive(m_cardAnim, m_cardOpen, m_tools.tab == Tab::Clock && !m_tools.allFonts ? 1.0F : 0.0F);
+    drive(m_cardAnim, m_cardOpen, opensCard(m_tools.tab) && !m_tools.allFonts ? 1.0F : 0.0F);
     place();
   }
 
@@ -1551,6 +1628,10 @@ namespace editor {
       }
     }
     return false;
+  }
+
+  bool EditorChrome::typing() const {
+    return m_words != nullptr && m_host.dispatcher.focusedArea() == m_words->inputArea();
   }
 
   bool EditorChrome::moveFocus(bool backwards) {

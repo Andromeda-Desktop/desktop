@@ -91,7 +91,25 @@ struct ClockDepth::Loaded {
   std::vector<std::uint8_t> cut;
   // Set when this load judged the cut.
   std::optional<bool> readable;
+  bool crowded = false;
 };
+
+namespace {
+  // The share of `words` that stands behind `front`.
+  float hiddenShare(const GlassCoverage& words, std::span<const std::uint8_t> front) {
+    if (words.alpha.size() != front.size()) {
+      return 0.0F;
+    }
+    std::uint64_t all = 0;
+    std::uint64_t hidden = 0;
+    for (std::size_t i = 0; i < front.size(); ++i) {
+      all += words.alpha[i];
+      hidden += static_cast<std::uint64_t>(words.alpha[i]) * front[i] / 255U;
+    }
+    return all > 0 ? static_cast<float>(hidden) / static_cast<float>(all) : 0.0F;
+  }
+  constexpr float kCrowded = 0.45F;
+} // namespace
 
 ClockDepth::ClockDepth(std::filesystem::path cacheDir) : m_cacheDir(std::move(cacheDir)) {}
 
@@ -146,7 +164,10 @@ ClockDepth::Answer ClockDepth::answer() const {
   if (m_cut->empty()) {
     return m_flat ? Answer::Flat : Answer::Beside;
   }
-  return judged() && m_verdict->readable ? Answer::Shown : Answer::Hides;
+  if (!judged() || !m_verdict->readable) {
+    return Answer::Hides;
+  }
+  return m_verdict->crowded ? Answer::Crowded : Answer::Shown;
 }
 
 bool ClockDepth::judged() const {
@@ -176,7 +197,9 @@ void ClockDepth::load(const ClockFaces& faces) {
           loaded.flat = nothingInFront(*mask);
           loaded.cut = cropDepthFront(*mask, key.backdrop.view, key.box);
           if (judge && !loaded.cut.empty()) {
-            loaded.readable = depthReadable(*mask, key.backdrop.view, key.box, every(), loaded.cut);
+            const std::vector<GlassCoverage> shown = every();
+            loaded.readable = words || depthReadable(*mask, key.backdrop.view, key.box, shown, loaded.cut);
+            loaded.crowded = words && !shown.empty() && hiddenShare(shown.front(), loaded.cut) > kCrowded;
           }
         }
         return loaded;
@@ -202,7 +225,7 @@ void ClockDepth::onLoaded(std::uint64_t generation, Loaded loaded) {
     }
   }
   if (loaded.readable) {
-    m_verdict = Verdict{.backdrop = m_key->backdrop, .place = m_key->place, .readable = *loaded.readable};
+    m_verdict = Verdict{.backdrop = m_key->backdrop, .place = m_key->place, .readable = *loaded.readable, .crowded = loaded.crowded};
   } else if (m_cut == loaded.cut && !m_stale) {
     return;
   }
@@ -235,4 +258,36 @@ void ClockDepth::stopAwaiting() {
   if (m_watch) {
     m_files->unwatch(*std::exchange(m_watch, std::nullopt));
   }
+}
+
+std::string_view depthNoteFor(std::optional<WallpaperDepth::Status> status, ClockDepth::Answer answer) {
+  if (!status) {
+    return "desktop-widgets.style.depth-notes.missing";
+  }
+  switch (*status) {
+  case WallpaperDepth::Status::Making:
+    return "desktop-widgets.style.depth-notes.making";
+  case WallpaperDepth::Status::NotAllowed:
+    return "desktop-widgets.style.depth-notes.memory";
+  case WallpaperDepth::Status::Moving:
+    return "desktop-widgets.style.depth-notes.still";
+  case WallpaperDepth::Status::Unreadable:
+    return "desktop-widgets.style.depth-notes.unreadable";
+  case WallpaperDepth::Status::Ready:
+    break;
+  }
+  switch (answer) {
+  case ClockDepth::Answer::Flat:
+    return "desktop-widgets.style.depth-notes.flat";
+  case ClockDepth::Answer::Beside:
+    return "desktop-widgets.style.depth-notes.beside";
+  case ClockDepth::Answer::Crowded:
+    return "desktop-widgets.style.depth-notes.crowded";
+  case ClockDepth::Answer::Hides:
+    return "desktop-widgets.style.depth-notes.hides";
+  case ClockDepth::Answer::Nothing:
+  case ClockDepth::Answer::Shown:
+    break;
+  }
+  return {};
 }

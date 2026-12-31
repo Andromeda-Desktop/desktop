@@ -386,6 +386,10 @@ namespace {
                  return offer.type == "clock" && offer.variant == nullptr;
                }) == 1);
 
+    // A text starts with words to see.
+    const auto notes = offers(GalleryFilter::ForYou, "quote");
+    TEST_CHECK(notes.size() == 1 && notes.front().type == "words" && notes.front().newSettings().contains("text"));
+
     keys.clear();
     for (const auto& offer : offers(GalleryFilter::ForYou, "volume")) {
       TEST_CHECK(keys.insert(offer.key()).second);

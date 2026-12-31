@@ -7,8 +7,10 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 // Where the time goes in a picture (rulebook 9.15, layout "picture"): large and calm, partly behind what stands in
@@ -73,6 +75,8 @@ struct ClockSpotInput {
   bool behind = true;
   // A clock size to keep; 0 = the largest that suits the picture.
   float size = 0.0F;
+  // The middle of the digits, where the user put them; the first cut goes there.
+  std::optional<std::pair<float, float>> at;
   // The band the digits keep to.
   float top = 0.0F;
   float bottom = 0.0F;

@@ -760,6 +760,15 @@ test = "tests/e2e/lock_editor.sh"
 build = "shell"
 
 [[feature]]
+name = "own words on the desktop and the lock screen"
+keywords = ["desktop text", "lock screen text", "custom text", "words widget", "wallpaper text", "text depth"]
+module = "shell"
+entry = ["shell/src/shell/desktop/clock_model.cpp", "shell/src/shell/desktop/glass_clock_widget.cpp", "shell/src/shell/editor/text_tools.cpp", "shell/src/shell/desktop_layer/edit/desktop_tools.cpp", "shell/src/shell/lockscreen/lock_editor_text.cpp", "shell/src/shell/lockscreen/lock_glass.cpp"]
+test = "tests/e2e/editor_text.sh"
+build = "shell"
+notes = "A desktop widget of the type \"words\", drawn as the glass clock is, with the text in place of the time. On the lock screen it is a placed widget, and LockGlass joins its glass with the clock's, since a surface has one glass mask. The older Label widget is a card and has nothing to do with it."
+
+[[feature]]
 name = "unlock fade"
 keywords = ["unlock animation", "unlock transition", "lock screen fades", "lock to desktop"]
 module = "compositor"

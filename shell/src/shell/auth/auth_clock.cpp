@@ -74,7 +74,7 @@ void fillAuthClock(
   const std::time_t now = std::time(nullptr);
   std::tm local{};
   localtime_r(&now, &local);
-  state.clockLines = clockLines(clock, local, {.h24 = options.h24, .seconds = options.seconds});
+  state.clockLines = clockLines(clock, local, {.h24 = options.h24, .seconds = options.seconds, .stacked = options.stacked});
   state.clockFamily = clockFontFamily(clock);
   state.clockWeight = clockWeightFor(clock, options.axes, local.tm_sec);
   state.clockTracking = clock.tracking;

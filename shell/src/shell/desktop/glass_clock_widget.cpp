@@ -19,8 +19,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <linux/input-event-codes.h>
 #include <map>
+#include <numbers>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -31,6 +33,72 @@ namespace {
 
   // Stacked lines: the mockup's 176 from one line to the next at digits 152 high.
   constexpr float kPitch = 176.0F / 152.0F;
+  // Lines of words, over the height of a capital: room for what hangs below and stands above.
+  constexpr float kWordsPitch = 1.62F;
+  constexpr float kNepaliPitch = 2.05F;
+
+  float pitchOf(const ClockState& state) {
+    return !state.clockWords ? kPitch : desktop_clock::hasDevanagari(state.time) ? kNepaliPitch : kWordsPitch;
+  }
+
+  float tiltOf(const Settings& settings) {
+    return -static_cast<float>(settings.tilt) * std::numbers::pi_v<float> / 180.0F;
+  }
+
+  // The box that holds one of `width` x `height` turned by `tilt`.
+  std::pair<float, float> turned(float width, float height, float tilt) {
+    const float c = std::abs(std::cos(tilt));
+    const float s = std::abs(std::sin(tilt));
+    return {width * c + height * s, width * s + height * c};
+  }
+
+  // `mask` turned by `tilt` about (cx, cy).
+  GlassCoverage turnedMask(const GlassCoverage& mask, float tilt, float cx, float cy) {
+    if (tilt == 0.0F || mask.alpha.empty()) {
+      return mask;
+    }
+    const float c = std::cos(tilt);
+    const float s = std::sin(tilt);
+    const float scale = static_cast<float>(mask.pixelWidth) / static_cast<float>(std::max(1, mask.width));
+    const auto [w, h] = turned(static_cast<float>(mask.width), static_cast<float>(mask.height), tilt);
+    const float mx = static_cast<float>(mask.x) + static_cast<float>(mask.width) * 0.5F - cx;
+    const float my = static_cast<float>(mask.y) + static_cast<float>(mask.height) * 0.5F - cy;
+    const float midX = cx + mx * c - my * s;
+    const float midY = cy + mx * s + my * c;
+    GlassCoverage out;
+    out.x = static_cast<int>(std::floor(midX - w * 0.5F));
+    out.y = static_cast<int>(std::floor(midY - h * 0.5F));
+    out.width = static_cast<int>(std::ceil(midX + w * 0.5F)) - out.x;
+    out.height = static_cast<int>(std::ceil(midY + h * 0.5F)) - out.y;
+    out.pixelWidth = static_cast<int>(std::ceil(static_cast<float>(out.width) * scale));
+    out.pixelHeight = static_cast<int>(std::ceil(static_cast<float>(out.height) * scale));
+    out.alpha.assign(static_cast<std::size_t>(out.pixelWidth) * static_cast<std::size_t>(out.pixelHeight), 0);
+    const auto at = [&](int x, int y) -> float {
+      if (x < 0 || y < 0 || x >= mask.pixelWidth || y >= mask.pixelHeight) {
+        return 0.0F;
+      }
+      return mask.alpha[static_cast<std::size_t>(y) * static_cast<std::size_t>(mask.pixelWidth) + static_cast<std::size_t>(x)];
+    };
+    for (int y = 0; y < out.pixelHeight; ++y) {
+      const float dy = static_cast<float>(out.y) + (static_cast<float>(y) + 0.5F) / scale - cy;
+      for (int x = 0; x < out.pixelWidth; ++x) {
+        const float dx = static_cast<float>(out.x) + (static_cast<float>(x) + 0.5F) / scale - cx;
+        const float fx = (cx + dx * c + dy * s - static_cast<float>(mask.x)) * scale - 0.5F;
+        const float fy = (cy - dx * s + dy * c - static_cast<float>(mask.y)) * scale - 0.5F;
+        const float x0 = std::floor(fx);
+        const float y0 = std::floor(fy);
+        const float u = fx - x0;
+        const float v = fy - y0;
+        const int ix = static_cast<int>(x0);
+        const int iy = static_cast<int>(y0);
+        const float value = (at(ix, iy) * (1.0F - u) + at(ix + 1, iy) * u) * (1.0F - v)
+            + (at(ix, iy + 1) * (1.0F - u) + at(ix + 1, iy + 1) * u) * v;
+        out.alpha[static_cast<std::size_t>(y) * static_cast<std::size_t>(out.pixelWidth) + static_cast<std::size_t>(x)] =
+            static_cast<std::uint8_t>(std::lround(value));
+      }
+    }
+    return out;
+  }
 
   ClockState stateAt(const Settings& settings, std::chrono::system_clock::time_point time, bool hour24) {
     return desktop_clock::stateAt(settings, time, hour24, !Style::reduceTransparency());
@@ -89,6 +157,9 @@ namespace {
   // What the clock says with its widest time of day and its widest date.
   ClockState widestState(Renderer& renderer, const Settings& settings, bool hour24, float scale) {
     using namespace std::chrono;
+    if (settings.words) {
+      return stateAt(settings, {}, hour24);
+    }
     const sys_days reference = 2024y / January / 1d;
     ClockState widest = stateAt(settings, reference, hour24);
     // Every minute of a day, line by line; the date is measured apart.
@@ -136,6 +207,7 @@ namespace {
     float dateWidth = 0.0F;
     // Where the digits' ink starts under ClockPlacement::y.
     float inkOffset = 0.0F;
+    float inkHeight = 0.0F;
   };
 
   ClockPlacement digitsAt(const ClockState& widest, float cap, float fontSize, float scale) {
@@ -143,7 +215,7 @@ namespace {
         .align = ClockAlign::Start,
         .size = fontSize,
         .lines = static_cast<int>(widest.clockLines.size()),
-        .linePitch = cap * kPitch,
+        .linePitch = cap * pitchOf(widest),
         .scale = scale,
         .dateLine = Tokens::typeTitle2.line * scale,
         .dateSize = Tokens::typeTitle2.size * scale,
@@ -152,8 +224,9 @@ namespace {
   }
 
   Measure measure(ClockView& view, Renderer& renderer, const ClockState& widest, float cap, float scale) {
-    const std::string_view digits =
-        widest.time.find_first_of("0123456789") != std::string::npos ? "0123456789" : "०१२३४५६७८९";
+    const std::string_view digits = widest.clockWords ? (desktop_clock::hasDevanagari(widest.time) ? "क" : "H")
+        : widest.time.find_first_of("0123456789") != std::string::npos ? "0123456789"
+                                                                       : "०१२३४५६७८९";
     const TextMetrics metrics = renderer.measureText(digits, kRef, digitsFont(widest));
     Measure out;
     out.fontSize = cap * kRef / std::max(1.0F, metrics.inkBottom - metrics.inkTop);
@@ -161,6 +234,7 @@ namespace {
     const AuthRect bounds = view.digitsBounds(renderer);
     out.digitsWidth = bounds.w;
     out.inkOffset = bounds.y;
+    out.inkHeight = bounds.h;
     out.dateWidth = view.dateBounds().w;
     return out;
   }
@@ -170,7 +244,7 @@ namespace {
   }
 
   float digitsHeight(const ClockState& widest, float cap) {
-    return cap * (1.0F + static_cast<float>(widest.clockLines.size() - 1) * kPitch);
+    return cap * (1.0F + static_cast<float>(widest.clockLines.size() - 1) * pitchOf(widest));
   }
 
   // Where a clock stands in a box of width x height: its digits at its size, smaller where the box is, with the date
@@ -181,6 +255,23 @@ namespace {
   ) {
     float cap = settings.size * scale;
     const float pad = Tokens::spaceP16 * scale;
+    if (settings.words) {
+      Measure size = measure(view, renderer, widest, cap, scale);
+      const auto [w, h] = turned(size.digitsWidth, size.inkHeight, tiltOf(settings));
+      const float fit = std::clamp(
+          std::min((width - 2.0F * pad) / std::max(1.0F, w), (height - 2.0F * pad) / std::max(1.0F, h)), 0.1F, 1.0F
+      );
+      if (fit < 1.0F) {
+        cap *= fit;
+        size = measure(view, renderer, widest, cap, scale);
+      }
+      ClockPlacement place = digitsAt(widest, cap, size.fontSize, scale);
+      place.align = ClockAlign::Centre;
+      place.grow = desktop_clock::strokeGrow(settings, cap);
+      place.x = std::round(width / 2.0F);
+      place.y = std::round((height - size.inkHeight) / 2.0F - size.inkOffset);
+      return place;
+    }
     const float date = dateBlock(widest, scale);
     Measure size = measure(view, renderer, widest, cap, scale);
     const float fit = std::clamp(
@@ -210,10 +301,8 @@ namespace {
 
 } // namespace
 
-desktop_widgets::GridSpan clockFootprint(
-    Renderer& renderer, const desktop_clock::Settings& settings, bool hour24, const desktop_widgets::GridSpec& grid
-) {
-  const float scale = grid.scale;
+std::pair<float, float>
+clockBox(Renderer& renderer, const desktop_clock::Settings& settings, bool hour24, float scale) {
   const float cap = settings.size * scale;
   const ClockState widest = widestState(renderer, settings, hour24, scale);
   Node root;
@@ -221,12 +310,23 @@ desktop_widgets::GridSpan clockFootprint(
   ClockView view;
   view.build(root, animations);
   const Measure size = measure(view, renderer, widest, cap, scale);
-  const float pad = Tokens::spaceP16 * scale;
+  const float pad = 2.0F * Tokens::spaceP16 * scale;
   const float grown = 2.0F * desktop_clock::strokeGrow(settings, cap);
-  const float width = std::max(size.digitsWidth + grown, size.dateWidth) + 2.0F * pad;
-  const float height = dateBlock(widest, scale) + digitsHeight(widest, cap) + grown + 2.0F * pad;
+  if (settings.words) {
+    const auto [w, h] = turned(size.digitsWidth + grown, size.inkHeight + grown, tiltOf(settings));
+    return {w + pad, h + pad};
+  }
+  return {
+      std::max(size.digitsWidth + grown, size.dateWidth) + pad,
+      dateBlock(widest, scale) + digitsHeight(widest, cap) + grown + pad
+  };
+}
 
-  return desktop_widgets::GridSpan::freely(width / scale, height / scale);
+desktop_widgets::GridSpan clockFootprint(
+    Renderer& renderer, const desktop_clock::Settings& settings, bool hour24, const desktop_widgets::GridSpec& grid
+) {
+  const auto [width, height] = clockBox(renderer, settings, hour24, grid.scale);
+  return desktop_widgets::GridSpan::freely(width / grid.scale, height / grid.scale);
 }
 
 DesktopGlassClock::DesktopGlassClock(desktop_clock::Settings settings, const ConfigService* config)
@@ -280,13 +380,16 @@ void DesktopGlassClock::setBackdropLuma(LumaGrid luma) {
 
 void DesktopGlassClock::build() {
   m_view.emplace();
-  m_view->build(*m_content, *m_animations);
+  m_tilted = m_content->addChild(ui::node({}));
+  m_view->build(*m_tilted, *m_animations);
+  m_cutInk.build(*m_content, m_onLock ? m_animations : nullptr);
   m_view->setGlassInk(m_dateInk, false);
   m_view->setGlassDrawn(m_drawn);
 
   auto area = std::make_unique<InputArea>();
-  area->setFocusable(true);
-  area->setCursorShape(CursorShape::Pointer);
+  // Words lead nowhere.
+  area->setFocusable(!m_settings.words);
+  area->setCursorShape(m_settings.words ? CursorShape::Default : CursorShape::Pointer);
   area->setZIndex(1);
   area->setOnFocusGain([this] { syncRing(); });
   area->setOnFocusLoss([this] { syncRing(); });
@@ -305,6 +408,9 @@ void DesktopGlassClock::build() {
 }
 
 void DesktopGlassClock::open() {
+  if (m_settings.words) {
+    return;
+  }
   if (PanelManager* panels = PanelManager::current(); panels != nullptr) {
     panels->openPanel("calendar", {});
   }
@@ -335,7 +441,7 @@ void DesktopGlassClock::doLayout(Renderer& renderer) {
         m_probe, renderer, m_settings, widest, contentScale(), m_boxWidth, m_boxHeight
     );
   }
-  const Frame frame{m_state, *m_place};
+  const Frame frame = frameNow();
   if (m_visible && m_wanted != frame) {
     draw(renderer, frame);
   }
@@ -346,7 +452,11 @@ void DesktopGlassClock::doLayout(Renderer& renderer) {
     none.shown = false;
     m_view->layout(renderer, m_state, none);
   }
-  m_view->setGlassDrawn(m_drawn);
+  if (m_shown) {
+    m_tilted->setSize(m_shown->frame.width, m_shown->frame.height);
+    m_tilted->setRotation(m_shown->frame.tilt);
+  }
+  m_view->setGlassDrawn(m_drawn || m_cutInk.shown());
   m_digits = m_view->digitsBounds(renderer);
   m_dateArea = m_view->dateBounds();
   m_area->setPosition(m_digits.x, m_digits.y);
@@ -366,7 +476,7 @@ void DesktopGlassClock::doUpdate(Renderer& renderer) {
   if (state != m_state && m_place) {
     m_state = state;
     syncAccessible();
-    draw(renderer, {m_state, *m_place});
+    draw(renderer, frameNow());
     // Glass is laid out when its worker is done.
     if (m_shown && m_shown->frame.state == m_state) {
       requestLayout();
@@ -375,10 +485,16 @@ void DesktopGlassClock::doUpdate(Renderer& renderer) {
   schedule();
 }
 
+DesktopGlassClock::Frame DesktopGlassClock::frameNow() const {
+  return {m_state, *m_place, m_settings.words ? tiltOf(m_settings) : 0.0F, m_boxWidth, m_boxHeight};
+}
+
 void DesktopGlassClock::draw(Renderer& renderer, const Frame& frame) {
   m_wanted = frame;
-  if (!frame.state.clockGlass) {
+  // Ink needs a coverage only for what may stand in front of it.
+  if (!frame.state.clockGlass && !m_settings.behind) {
     m_shown = Shown{.frame = frame, .mask = {}, .shape = {}};
+    m_inkStale = true;
     return;
   }
   if (m_drawing) {
@@ -387,12 +503,24 @@ void DesktopGlassClock::draw(Renderer& renderer, const Frame& frame) {
   m_drawing = true;
   m_probeRoot->rebindRenderer(renderer);
   m_probe.layout(renderer, frame.state, frame.place);
+  ClockState covered = frame.state;
+  covered.clockGlass = true;
   BlockingPool::instance().run<Shown>(
       m_alive,
-      [frame, mask = m_probe.maskJob(renderer, frame.state)] {
-        Shown shown{.frame = frame, .mask = mask(), .shape = {}};
-        if (!shown.mask.alpha.empty()) {
+      [frame, mask = m_probe.maskJob(renderer, covered)] {
+        Shown shown{
+            .frame = frame,
+            .mask = turnedMask(mask(), frame.tilt, frame.width * 0.5F, frame.height * 0.5F),
+            .shape = {}
+        };
+        if (shown.mask.alpha.empty()) {
+          return shown;
+        }
+        if (frame.state.clockGlass) {
           shown.shape = glassShape(shown.mask);
+        } else {
+          shown.mask = CutInk::padded(shown.mask, frame.place.scale);
+          shown.halo = CutInk::haloOf(shown.mask, frame.place.scale);
         }
         return shown;
       },
@@ -406,6 +534,7 @@ void DesktopGlassClock::draw(Renderer& renderer, const Frame& frame) {
           m_wanted.reset();
         }
         m_shown = std::move(shown);
+        m_inkStale = true;
         requestLayout();
       }
   );
@@ -413,7 +542,7 @@ void DesktopGlassClock::draw(Renderer& renderer, const Frame& frame) {
 
 void DesktopGlassClock::schedule() {
   m_timer.stop();
-  if (m_visible && !m_paused && !m_sample) {
+  if (m_visible && !m_paused && !m_sample && !m_settings.words) {
     // Just past the minute, so the time read then is the new one.
     m_timer.start(
         desktop_clock::untilNextMinute(std::chrono::system_clock::now()) + std::chrono::milliseconds(20),
@@ -431,6 +560,8 @@ void DesktopGlassClock::setShown(bool shown) {
     m_timer.stop();
     m_wanted.reset();
     m_shown.reset();
+    m_front.clear();
+    dropInk();
     return;
   }
   requestLayout();
@@ -449,9 +580,9 @@ void DesktopGlassClock::setPaused(bool paused) {
 
 void DesktopGlassClock::syncAccessible() {
   m_area->setAccessible(
-      {.role = AccessibleRole::Button,
+      {.role = m_settings.words ? AccessibleRole::Label : AccessibleRole::Button,
        .name = desktop_clock::spokenText(m_settings, std::chrono::system_clock::now(), hour24()),
-       .actionName = "press"}
+       .actionName = m_settings.words ? "" : "press"}
   );
 }
 
@@ -504,25 +635,77 @@ void DesktopGlassClock::updateHalo(bool animate) {
   };
   Color digits = m_state.clockInk != 0 ? rgbaHex(m_state.clockInk) : lock_ink::ink1();
   if (m_state.clockTint || m_state.clockGlass) {
-    digits.a *= 0.55F;
+    digits.a *= ClockView::kTintShare;
   }
+  // The time has to be read at a glance; the user's own words may be as quiet as they chose.
+  const float contrast = m_settings.words ? 2.3F : 3.0F;
   // Glass digits are marked by their own rim and shadow.
+  const float inkHalo = m_drawn ? 0.0F : halo(m_digits, digits, contrast);
+  if (std::exchange(m_inkHalo, inkHalo) != inkHalo) {
+    m_inkStale = true;
+  }
+  // An ink that is cut has its halo cut with it.
+  const bool cut = m_cutInk.shown();
   m_view->setHalo(
-      m_drawn ? 0.0F : halo(m_digits, digits, 3.0F), darkDate ? 0.0F : halo(m_dateArea, lock_ink::ink1(), 4.5F)
+      cut ? 0.0F : inkHalo, darkDate ? 0.0F : halo(m_dateArea, lock_ink::ink1(), 4.5F)
   );
 }
 
-GlassCoverage DesktopGlassClock::clockGlassMask(Renderer& /*renderer*/) const {
-  if (!m_shown || m_shown->mask.alpha.empty()) {
-    return {};
-  }
-  GlassCoverage mask = m_shown->mask;
+void DesktopGlassClock::setInkWhole(bool whole) {
+  m_cutInk.setWhole(whole);
+  // It may move now.
+  requestFrameTick();
+}
+
+GlassCoverage DesktopGlassClock::placed(GlassCoverage mask) const {
   float x = 0.0F;
   float y = 0.0F;
   Node::absolutePosition(m_content, x, y);
   mask.x += static_cast<int>(std::lround(x));
   mask.y += static_cast<int>(std::lround(y));
   return mask;
+}
+
+GlassCoverage DesktopGlassClock::clockGlassMask(Renderer& /*renderer*/) const {
+  return m_shown && m_shown->frame.state.clockGlass && !m_shown->mask.alpha.empty() ? placed(m_shown->mask)
+                                                                                    : GlassCoverage{};
+}
+
+GlassCoverage DesktopGlassClock::inkMask() const {
+  return m_shown && !m_shown->frame.state.clockGlass && !m_shown->mask.alpha.empty() ? placed(m_shown->mask)
+                                                                                     : GlassCoverage{};
+}
+
+void DesktopGlassClock::setInkFront(Renderer& renderer, std::vector<std::uint8_t> front) {
+  if (!m_view || (front == m_front && !m_inkStale)) {
+    return;
+  }
+  m_front = std::move(front);
+  m_inkStale = false;
+  drawInk(renderer);
+}
+
+void DesktopGlassClock::drawInk(Renderer& renderer) {
+  if (!m_shown || m_shown->frame.state.clockGlass || m_front.empty()) {
+    dropInk();
+    return;
+  }
+  const ClockState& state = m_shown->frame.state;
+  Color ink = state.clockInk != 0 ? rgbaHex(state.clockInk) : lock_ink::ink1();
+  if (state.clockTint) {
+    ink.a *= ClockView::kTintShare;
+  }
+  m_cutInk.draw(renderer, m_shown->mask, m_shown->halo, m_front, {.colour = ink, .halo = m_inkHalo});
+  m_view->setGlassDrawn(m_drawn || m_cutInk.shown());
+  updateHalo();
+}
+
+void DesktopGlassClock::dropInk() {
+  if (m_cutInk.shown()) {
+    m_cutInk.drop();
+    m_view->setGlassDrawn(m_drawn);
+    updateHalo();
+  }
 }
 
 GlassShape DesktopGlassClock::clockGlassShape(const GlassCoverage& mask) const {
@@ -536,7 +719,8 @@ GlassShape DesktopGlassClock::clockGlassShape(const GlassCoverage& mask) const {
 }
 
 std::string DesktopGlassClock::clockPlace() const {
-  return m_shown ? m_view->placeName(m_shown->frame.state, "desktop") : std::string("desktop");
+  return m_shown ? m_view->placeName(m_shown->frame.state, std::format("desktop {}", m_shown->frame.tilt))
+                 : std::string("desktop");
 }
 
 ClockFacesJob DesktopGlassClock::clockGlassFaces(Renderer& renderer) const {
@@ -544,8 +728,24 @@ ClockFacesJob DesktopGlassClock::clockGlassFaces(Renderer& renderer) const {
     return [] { return std::vector<GlassCoverage>{}; };
   }
   m_probeRoot->rebindRenderer(renderer);
+  if (m_shown->frame.state.clockWords) {
+    return [mask = m_shown->mask] { return std::vector<GlassCoverage>{mask}; };
+  }
   m_probe.layout(renderer, m_shown->frame.state, m_shown->frame.place);
-  return m_probe.facesJob(renderer, m_shown->frame.state);
+  ClockState covered = m_shown->frame.state;
+  covered.clockGlass = true;
+  ClockFacesJob faces = m_probe.facesJob(renderer, covered);
+  if (m_shown->frame.state.clockGlass) {
+    return faces;
+  }
+  // In the box of inkMask().
+  return [faces = std::move(faces), scale = m_shown->frame.place.scale] {
+    std::vector<GlassCoverage> all = faces();
+    for (GlassCoverage& face : all) {
+      face = CutInk::padded(face, scale);
+    }
+    return all;
+  };
 }
 
 void DesktopGlassClock::setClockGlassDrawn(bool drawn) {
@@ -554,7 +754,7 @@ void DesktopGlassClock::setClockGlassDrawn(bool drawn) {
   }
   m_drawn = drawn;
   if (m_view) {
-    m_view->setGlassDrawn(drawn);
+    m_view->setGlassDrawn(drawn || m_cutInk.shown());
     updateHalo();
   }
 }

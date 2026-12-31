@@ -113,6 +113,8 @@ namespace {
   }
 
   void testEveryFontHasASample() {
+    TEST_CHECK(editor::lockCardFonts().size() == 8);
+    TEST_CHECK(editor::sampleOf(clockStyleById("devanagari"), {}).lines.front() == "१०:०९");
     for (const editor::CardFont& font : editor::lockCardFonts()) {
       const ClockStyle& style = clockStyleById(font.style);
       TEST_CHECK(style.id == font.style);

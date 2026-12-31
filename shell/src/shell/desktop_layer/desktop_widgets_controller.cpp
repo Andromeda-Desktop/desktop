@@ -716,10 +716,10 @@ void DesktopWidgetsController::onDepthMasksChanged() {
 std::optional<desktop_widgets::GridSpan> DesktopWidgetsController::clockSpan(
     GridWidgetState& widget, const desktop_widgets::LayoutScreen& screen, const desktop_widgets::WidgetBox& box
 ) const {
-  if (widget.type != "clock" || !desktop_clock::drawsClock(widget.settings) || m_renderContext == nullptr) {
+  if (!desktop_clock::drawn(widget.type, widget.settings) || m_renderContext == nullptr) {
     return std::nullopt;
   }
-  if (!widget.settings.contains("size")) {
+  if (widget.type == desktop_clock::kClockType && !widget.settings.contains("size")) {
     widget.settings.insert_or_assign(
         "size", static_cast<double>(std::round(desktop_clock::sizeFromBox(box.width, box.height, screen.grid.scale)))
     );
@@ -727,7 +727,7 @@ std::optional<desktop_widgets::GridSpan> DesktopWidgetsController::clockSpan(
   const WaylandOutput* output =
       m_wayland != nullptr ? desktop_widgets::findOutputByKey(*m_wayland, screen.key) : nullptr;
   const ClockCells wanted{
-      .settings = desktop_clock::settingsFrom(widget.settings),
+      .settings = desktop_clock::settingsFrom(widget.type, widget.settings),
       .hour24 = m_config == nullptr || formatIs24Hour(localeSettings(m_config->config()).timeFormat),
       .outputScale = output != nullptr ? output->configuredScale() : 1.0F,
       .scale = screen.grid.scale,
