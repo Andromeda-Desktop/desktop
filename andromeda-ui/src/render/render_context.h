@@ -93,6 +93,8 @@ public:
   // unusedCacheRelease) and the text layouts and metrics. The one trim entry for memory pressure, hide and lock
   // (docs/qos.md §5).
   void releaseUnusedCaches();
+  // Schedules the existing idle sweep when an owner drops resources without a new frame.
+  void scheduleIdleCacheExpiry();
   // Caches outside this context that keep unused GPU entries (AsyncTextureCache) connect here.
   [[nodiscard]] Signal<>& unusedCacheRelease() noexcept { return m_unusedCacheRelease; }
   // Emits the idle cutoff each time expireIdleCaches() runs (with the GL context current).

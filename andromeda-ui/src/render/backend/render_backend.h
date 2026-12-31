@@ -228,6 +228,8 @@ public:
   virtual void endLayer() = 0;
   // Frees the layer's memory; the next beginLayer() makes it again.
   virtual void releaseLayer() = 0;
+  // Drops live-art resources whose owners are gone; the context must be current.
+  virtual void releaseUnusedLiveArt() {}
   // Frees what only a running wallpaper transition draws with. The context must be current.
   virtual void releaseWallpaperEffects() = 0;
   // Until something draws elsewhere, the driver keeps the buffers of the last target.
