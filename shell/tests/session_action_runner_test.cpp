@@ -46,7 +46,7 @@ namespace {
   // A hook or an update wait the runner asked for and that has not answered.
   struct Owed {
     int runner = 0; // an older runner's answer changes nothing
-    bool command = false; // a shell command of its own, which takes no power slot
+    bool command = false; // a shell command of its own, which frees the power slot when it starts
     std::function<void(bool)> done;
   };
 
@@ -235,8 +235,10 @@ namespace {
     }
 
     void command() {
+      const int id = newRequest(false);
       runner->invoke({.action = "reboot", .command = "true"});
-      if (!holding) {
+      if (!holding && slot < 0) {
+        slot = id;
         take(newWaits, waits, true);
       }
     }
@@ -262,7 +264,7 @@ namespace {
       }
       if (!held) {
         take(newHooks, hooks, owed.command);
-      } else if (!owed.command) {
+      } else {
         refuse(slot);
         slot = -1;
       }
@@ -271,7 +273,12 @@ namespace {
     void answerHook(std::size_t index, bool ok) {
       Owed owed = takeAt(hooks, index);
       owed.done(ok);
-      if (owed.runner == generation && !owed.command) {
+      if (owed.runner != generation) {
+        return;
+      }
+      if (owed.command) {
+        slot = -1;
+      } else {
         start();
       }
     }
@@ -473,6 +480,12 @@ TEST_MAIN(session_action_runner) {
   TEST_CHECK(rebootHooks == 2);
   runner.requestSuspendWithoutLock();
   TEST_CHECK(suspendArms == 2);
+  // The sleep holds the power slot until its call returns.
+  TEST_CHECK(runDeferredUntil([&] {
+    runner.invoke({.action = "reboot", .command = "true"});
+    return static_cast<bool>(waitDone);
+  }));
+  std::exchange(waitDone, {})(true);
   int ended = 0;
   runner.invoke({.action = "reboot", .command = "true"}, [&] { ++ended; });
   TEST_CHECK(waiting.command == "true");
