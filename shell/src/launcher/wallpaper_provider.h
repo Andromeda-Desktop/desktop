@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/latest_request.h"
 #include "launcher/launcher_provider.h"
 
 #include <chrono>
@@ -40,7 +41,9 @@ private:
   // The directory walk runs on the SharedWorker; a query reads the last walk and asks for a new one when it is older
   // than kRescan, so typing never walks the tree.
   void requestScan(const std::string& directory) const;
+  void apply(const std::string& path);
 
+  LatestRequest m_pick;
   mutable std::string m_scannedDirectory;
   mutable std::shared_ptr<const std::vector<Candidate>> m_candidates;
   mutable std::chrono::steady_clock::time_point m_scannedAt;
