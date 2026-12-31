@@ -2640,8 +2640,9 @@ if build_tests
       endif
       # render_occlusion: 12800 GPU renders with readback; ~40 s on a debug build, more on llvmpipe.
       # desktop_layout_switch: every run of three layout picks, twice; 23 s on a debug build with nothing else running.
+      # live_art: every live wallpaper frame by frame on the CPU; 21 s with nothing else running.
       test(test_name, test_exe, args: test_args, depends: test_name == 'math_provider' ? [noctalia_calc_module] : [],
-        timeout: {'render_occlusion': 240, 'desktop_layout_switch': 90}.get(test_name, 30), suite: _suite)
+        timeout: {'render_occlusion': 240, 'desktop_layout_switch': 90, 'live_art': 120}.get(test_name, 30), suite: _suite)
     endforeach
   endforeach
   foreach _feature, _exes : _feature_tests
