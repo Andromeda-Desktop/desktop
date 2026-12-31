@@ -1,13 +1,16 @@
 #include "core/files/wallpaper_scanner.h"
 
 #include "core/blocking_pool.h"
+#include "core/deferred_call.h"
 #include "core/files/wallpaper_library.h"
 #include "core/log.h"
 #include "util/file_utils.h"
 #include "util/string_utils.h"
 
 #include <algorithm>
+#include <optional>
 #include <string>
+#include <sys/stat.h>
 #include <system_error>
 #include <unordered_set>
 #include <utility>
@@ -94,11 +97,27 @@ namespace {
     });
   }
 
-  WallpaperScanResult scanDirectory(const std::string& dir, bool flatten, std::filesystem::file_time_type dirMtime) {
+  WallpaperDirStamp stampOf(const std::string& dir) {
+    struct stat st{};
+    if (::stat(dir.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) {
+      return {};
+    }
+    std::error_code ec;
+    const auto modified = std::filesystem::last_write_time(dir, ec);
+    if (ec) {
+      return {};
+    }
+    return {.directory = true, .device = st.st_dev, .inode = st.st_ino, .modified = modified};
+  }
+
+  WallpaperScanResult scanDirectory(const std::string& dir, bool flatten, const WallpaperDirStamp& stamp) {
     WallpaperScanResult result;
     result.dir = dir;
     result.flatten = flatten;
-    result.dirMtime = dirMtime;
+    result.stamp = stamp;
+    if (!stamp.directory) {
+      return result;
+    }
     if (flatten) {
       collectFlat(dir, result.entries);
     } else {
@@ -121,40 +140,37 @@ std::size_t WallpaperScanner::resultBytes(const WallpaperScanResult& result) {
 bool WallpaperScanner::requestScan(const std::filesystem::path& dir, bool flatten) {
   CacheKey key{dir.string(), flatten};
 
-  std::error_code ec;
-  if (dir.empty() || !std::filesystem::is_directory(dir, ec) || ec) {
+  if (dir.empty()) {
     // Cache an empty result so cached() reports "scanned, nothing there".
-    WallpaperScanResult empty;
-    empty.dir = key.dir;
-    empty.flatten = flatten;
-    m_cache.put(key, std::move(empty));
+    m_cache.put(key, scanDirectory(key.dir, flatten, {}));
     m_pending.erase(key);
     return true;
   }
 
-  const auto mtime = std::filesystem::last_write_time(dir, ec);
-  if (ec) {
-    return true;
+  const WallpaperScanResult* hit = m_cache.find(key);
+  if (const auto it = m_pending.find(key); it != m_pending.end()) {
+    return hit != nullptr && !it->second;
   }
+  m_pending.emplace(key, false);
+  const std::optional<WallpaperDirStamp> known = hit != nullptr ? std::optional(hit->stamp) : std::nullopt;
 
-  if (const WallpaperScanResult* hit = m_cache.find(key); hit != nullptr && hit->dirMtime == mtime) {
-    return true; // fresh
-  }
-
-  if (!m_pending.insert(key).second) {
-    return false; // already queued/in flight
-  }
-
-  BlockingPool::instance().run<WallpaperScanResult>(
-      m_alive,
-      [dir = key.dir, flatten, mtime] {
-        WallpaperScanResult result = scanDirectory(dir, flatten, mtime);
-        kLog.debug("scanned {} ({}): {} entries", result.dir, result.flatten ? "flat" : "shallow", result.entries.size());
-        return result;
-      },
-      [this](WallpaperScanResult result) { apply(std::move(result)); }
+  BlockingPool::instance().run(
+      std::filesystem::path(key.dir),
+      [this, alive = std::weak_ptr<const void>(m_alive), key, known] {
+        const WallpaperDirStamp stamp = stampOf(key.dir);
+        if (known == stamp) {
+          DeferredCall::callLaterIfAlive(alive, [this, key] { unchanged(key); });
+          return;
+        }
+        if (known.has_value()) {
+          DeferredCall::callLaterIfAlive(alive, [this, key] { changed(key); });
+        }
+        auto result = std::make_shared<WallpaperScanResult>(scanDirectory(key.dir, key.flatten, stamp));
+        kLog.debug("scanned {} ({}): {} entries", key.dir, key.flatten ? "flat" : "shallow", result->entries.size());
+        DeferredCall::callLaterIfAlive(alive, [this, result] { apply(std::move(*result)); });
+      }
   );
-  return false;
+  return hit != nullptr;
 }
 
 const WallpaperScanResult* WallpaperScanner::cached(const std::filesystem::path& dir, bool flatten) const {
@@ -162,10 +178,27 @@ const WallpaperScanResult* WallpaperScanner::cached(const std::filesystem::path&
 }
 
 bool WallpaperScanner::scanning(const std::filesystem::path& dir, bool flatten) const {
-  return m_pending.contains(CacheKey{dir.string(), flatten});
+  const CacheKey key{dir.string(), flatten};
+  const auto it = m_pending.find(key);
+  return it != m_pending.end() && (it->second || m_cache.peek(key) == nullptr);
 }
 
 void WallpaperScanner::invalidate() { m_cache.clear(); }
+
+void WallpaperScanner::unchanged(const CacheKey& key) {
+  m_pending.erase(key);
+  // Dropped or pushed out of the cache while the worker looked.
+  if (m_cache.peek(key) == nullptr) {
+    requestScan(key.dir, key.flatten);
+  }
+}
+
+void WallpaperScanner::changed(const CacheKey& key) {
+  m_pending[key] = true;
+  if (m_onComplete) {
+    m_onComplete();
+  }
+}
 
 void WallpaperScanner::apply(WallpaperScanResult result) {
   CacheKey key{result.dir, result.flatten};

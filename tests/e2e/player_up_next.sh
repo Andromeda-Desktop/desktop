@@ -9,7 +9,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/player-up-next}
 source "$(dirname "$0")/lib.sh"
-PLAYER=${PLAYER:-$ROOT/apps/player/build/andromeda-player}
 APP=dev.andromeda.Player
 HOME_DIR=$RUNTIME/home
 boot_headless 1

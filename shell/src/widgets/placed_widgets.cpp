@@ -260,20 +260,48 @@ namespace widgets {
       return table;
     }
 
+    // What a newer version wrote about a widget: keys this one does not know, and settings of a form it cannot read.
+    template <typename Widget> void keepNewerKeys(toml::table& table, const toml::table& held) {
+      for (const auto& [key, value] : held) {
+        if (!placedWidgetKeys().contains(std::string(key.str()))
+            && !(std::is_same_v<Widget, GridWidgetState> && std::ranges::contains(kGridSpotKeys, key.str()))) {
+          table.insert(key, value);
+        }
+      }
+      if (const auto* settings = held["settings"].as_table()) {
+        for (const auto& [key, value] : *settings) {
+          if (!andromeda::config::readWidgetSettingValue(value).has_value()) {
+            table.insert("settings", toml::table{}).first->second.as_table()->insert(key, value);
+          }
+        }
+      }
+    }
+
     template <typename Widget>
     void writePlacement(
         toml::table& section, const DesktopWidgetsGridState& grid, const std::vector<Widget>& widgets
     ) {
-      section.insert_or_assign("grid", gridTable(grid));
+      toml::table gridNext = gridTable(grid);
+      if (const auto* held = section["grid"].as_table()) {
+        for (const auto& [key, value] : *held) {
+          gridNext.insert(key, value);
+        }
+      }
       toml::table widgetTable;
       toml::array order;
+      const auto* heldWidgets = section["widget"].as_table();
       for (const auto& widget : widgets) {
         if (widget.id.empty() || widget.type.empty()) {
           continue;
         }
-        widgetTable.insert_or_assign(widget.id, placedWidgetTable(widget, false));
+        toml::table next = placedWidgetTable(widget, false);
+        if (const auto* held = heldWidgets != nullptr ? (*heldWidgets)[widget.id].as_table() : nullptr) {
+          keepNewerKeys<Widget>(next, *held);
+        }
+        widgetTable.insert_or_assign(widget.id, std::move(next));
         order.push_back(widget.id);
       }
+      section.insert_or_assign("grid", std::move(gridNext));
       section.insert_or_assign("widget", std::move(widgetTable));
       section.insert_or_assign("widget_order", std::move(order));
     }
@@ -666,6 +694,9 @@ namespace widgets {
   bool setLockscreenWidgetsState(ConfigService& config, const LockscreenWidgetsConfig& state) {
     return config.editOverrides(
         [&config, state](OverrideDraft& draft) {
+          if (config.config().features.get<LockscreenWidgetsConfig>().schemaVersion > kLockscreenWidgetsSchemaVersion) {
+            return false;
+          }
           const toml::node* node = draft.find({"lockscreen_widgets"});
           const toml::table* held = node != nullptr ? node->as_table() : nullptr;
           toml::table section = held != nullptr ? *held : toml::table{};

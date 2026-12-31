@@ -1,6 +1,5 @@
 #include "clipboard/clipboard_service.h"
 
-#include "config/atomic_file.h"
 #include "config/config_limits.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
@@ -8,6 +7,7 @@
 #include "core/sys/secure_wipe.h"
 #include "ext-data-control-v1-client-protocol.h"
 #include "net/uri.h"
+#include "protocols/async_file_writer.h"
 #include "render/core/image_encoder.h"
 #include "render/core/image_file_loader.h"
 #include "security/encrypted_file_store.h"
@@ -872,12 +872,14 @@ void ClipboardService::applyOpen(OpenResult result) {
   if (result.state != ClipboardPersistenceState::Ready) {
     // Everything saved is to go, so it need not be readable: an empty list replaces it.
     m_savedClear = SavedClear::None;
+    m_savedPins = true; // pins may be among it
     setPersistenceState(ClipboardPersistenceState::Ready, m_persistenceMigrationPending);
     std::deque<ClipboardEntry> none;
     (void)persistEntries(m_historyRetention ? m_history : none);
     return;
   }
   const bool sessionEntries = !m_history.empty();
+  m_savedPins = m_savedPins || std::ranges::any_of(result.entries, &ClipboardEntry::pinned);
   const bool cleared = applySavedClear(result.entries);
   setPersistenceState(ClipboardPersistenceState::Ready, result.migrationPending);
   if (result.source == OpenResult::Source::Legacy) {
@@ -1271,7 +1273,7 @@ void ClipboardService::exportEntryAsync(
           ensurePrivateDirectory(stateDirectory());
           ensurePrivateDirectory(exportDir);
           const fs::path exportPath = exportDir / name;
-          if (!writeTextFileAtomic(exportPath, binaryView(data->span()), FileUtils::privateFileMode())) {
+          if (!andromeda::writeFileReplacing(exportPath, binaryView(data->span()), {.fileMode = 0600, .synced = true})) {
             throw std::runtime_error("failed to write exported clipboard image");
           }
           return exportPath.string();
@@ -1457,6 +1459,12 @@ bool ClipboardService::setEntryPinned(std::size_t index, bool pinned) {
   }
 
   PinChanged change{.id = m_history[index].storageId, .pinned = pinned};
+  m_savedPins = true;
+  if (pinned) {
+    m_unsyncedPins.insert(change.id);
+  } else {
+    m_unsyncedPins.erase(change.id);
+  }
   changePin(m_history, index, pinned);
   ++m_changeVersion;
   (void)persistChange(std::move(change));
@@ -2352,6 +2360,22 @@ bool ClipboardService::removeLegacyStorage() {
 
   std::error_code ec;
   const fs::path entriesDir(entriesDirectory());
+  // The encrypted history is on the disk before the plaintext goes.
+  if (legacyStorageRemains()) {
+    if (fs::exists(entriesDir, ec)) {
+      for (const auto& entry : fs::directory_iterator(entriesDir, ec)) {
+        if (entry.is_regular_file(ec) && entry.path().extension() != ".bin"
+            && !andromeda::syncPublishedPath(entry.path())) {
+          return false;
+        }
+      }
+    }
+    for (const fs::path& path : {entriesDir, fs::path(manifestPath()), fs::path(stateDirectory())}) {
+      if (fs::exists(path, ec) && !andromeda::syncPublishedPath(path)) {
+        return false;
+      }
+    }
+  }
   if (fs::exists(entriesDir, ec)) {
     for (const auto& entry : fs::directory_iterator(entriesDir, ec)) {
       if (entry.is_regular_file(ec) && entry.path().extension() == ".bin") {
@@ -2435,7 +2459,9 @@ void ClipboardService::takePayload(ClipboardEntry& entry, std::vector<PayloadWri
   if (!entry.payloadLoaded || entry.data.empty() || entry.payloadOnDisk) {
     return;
   }
-  payloads.push_back({.storageId = entry.storageId, .path = payloadPathForId(entry.storageId), .data = entry.data});
+  payloads.push_back(
+      {.storageId = entry.storageId, .path = payloadPathForId(entry.storageId), .data = entry.data, .synced = entry.pinned}
+  );
   entry.payloadOnDisk = true;
   m_queuedPayloads.insert(entry.storageId);
 }
@@ -2448,6 +2474,8 @@ bool ClipboardService::persistEntries(std::deque<ClipboardEntry>& entries) {
   std::vector<SavedRow> rows;
   rows.reserve(entries.size());
   activeStorageIds.reserve(entries.size());
+  bool namesPin = false;
+  std::vector<std::string> pins;
   for (auto& entry : entries) {
     if (entry.storageId.empty()) {
       entry.storageId = generateStorageId();
@@ -2458,7 +2486,14 @@ bool ClipboardService::persistEntries(std::deque<ClipboardEntry>& entries) {
     }
     activeStorageIds.insert(entry.storageId);
     rows.push_back(savedRow(entry));
+    namesPin = namesPin || entry.pinned;
+    if (entry.pinned && m_unsyncedPins.contains(entry.storageId)) {
+      pins.push_back(entry.storageId);
+    }
   }
+  // An index that keeps a pin, or takes the last one out, is on the disk before the save counts.
+  const bool hadPins = std::exchange(m_savedPins, namesPin);
+  const bool pinsAtStake = namesPin || hadPins;
   std::vector<PayloadWrite> payloads;
   for (auto& entry : entries) {
     takePayload(entry, payloads);
@@ -2468,9 +2503,9 @@ bool ClipboardService::persistEntries(std::deque<ClipboardEntry>& entries) {
       .at = std::make_shared<clipboard_journal::Position>(clipboard_journal::Position{.id = clipboard_journal::newId()})
   };
   queueWrite(
-      std::move(payloads), m_journal->at,
+      std::move(payloads), std::move(pins), m_journal->at,
       [key = m_dataKey, rows = std::move(rows), activeStorageIds = std::move(activeStorageIds), at = m_journal->at,
-       manifest = fs::path(manifestPath()), journal = fs::path(journalPath())] {
+       manifest = fs::path(manifestPath()), journal = fs::path(journalPath()), pinsAtStake] {
         nlohmann::json manifestEntries = nlohmann::json::array();
         for (const SavedRow& row : rows) {
           manifestEntries.push_back(rowJson(row));
@@ -2478,10 +2513,10 @@ bool ClipboardService::persistEntries(std::deque<ClipboardEntry>& entries) {
         const std::string content = jsonText(nlohmann::json{{"entries", manifestEntries}, {"journal", at->id}}, 2);
         // The journal holds changes that the old index lacks: the new index is safe on disk before it goes.
         std::error_code ec;
-        const auto durability = fs::exists(journal, ec) ? AtomicWrite::Durable : AtomicWrite::Fast;
+        const bool synced = pinsAtStake || fs::exists(journal, ec);
         if (!security::writeEncryptedFile(
                 manifest, std::span(reinterpret_cast<const std::uint8_t*>(content.data()), content.size()), *key,
-                security::EncryptionContext{.purpose = std::string(kManifestPurpose), .objectId = "index"}, durability
+                security::EncryptionContext{.purpose = std::string(kManifestPurpose), .objectId = "index"}, synced
             )) {
           throw std::runtime_error("failed to write clipboard manifest");
         }
@@ -2515,16 +2550,30 @@ bool ClipboardService::persistChange(HistoryChange change, ClipboardEntry* added
       droppedPaths.push_back(payloadPathForId(id));
     }
   }
+  const auto* pin = std::get_if<PinChanged>(&change);
+  const bool pinRecord = pin != nullptr;
+  std::vector<std::string> pins;
+  if (pin != nullptr && m_unsyncedPins.contains(pin->id)) {
+    pins.push_back(pin->id);
+  }
   ++m_journal->records;
   queueWrite(
-      std::move(payloads), m_journal->at,
+      std::move(payloads), std::move(pins), m_journal->at,
       [key = m_dataKey, change = std::move(change), droppedPaths = std::move(droppedPaths), at = m_journal->at,
-       journal = std::filesystem::path(journalPath())] {
+       manifest = std::filesystem::path(manifestPath()), journal = std::filesystem::path(journalPath()), pinRecord] {
         const std::string content = jsonText(changeJson(change));
+        // The index that names this journal may not have been synced, and without it the record is lost.
+        if (pinRecord && !andromeda::syncPublishedPath(manifest)) {
+          throw std::runtime_error("failed to sync the clipboard manifest");
+        }
         if (!clipboard_journal::append(
                 journal, *key, *at, std::span(reinterpret_cast<const std::uint8_t*>(content.data()), content.size())
             )) {
           throw std::runtime_error("failed to append to the clipboard journal");
+        }
+        if (pinRecord
+            && (!andromeda::syncPublishedPath(journal) || !andromeda::syncPublishedPath(journal.parent_path()))) {
+          throw std::runtime_error("failed to sync the clipboard journal");
         }
         for (const auto& path : droppedPaths) {
           std::error_code ec;
@@ -2536,14 +2585,14 @@ bool ClipboardService::persistChange(HistoryChange change, ClipboardEntry* added
 }
 
 void ClipboardService::queueWrite(
-    std::vector<PayloadWrite> payloads, std::shared_ptr<const clipboard_journal::Position> journal,
-    std::function<void()> save
+    std::vector<PayloadWrite> payloads, std::vector<std::string> pins,
+    std::shared_ptr<const clipboard_journal::Position> journal, std::function<void()> save
 ) {
   // Runs on SharedWorker: touches only its own copies, and the journal's position, which only these jobs use.
   const auto pending = m_pendingWrites;
   const std::uint64_t generation = writeGeneration();
-  auto write = [pending, generation, key = m_dataKey, payloads = std::move(payloads), journal = std::move(journal),
-                save = std::move(save), stateDir = stateDirectory(),
+  auto write = [pending, generation, key = m_dataKey, payloads = std::move(payloads), pins = std::move(pins),
+                journal = std::move(journal), save = std::move(save), stateDir = stateDirectory(),
                 entriesDir = std::filesystem::path(entriesDirectory())]() -> PersistResult {
     PersistResult result;
     result.generation = generation;
@@ -2568,7 +2617,8 @@ void ClipboardService::queueWrite(
         }
         if (!security::writeEncryptedFile(
                 payload.path, payload.data, *key,
-                security::EncryptionContext{.purpose = std::string(kPayloadPurpose), .objectId = payload.storageId}
+                security::EncryptionContext{.purpose = std::string(kPayloadPurpose), .objectId = payload.storageId},
+                payload.synced
             )) {
           throw std::runtime_error("failed to write clipboard payload");
         }
@@ -2577,6 +2627,18 @@ void ClipboardService::queueWrite(
       if (skip()) {
         throw std::runtime_error("cancelled");
       }
+      // A pinned clip is on the disk before anything names it as pinned.
+      for (const auto& id : pins) {
+        const std::filesystem::path path = entriesDir / (id + ".enc");
+        std::error_code ec;
+        if (std::filesystem::exists(path, ec) && !andromeda::syncPublishedPath(path)) {
+          throw std::runtime_error("failed to sync a pinned clipboard payload");
+        }
+      }
+      if (!pins.empty() && !andromeda::syncPublishedPath(entriesDir)) {
+        throw std::runtime_error("failed to sync the clipboard payload directory");
+      }
+      result.pinIds = pins;
       save();
       result.journalBytes = journal->bytes;
       result.ok = true;
@@ -2619,6 +2681,9 @@ void ClipboardService::finishPersist(const PersistResult& result) {
   for (const auto& id : result.payloadIds) {
     m_queuedPayloads.erase(id);
   }
+  for (const auto& id : result.pinIds) {
+    m_unsyncedPins.erase(id);
+  }
   if (m_journal && m_journal->at == result.journal) {
     m_journal->bytes = result.journalBytes;
   }
@@ -2641,6 +2706,7 @@ void ClipboardService::cancelPendingWrites() {
     m_pendingWrites->failed = false;
   }
   m_journal.reset();
+  m_savedPins = true; // a write that did not land can have left pins in the saved index
   for (auto& entry : m_history) {
     if (m_queuedPayloads.contains(entry.storageId)) {
       entry.payloadOnDisk = false;

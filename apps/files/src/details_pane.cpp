@@ -157,7 +157,10 @@ void DetailsPane::read() {
     return;
   }
   m_reading = true;
-  BlockingPool::instance().run([this, folder = m_folder, selection = m_selection, alive = std::weak_ptr<bool>(m_alive)] {
+  std::vector<std::filesystem::path> paths = m_selection;
+  paths.push_back(m_folder);
+  BlockingPool::instance().run(paths, [this, folder = m_folder, selection = m_selection,
+                                       alive = std::weak_ptr<bool>(m_alive)] {
     auto facts = std::make_shared<const Facts>(Facts::read(folder, selection));
     DeferredCall::callLater([this, facts = std::move(facts), alive] {
       if (alive.expired()) {

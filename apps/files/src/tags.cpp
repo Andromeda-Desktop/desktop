@@ -12,7 +12,6 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
-#include <fstream>
 #include <mntent.h>
 #include <set>
 #include <thread>
@@ -59,6 +58,41 @@ std::string hexOf(std::uint32_t rgb) {
   return out;
 }
 
+// The tags of a tags.json list; false when a part of it is not taken.
+bool parseTags(const nlohmann::json& doc, std::vector<TagDef>& out) {
+  if (!doc.is_array()) {
+    return false;
+  }
+  bool whole = true;
+  for (const auto& t : doc) {
+    try {
+      const std::string name = t.value("name", "");
+      const std::string color = t.value("color", "");
+      const bool sidebar = t.value("sidebar", true);
+      if (name.empty() || name.find(',') != std::string::npos) {
+        whole = false;
+        continue;
+      }
+      std::uint32_t rgb = kUnlistedRgb;
+      bool colored = color.empty();
+      if (color.size() == 7 && color[0] == '#') {
+        char* end = nullptr;
+        const unsigned long v = std::strtoul(color.c_str() + 1, &end, 16);
+        if (end == color.c_str() + 7) {
+          rgb = static_cast<std::uint32_t>(v);
+          colored = true;
+        }
+      }
+      whole = whole && colored;
+      out.push_back({.name = name, .rgb = rgb, .sidebar = sidebar,
+                     .unknown = unknownKeys(t, {"name", "color", "sidebar"})});
+    } catch (const nlohmann::json::exception&) {
+      whole = false;
+    }
+  }
+  return whole;
+}
+
 } // namespace
 
 std::vector<std::string> parseTagList(std::string_view raw) {
@@ -87,27 +121,11 @@ fs::path tagConfigPath() {
 }
 
 std::vector<TagDef> loadTagConfig() {
-  std::ifstream in(tagConfigPath());
-  if (in) {
-    const auto doc = nlohmann::json::parse(in, nullptr, false);
+  if (const auto text = readStateFile(tagConfigPath())) {
+    const auto doc = nlohmann::json::parse(*text, nullptr, false);
     if (doc.is_array()) {
       std::vector<TagDef> out;
-      for (const auto& t : doc) {
-        const std::string name = t.is_object() ? t.value("name", "") : "";
-        const std::string color = t.is_object() ? t.value("color", "") : "";
-        if (name.empty() || name.find(',') != std::string::npos) {
-          continue;
-        }
-        std::uint32_t rgb = kUnlistedRgb;
-        if (color.size() == 7 && color[0] == '#') {
-          char* end = nullptr;
-          const unsigned long v = std::strtoul(color.c_str() + 1, &end, 16);
-          if (end == color.c_str() + 7) {
-            rgb = static_cast<std::uint32_t>(v);
-          }
-        }
-        out.push_back({.name = name, .rgb = rgb, .sidebar = t.value("sidebar", true)});
-      }
+      parseTags(doc, out);
       return out;
     }
   }
@@ -117,12 +135,16 @@ std::vector<TagDef> loadTagConfig() {
           {.name = "Work", .rgb = color[4]},     {.name = "Family", .rgb = color[5]}};
 }
 
-bool saveTagConfig(const std::vector<TagDef>& tags) {
+void saveTagConfig(const std::vector<TagDef>& tags, andromeda::WriteDone done) {
   nlohmann::json doc = nlohmann::json::array();
   for (const auto& t : tags) {
-    doc.push_back({{"name", t.name}, {"color", hexOf(t.rgb)}, {"sidebar", t.sidebar}});
+    doc.push_back(withKeys(t.unknown, {{"name", t.name}, {"color", hexOf(t.rgb)}, {"sidebar", t.sidebar}}));
   }
-  return writeStateJson(tagConfigPath(), doc, 2);
+  const auto whole = [](const nlohmann::json& old) {
+    std::vector<TagDef> taken;
+    return parseTags(old, taken);
+  };
+  saveStateJson(tagConfigPath(), doc, 2, whole, std::move(done));
 }
 
 TagIndex::TagIndex(std::function<void()> changed, fs::path root)
@@ -174,7 +196,7 @@ std::vector<std::string> TagIndex::unlisted(const std::vector<TagDef>& config) c
 void TagIndex::walk() {
   m_walking = true;
   const std::uint64_t walkNumber = ++m_walks;
-  BlockingPool::instance().run([weak = weak_from_this(), root = m_root, stop = m_stop, walkNumber] {
+  BlockingPool::instance().run(m_root, [weak = weak_from_this(), root = m_root, stop = m_stop, walkNumber] {
     std::map<std::string, std::vector<fs::path>> found;
     std::error_code ec;
     // One file system only: a network or removable mount under home could hang the walk or take hours. Mount points

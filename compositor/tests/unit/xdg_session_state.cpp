@@ -1,14 +1,36 @@
 #include "check.h"
+#include "protocols/window_list.h"
 #include "server/xdg_session_state.h"
 #include "settings/window_rule.h"
 
 #include <array>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <nlohmann/json.hpp>
 #include <random>
 
 using namespace andromeda;
 
 namespace {
+
+  struct TestDir {
+    std::filesystem::path path;
+    TestDir() {
+      std::string name = (std::filesystem::temp_directory_path() / "xdg-session-XXXXXX").string();
+      CHECK(mkdtemp(name.data()) != nullptr);
+      path = name;
+    }
+    TestDir(const TestDir&) = delete;
+    TestDir& operator=(const TestDir&) = delete;
+    ~TestDir() { std::filesystem::remove_all(path); }
+    void put(const std::filesystem::path& file, const std::string& text) const { std::ofstream(file) << text; }
+    [[nodiscard]] std::string text(const std::filesystem::path& file) const {
+      std::ifstream in(file);
+      return {std::istreambuf_iterator<char>(in), {}};
+    }
+  };
 
   SessionPlacement at(std::string output, size_t position) {
     return {.output = std::move(output), .workspace = WorkspaceIndex{position}, .floating = true, .width = 640, .height = 480};
@@ -68,6 +90,61 @@ ANDROMEDA_TEST(theStoreSurvivesItsOwnFile) {
   const SessionStore loaded = SessionStore::fromJson(nlohmann::json::parse(store.toJson().dump()), skipped);
   CHECK_EQ(skipped, size_t{0});
   CHECK_EQ(loaded.toJson(), store.toJson());
+}
+
+ANDROMEDA_TEST(aNewerVersionsKeysStayThroughAChangeAndASave) {
+  const TestDir dir;
+  const std::filesystem::path path = dir.path / "xdg-sessions.json";
+  dir.put(path, R"({"version":2,"layout":"new","sessions":{"a":{"used":1,"pinned":true,"toplevels":{
+    "main":{"output":"DP-1","workspace":1,"maximized":true},"old":{"tab":3}}}}})");
+
+  const StateFile file(path);
+  SessionStore store = SessionStore::load(file);
+  CHECK(store.put("a", "main", at("DP-2", 2)));
+  CHECK(store.rename("a", "old", "renamed"));
+  CHECK(file.write(store.toJson().dump()));
+
+  const nlohmann::json saved = nlohmann::json::parse(dir.text(path));
+  CHECK_EQ(saved.value("layout", ""), std::string("new"));
+  CHECK_EQ(saved["sessions"]["a"].value("pinned", false), true);
+  CHECK_EQ(saved["sessions"]["a"]["toplevels"]["main"].value("maximized", false), true);
+  CHECK_EQ(saved["sessions"]["a"]["toplevels"]["main"].value("output", ""), std::string("DP-2"));
+  CHECK_EQ(saved["sessions"]["a"]["toplevels"]["renamed"].value("tab", 0), 3);
+  CHECK(!std::filesystem::exists(path.string() + ".broken"));
+}
+
+ANDROMEDA_TEST(aFileOfANewerVersionIsKeptBeforeTheNextSave) {
+  const TestDir dir;
+  const std::filesystem::path sessions = dir.path / "xdg-sessions.json";
+  const std::string newerSessions = R"({"version":3,"sessions":{}})";
+  dir.put(sessions, newerSessions);
+  const StateFile file(sessions);
+  SessionStore store = SessionStore::load(file);
+  CHECK(store.put("a", "main", at("DP-1", 1)));
+  CHECK(file.write(store.toJson().dump()));
+  CHECK_EQ(dir.text(sessions.string() + ".broken"), newerSessions);
+
+  const std::filesystem::path windows = dir.path / "session.json";
+  const std::string newerWindows = R"({"version":2,"windows":[],"workspaces":[]})";
+  dir.put(windows, newerWindows);
+  CHECK(openWindowList(windows).write(R"({"version":1,"windows":[]})"));
+  CHECK_EQ(dir.text(windows.string() + ".broken"), newerWindows);
+  // One of this version is replaced as it is.
+  CHECK(openWindowList(windows).write(R"({"version":1,"windows":[]})"));
+  CHECK(!std::filesystem::exists(windows.string() + ".broken-2"));
+}
+
+ANDROMEDA_TEST(aCrashListOfAnotherVersionIsNotRead) {
+  const TestDir dir;
+  const std::filesystem::path list = dir.path / "session-crash.json";
+  dir.put(list, R"({"version":1,"windows":[{"app_id":"a"}]})");
+  CHECK_EQ(readWindowList(list).size(), size_t{1});
+  for (const std::string other : {R"({"version":2,"windows":[{"app_id":"a"}]})", R"({"windows":[{"app_id":"a"}]})",
+                                  R"([{"app_id":"a"}])"}) {
+    dir.put(list, other);
+    CHECK(readWindowList(list).empty());
+    CHECK_EQ(dir.text(list), other);
+  }
 }
 
 ANDROMEDA_TEST(theStoreDropsTheLeastRecentlyUsedSessionPastItsCap) {

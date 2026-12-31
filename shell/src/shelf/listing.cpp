@@ -101,6 +101,17 @@ namespace shelf {
     return {};
   }
 
+  std::vector<fs::path> readPaths(Tab tab, const std::string& screenshots) {
+    if (tab != Tab::Recent) {
+      return {folder(tab, screenshots)};
+    }
+    std::vector<fs::path> paths = recent_files::knownPaths();
+    for (const auto& dir : {folder(Tab::Downloads, {}), folder(Tab::Screenshots, screenshots), recording::folder()}) {
+      paths.push_back(dir);
+    }
+    return paths;
+  }
+
   Listing list(Tab tab, const std::string& screenshots, const std::string& needle, bool expanded) {
     Listing out;
     Entries rows;

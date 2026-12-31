@@ -8,7 +8,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/files-storage-large}
 source "$(dirname "$0")/lib.sh"
-FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
 FILEOPS=${FILEOPS:-$ROOT/system/target/debug/andromeda-fileops}
 APP=dev.andromeda.Files
 BUDGET_MS=${BUDGET_MS:-5000}

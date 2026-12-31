@@ -1,7 +1,6 @@
 #include "system/location_service.h"
 
 #include "cli/schema_msg.h"
-#include "config/atomic_file.h"
 #include "config/config_service.h"
 #include "core/log.h"
 #include "dbus/system_bus.h"
@@ -9,6 +8,7 @@
 #include "ipc/ipc_service.h"
 #include "net/http_client.h"
 #include "net/uri.h"
+#include "protocols/async_file_writer.h"
 #include "protocols/xdg_dirs.h"
 
 #include <cmath>
@@ -544,7 +544,7 @@ void LocationService::saveCache() const {
       {"source_label", m_sourceLabel},
   };
   try {
-    writeTextFileAtomicAsync(path, json.dump(2));
+    andromeda::writeFileAsync(path, json.dump(2));
   } catch (const std::exception& e) {
     kLog.warn("failed to save location cache: {}", e.what());
   }

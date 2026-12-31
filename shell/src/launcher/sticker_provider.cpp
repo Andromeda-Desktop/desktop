@@ -1,10 +1,10 @@
 #include "launcher/sticker_provider.h"
 
 #include "clipboard/clipboard_service.h"
-#include "config/atomic_file.h"
 #include "i18n/i18n.h"
 #include "net/http_client.h"
 #include "net/uri.h"
+#include "protocols/async_file_writer.h"
 #include "protocols/xdg_dirs.h"
 #include "util/file_utils.h"
 #include "util/string_utils.h"
@@ -89,7 +89,7 @@ void StickerProvider::loadIndex() const {
     for (const Sticker& sticker : m_stickers) {
       text += sticker.name + '\t' + sticker.path + '\n';
     }
-    writeTextFileAtomicAsync(index, std::move(text));
+    andromeda::writeFileAsync(index, std::move(text));
     if (m_onResultsChanged) {
       m_onResultsChanged();
     }

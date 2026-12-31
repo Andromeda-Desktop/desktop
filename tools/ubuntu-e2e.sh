@@ -10,48 +10,47 @@
 # Output in ~/.cache/andromeda-ubuntu/e2e-<version>/src/: build.log, unit.log, unit-summary.log, e2e-failed.txt, e2e-logs/.
 set -euo pipefail
 
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+apps=$(python3 "$ROOT/tools/app_definition.py" build-apps)
+
 # Canonical unit suite table; module names match tools/affected.py, ledger names match tests/known-failing.tsv.
-ALL_UNIT_MODULES=(
-  compositor
-  shell
-  portal
-  andromeda-ui
-  andromeda-app-kit
-  andromeda-preview
-  libdesk-markup
-  indexer
-  apps/files
-  apps/terminal
-  apps/viewer
-  apps/markup
-  apps/player
-  apps/editor
-  apps/time
-  apps/store
-  apps/notes
-  apps/wallpaper
-  apps/calculator
-  system
-)
+ALL_UNIT_MODULES=(compositor shell portal andromeda-ui andromeda-app-kit andromeda-preview libdesk-markup indexer)
+for app in $apps; do ALL_UNIT_MODULES+=("apps/$app"); done
+ALL_UNIT_MODULES+=(system)
 
 unit_suite_spec() {
-  # module|ledger|kind|dir|build_dir|needs_ghostty|setup_args
-  local m=$1
+  # module|ledger|kind|dir|build_dir|needs_ghostty|setup_args|part|suites
+  # A unit with a part is built in the one project (dir "."): its setup_args add to the common ones, and it runs its
+  # suites. Another unit runs every test of its own folder, and its suites are the shared ones among them.
+  local m=$1 app suites extra= ng=0
   case $m in
-    compositor) echo "$m|compositor|meson|compositor|build-debug|0|--buildtype=debug -Dtests=enabled --force-fallback-for=wlroots-0.20,libliftoff -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false" ;;
-    shell) echo "$m|shell|meson|shell|build-debug|0|--buildtype=debug -Dtests=enabled" ;;
-    portal) echo "$m|portal|meson|portal|build-debug|0|--buildtype=debug -Dtests=enabled" ;;
-    andromeda-ui) echo "$m|andromeda-ui|meson|andromeda-ui|build-debug|0|--buildtype=debug" ;;
+    compositor) echo "$m|compositor|meson|compositor|build-debug|0|--buildtype=debug -Dtests=enabled --force-fallback-for=wlroots-0.20,libliftoff -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false||" ;;
+    shell) echo "$m|shell|meson|.|$root_build|0||shell|shell andromeda-services" ;;
+    portal) echo "$m|portal|meson|.|$root_build|0||portal|portal andromeda-services" ;;
+    andromeda-ui) echo "$m|andromeda-ui|meson|andromeda-ui|build-debug|0|--buildtype=debug||" ;;
     # It runs the tests of andromeda-services too, which has no build of its own.
-    andromeda-app-kit) echo "$m|andromeda-app-kit|meson|andromeda-app-kit|build|0|--buildtype=debug" ;;
-    andromeda-preview) echo "$m|andromeda-preview|meson|andromeda-preview|build-debug|0|--buildtype=debug -Dtests=enabled" ;;
-    libdesk-markup) echo "$m|libdesk-markup|meson|libdesk-markup|build-debug|0|--buildtype=debug -Dtests=enabled" ;;
-    indexer) echo "$m|indexer|meson|indexer|build|0|--buildtype=debug -Dtests=enabled" ;;
-    apps/files) echo "$m|files|meson|apps/files|build|1|--buildtype=debugoptimized -Dtests=enabled" ;;
-    apps/terminal) echo "$m|terminal|meson|apps/terminal|build|1|--buildtype=debug -Dtests=enabled" ;;
-    apps/viewer | apps/markup | apps/player | apps/editor | apps/time | apps/store | apps/notes | apps/wallpaper | apps/calculator)
-      echo "$m|${m#apps/}|meson|$m|build|0|--buildtype=debug -Dtests=enabled" ;;
-    system) echo "$m|system|cargo|system||0|" ;;
+    andromeda-app-kit) echo "$m|andromeda-app-kit|meson|andromeda-app-kit|build|0|--buildtype=debug||andromeda-services" ;;
+    # The viewer brings the preview into the one project without libghostty.
+    andromeda-preview) echo "$m|andromeda-preview|meson|.|$root_build|0||viewer|andromeda-preview andromeda-services" ;;
+    libdesk-markup) echo "$m|libdesk-markup|meson|libdesk-markup|build-debug|0|--buildtype=debug -Dtests=enabled||libdesk-markup" ;;
+    indexer) echo "$m|indexer|meson|indexer|build|0|--buildtype=debug -Dtests=enabled||" ;;
+    apps/*)
+      app=${m#apps/}
+      [[ " $apps " == *" $app "* ]] || return 1
+      suites="$app andromeda-services"
+      case $app in
+        files)
+          # Files and what it draws with are optimized, as in a release.
+          extra="-Dfiles:optimization=2 -Dandromeda-ui:optimization=2 -Dandromeda-app-kit:optimization=2 -Dandromeda-preview:optimization=2"
+          suites+=" andromeda-preview" ng=1
+          ;;
+        terminal) ng=1 ;;
+        viewer) suites+=" andromeda-preview" ;;
+        markup) suites+=" libdesk-markup" ;;
+      esac
+      echo "$m|$app|meson|.|$root_build|$ng|$extra|$app|$suites"
+      ;;
+    system) echo "$m|system|cargo|system||0|||" ;;
     *) return 1 ;;
   esac
 }
@@ -138,7 +137,6 @@ if ((units_only)); then
   fi
 fi
 
-ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT=${XDG_CACHE_HOME:-$HOME/.cache}/andromeda-ubuntu/e2e-$VERSION
 IMAGE=andromeda-e2e:ubuntu-$VERSION
 cd "$ROOT"
@@ -163,13 +161,36 @@ else
   need_ghostty=0
 fi
 
-unit_specs=""
+# A units run has its own folder for the one project: the E2E run leaves per-part test options in build/.
+root_build=build
+((!units_only)) || root_build=build-units
+# A job runs each shared suite once: a unit with its own folder that covers it runs it, else the first unit that has it.
+covered=" "
 for m in "${selected_units[@]}"; do
   spec=$(unit_suite_spec "$m")
-  unit_specs+="$spec"$'\n'
-  IFS='|' read -r _ _ _ _ _ ng _ <<< "$spec"
-  [[ $ng != 1 ]] || need_ghostty=1
+  IFS='|' read -r _ _ _ _ _ _ _ part suites <<< "$spec"
+  [[ -n $part ]] || covered+="$suites "
 done
+unit_specs=""
+parts=()
+part_args=""
+for m in "${selected_units[@]}"; do
+  spec=$(unit_suite_spec "$m")
+  IFS='|' read -r mod ledger kind dir build_dir ng setup_args part suites <<< "$spec"
+  [[ $ng != 1 ]] || need_ghostty=1
+  if [[ -n $part ]]; then
+    run=()
+    for s in $suites; do [[ $covered == *" $s "* ]] || run+=("$s"); done
+    suites="${run[*]}"
+    covered+="$suites "
+    [[ " ${parts[*]} " == *" $part "* ]] || parts+=("$part")
+    part_args+=" $setup_args"
+    setup_args=""
+  fi
+  unit_specs+="$mod|$ledger|$kind|$dir|$build_dir|$setup_args|$suites"$'\n'
+done
+root_setup=""
+((${#parts[@]} == 0)) || root_setup="--buildtype=debug -Dtests=enabled -Dparts=$(IFS=,; echo "${parts[*]}")$part_args"
 
 mkdir -p "$OUT/src"
 rm -f "$OUT/src/unit.log" "$OUT/src/unit-summary.log" "$OUT/src"/unit-*.log "$OUT/src/e2e-failed.txt"
@@ -245,9 +266,9 @@ done
 # Root with CAP_SYS_ADMIN only until tools/ubuntu-e2e-session.sh has set up the user's cgroup and becomes that user.
 docker run --rm --cgroupns=private --cap-add SYS_ADMIN --security-opt seccomp=unconfined --security-opt apparmor=unconfined --security-opt systempaths=unconfined "${gpu[@]}" -e HOME=/tmp --cpus "${UBUNTU_BUILD_CPUS:-6}" -v "$OUT/src:/src" -w /src \
   -v "$CACHE/ccache:/ccache" -e CCACHE_DIR=/ccache -e CCACHE_BASEDIR=/src -e CCACHE_NOHASHDIR=1 -e CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime -e CCACHE_MAXSIZE=3G -v "$CACHE/cargo:/tmp/.cargo" -v "$CACHE/target:/src/system/target" -v "$CACHE/helpers:/helpers" "${build_env[@]}" \
-  "${link_mount[@]}" -e USER="$(id -un)" -e E2E_PASSWORD=andromeda-e2e -e "NOCTALIA=${NOCTALIA:-/src/shell/build-debug/andromeda-shell}" \
+  "${link_mount[@]}" -e USER="$(id -un)" -e E2E_PASSWORD=andromeda-e2e -e "NOCTALIA=${NOCTALIA:-/src/build/subprojects/shell/andromeda-shell}" \
   -e SCRIPTS="${scripts[*]}" -e UBUNTU_E2E_SHARD -e UNITS_ONLY="$units_only" -e NEED_GHOSTTY="$need_ghostty" -e UNIT_SPECS="$unit_specs" \
-  -e PORTAL=/usr/libexec/xdg-desktop-portal "$IMAGE" tools/ubuntu-e2e-session.sh "$(id -u)" "$(id -g)" '
+  -e ROOT_SETUP="$root_setup" -e APPS="$apps" -e PORTAL=/usr/libexec/xdg-desktop-portal "$IMAGE" tools/ubuntu-e2e-session.sh "$(id -u)" "$(id -g)" '
   set -o pipefail
   step() { echo "time: $((SECONDS / 60))m$((SECONDS % 60))s $1"; }
   # A setup that failed halfway leaves a dir without build.ninja; remove it and set up again. Setups mostly wait on one
@@ -255,10 +276,15 @@ docker run --rm --cgroupns=private --cap-add SYS_ADMIN --security-opt seccomp=un
   setup() {
     local dir=$1 build=$1/$2
     shift 2
-    if [ -f "$build/build.ninja" ]; then
-      [ "$UNITS_ONLY" != 1 ] || case " $* " in *" -Dtests=enabled "*) meson configure "$build" -Dtests=enabled ;; esac
-    else
+    if [ ! -f "$build/build.ninja" ]; then
       rm -rf "$build" && meson setup "$@" "$build" "$dir"
+    elif [ "$UNITS_ONLY" != 1 ]; then
+      :
+    elif [ "$dir" = . ]; then
+      # The parts of the one project differ between runs.
+      meson setup --reconfigure "$@" "$build" "$dir"
+    else
+      case " $* " in *" -Dtests=enabled "*) meson configure "$build" -Dtests=enabled ;; esac
     fi
   }
   ccache --zero-stats > /dev/null || true
@@ -266,17 +292,27 @@ docker run --rm --cgroupns=private --cap-add SYS_ADMIN --security-opt seccomp=un
     {
       [ "$NEED_GHOSTTY" != 1 ] || tools/build-libghostty.sh || exit 10
       setups=()
-      while IFS="|" read -r mod _ kind dir build_dir _ setup_args; do
-        [ -n "$mod" ] && [ "$kind" = meson ] || continue
+      while IFS="|" read -r mod _ kind dir build_dir setup_args _; do
+        [ -n "$mod" ] && [ "$kind" = meson ] && [ "$dir" != . ] || continue
         read -ra sargs <<< "$setup_args"
         setup "$dir" "$build_dir" "${sargs[@]}" & setups+=($!)
       done <<< "$UNIT_SPECS"
+      if [ -n "$ROOT_SETUP" ]; then
+        read -ra sargs <<< "$ROOT_SETUP"
+        setup . build-units "${sargs[@]}" & setups+=($!)
+      fi
       for pid in "${setups[@]}"; do wait "$pid" || exit 10; done
       step "set up" >&3
       export CARGO_TARGET_DIR=/helpers
-      while IFS="|" read -r mod _ kind dir build_dir _ _; do
+      while IFS="|" read -r mod _ kind dir build_dir _ suites; do
         [ -n "$mod" ] && [ "$kind" = meson ] || continue
-        ninja -C "$dir/$build_dir" -k0 meson-test-prereq || { echo "FAIL build $mod" >&3; exit 10; }
+        if [ "$dir" = . ]; then
+          # Only what the suites of this unit need, so a failed build names the unit.
+          targets=$(python3 tools/build-targets.py test "$build_dir" --suites "$suites") &&
+            { [ -z "$targets" ] || ninja -C "$build_dir" -k0 $targets; }
+        else
+          ninja -C "$dir/$build_dir" -k0 meson-test-prereq
+        fi || { echo "FAIL build $mod" >&3; exit 10; }
         step "$mod" >&3
       done <<< "$UNIT_SPECS"
     } 3>&1 > /src/build.log 2>&1 || exit 10
@@ -291,31 +327,25 @@ docker run --rm --cgroupns=private --cap-add SYS_ADMIN --security-opt seccomp=un
       setups=()
       setup compositor build-debug --buildtype=debug -Dtests=enabled --force-fallback-for=wlroots-0.20,libliftoff \
         -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false & setups+=($!)
-      setup shell build-debug --buildtype=debug -Dtests=$shell_tests & setups+=($!)
       setup indexer build -Dtests=disabled & setups+=($!)
-      setup andromeda-preview build-debug --buildtype=debug -Dtests=disabled & setups+=($!)
-      # files_layout and files_actions time frames, so Files is optimized, as in a release.
-      for dir in apps/files:debugoptimized apps/terminal:debug apps/viewer:debug apps/markup:debug apps/player:debug apps/editor:debug apps/time:debug apps/store:debug apps/wallpaper:debug; do
-        case ${dir%:*} in
-          apps/viewer) tests=$(tests_for viewer_save_changed) ;;
-          apps/player) tests=$(tests_for player_windows) ;;
-          *) tests=disabled ;;
-        esac
-        setup "${dir%:*}" build --buildtype="${dir#*:}" -Dtests=$tests & setups+=($!)
-      done
+      # The shell and the apps in one build. files_layout and files_actions time frames, so Files and what it draws with
+      # are optimized, as in a release; the rest compiles much faster without.
+      setup . build --buildtype=debug -Dparts=shell,${APPS// /,} \
+        -Dfiles:optimization=2 -Dandromeda-ui:optimization=2 -Dandromeda-app-kit:optimization=2 -Dandromeda-preview:optimization=2 \
+        -Dtests=disabled -Dshell:tests=$shell_tests -Dandromeda-services:tests=$shell_tests \
+        -Dviewer:tests=$(tests_for viewer_save_changed) -Dplayer:tests=$(tests_for player_windows) & setups+=($!)
       setup andromeda-app-kit build --buildtype=debug & setups+=($!)
       for pid in "${setups[@]}"; do wait "$pid" || exit 10; done
       step "set up" >&3
-      # The Rust programs that meson builds compile in one kept dir: three projects hold those of the preview.
+      # The Rust programs that meson builds compile in one kept dir.
       export CARGO_TARGET_DIR=/helpers
       # -k0: one run shows every compile error, not only the first.
       meson compile -C compositor/build-debug --ninja-args=-k0 &&
         ninja -C compositor/build-debug meson-test-prereq && step compositor >&3 &&
-        meson compile -C shell/build-debug --ninja-args=-k0 &&
-        ninja -C shell/build-debug meson-test-prereq && step shell >&3 && # what only a test needs, such as the fake NVIDIA library
-        meson compile -C indexer/build &&
-        for dir in apps/files apps/terminal apps/viewer apps/markup apps/player apps/editor apps/time apps/store apps/wallpaper andromeda-app-kit; do meson compile -C $dir/build --ninja-args=-k0 || exit 10; done &&
-        meson compile -C andromeda-preview/build-debug && step apps >&3 && wait "$cargo" && step system >&3
+        meson compile -C build --ninja-args=-k0 &&
+        ninja -C build meson-test-prereq && step "shell and apps" >&3 && # what only a test needs, such as the fake NVIDIA library
+        meson compile -C indexer/build && meson compile -C andromeda-app-kit/build --ninja-args=-k0 &&
+        wait "$cargo" && step system >&3
     } 3>&1 > /src/build.log 2>&1 || exit 10
     if [ -n "${LINK_BINS:-}" ]; then
       link_args=()
@@ -336,7 +366,7 @@ docker run --rm --cgroupns=private --cap-add SYS_ADMIN --security-opt seccomp=un
   if [ -n "$UNIT_SPECS" ]; then
     : > /src/unit.log
     : > /src/unit-summary.log
-    while IFS="|" read -r mod ledger kind dir build_dir _ _; do
+    while IFS="|" read -r mod ledger kind dir build_dir _ suites; do
       [ -n "$mod" ] || continue
       logbase="unit-${ledger}"
       rc=0
@@ -347,7 +377,13 @@ docker run --rm --cgroupns=private --cap-add SYS_ADMIN --security-opt seccomp=un
         tools/quiet.sh report-cargo "$ledger" "/src/$logbase.log" "$rc" "$dir" >> /src/unit-summary.log 2>&1 || unit=1
       else
         build="$dir/$build_dir"
-        meson test -C "$build" --no-rebuild --print-errorlogs --logbase "$logbase" > "/src/$logbase.log" 2>&1 || rc=$?
+        selection=()
+        if [ "$dir" = . ]; then
+          # Without a selection meson would run the tests of every unit.
+          selected=$(python3 tools/build-targets.py suite-args "$build" --suites "$suites") || { unit=1; continue; }
+          mapfile -t selection <<< "$selected"
+        fi
+        meson test -C "$build" --no-rebuild --print-errorlogs "${selection[@]}" --logbase "$logbase" > "/src/$logbase.log" 2>&1 || rc=$?
         cat "/src/$logbase.log" >> /src/unit.log
         tools/quiet.sh report-meson "$ledger" "$build/meson-logs/$logbase.json" "/src/$logbase.log" "$rc" "$build" >> /src/unit-summary.log 2>&1 || unit=1
       fi
@@ -374,10 +410,7 @@ docker run --rm --cgroupns=private --cap-add SYS_ADMIN --security-opt seccomp=un
   # Its target is deliberately excluded from normal app/package builds.
   for t in $SCRIPTS; do
     if [ "${t##*/}" = player_windows.sh ]; then
-      { [ -f apps/player/build/build.ninja ] || {
-          meson setup --buildtype=debug apps/player/build apps/player; }
-        meson compile -C apps/player/build player_window_fixture
-      } >> /src/build.log 2>&1 || exit 10
+      meson compile -C build player_window_fixture >> /src/build.log 2>&1 || exit 10
       break
     fi
   done

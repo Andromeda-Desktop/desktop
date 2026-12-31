@@ -340,7 +340,7 @@ const SakuraProgram::Loaded& SakuraProgram::loaded(const std::shared_ptr<const l
   glActiveTexture(GL_TEXTURE0);
   std::size_t bytes = 0;
   for (std::size_t i = 0; i < fresh.textures.size(); ++i) {
-    live::Sakura::Pixels& layer = art->layers()[i];
+    live::Pixels& layer = art->layers()[i];
     glBindTexture(GL_TEXTURE_2D, fresh.textures[i]);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);

@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
-#include <stb/stb_image_resize2.h>
 #include <string>
 #include <utility>
 
@@ -59,32 +58,6 @@ namespace live {
              static_cast<float>(k * x * z + s * y), static_cast<float>(k * y * z - s * x),
              static_cast<float>(k * z * z + c)};
       return m;
-    }
-
-    // Never larger than the surface needs.
-    bool readLayer(const std::filesystem::path& file, double share, int needed, Sakura::Pixels& out) {
-      auto image = loadImageFile(file.string());
-      if (!image.has_value()) {
-        kLog.warn("{}: {}", file.string(), image.error());
-        return false;
-      }
-      const int width = std::max(static_cast<int>(std::lround(needed * share)), 1);
-      if (width < image->width) {
-        const int height =
-            std::max(static_cast<int>(std::lround(static_cast<double>(image->height) * width / image->width)), 1);
-        std::vector<std::uint8_t> resized(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4);
-        if (stbir_resize_uint8_linear(
-                image->rgba.data(), image->width, image->height, 0, resized.data(), width, height, 0, STBIR_RGBA_PM
-            )
-            == nullptr) {
-          return false;
-        }
-        image->rgba = std::move(resized);
-        image->width = width;
-        image->height = height;
-      }
-      out = {.width = image->width, .height = image->height, .rgba = std::move(image->rgba)};
-      return true;
     }
 
     bool readGive(const std::filesystem::path& file, Sakura::Give& out) {
@@ -152,9 +125,8 @@ namespace live {
          {Glow, "glow", 1.0}}
     );
     for (const File& file : kFiles) {
-      if (!readLayer(
-              folder / name / (std::string(file.name) + ".webp"), file.share, needed, art->m_layers[file.layer]
-          )) {
+      const int most = std::max(static_cast<int>(std::lround(needed * file.share)), 1);
+      if (!readPixels(folder / name / (std::string(file.name) + ".webp"), most, art->m_layers[file.layer])) {
         return nullptr;
       }
     }

@@ -8,11 +8,12 @@
 #include <algorithm>
 #include <cmath>
 #include <ctime>
+#include <utility>
 
 namespace andromeda {
 
   namespace {
-    constexpr int kVersion = 39;
+    constexpr int kVersion = 40;
     constexpr uint32_t kPropertyCount = SurfaceMotion::kPropertyCount;
     constexpr uint32_t kCurveCount = SurfaceMotion::kCurveCount;
     static_assert(static_cast<uint32_t>(SurfaceMotion::Curve::SpringAdapt) == DSK_SURFACE_V1_CURVE_SPRING_ADAPT);
@@ -105,10 +106,33 @@ namespace andromeda {
   };
 
   DskSurfaceManager::DskSurfaceManager(wl_display* display) {
+    wl_list_init(&m_managers);
     m_global = wl_global_create(display, &dsk_surface_manager_v1_interface, kVersion, this, bind);
   }
 
+  void DskSurfaceManager::setInterfaceScale(double scale) {
+    const auto wire = static_cast<uint32_t>(std::lround(scale * 10000.0));
+    if (std::exchange(m_interfaceScale, wire) == wire) {
+      return;
+    }
+    wl_resource* manager = nullptr;
+    wl_resource_for_each(manager, &m_managers) { sendInterfaceScale(manager); }
+  }
+
+  void DskSurfaceManager::sendInterfaceScale(wl_resource* manager) const {
+    if (m_interfaceScale && wl_resource_get_version(manager) >= DSK_SURFACE_MANAGER_V1_INTERFACE_SCALE_SINCE_VERSION) {
+      dsk_surface_manager_v1_send_interface_scale(manager, *m_interfaceScale);
+    }
+  }
+
   DskSurfaceManager::~DskSurfaceManager() {
+    // The clients that hold them may leave later.
+    wl_resource* manager = nullptr;
+    wl_resource* next = nullptr;
+    wl_resource_for_each_safe(manager, next, &m_managers) {
+      wl_list_remove(wl_resource_get_link(manager));
+      wl_list_init(wl_resource_get_link(manager));
+    }
     for (const auto& tail : m_tails) {
       wl_list_remove(&tail->commit.link);
       wl_list_remove(&tail->destroy.link);
@@ -592,7 +616,12 @@ namespace andromeda {
       wl_client_post_no_memory(client);
       return;
     }
-    wl_resource_set_implementation(resource, &kManagerImplementation, data, nullptr);
+    auto* self = static_cast<DskSurfaceManager*>(data);
+    wl_resource_set_implementation(resource, &kManagerImplementation, data, [](wl_resource* gone) {
+      wl_list_remove(wl_resource_get_link(gone));
+    });
+    wl_list_insert(&self->m_managers, wl_resource_get_link(resource));
+    self->sendInterfaceScale(resource);
   }
 
   void DskSurfaceManager::handleManagerDestroy(wl_client* /*client*/, wl_resource* resource) {

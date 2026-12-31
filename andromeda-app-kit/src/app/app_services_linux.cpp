@@ -68,7 +68,8 @@ namespace {
       }
       m_busSource = std::make_unique<SessionBusPollSource>(*m_bus);
       loop.addSource(m_busSource.get());
-      m_appearance = std::make_unique<Appearance>(*m_bus, m_callbacks.appearanceChanged);
+      m_appearance = std::make_unique<Appearance>(*m_bus, m_callbacks.appearanceChanged, loop.display().interfaceScale());
+      loop.display().setInterfaceScaleCallback([this](double scale) { m_appearance->setUiScale(scale); });
       m_session = std::make_unique<SessionMonitor>(*m_bus);
       // Screen readers (Orca) see the app's windows: AppWindow surfaces add their scene roots.
       AtspiBridge::instance().start(m_bus->connection(), m_name);
@@ -77,6 +78,7 @@ namespace {
     }
 
     void detach(AppLoop& loop) override {
+      loop.display().setInterfaceScaleCallback(nullptr);
       if (m_iconTheme != nullptr) {
         loop.removeSource(m_iconTheme.get());
         loop.removeSource(&m_dirs);

@@ -7,6 +7,7 @@
 #include "i18n/i18n.h"
 #include "new_file.h"
 #include "office_file.h"
+#include "protocols/async_file_writer.h"
 #include "system/launch_context.h"
 #include "ui/builders.h"
 #include "ui/controls/spinner.h"
@@ -40,8 +41,15 @@ namespace viewer {
       const std::filesystem::path part = target.parent_path() / ("." + target.filename().string() + ".part");
       std::error_code ec;
       std::filesystem::copy_file(pdf, part, std::filesystem::copy_options::overwrite_existing, ec);
+      if (!ec && !andromeda::syncPublishedPath(part)) {
+        ec = std::make_error_code(std::errc::io_error);
+      }
       if (!ec) {
         std::filesystem::rename(part, target, ec);
+      }
+      if (!ec && !andromeda::syncPublishedPath(target.parent_path())) {
+        std::filesystem::remove(target, ec);
+        return {};
       }
       if (ec) {
         std::error_code ignored;
@@ -63,7 +71,7 @@ namespace viewer {
     m_mode = Mode::Loading;
     m_making = true;
     BlockingPool::instance().run<Made>(
-        m_alive,
+        m_path, m_alive,
         [source = m_path, password, again = std::exchange(m_makeAgain, false) || !password.empty()]() -> Made {
           if (!again) {
             if (auto pdf = madeBefore(source); !pdf.empty()) {

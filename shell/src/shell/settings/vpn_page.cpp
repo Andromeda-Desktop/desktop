@@ -218,8 +218,9 @@ namespace settings {
   }
 
   void VpnPage::findFiles() {
+    const auto folder = downloads();
     BlockingPool::instance().run<std::vector<FoundFile>>(
-        m_alive, [directory = downloads()] { return vpnFilesIn(directory); },
+        folder, m_alive, [directory = folder] { return vpnFilesIn(directory); },
         [this](std::vector<FoundFile> files) {
           const bool same = std::ranges::equal(files, m_found, {}, &FoundFile::path, &FoundFile::path);
           m_found = std::move(files);
@@ -427,6 +428,12 @@ namespace settings {
                     setStage(Stage::Failed);
                   }
                 },
+            .ruleNotSaved =
+                [this, alive, uuid = m_draft.uuid] {
+                  if (!alive.expired()) {
+                    keepUnsavedRule(uuid);
+                  }
+                },
         }
     );
   }
@@ -466,8 +473,21 @@ namespace settings {
           } else if (!replaced.empty()) {
             vpn->remove(replaced, {});
           }
+        },
+        [this, uuid = m_draft.uuid, alive = std::weak_ptr<int>(m_alive)] {
+          if (!alive.expired()) {
+            keepUnsavedRule(uuid);
+          }
         }
     );
+  }
+
+  void VpnPage::keepUnsavedRule(const std::string& uuid) {
+    m_unsavedRules.insert(uuid);
+    // An open page can be this VPN's, read while the rule was still being written.
+    if (!m_path.empty()) {
+      readDetails();
+    }
   }
 
   void VpnPage::finish() {
@@ -518,6 +538,9 @@ namespace settings {
 
   void VpnPage::change(const VpnChange& change) {
     if (VpnSetup* vpn = setup(); vpn != nullptr) {
+      if (change.turnOn.has_value() && m_details.has_value()) {
+        m_unsavedRules.erase(m_details->uuid); // a new choice, told of by changeFailed
+      }
       vpn->change(m_path, change, [this, alive = std::weak_ptr<int>(m_alive), path = m_path](bool success) {
         if (!alive.expired() && path == m_path) {
           m_changeFailed = !success;

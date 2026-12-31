@@ -4,7 +4,7 @@
 #include "app_catalog/desktop_entry.h"
 #include "compositors/compositor_platform.h"
 #include "compositors/wayland_toplevels.h"
-#include "config/atomic_file.h"
+#include "protocols/async_file_writer.h"
 
 #include <ctime>
 #include <fstream>
@@ -33,6 +33,6 @@ void AppOpened::onFocusChange() {
     return;
   }
   if (m_log.note(entry->id, today)) {
-    writeTextFileAtomicAsync(appOpenedPath(), m_log.serialize());
+    andromeda::writeFileAsync(appOpenedPath(), m_log.serialize());
   }
 }

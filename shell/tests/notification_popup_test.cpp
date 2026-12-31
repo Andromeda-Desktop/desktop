@@ -1,6 +1,7 @@
 #include "notification/notification_manager.h"
 #include "tests/test_main.h"
 
+#include <algorithm>
 #include <iostream>
 #include <string>
 #include <utility>
@@ -71,6 +72,55 @@ TEST_MAIN(notification_popup) {
   ok &= check(closed.size() == 1, "a release does not close the notification");
   manager.popupEnded(replaced);
   ok &= check(closed.size() == 1, "a popup ending after its release does not close the notification");
+
+  NotificationManager flood;
+  std::vector<std::pair<uint32_t, CloseReason>> expired;
+  flood.setCloseCallback([&expired](uint32_t id, CloseReason reason, const std::string&) {
+    expired.emplace_back(id, reason);
+  });
+  const auto post = [&flood](const char* app, std::string summary, Urgency urgency) {
+    return flood.addOrReplace(
+        NotificationRequest{.appName = app, .summary = std::move(summary), .urgency = urgency, .timeout = 0}
+    );
+  };
+  const uint32_t alarm = flood.addInternal(ShellNotice{
+      .appName = "chat",
+      .summary = "alarm",
+      .target = NoticeTarget::Nothing{},
+      .buttons = {{"stop", "Stop", NoticeTarget(NoticeTarget::Nothing{})}},
+      .timeout = 0,
+  });
+  const uint32_t critical = post("chat", "critical", Urgency::Critical);
+  const uint32_t first = post("chat", "message 0", Urgency::Normal);
+  for (std::size_t i = 1; i + 2 < kMaxLiveNotificationsPerApp; ++i) {
+    (void)post("chat", "message " + std::to_string(i), Urgency::Normal);
+  }
+  ok &= check(expired.empty(), "an app at the limit loses nothing");
+
+  (void)post("chat", "one too many", Urgency::Normal);
+  ok &= check(
+      expired == std::vector<std::pair<uint32_t, CloseReason>>{{first, CloseReason::Expired}},
+      "past the limit the app's oldest ordinary notification expires"
+  );
+  ok &= check(flood.all().size() == kMaxLiveNotificationsPerApp, "an app holds no more than the limit");
+  const NotificationHistoryEntry* gone = flood.findHistoryEntry(first);
+  ok &= check(
+      gone != nullptr && !gone->active && gone->closeReason == CloseReason::Expired, "the expired one is in the history"
+  );
+
+  expired.clear();
+  const uint32_t oldestCritical = post("mail", "urgent 0", Urgency::Critical);
+  for (std::size_t i = 1; i <= kMaxLiveNotificationsPerApp; ++i) {
+    (void)post("mail", "urgent " + std::to_string(i), Urgency::Critical);
+  }
+  ok &= check(
+      expired == std::vector<std::pair<uint32_t, CloseReason>>{{oldestCritical, CloseReason::Expired}},
+      "when all of an app's are critical, its oldest goes"
+  );
+  const auto live = [&flood](uint32_t id) {
+    return std::ranges::any_of(flood.all(), [id](const Notification& n) { return n.id == id; });
+  };
+  ok &= check(live(alarm) && live(critical), "the shell's alarm and another app's notifications stay");
 
   if (!ok) {
     return 1;

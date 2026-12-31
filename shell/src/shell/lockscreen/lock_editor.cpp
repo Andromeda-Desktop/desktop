@@ -935,8 +935,9 @@ void LockEditor::loadWallpaperItems() {
       }
     };
     using Found = std::vector<std::pair<std::string, std::string>>;
+    const std::vector<std::filesystem::path> files(live.begin(), live.end());
     BlockingPool::instance().run<Found>(
-        m_alive,
+        files, m_alive,
         [live = std::move(live)] {
           Found found;
           for (const std::string& file : live) {
@@ -996,7 +997,7 @@ void LockEditor::chooseWallpaperFile() {
           return;
         }
         BlockingPool::instance().run<wallpaper_library::Added>(
-            m_alive,
+            std::array{*file, std::filesystem::path(wallpaperFolder())}, m_alive,
             [file = *file, folder = wallpaperFolder(), tab] {
               return wallpaper_library::add({file}, folder, [tab](const std::filesystem::path& path) {
                 return LockEditorWallpaper::belongs(tab, path);

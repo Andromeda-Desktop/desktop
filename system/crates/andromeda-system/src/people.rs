@@ -22,6 +22,7 @@ use zbus::proxy::CacheProperties;
 use zbus::{Connection, MatchRule, Message, MessageStream, OwnedObjectPath, Variant, interface};
 
 use crate::login::{self, LOGIN1, SESSION, SessionRow, property};
+use crate::store::{Parsed, StateFile};
 
 pub const PATH: &str = "/org/andromeda/System1/People";
 const SEAT: &str = "org.freedesktop.login1.Seat";
@@ -83,14 +84,24 @@ fn others(accounts: Vec<(u32, String, String)>, seated: &[Seated], last: &HashMa
     people
 }
 
-/// `uid seconds` per line.
+/// `uid seconds`.
+fn parse_line(line: &str) -> Option<(u32, u64)> {
+    let (uid, at) = line.split_once(' ')?;
+    Some((uid.parse().ok()?, at.parse().ok()?))
+}
+
 fn parse_last(text: &str) -> HashMap<u32, u64> {
-    text.lines()
-        .filter_map(|line| {
-            let (uid, at) = line.split_once(' ')?;
-            Some((uid.parse().ok()?, at.parse().ok()?))
-        })
-        .collect()
+    text.lines().filter_map(parse_line).collect()
+}
+
+fn read_last(bytes: &[u8]) -> Parsed<HashMap<u32, u64>> {
+    let text = String::from_utf8_lossy(bytes);
+    let last = parse_last(&text);
+    if text.lines().all(|line| parse_line(line).is_some()) {
+        Parsed::Whole(last)
+    } else {
+        Parsed::Partial(last, "not every line is a person and a time".to_owned())
+    }
 }
 
 fn now() -> u64 {
@@ -187,12 +198,16 @@ async fn lock(conn: &Connection, session: &Seated) -> Result<()> {
 /// `at_screen` before a person or a login screen was seen there. No account has this uid.
 const NOT_KNOWN: u32 = u32::MAX;
 
+/// Who was at the screen, and when they left it or came to it last.
+struct Last {
+    at: HashMap<u32, u64>,
+    file: StateFile,
+}
+
 /// Nothing here takes `&mut self`: a method that waits holds the interface, so a writer would wait behind it, and every
 /// later call behind the writer.
 pub struct People {
-    state: PathBuf,
-    /// Who was at the screen, and when they left it or came to it last.
-    last: Mutex<HashMap<u32, u64>>,
+    last: Mutex<Last>,
     /// Held during a switch; a second one is refused.
     switching: Mutex<()>,
     /// The person a login screen was opened for.
@@ -202,11 +217,9 @@ pub struct People {
 
 impl People {
     pub fn new(state: &Path) -> Self {
-        let state = state.join("people");
-        let last = std::fs::read_to_string(&state).map(|text| parse_last(&text)).unwrap_or_default();
+        let (file, at) = StateFile::load(state.join("people"), read_last);
         Self {
-            state,
-            last: Mutex::new(last),
+            last: Mutex::new(Last { at: at.unwrap_or_default(), file }),
             switching: Mutex::new(()),
             wanted: Mutex::new(None),
             at_screen: AtomicU32::new(NOT_KNOWN),
@@ -216,15 +229,13 @@ impl People {
     async fn seen(&self, uids: &[u32]) {
         let mut last = self.last.lock().await;
         for uid in uids {
-            last.insert(*uid, now());
+            last.at.insert(*uid, now());
         }
         let mut text = String::new();
-        for (uid, at) in last.iter() {
+        for (uid, at) in &last.at {
             let _ = writeln!(text, "{uid} {at}");
         }
-        if let Err(e) = crate::store::replace(&self.state, &text) {
-            log::warn!("people: {}: {e}", self.state.display());
-        }
+        last.file.replace(text.into_bytes());
     }
 
     /// The caller's session, which must be the one on screen: nobody switches from the background.
@@ -256,7 +267,7 @@ impl People {
         let me = login::caller(conn, &header).await?.uid;
         let passwd = tokio::fs::read_to_string("/etc/passwd").await.unwrap_or_default();
         let sessions = seated(conn).await?;
-        Ok(others(accounts(&passwd), &sessions, &*self.last.lock().await, me))
+        Ok(others(accounts(&passwd), &sessions, &self.last.lock().await.at, me))
     }
 
     /// Switches to `user`, or with an empty one to a login screen; everyone stays logged in. The caller must be at the

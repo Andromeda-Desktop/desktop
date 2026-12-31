@@ -9,9 +9,6 @@ set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/app-crash}
 source "$(dirname "$0")/lib.sh"
 rm -rf "$OUT"; mkdir -p "$OUT"
-VIEWER=${VIEWER:-$ROOT/apps/viewer/build/andromeda-viewer}
-PLAYER=${PLAYER:-$ROOT/apps/player/build/andromeda-player}
-TIME=${TIME:-$ROOT/apps/time/build/andromeda-time}
 INDEX=${INDEX:-$ROOT/indexer/build/andromeda-index}
 boot_headless 1
 

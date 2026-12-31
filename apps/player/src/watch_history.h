@@ -20,6 +20,7 @@ public:
     std::int64_t at = 0;   // when it was last watched, Unix seconds
     bool done = false;     // seen to its end
     bool hidden = false;   // taken out of Keep watching, until it is watched again
+    std::string more = {};  // a newer version's keys, as a JSON object
     bool operator==(const Entry&) const = default;
   };
   static constexpr std::size_t kMost = 300;
@@ -40,6 +41,7 @@ public:
 
 private:
   std::vector<Entry> m_entries;
+  std::vector<std::string> m_unread; // entries of a form this version cannot read, as JSON
 };
 
 // One picture of Keep watching: a video to go on with, or the one after a video that was seen to its end.

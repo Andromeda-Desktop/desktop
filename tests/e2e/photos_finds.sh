@@ -13,7 +13,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/photos-finds}
 source "$(dirname "$0")/lib.sh"
-FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
 INDEX=${INDEX:-$ROOT/indexer/build/andromeda-index}
 HOME_DIR=$RUNTIME/home
 DRIVE="$RUNTIME/Blue Card"

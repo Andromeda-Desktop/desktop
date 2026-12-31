@@ -60,9 +60,11 @@ std::size_t TagManagerSheet::find(const std::string& name) const {
 }
 
 void TagManagerSheet::save() {
-  if (!saveTagConfig(m_tags)) {
-    kLog.warn("cannot write {}", tagConfigPath().string());
-  }
+  saveTagConfig(m_tags, [](bool ok) {
+    if (!ok) {
+      kLog.warn("cannot write {}", tagConfigPath().string());
+    }
+  });
   m_host.configChanged();
 }
 

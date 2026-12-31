@@ -1,5 +1,6 @@
 #include "exif_date.h"
 
+#include "protocols/async_file_writer.h"
 #include "render/core/raw_preview.h"
 
 #include <array>
@@ -15,7 +16,6 @@
 #include <string_view>
 #include <fcntl.h>
 #include <sys/stat.h>
-#include <sys/xattr.h>
 #include <unistd.h>
 #include <utility>
 
@@ -336,36 +336,8 @@ namespace {
       ::close(fd);
       return ok;
     }
-    const std::filesystem::path tmp = file.string() + ".rotate.part";
-    {
-      std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-      out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-      if (!out.flush()) {
-        std::error_code ec;
-        std::filesystem::remove(tmp, ec);
-        return false;
-      }
-    }
     // The new file keeps the old one's mode and its user attributes (Files tags live in user.xdg.tags).
-    ::chmod(tmp.c_str(), st.st_mode & 07777);
-    std::array<char, 4096> names{};
-    const ssize_t n = ::listxattr(file.c_str(), names.data(), names.size());
-    for (ssize_t at = 0; n > 0 && at < n; at += static_cast<ssize_t>(std::strlen(names.data() + at)) + 1) {
-      const char* name = names.data() + at;
-      std::array<char, 4096> value{};
-      if (std::string_view(name).starts_with("user.")) {
-        if (const ssize_t len = ::getxattr(file.c_str(), name, value.data(), value.size()); len >= 0) {
-          ::setxattr(tmp.c_str(), name, value.data(), static_cast<std::size_t>(len), 0);
-        }
-      }
-    }
-    std::error_code ec;
-    std::filesystem::rename(tmp, file, ec);
-    if (ec) {
-      std::filesystem::remove(tmp, ec);
-      return false;
-    }
-    return true;
+    return andromeda::writeFileReplacing(file, bytes, {.synced = true});
   }
 
   // A turned photo keeps its place among the others: a second later, as an edit does, so thumbnails notice the change.
@@ -409,7 +381,7 @@ bool rotateJpegClockwise(const std::filesystem::path& file) {
   }
   io.seekp(static_cast<std::streamoff>(*at));
   io.write(out.data(), out.size());
-  if (!io.flush()) {
+  if (!io.flush() || !andromeda::syncPublishedPath(file)) {
     return false;
   }
   keepTime(file, before);

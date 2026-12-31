@@ -331,12 +331,14 @@ _desk_ui_sources = _loop_sources + files(
   'src/render/programs/galaxy_program.cpp',
   'src/render/programs/live_scene_program.cpp',
   'src/render/programs/sakura_program.cpp',
+  'src/render/programs/turning_galaxy_program.cpp',
   'src/render/galaxy/galaxy_model.cpp',
   'src/render/galaxy/galaxy_view.cpp',
   'src/render/live/live_art.cpp',
   'src/render/live/live_scene.cpp',
   'src/render/live/live_svg.cpp',
   'src/render/live/sakura.cpp',
+  'src/render/live/turning_galaxy.cpp',
   'src/render/live/wind.cpp',
   'src/render/programs/shader_scene_program.cpp',
   'src/render/programs/terminal_grid_program.cpp',
@@ -564,6 +566,11 @@ if is_wayland and not meson.is_subproject()
   # Windows builds these two alone.
   test('poll_schedule', executable('poll_schedule_test', 'tests/poll_schedule_test.cpp', dependencies: desk_ui_dep))
   test('poll_loop', executable('poll_loop_test', 'tests/poll_loop_test.cpp', dependencies: desk_ui_dep))
+  _dbus_run_session = find_program('dbus-run-session', required: false)
+  if _dbus_run_session.found()
+    test('thumbnailer_deadline', _dbus_run_session, args: ['--',
+      executable('thumbnailer_deadline_test', 'tests/thumbnailer_deadline_test.cpp', dependencies: desk_ui_dep)])
+  endif
 
   _test_groups = {
     'test-photos': ['photo_edit', 'photo_fill', 'photo_marks', 'photo_parts', 'photo_rows', 'raw_preview'],

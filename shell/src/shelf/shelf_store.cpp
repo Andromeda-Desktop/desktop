@@ -64,7 +64,7 @@ namespace shelf {
   };
 
   Store::Store(Notice notice, std::function<void()> changed)
-      : m_notice(std::move(notice)), m_changed(std::move(changed)) {}
+      : m_file(state()), m_notice(std::move(notice)), m_changed(std::move(changed)) {}
 
   Store::~Store() {
     m_alive.reset();
@@ -75,10 +75,11 @@ namespace shelf {
   void Store::start(DirectoryWatcher& dirs) {
     m_dirs = &dirs;
     BlockingPool::instance().run<Loaded>(
-      m_alive, [] {
+      m_alive, [file = m_file] {
         bool trusted = false;
-        auto files = HeldFiles::read(state(), payloads(), &trusted);
-        if (trusted) recoverImports(payloads(), files);
+        auto files = HeldFiles::read(file, payloads(), &trusted);
+        // After a read error the manifest may still be good: nothing is touched.
+        if (!file.unreadable()) recoverImports(payloads(), files, trusted);
         auto found = look(files.entries());
         const bool moved = files.onDrives(found.drives);
         auto removed = files.remove(found.gone, std::time(nullptr));
@@ -137,8 +138,10 @@ namespace shelf {
       m_validateAgain = true;
       return;
     }
+    std::vector<fs::path> held;
+    for (const auto& item : m_files.entries()) held.push_back(item.path);
     BlockingPool::instance().run<Presence>(
-      m_alive, [snapshot = m_files.entries()] { return look(snapshot); },
+      held, m_alive, [snapshot = m_files.entries()] { return look(snapshot); },
       [this](auto found) {
         m_validating = false;
         // Files whose drive came back: their facts are read again and their folders watched again.
@@ -279,8 +282,9 @@ namespace shelf {
     };
     if (mime == uri::kUriListMime) {
       const auto list = std::make_shared<std::string>(bytes);
+      const auto dropped = uri::localPaths(bytes, true);
       BlockingPool::instance().run<bool>(
-        m_alive, [result, data = std::move(bytes), captures = m_files.captures()]() mutable {
+        dropped, m_alive, [result, data = std::move(bytes), captures = m_files.captures()]() mutable {
           auto paths = uri::localPaths(data, true);
           if (paths.empty()) {
             const auto urls = uri::parseUriList(data);
@@ -336,9 +340,13 @@ namespace shelf {
   void Store::describeHeld() {
     auto todo = describable(m_files, m_details, m_describing);
     if (todo.empty()) return;
-    for (const auto& [path, capture] : todo) m_describing.insert(path);
+    std::vector<fs::path> described;
+    for (const auto& [path, capture] : todo) {
+      m_describing.insert(path);
+      described.push_back(path);
+    }
     BlockingPool::instance().run<Details>(
-        m_alive, [todo = std::move(todo)] { return describeAll(todo); }, [this](Details found) {
+        described, m_alive, [todo = std::move(todo)] { return describeAll(todo); }, [this](Details found) {
           bool added = false;
           for (auto& [path, facts] : found) {
             m_describing.erase(path);
@@ -352,6 +360,13 @@ namespace shelf {
 
   void Store::remove(const std::vector<Id>& ids) {
     if (enabled()) complete(m_files.remove(ids, std::time(nullptr)));
+  }
+
+  void Store::clear() {
+    if (!enabled()) return;
+    m_file.removeCopies();
+    remove(m_files.ids());
+    changed(); // a damaged manifest loads as an empty Shelf and still names what was on it
   }
 
   bool Store::dragOut(DragAndDrop& dnd, wl_surface* origin, std::uint32_t serial, std::vector<Id> ids, Payload payload,
@@ -417,7 +432,9 @@ namespace shelf {
     ++m_fanRevision;
     m_fan.assign(visible.size(), {});
     if (visible.empty()) return;
-    BlockingPool::instance().run<std::vector<std::string>>(m_alive, [visible = std::move(visible)] {
+    std::vector<fs::path> shown;
+    for (const auto& item : visible) shown.push_back(item.path);
+    BlockingPool::instance().run<std::vector<std::string>>(shown, m_alive, [visible = std::move(visible)] {
       std::vector<std::string> previews;
       for (const auto& item : visible) previews.push_back(freedesktop_thumbnails::lookup(item.path, 96).value_or("").string());
       return previews;
@@ -462,8 +479,10 @@ namespace shelf {
   void Store::flush(std::function<void(bool)> done) {
     m_save.stop();
     m_dirty = false;
-    andromeda::writeFileAsync(state(), {}, [snapshot = m_files](const auto& path, const auto&) {
-      return path.is_absolute() && andromeda::writeFileReplacing(path, snapshot.encode(), 0600, 0700);
+    andromeda::writeFileAsync(m_file.path(), {}, [file = m_file, snapshot = m_files](const auto& path, const auto&) {
+      // Synced: the manifest alone knows which captures the Shelf owns.
+      return path.is_absolute()
+          && file.write(snapshot.encode(), {.fileMode = 0600, .dirMode = 0700, .synced = true});
     }, [this, alive = std::weak_ptr(m_alive), done = std::move(done)](bool ok) {
       if (!alive.expired() && !ok) {
         m_dirty = true;

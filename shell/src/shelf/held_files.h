@@ -1,5 +1,7 @@
 #pragma once
 
+#include "protocols/async_file_writer.h"
+
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
@@ -25,6 +27,7 @@ namespace shelf {
     Time parked;
     Id id;
     std::filesystem::path drive = {}; // the mount point that held it when last seen; empty on the root file system
+    std::string more = {};            // a newer version's elements of the entry, as a JSON list
   };
   struct Capture {
     std::filesystem::path path;
@@ -35,6 +38,7 @@ namespace shelf {
     std::shared_ptr<std::atomic<Id>> lease = std::make_shared<std::atomic<Id>>(0);
     Id generation = 0;
     std::shared_ptr<void> pending; // live import lock; not part of the manifest
+    std::string more = {};         // as Held::more
     [[nodiscard]] bool deleting() const { return (lease->load() & 1U) != 0; }
     bool operator==(const Capture&) const = default;
   };
@@ -64,12 +68,15 @@ namespace shelf {
     std::vector<Id> ids() const;
     std::string uris(const std::vector<Id>&) const;
     std::string encode() const;
-    static HeldFiles read(const std::filesystem::path&, const std::filesystem::path&, bool* trusted = nullptr);
+    // The good entries of the manifest; one with anything else is marked damaged. trusted: nothing of it was lost.
+    static HeldFiles read(const andromeda::StateFile&, const std::filesystem::path&, bool* trusted = nullptr);
   private:
+    bool decode(const std::string&, const std::filesystem::path&);
     bool setExpiry(const std::filesystem::path&, Time);
     std::vector<Held> m_items;
     std::vector<Capture> m_captures;
     Id m_next = 1;
+    std::string m_more; // a newer version's keys of the manifest, as a JSON object
   };
 
   // Which held files are there, looked up on a worker thread.
@@ -158,8 +165,8 @@ namespace shelf {
   // `full` is set when the quota or the capture count is why nothing was imported.
   std::optional<Capture> importData(const std::filesystem::path&, std::string_view, const std::string&, Time,
                                     bool* full = nullptr);
-  // Stage links are an ownership journal for raw captures already on disk.
-  void recoverImports(const std::filesystem::path&, const HeldFiles&);
+  // Stage links journal which raw captures on disk are our own. `whole`: `files` names all that was recorded.
+  void recoverImports(const std::filesystem::path&, const HeldFiles&, bool whole = true);
   bool settleImport(const std::filesystem::path&, const Capture&);
   std::vector<Capture> purge(const std::filesystem::path&, const std::vector<Capture>&, Time);
 }

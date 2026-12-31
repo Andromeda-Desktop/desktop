@@ -1,3 +1,4 @@
+#include "async_file_wait.h"
 #include "protocols/toml.h"
 #include "scripting/plugin_permissions.h"
 #include "tests/test_check.h"
@@ -6,6 +7,9 @@
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
 #include <thread>
 
 using scripting::PluginPermissions;
@@ -64,6 +68,83 @@ files_read = ["~/Pictures"]
     scripting::PluginGrants later(file);
     TEST_CHECK(!later.firstStart());
     TEST_CHECK(later.allows("someone/plugin", requested) && !later.allows("other/plugin", requested));
+  }
+
+  const auto textOf = [](const std::filesystem::path& path) {
+    std::ifstream in(path);
+    return std::string(std::istreambuf_iterator<char>(in), {});
+  };
+  {
+    // A damaged file is no first start: plugins ask again, and the old file is kept when a grant is saved. A bad entry
+    // beside a good one keeps the good one.
+    const auto file = dir / "damaged" / "plugin-permissions.toml";
+    std::filesystem::create_directories(file.parent_path());
+    const std::string cut = "[\"someone/plugin\".permissions]\nprocess = tru";
+    std::ofstream(file) << cut;
+    {
+      scripting::PluginGrants grants(file);
+      TEST_CHECK(!grants.firstStart() && !grants.allows("someone/plugin", requested));
+      grants.allow("other/plugin", requested);
+      grants.save();
+      TEST_CHECK(waitWritesLanded());
+    }
+    TEST_CHECK(textOf(file.string() + ".broken") == cut);
+    TEST_CHECK(scripting::PluginGrants(file).allows("other/plugin", requested));
+
+    const std::string mixed = "[\"good/plugin\".permissions]\nprocess = true\n\n[\"bad/plugin\".permissions]\n"
+                              "process = \"yes\"\n";
+    std::ofstream(file, std::ios::trunc) << mixed;
+    {
+      scripting::PluginGrants grants(file);
+      scripting::PluginPermissions process;
+      process.process = true;
+      TEST_CHECK(grants.allows("good/plugin", process) && !grants.allows("bad/plugin", process));
+      grants.forget("bad/plugin");
+      TEST_CHECK(waitWritesLanded());
+    }
+    TEST_CHECK(textOf(file.string() + ".broken-2") == mixed);
+  }
+  {
+    // What a newer version wrote beside the grants stays through a save.
+    const auto file = dir / "newer" / "plugin-permissions.toml";
+    std::filesystem::create_directories(file.parent_path());
+    std::ofstream(file) << "policy = \"ask\"\n[\"old/plugin\".permissions]\nprocess = true\nmicrophone = true\n"
+                           "[\"old/plugin\".history]\nasked = 3\n[\"later/plugin\"]\ndenied = true\n";
+    {
+      scripting::PluginGrants grants(file);
+      grants.allow("old/plugin", requested);
+      grants.save();
+      TEST_CHECK(waitWritesLanded());
+    }
+    const auto kept = toml::parse(textOf(file));
+    TEST_CHECK(kept["policy"].value_or(std::string()) == "ask");
+    TEST_CHECK(kept["old/plugin"]["permissions"]["microphone"].value_or(false));
+    TEST_CHECK(kept["old/plugin"]["history"]["asked"].value_or(0) == 3);
+    TEST_CHECK(kept["later/plugin"]["denied"].value_or(false));
+    TEST_CHECK(!std::filesystem::exists(file.string() + ".broken"));
+
+    const std::string later = "version = 2\n[\"old/plugin\".permissions]\nprocess = true\n";
+    std::ofstream(file, std::ios::trunc) << later;
+    {
+      scripting::PluginGrants grants(file);
+      grants.allow("other/plugin", requested);
+      grants.save();
+      TEST_CHECK(waitWritesLanded());
+    }
+    TEST_CHECK(textOf(file.string() + ".broken") == later);
+    TEST_CHECK(!toml::parse(textOf(file)).contains("version"));
+  }
+  {
+    // A file that cannot be read is no first start either, and nothing replaces it.
+    const auto file = dir / "unreadable" / "plugin-permissions.toml";
+    std::filesystem::create_directories(file);
+    scripting::PluginGrants grants(file);
+    TEST_CHECK(!grants.firstStart());
+    grants.allow("someone/plugin", requested);
+    grants.save();
+    TEST_CHECK(waitWritesLanded());
+    TEST_CHECK(std::filesystem::is_directory(file) && std::filesystem::is_empty(file));
+    TEST_CHECK(!std::filesystem::exists(file.string() + ".broken"));
   }
 
   std::filesystem::remove_all(dir);

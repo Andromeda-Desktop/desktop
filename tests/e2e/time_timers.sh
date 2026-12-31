@@ -5,7 +5,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/time-timers}
 source "$(dirname "$0")/lib.sh"
-TIME=${TIME:-$ROOT/apps/time/build/andromeda-time}
 [[ -x $TIME ]] || { echo "skip: no $TIME"; exit 77; }
 H=$RUNTIME/home
 mkdir -p "$H/.config/andromeda"

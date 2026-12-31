@@ -52,6 +52,8 @@ public:
   /// Apply locked timeouts without resuming completed actions or resetting unchanged timers.
   void setSessionLocked(bool locked);
   [[nodiscard]] bool sessionLocked() const noexcept { return m_sessionLocked; }
+  /// While locked, no behavior turns the screen off sooner than this: the screensaver plays. 0: as configured.
+  void setLockedScreenTime(double seconds);
   /// Somebody else is at the screen (switch user): nothing here may dim, lock or suspend their computer.
   void setAway(bool away);
   /// Behaviors with `power = battery` or `ac` run only on that source.
@@ -151,6 +153,7 @@ private:
   std::int64_t m_appInhibitLocks = 0;
   bool m_caffeine = false;
   bool m_sessionLocked = false;
+  double m_lockedScreenTime = 0.0;
   bool m_onBattery = false;
   bool m_away = false;
 };

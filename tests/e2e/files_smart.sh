@@ -11,7 +11,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/files-smart}
 source "$(dirname "$0")/lib.sh"
-FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
 APP=dev.andromeda.Files
 HOME_DIR=$RUNTIME/home
 PICS=$HOME_DIR/Pictures
@@ -64,7 +63,8 @@ action smart.save
 wait_for "the smart folder did not save" \
   logged "smart folder saved Recent Images: Kind is Image · Modified in the last 30 days · in Home"
 wait_for "the listing is not the one recent image" logged "smart folder Recent Images: 1 results"
-[[ $(jq -r '.[0].kind + " " + (.[0].days|tostring)' "$CONFIG") == "image 30" ]] || fail "smart-folders.json: $(cat "$CONFIG")"
+wait_for "smart-folders.json does not hold the new search" \
+  eval '[[ $(jq -r ".[0].kind + \" \" + (.[0].days|tostring)" "$CONFIG" 2> /dev/null) == "image 30" ]]'
 wait_for "the sidebar does not show it" eval '[[ $(sidebar) == "sidebar smart [Recent Images]" ]]'
 echo "PASS save to sidebar"
 
@@ -100,5 +100,6 @@ echo "PASS bad criteria refused"
 action smart.go "[<'Recent Images'>]"
 action file.remove-smart-folder
 wait_for "Remove left it in the sidebar" eval '[[ $(sidebar) == "sidebar smart [Pictures Notes,Fine]" ]]'
-[[ $(jq -r '[.[].name] | join(",")' "$CONFIG") == "Pictures Notes,Fine" ]] || fail "smart-folders.json keeps it"
+wait_for "smart-folders.json keeps it" \
+  eval '[[ $(jq -r "[.[].name] | join(\",\")" "$CONFIG") == "Pictures Notes,Fine" ]]'
 echo "PASS remove"

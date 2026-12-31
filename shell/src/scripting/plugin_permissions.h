@@ -1,5 +1,6 @@
 #pragma once
 
+#include "protocols/async_file_writer.h"
 #include "protocols/toml.h" // IWYU pragma: keep
 
 #include <filesystem>
@@ -51,7 +52,9 @@ namespace scripting {
   private:
     void load();
 
-    std::filesystem::path m_file;
+    andromeda::StateFile m_file;
+    // The file as read: a save lays the grants over it, so a newer version's keys stay.
+    toml::table m_stored;
     std::map<std::string, PluginPermissions, std::less<>> m_grants;
     bool m_firstStart = false;
   };

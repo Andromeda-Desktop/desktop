@@ -743,6 +743,15 @@ test = "tests/e2e/face_lock.sh"
 build = "shell"
 
 [[feature]]
+name = "lock screen screensaver"
+keywords = ["screensaver", "screen saver", "lock saver"]
+module = "shell"
+entry = ["shell/src/shell/lockscreen/lock_saver.cpp", "shell/src/shell/lockscreen/lock_screen.cpp", "shell/src/lockscreen/lockscreen_settings.h"]
+test = "tests/e2e/lock_saver.sh"
+build = "shell"
+notes = "A look of the lock surface itself: the lock, its password field and what unlocks it stay as they are underneath. LockScreen decides when it comes and goes; how a picture moves is [wallpaper.live]'s."
+
+[[feature]]
 name = "lock screen editor (appearance)"
 keywords = ["lock editor", "lock appearance", "lock wallpaper", "lock gallery", "lock style"]
 module = "shell"
@@ -1037,10 +1046,10 @@ test = "shell/tests/live_render_test.cpp"
 build = "shell"
 
 [[feature]]
-name = "sakura wallpaper"
-keywords = ["sakura", "cherry blossom", "petals", "wind", "live art", "day and night wallpaper"]
+name = "sakura and galaxy wallpaper"
+keywords = ["sakura", "turning galaxy", "cherry blossom", "petals", "wind", "live art", "day and night wallpaper"]
 module = "andromeda-ui"
-entry = ["andromeda-ui/src/render/live/live_art.cpp", "andromeda-ui/src/render/live/sakura.cpp", "andromeda-ui/src/render/live/wind.cpp", "andromeda-ui/src/render/programs/sakura_program.cpp", "andromeda-ui/src/core/files/wallpaper_library.cpp"]
+entry = ["andromeda-ui/src/render/live/live_art.cpp", "andromeda-ui/src/render/live/sakura.cpp", "andromeda-ui/src/render/live/wind.cpp", "andromeda-ui/src/render/programs/sakura_program.cpp", "andromeda-ui/src/render/live/turning_galaxy.cpp", "andromeda-ui/src/render/programs/turning_galaxy_program.cpp", "andromeda-ui/src/core/files/wallpaper_library.cpp"]
 test = "tests/e2e/live_art.sh"
 build = "shell"
 

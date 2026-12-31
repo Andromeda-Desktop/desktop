@@ -7,7 +7,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/terminal-link-quick-look}
 source "$(dirname "$0")/lib.sh"
-TERMINAL_APP=${TERMINAL_APP:-$ROOT/apps/terminal/build/andromeda-terminal}
 POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 HOME_DIR=$RUNTIME/home
 mkdir -p "$OUT" "$HOME_DIR"

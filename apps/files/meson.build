@@ -157,6 +157,10 @@ if not get_option('tests').disabled()
   test('test_symbol_clashes', find_program('python3'),
     args: [_desk_app_sp.get_variable('desk_test_symbol_clashes'), find_program('nm').full_path()] + _group_test_exes,
     timeout: 120)
+  # The lists of parts of the app that files_core does not hold, through the app library itself.
+  test('stores', executable('stores_test', 'tests/stores_test.cpp', link_with: _files_app,
+    dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep'), _gio_unix_dep],
+    include_directories: include_directories('src'), cpp_args: _warnings), timeout: 30)
 
   _dbus_run_session = find_program('dbus-run-session', required: false)
   if _dbus_run_session.found()

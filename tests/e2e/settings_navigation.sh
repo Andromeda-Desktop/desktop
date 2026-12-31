@@ -66,8 +66,8 @@ repeated=$(for page in "${pages[@]}" bar; do md5sum < "$OUT/$page.png"; done | s
 cmp -s "$OUT/search-hit.png" "$OUT/search-none.png" && { echo "FAIL: search for an existing setting found nothing" >&2; exit 1; }
 cmp -s "$OUT/search-hit.png" "$OUT/bar.png" && { echo "FAIL: search did not leave the page" >&2; exit 1; }
 # An alias may open its page scrolled to the absorbed section: compare the sidebar column (240 wide, 64 from the
-# screen's edge), not the page.
-sidebar() { magick "$OUT/$1.png" -crop 232x600+68+0 +repage "$OUT/sidebar-$1.png"; }
+# screen's edge), not the page, and nothing above the window, where the bar's glass is redrawn.
+sidebar() { magick "$OUT/$1.png" -crop 232x520+68+40 +repage "$OUT/sidebar-$1.png"; }
 for pair in $aliases; do
   sidebar "alias-${pair%%:*}"
   sidebar "target-${pair%%:*}"

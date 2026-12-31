@@ -870,8 +870,7 @@ void WallpaperPanel::syncBrowseChrome() {
   }
   if (m_folderLabel != nullptr) {
     const auto dir = activeDirectoryForSelection();
-    std::error_code ec;
-    const bool gone = !dir.empty() && !std::filesystem::is_directory(dir, ec);
+    const bool gone = !dir.empty() && folderGone(dir);
     const bool shown = m_source == Source::All && !dir.empty();
     const std::string path = shown ? FileUtils::contractUserPath(dir) : std::string{};
     m_folderLabel->setText(shown && gone ? i18n::tr("wallpaper.panel.folder-gone", "folder", path) : path);
@@ -964,10 +963,9 @@ void WallpaperPanel::syncStateView() {
   const bool loading = !absent && m_scanPending && m_loadingShown;
   const bool scanning = waiting || (m_scanPending && !m_loadingShown);
   const auto dir = activeDirectoryForSelection();
-  std::error_code ec;
   const bool empty = !m_scanPending && m_visibleEntries.empty();
   // Andromeda's own and the added pictures show also while the folder is gone.
-  const bool missing = m_source == Source::All && !dir.empty() && !std::filesystem::is_directory(dir, ec)
+  const bool missing = m_source == Source::All && !dir.empty() && folderGone(dir)
       && (empty || !m_navStack.empty());
   const bool showState = absent || loading || (!scanning && (missing || empty));
 
@@ -1064,6 +1062,11 @@ std::string WallpaperPanel::selectedWallpaperPath() const {
     return {};
   }
   return entry.absPath.string();
+}
+
+bool WallpaperPanel::folderGone(const std::filesystem::path& dir) const {
+  const WallpaperScanResult* seen = m_scanner.cached(dir, choices().flatten);
+  return seen != nullptr && !seen->stamp.directory;
 }
 
 void WallpaperPanel::refreshScan() {
@@ -1473,8 +1476,10 @@ void WallpaperPanel::addPictures(std::vector<std::filesystem::path> files) {
   if (files.empty() || m_client == nullptr) {
     return;
   }
+  std::vector<std::filesystem::path> touched = files;
+  touched.push_back(rootDirectoryForSelection());
   BlockingPool::instance().run<wallpaper_library::Added>(
-      m_alive, [files = std::move(files), folder = rootDirectoryForSelection()] {
+      touched, m_alive, [files = std::move(files), folder = rootDirectoryForSelection()] {
         return wallpaper_library::add(files, folder);
       },
       [this](const wallpaper_library::Added& added) { picturesAdded(added); }

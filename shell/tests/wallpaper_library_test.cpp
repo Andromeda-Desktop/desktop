@@ -74,7 +74,11 @@ TEST_MAIN(wallpaper_library) {
   TEST_CHECK((library::add({own}, {}).files == std::vector<fs::path>{own}));
   // So does a live one of our own, which has a day and a night.
   const fs::path sakura = own.parent_path() / "live" / "sakura" / "day.jpg";
-  TEST_CHECK((library::ours() == std::vector<fs::path>{own, sakura}));
+  const fs::path galaxy = own.parent_path() / "live" / "galaxy" / "still.jpg";
+  TEST_CHECK((library::ours() == std::vector<fs::path>{own, sakura, galaxy}));
+  // One without a night stays what it is.
+  TEST_CHECK(library::displayName(galaxy) == "Galaxy" && library::isArt(galaxy));
+  TEST_CHECK(library::themed(galaxy.string(), true) == galaxy.string());
   TEST_CHECK(library::displayName(sakura) == "Sakura" && library::mayMove(sakura) && library::isArt(sakura));
   TEST_CHECK(library::themed(sakura.string(), false) == (sakura.parent_path() / "night.jpg").string());
   TEST_CHECK(library::themed((sakura.parent_path() / "night.jpg").string(), true) == sakura.string());
@@ -108,6 +112,9 @@ TEST_MAIN(wallpaper_library) {
   // The added ones as the chosen folder are listed once; a folder that is gone takes nothing else along.
   TEST_CHECK(scan(scanner, kept).folder.empty());
   TEST_CHECK(lists(scan(scanner, kept).pictures(), kept / "sea.png"));
+  // Also when it is chosen by another name.
+  fs::create_directory_symlink(kept, root / "kept-link");
+  TEST_CHECK(scan(scanner, root / "kept-link").folder.empty());
   TEST_CHECK(lists(scan(scanner, root / "gone").pictures(), own));
 
   // The lock screen editor lists the same, by kind.

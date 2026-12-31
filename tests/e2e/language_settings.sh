@@ -11,7 +11,7 @@ boot_headless 1
 SRC=$ROOT/shell
 g++ -std=c++23 -I"$SRC/src" -I"$ROOT/andromeda-services/src" -I"$ROOT/andromeda-ui/src" -I"$ROOT/andromeda-ui" -o "$RUNTIME/locale-set" \
   "$(dirname "$0")/locale_set.cpp" \
-  -Wl,--start-group "$SRC/build-debug/subprojects/andromeda-services/libdesk_system.a" "$SRC/build-debug/subprojects/andromeda-ui/libdesk_ui.a" -Wl,--end-group -lsdbus-c++ -lsystemd
+  -Wl,--start-group "$SUBPROJECTS/andromeda-services/libdesk_system.a" "$SUBPROJECTS/andromeda-ui/libdesk_ui.a" -Wl,--end-group -lsdbus-c++ -lsystemd
 
 MOCK="$(cd "$(dirname "$0")" && pwd)/mock_locale1.py"
 with_noctalia '

@@ -6,7 +6,7 @@
 mod common;
 
 use common::desktop::Desktop;
-use common::png;
+use common::{png, program as make_program};
 use serde_json::{Value, json};
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
@@ -26,8 +26,7 @@ fn with_programs(desktop: Desktop) -> Desktop {
     }
     for program in ["systemd-run", "systemctl"] {
         let script = format!("#!/bin/sh\necho \"{program} $*\" >> '{}'\n", desktop.path("systemd.log").display());
-        std::fs::write(bin.join(program), script).unwrap();
-        std::fs::set_permissions(bin.join(program), std::fs::Permissions::from_mode(0o755)).unwrap();
+        make_program(&bin.join(program), &script);
     }
     desktop
 }
@@ -94,9 +93,7 @@ fn setup_toml(desktop: &Desktop, folder: &str) -> String {
 fn check_fails_for_a_missing_app_and_diff_names_what_is_only_here() {
     let desktop = with_programs(Desktop::used());
     let program = |name: &str, body: &str| {
-        let path = desktop.path("bin").join(name);
-        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        make_program(&desktop.path("bin").join(name), &format!("#!/bin/sh\n{body}\n"));
     };
     // Empty sync lists keep this computer's own packages out of the file and out of what is printed.
     program("pacman", "");

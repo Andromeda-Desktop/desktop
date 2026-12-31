@@ -1,6 +1,7 @@
 #include "bar/bar_widget_config.h"
 #include "compositors/shell_wayland_connection.h"
 #include "config/config_service.h"
+#include "core/blocking_pool.h"
 #include "core/deferred_call.h"
 #include "dbus/logind/power_config_service.h"
 #include "i18n/i18n.h"
@@ -189,20 +190,27 @@ void SettingsWindow::addColorProfile(std::string target) {
           requestContentRebuild();
           return;
         }
-        const auto added = settings::addColorProfile(*file, settings::ownColorProfiles());
-        if (!added) {
-          tell(
-              added.error() == settings::ColorProfileProblem::NotAProfile ? "settings.displays.color-not-a-profile"
-                                                                          : "settings.displays.color-not-saved"
-          );
-          return;
-        }
-        m_displayError.clear();
-        m_colorProfiles = settings::installedColorProfiles();
-        if (m_mirrorControl != nullptr) {
-          m_mirrorControl->setProperty(target, "color_profile", added->string());
-        }
-        requestContentRebuild();
+        using Added = std::expected<std::filesystem::path, settings::ColorProfileProblem>;
+        BlockingPool::instance().run<Added>(
+            *file, m_aliveGuard,
+            [from = *file, folder = settings::ownColorProfiles()] { return settings::addColorProfile(from, folder); },
+            [this, tell, target](const Added& added) {
+              if (!added) {
+                tell(
+                    added.error() == settings::ColorProfileProblem::NotAProfile
+                        ? "settings.displays.color-not-a-profile"
+                        : "settings.displays.color-not-saved"
+                );
+                return;
+              }
+              m_displayError.clear();
+              m_colorProfiles = settings::installedColorProfiles();
+              if (m_mirrorControl != nullptr) {
+                m_mirrorControl->setProperty(target, "color_profile", added->string());
+              }
+              requestContentRebuild();
+            }
+        );
       }
   );
   if (!opened) {

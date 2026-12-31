@@ -138,7 +138,7 @@ void StoragePage::scan(bool fresh) {
   m_scanning = true;
   m_error.clear();
   std::weak_ptr<StoragePage> weak = weak_from_this();
-  BlockingPool::instance().run([weak, root = m_root] {
+  BlockingPool::instance().run(m_root, [weak, root = m_root] {
     struct statvfs fsInfo{};
     std::uint64_t used = 0;
     std::uint64_t total = 0;

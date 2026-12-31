@@ -149,7 +149,7 @@ namespace network_sign_in {
       const std::string& path, std::string_view keyPassword, std::function<void(std::optional<CertificateSummary>)> done
   ) {
     BlockingPool::instance().run(
-        [path, password = std::string(keyPassword), done = std::move(done)] mutable {
+        path, [path, password = std::string(keyPassword), done = std::move(done)] mutable {
           std::optional<std::string> bytes = readCertificateFile(path);
           DeferredCall::callLater([bytes = std::move(bytes), password = std::move(password),
                                    done = std::move(done)] mutable {

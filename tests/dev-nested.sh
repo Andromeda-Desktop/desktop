@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A test desktop in a window: compositor/build-live + shell/build-f7 with copies of the user's config, a private
+# A test desktop in a window: compositor/build-live + build/subprojects/shell with copies of the user's config, a private
 # session bus (no clash with the main shell's bus names), the real system bus (Wi-Fi, Bluetooth, battery) and the real
 # PipeWire (audio). No backlight control: the nested output is a window.
 # Close the window or press Ctrl+C to end it; rerun after a compositor rebuild.
@@ -7,7 +7,7 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 source "$ROOT/tests/headless.sh"
 ANDROMEDA=${ANDROMEDA:-$ROOT/compositor/build-live/andromeda}
-NOCTALIA=${NOCTALIA:-$ROOT/shell/build-f7/andromeda-shell}
+source "$ROOT/tests/bins.sh"
 PARENT=${WAYLAND_DISPLAY:?run this inside a Wayland session}
 [[ $PARENT == /* ]] || PARENT=$XDG_RUNTIME_DIR/$PARENT
 RUNTIME=$(mktemp -d /tmp/dsk-nested.XXXX)
@@ -26,8 +26,7 @@ for dir in applications icons flatpak; do
 done
 # The terminal inside the nested desktop: the dev Andromeda Terminal when built (it is single-instance, so it must be the
 # first one on the nested bus), else foot, else the installed Andromeda Terminal. NESTED_TERMINAL picks another.
-DEV_TERMINAL=$ROOT/apps/terminal/build/andromeda-terminal
-TERMINAL=${NESTED_TERMINAL:-$([[ -x $DEV_TERMINAL ]] && echo "$DEV_TERMINAL" || command -v foot || command -v andromeda-terminal || true)}
+TERMINAL=${NESTED_TERMINAL:-$([[ -x $TERMINAL_APP ]] && echo "$TERMINAL_APP" || command -v foot || command -v andromeda-terminal || true)}
 [[ -n $TERMINAL ]] || { echo "no terminal to open inside the nested desktop (foot or andromeda-terminal)" >&2; exit 1; }
 # This build's own launcher files and shell command, the old name included, come first: the installed ones can carry
 # another app id or speak to another socket, and then the dock and the launcher open nothing.

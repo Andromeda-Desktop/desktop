@@ -7,13 +7,18 @@
 #include "tests/test_deferred.h"
 #include "tests/test_main.h"
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <filesystem>
+#include <latch>
 #include <memory>
 #include <mutex>
 #include <print>
 #include <random>
+#include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -134,6 +139,46 @@ namespace {
     }
     expect(finished.load() == kJobs, "queued jobs did not run after the pool freed up", 0);
   }
+
+  void hungMountKeepsFourThreads() {
+    BlockingPool::instance().setMountLookup(
+        [](std::string_view path) { return path.starts_with("/remote/") ? std::string("/remote") : std::string(); }
+    );
+    std::latch released{1};
+    std::atomic<int> started{0};
+    std::atomic<int> finished{0};
+    std::atomic<int> others{0};
+    constexpr int kJobs = static_cast<int>(BlockingPool::kMaxThreads) + 4;
+    const auto hung = [&] {
+      ++started;
+      released.wait();
+      ++finished;
+    };
+    const std::array<std::filesystem::path, 2> both{"/local/a", "/remote/b"};
+    for (int i = 0; i < kJobs; ++i) {
+      if (i % 2 == 0) {
+        BlockingPool::instance().run(std::filesystem::path("/remote/dir"), hung);
+      } else {
+        BlockingPool::instance().run(both, hung);
+      }
+    }
+    BlockingPool::instance().run([&] { ++others; });
+    BlockingPool::instance().run(std::filesystem::path("/local/dir"), [&] { ++others; });
+    const auto until = [](const auto& met) {
+      const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+      while (!met() && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::yield();
+      }
+      return met();
+    };
+    expect(until([&] { return others.load() == 2; }), "a hung mount stopped work on other paths", 0);
+    expect(until([&] { return started.load() >= static_cast<int>(BlockingPool::kMaxThreadsPerMount); }),
+           "the mount's first jobs did not start", 0);
+    expect(started.load() == static_cast<int>(BlockingPool::kMaxThreadsPerMount), "one mount holds too many threads",
+           0);
+    released.count_down();
+    expect(until([&] { return finished.load() == kJobs; }), "a waiting job of the mount never ran", 0);
+  }
 } // namespace
 
 TEST_MAIN(blocking_pool) {
@@ -141,5 +186,6 @@ TEST_MAIN(blocking_pool) {
     runSeed(seed);
   }
   fullPoolQueues();
+  hungMountKeepsFourThreads();
   return gFailures == 0 ? 0 : 1;
 }

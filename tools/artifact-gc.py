@@ -386,10 +386,10 @@ def locks(paths, apply):
 
 def lock_paths(build, tmp, f7_id=""):
     paths = [directory_lock(build, tmp)]
-    if build.name == "build-f7":
+    if build.name == "build" and (build.parent / "tools/f7.sh").exists():
         paths.append(tmp / f"build-f7{f7_id}.lock")
         if "F7_LOCK" in os.environ:
-            paths.append(build.parent.parent / os.environ["F7_LOCK"])
+            paths.append(build.parent / os.environ["F7_LOCK"])
     return paths
 
 
@@ -578,7 +578,7 @@ def collect(repo, builds, agents, mounted, tmp, proc, apply):
                 f7_id = ""
                 if (path / ".git").is_file():
                     f7_id = "-" + Path(git(path, "rev-parse", "--absolute-git-dir").strip()).name
-                paths = tree.locks | set(lock_paths(path / "shell/build-f7", tmp, f7_id))
+                paths = tree.locks | set(lock_paths(path / "build", tmp, f7_id))
             else:
                 paths = lock_paths(path, tmp)
             with locks(paths, apply and kind != "agent"):

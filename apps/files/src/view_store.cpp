@@ -7,8 +7,8 @@
 #include <array>
 #include <charconv>
 #include <format>
-#include <fstream>
 #include <glib.h>
+#include <sstream>
 #include <sys/xattr.h>
 #include <vector>
 
@@ -45,7 +45,7 @@ namespace {
 
   std::vector<std::pair<std::string, std::string>> readFallback() {
     std::vector<std::pair<std::string, std::string>> out;
-    std::ifstream in(fallbackFile());
+    std::istringstream in(readStateFile(fallbackFile()).value_or(""));
     for (std::string line; std::getline(in, line);) {
       const auto tab = line.find('\t');
       if (tab != std::string::npos) {
@@ -60,7 +60,7 @@ namespace {
     for (const auto& [path, value] : rows) {
       text += escape(path) + '\t' + value + '\n';
     }
-    writeStateFile(fallbackFile(), text);
+    saveStateFile(fallbackFile(), std::move(text));
   }
 } // namespace
 
@@ -98,14 +98,14 @@ namespace view_store {
   }
 
   std::string readDefault() {
-    std::ifstream in(stateDir() / "view-default");
+    std::istringstream in(readStateFile(stateDir() / "view-default").value_or(""));
     std::string value;
     std::getline(in, value);
     return value;
   }
 
   void writeDefault(const std::string& value) {
-    writeStateFile(stateDir() / "view-default", value + '\n');
+    saveStateFile(stateDir() / "view-default", value + '\n');
   }
 } // namespace view_store
 

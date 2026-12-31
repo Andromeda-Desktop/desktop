@@ -32,7 +32,6 @@
 #include <format>
 #include <sys/stat.h>
 #include <unistd.h>
-#include <fstream>
 #include <gio/gdesktopappinfo.h>
 #include <glib.h>
 #include <nlohmann/json.hpp>
@@ -54,8 +53,8 @@ namespace {
   fs::path pickerStatePath() { return fs::path(g_get_user_state_dir()) / "andromeda" / "files" / "picker.json"; }
 
   nlohmann::json loadPickerState() {
-    std::ifstream in(pickerStatePath());
-    nlohmann::json state = nlohmann::json::parse(in, nullptr, false);
+    const auto text = readStateFile(pickerStatePath());
+    nlohmann::json state = text ? nlohmann::json::parse(*text, nullptr, false) : nlohmann::json();
     return state.is_object() ? state : nlohmann::json::object();
   }
 
@@ -109,6 +108,50 @@ namespace {
   }
 } // namespace
 
+struct FilesWindow::PickerLooked {
+  struct Place {
+    bool directory = false;
+    bool hidden = false; // pickerTargets::hiddenPlace
+  };
+  std::map<fs::path, Place> places;
+  std::optional<pdfSave::Target> target; // Save: what is at the chosen name
+  int folderError = 0;                   // why the destination cannot be written; 0 when it can
+
+  [[nodiscard]] Place place(const fs::path& path) const {
+    const auto it = places.find(path);
+    return it != places.end() ? it->second : Place{};
+  }
+
+  // On a worker.
+  static PickerLooked at(const PickerPress& press, PickerPortal::Request::Kind kind, bool directory) {
+    using Kind = PickerPortal::Request::Kind;
+    const bool files = kind == Kind::Open && !directory;
+    PickerLooked looked;
+    const auto see = [&looked, files](const fs::path& path) {
+      looked.places.try_emplace(path, Place{isDir(path), !files && pickerTargets::hiddenPlace(path)});
+    };
+    if (kind == Kind::Open) {
+      std::ranges::for_each(press.selected, see);
+      if (directory && !press.location.empty()) {
+        see(press.location);
+      }
+      return looked;
+    }
+    const fs::path& folder = press.destination;
+    if (press.location.empty() || !folder.is_absolute()) {
+      return looked;
+    }
+    see(folder);
+    looked.folderError = ::access(folder.c_str(), W_OK | X_OK) != 0 ? errno : 0;
+    if (kind == Kind::Save && nameError(press.name).empty()) {
+      const fs::path target = folder / press.name;
+      see(target);
+      looked.target = pdfSave::inspectTarget(target);
+    }
+    return looked;
+  }
+};
+
 void FilesWindow::setPicker(std::uint64_t id, PickerPortal::Request request) {
   Picker picker{.id = id, .request = std::move(request), .name = {}, .filter = {}, .confirmReplace = {}};
   picker.name = picker.request.currentName;
@@ -154,7 +197,7 @@ void FilesWindow::rememberPickerFolder() const {
     list.push_back(folder.string());
   }
   state[m_picker->request.appId] = {{"last", m_picker->destination.string()}, {"recent", list}};
-  writeStateFile(pickerStatePath(), state.dump(2));
+  saveStateFile(pickerStatePath(), state.dump(2));
 }
 
 std::string FilesWindow::pickerPrimaryLabel() const {
@@ -224,6 +267,16 @@ void FilesWindow::retirePicker() {
     m_picker->retiring = true;
 }
 
+FilesWindow::PickerPress FilesWindow::pickerPress(bool confirmCopy) const {
+  return {.destination = pickerDestination(),
+          .location = inFolder() ? location() : fs::path{},
+          .name = m_picker->name,
+          .selected = selectedPaths(),
+          .filter = m_picker->filter,
+          .confirmCopy = confirmCopy};
+}
+
+// Its files can be on a mount that does not answer: they are looked at on a worker, and then the press is answered.
 void FilesWindow::pickerAccept(bool confirmCopy) {
   const auto id = pickerId();
   if (!id || m_app.pickerQuitting() || m_window.closeRequested() || !m_window.isOpen() ||
@@ -234,8 +287,43 @@ void FilesWindow::pickerAccept(bool confirmCopy) {
   if (!m_pickerPause.takesYes(m_window.focusedAt())) {
     return;
   }
+  PickerPress press = pickerPress(confirmCopy);
+  if (m_picker->looking == press) {
+    return;
+  }
+  const auto kind = m_picker->request.kind;
+  const bool directory = m_picker->request.directory;
+  using Kind = PickerPortal::Request::Kind;
+  if (kind == Kind::Save) {
+    // Holding Return must never re-submit a changed or just-confirmed target.
+    m_app.loop().wayland().stopKeyRepeat();
+  }
+  m_picker->looking = press;
+  std::vector<fs::path> paths = press.selected;
+  paths.push_back(press.destination);
+  paths.push_back(press.location);
+  BlockingPool::instance().run<PickerLooked>(
+      paths, m_alive, [press, kind, directory] { return PickerLooked::at(press, kind, directory); },
+      [this, id = *id, look = ++m_picker->looks, press](PickerLooked looked) {
+        if (pickerId() != id || look != m_picker->looks) {
+          return;
+        }
+        m_picker->looking.reset();
+        if (m_app.pickerQuitting() || m_window.closeRequested() || !m_window.isOpen() || m_picker->batchPlanning ||
+            m_window.hasSheet() || inTrash() || pickerPress(press.confirmCopy) != press) {
+          return;
+        }
+        pickerDecide(press, std::move(looked));
+      });
+}
+
+void FilesWindow::pickerDecide(const PickerPress& press, PickerLooked looked) {
+  const auto id = pickerId();
+  const bool confirmCopy = press.confirmCopy;
   const auto& request = m_picker->request;
-  const auto selected = selectedPaths();
+  const auto& selected = press.selected;
+  const auto isDir = [&looked](const fs::path& path) { return looked.place(path).directory; };
+  const auto hiddenPlace = [&looked](const fs::path& path) { return looked.place(path).hidden; };
   const auto reject = [this](std::string message) {
     m_picker->saveError = std::move(message);
     m_picker->confirmReplace.reset();
@@ -260,8 +348,8 @@ void FilesWindow::pickerAccept(bool confirmCopy) {
       answer.uris.resize(1);
     }
   } else if (request.kind == Kind::Open) {
-    if (const auto hidden = std::ranges::find_if(selected, pickerTargets::hiddenPlace);
-        hidden != selected.end() && asksForHidden(*hidden)) {
+    if (const auto hidden = std::ranges::find_if(selected, hiddenPlace);
+        hidden != selected.end() && asksForHidden(*hidden, true)) {
       return;
     }
     for (const fs::path& path : selected) {
@@ -271,20 +359,20 @@ void FilesWindow::pickerAccept(bool confirmCopy) {
       answer.uris.push_back(uriFor(path));
     }
     if (answer.uris.empty()) {
-      if (!inFolder() || !location().is_absolute() || !isDir(location())) {
+      if (!press.location.is_absolute() || !isDir(press.location)) {
         return;
       }
-      if (asksForHidden(location())) {
+      if (asksForHidden(press.location, hiddenPlace(press.location))) {
         return;
       }
-      answer.uris.push_back(uriFor(location()));
+      answer.uris.push_back(uriFor(press.location));
     }
     if (!request.multiple && answer.uris.size() > 1)
       answer.uris.resize(1);
   } else {
     const bool save = request.kind == Kind::Save;
-    const fs::path folder = pickerDestination();
-    if (!inFolder() || !folder.is_absolute() || !isDir(folder)) {
+    const fs::path folder = press.destination;
+    if (press.location.empty() || !folder.is_absolute() || !isDir(folder)) {
       reject(i18n::tr("files.picker.choose-folder"));
       return;
     }
@@ -298,18 +386,18 @@ void FilesWindow::pickerAccept(bool confirmCopy) {
       if (request.files.empty()) {
         return;
       }
-      if (::access(folder.c_str(), W_OK | X_OK) != 0) {
-        reject(std::error_code(errno, std::generic_category()).message());
+      if (looked.folderError != 0) {
+        reject(std::error_code(looked.folderError, std::generic_category()).message());
         return;
       }
-      if (asksForHidden(folder)) {
+      if (asksForHidden(folder, hiddenPlace(folder))) {
         return;
       }
       m_picker->batchPlanning = true;
       updatePickerFooter();
       using Plan = std::optional<std::vector<fs::path>>;
       BlockingPool::instance().run<Plan>(
-          m_alive, [folder, names = request.files] { return pickerTargets::forBatch(folder, names); },
+          folder, m_alive, [folder, names = request.files] { return pickerTargets::forBatch(folder, names); },
           [this, id = *id, folder, reject](Plan plan) {
             if (pickerId() != id || m_app.pickerQuitting() || m_window.closeRequested() || !m_window.isOpen())
               return;
@@ -329,8 +417,6 @@ void FilesWindow::pickerAccept(bool confirmCopy) {
           });
       return;
     } else {
-      // Holding Return must never re-submit a changed or just-confirmed target.
-      m_app.loop().wayland().stopKeyRepeat();
       const std::string& name = m_picker->name;
       if (const auto error = nameError(name); !error.empty()) {
         reject(error);
@@ -348,10 +434,10 @@ void FilesWindow::pickerAccept(bool confirmCopy) {
         }
         return;
       }
-      if (asksForHidden(target)) {
+      if (asksForHidden(target, hiddenPlace(target))) {
         return;
       }
-      auto snapshot = pdfSave::inspectTarget(target);
+      auto snapshot = std::move(looked.target);
       if (!snapshot && !confirmingCopy) {
         reject(i18n::tr("files.picker.destination-unavailable"));
         return;
@@ -365,7 +451,8 @@ void FilesWindow::pickerAccept(bool confirmCopy) {
           m_picker->printConflict = false;
           updatePickerFooter();
           BlockingPool::instance().run<std::optional<fs::path>>(
-              m_alive, [target, originalName] { return pickerTargets::forCopy(target.parent_path(), originalName); },
+              target, m_alive,
+              [target, originalName] { return pickerTargets::forCopy(target.parent_path(), originalName); },
               [this, id = *id, folder, target, originalName, reject](std::optional<fs::path> plan) {
                 if (pickerId() != id || m_app.pickerQuitting() || m_window.closeRequested() || !m_window.isOpen())
                   return;
@@ -405,8 +492,8 @@ void FilesWindow::pickerAccept(bool confirmCopy) {
       answer.saveTarget = std::move(snapshot);
       answer.uris.push_back(uriFor(target));
     }
-    if (::access(folder.c_str(), W_OK | X_OK) != 0) {
-      reject(std::error_code(errno, std::generic_category()).message());
+    if (looked.folderError != 0) {
+      reject(std::error_code(looked.folderError, std::generic_category()).message());
       return;
     }
   }
@@ -417,8 +504,8 @@ void FilesWindow::pickerAccept(bool confirmCopy) {
   pickerAnswer(std::move(answer));
 }
 
-bool FilesWindow::asksForHidden(const fs::path& path) {
-  if (m_picker->confirmHidden == path || !pickerTargets::hiddenPlace(path)) {
+bool FilesWindow::asksForHidden(const fs::path& path, bool hidden) {
+  if (!hidden || m_picker->confirmHidden == path) {
     return false;
   }
   m_picker->confirmHidden = path;

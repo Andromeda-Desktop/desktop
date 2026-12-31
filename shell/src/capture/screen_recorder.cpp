@@ -458,10 +458,33 @@ void ScreenRecorder::run(const recording::OfferTrim& effect) {
 
 void ScreenRecorder::tellSaved() {
   if (auto untold = std::exchange(m_untold, std::nullopt); untold.has_value()) {
-    (void)m_notifications.addInternal(
-        savedFileNotice(i18n::tr("recording.saved"), std::move(untold->text), untold->file)
-    );
+    tellOnDisk(std::move(untold->text), std::move(untold->file));
   }
+}
+
+void ScreenRecorder::tellOnDisk(std::string text, std::string file) {
+  andromeda::runFileOpAsync(
+      [file] {
+        return andromeda::syncPublishedPath(file)
+            && andromeda::syncPublishedPath(std::filesystem::path(file).parent_path());
+      },
+      [this, alive = std::weak_ptr<const void>(m_alive), text = std::move(text), file](bool ok) {
+        if (alive.expired()) {
+          return;
+        }
+        if (ok) {
+          (void)m_notifications.addInternal(savedFileNotice(i18n::tr("recording.saved"), text, file));
+          return;
+        }
+        kLog.warn("a recording is not on the disk: {}", file);
+        (void)m_notifications.addInternal(
+            {.appName = kShellNotificationAppName,
+             .summary = i18n::tr("recording.failed"),
+             .body = i18n::tr("recording.not-on-disk", "file", file),
+             .target = NoticeTarget::Nothing{}}
+        );
+      }
+  );
 }
 
 void ScreenRecorder::run(const recording::StartExport& effect) {
@@ -496,7 +519,7 @@ void ScreenRecorder::run(const recording::TellExport& effect) {
     m_exportUntold.erase(effect.id);
     m_exports.erase(effect.id);
     kLog.info("part of a recording saved to {}", effect.file);
-    (void)m_notifications.addInternal(savedFileNotice(i18n::tr("recording.saved"), effect.file, effect.file));
+    tellOnDisk(effect.file, effect.file);
     return;
   }
   auto fullSaved = m_exportUntold.extract(effect.id);
@@ -509,9 +532,7 @@ void ScreenRecorder::run(const recording::TellExport& effect) {
        .target = NoticeTarget::Nothing{}}
   );
   if (!fullSaved.empty()) {
-    (void)m_notifications.addInternal(savedFileNotice(
-        i18n::tr("recording.saved"), std::move(fullSaved.mapped().text), fullSaved.mapped().file
-    ));
+    tellOnDisk(std::move(fullSaved.mapped().text), std::move(fullSaved.mapped().file));
   }
 }
 

@@ -666,7 +666,7 @@ namespace shelf {
       m_searchPill->setVisible(false);
       row->addChild(std::move(field));
       row->addChild(roundButton(&m_bundle, "stack-2", "shelf.drag-all-tooltip", {}));
-      row->addChild(roundButton(&m_clear, "eraser", "shelf.clear", [this] { m_store.remove(m_ids); }));
+      row->addChild(roundButton(&m_clear, "eraser", "shelf.clear", [this] { m_store.clear(); }));
       row->addChild(roundButton(&m_searchButton, "search", "shelf.search.open", [this] { setSearchOpen(!m_searchOpen); }));
       row->addChild(roundButton(&m_expand, "arrows-maximize", "shelf.browse", [this] { setExpanded(true); }));
       body->addChild(std::move(row));
@@ -1136,6 +1136,7 @@ namespace shelf {
       return;
     }
     BlockingPool::instance().run<Listing>(
+        readPaths(m_tab, m_screenshotFolder()),
         m_alive, [tab = m_tab, screenshots = m_screenshotFolder(), query = m_query, expanded = m_expanded] {
           return list(tab, screenshots, query, expanded);
         }, [this, request = ++m_sequence](Listing result) {
@@ -1724,7 +1725,6 @@ namespace shelf {
   void ShelfPanel::invalidateSearch() {
     ++m_sequence;
     m_search.stop();
-    m_indexDeadline.stop();
     m_index.cancelSearch();
   }
 
@@ -1748,16 +1748,9 @@ namespace shelf {
     m_status->setText(i18n::tr("shelf.status.index-searching"));
     PanelManager::instance().requestLayout();
     const auto request = m_sequence;
-    m_indexDeadline.start(std::chrono::seconds(3), [this, request] {
-      if (!m_open || !m_expanded || !m_searchIndexed || request != m_sequence) return;
-      invalidateSearch();
-      m_index.resetAfterSearchTimeout();
-      showIndexUnavailable();
-    });
     m_index.searchWithStatus(m_query, {}, [this, alive = std::weak_ptr(m_alive), request](
         const std::string& text, IndexSearch::Status status, IndexSearch::Rows rows) {
       if (alive.expired() || !m_open || !m_expanded || !m_searchIndexed || request != m_sequence || text != m_query) return;
-      m_indexDeadline.stop();
       if (status == IndexSearch::Status::Unavailable) {
         showIndexUnavailable();
         return;

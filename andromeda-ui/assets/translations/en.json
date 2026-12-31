@@ -2519,6 +2519,7 @@
     "failed": "Recording failed",
     "export-failed": "Couldn't save the trimmed part",
     "disk-full": "The disk is almost full.",
+    "not-on-disk": "{file} could not be written to the disk.",
     "source-gone": "The window or screen is gone.",
     "outside-screen": "The area is not on a screen.",
     "leave-out-unavailable": "A window can't be left out yet."
@@ -5022,6 +5023,11 @@
       "password-after": "Ask for the password",
       "picture": "Picture",
       "quiet": "Do Not Disturb while locked",
+      "saver": "Screensaver",
+      "saver-clock": "Show the clock",
+      "saver-minutes": "Plays before the screen turns off",
+      "saver-picture": "Picture",
+      "saver-play": "Play",
       "screen-off": "When the screen turns off",
       "ways": "Unlock with",
       "when": "When it locks",
@@ -5208,6 +5214,7 @@
         "location": "Location",
         "lock-screen": "Lock Screen",
         "lock-look": "Look",
+        "screensaver": "Screensaver",
         "lock-greeting": "Greeting",
         "media": "Media",
         "monitor": "System Monitor",
@@ -5408,6 +5415,11 @@
         "top": "Top"
       },
       "lockscreen": {
+        "screensaver": {
+          "always": "Always",
+          "never": "Never",
+          "plugged-in": "When Plugged In"
+        },
         "transition": {
           "diamond": "Diamond",
           "disc": "Disc",
@@ -6425,6 +6437,23 @@
           "description": "Andromeda is the default lock screen. Ryoku matches the login screen: a turning dial clock on black",
           "label": "Lock Screen Theme",
           "ryoku": "Ryoku"
+        },
+        "screensaver-clock": {
+          "description": "The clock stays while the rest of the lock screen fades away",
+          "label": "Show the Clock"
+        },
+        "screensaver-minutes": {
+          "description": "How long it plays before the screen turns off",
+          "label": "Screensaver Time"
+        },
+        "screensaver-picture": {
+          "description": "A picture or a live wallpaper of its own; leave empty to keep the lock screen's",
+          "label": "Screensaver Picture",
+          "placeholder": "Use the lock screen's"
+        },
+        "screensaver-play": {
+          "description": "When nobody uses the lock screen, it fades to its wallpaper and the clock",
+          "label": "Screensaver"
         },
         "tint-intensity": {
           "description": "How much the lock screen background is dimmed behind the clock and password field",
@@ -7989,6 +8018,7 @@
       "route-nearby": "Devices nearby",
       "route-private": "Private network",
       "route-rest": "Everything else",
+      "rule-not-saved": "The VPN was added, but the choice to turn it on by itself could not be saved.",
       "save": "Save",
       "save-failed": "The VPN could not be saved.",
       "saved": "VPN",

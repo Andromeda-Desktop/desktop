@@ -95,6 +95,7 @@
 #include "pipewire/pipewire_spectrum.h"
 #include "pipewire/pipewire_spectrum_poll_source.h"
 #include "pipewire/sound_player.h"
+#include "protocols/window_list.h"
 #include "protocols/xdg_dirs.h"
 #include "render/backend/render_backend.h"
 #include "render/core/texture_manager.h"
@@ -157,7 +158,6 @@
 #include <cstdlib>
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
 #include <limits>
 #include <memory>
 #include <malloc.h>
@@ -168,7 +168,6 @@
 #include <utility>
 #include <vector>
 
-#include <nlohmann/json.hpp>
 #include <sdbus-c++/sdbus-c++.h>
 
 namespace {
@@ -179,13 +178,8 @@ namespace {
   // App ids of the windows open before the last compositor crash (written by the compositor, docs/resilience.md §5).
   std::vector<std::string> crashSessionAppIds() {
     const std::filesystem::path path = std::filesystem::path(xdg::stateHome()) / "andromeda/session-crash.json";
-    std::ifstream in(path);
-    const nlohmann::json session = nlohmann::json::parse(in, nullptr, false);
     std::vector<std::string> ids;
-    if (session.is_discarded() || !session.contains("windows") || !session["windows"].is_array()) {
-      return ids;
-    }
-    for (const auto& window : session["windows"]) {
+    for (const auto& window : andromeda::readWindowList(path)) {
       const std::string id = window.value("app_id", "");
       if (!id.empty() && std::ranges::find(ids, id) == ids.end()) {
         ids.push_back(id);
@@ -355,6 +349,7 @@ void Application::initLockScreenAndSession() {
           logind()->setSessionLockIntegrationEnabled(isLockScreenEnabled(m_configService.config()));
         }
         m_lockScreen.onConfigChanged();
+        syncLockStreamPause();
         m_lockscreenWidgetsController.onLockStateChanged();
         m_greeterSync.onConfigReload();
         m_focusModule->syncLockScreenDoNotDisturb();
@@ -1755,6 +1750,10 @@ void Application::syncLockStreamPause() {
   m_wallpaper.setLiveConditions(conditions);
   m_lockscreenWidgetsController.setStreamsPaused(powerSaver, m_compositorPlatform.outputPowerStates());
   m_lockScreen.setLiveConditions(conditions);
+  const auto& saver = lockscreenSettings(m_configService.config()).screensaver;
+  idleManager().setLockedScreenTime(
+      lockSaverPlays(saver, conditions.onBattery, conditions.powerSaver) ? saver.minutes * 60.0 : 0.0
+  );
 }
 
 void Application::syncAppActivity() {

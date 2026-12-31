@@ -38,6 +38,8 @@ namespace shelf {
     [[nodiscard]] const std::vector<std::string>& fan() const { return m_fan; }
     [[nodiscard]] std::uint64_t fanRevision() const { return m_fanRevision; }
     void remove(const std::vector<Id>& ids);
+    // Removes every item, and no copy of an older manifest stays.
+    void clear();
   private:
     std::shared_ptr<Transfer> m_out;
     void complete(Undo removed);
@@ -59,6 +61,7 @@ namespace shelf {
     bool m_syncQueued = false;
     bool m_validating = false;
     bool m_validateAgain = false;
+    andromeda::StateFile m_file;
     HeldFiles m_files;
     void updateFan();
     std::vector<std::string> m_fan;

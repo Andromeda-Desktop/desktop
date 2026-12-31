@@ -24,6 +24,7 @@
 #include "render/programs/spinner_program.h"
 #include "render/programs/terminal_grid_program.h"
 #include "render/programs/texture_shader_program.h"
+#include "render/programs/turning_galaxy_program.h"
 #include "render/programs/wallpaper_mask_program.h"
 #include "render/programs/wallpaper_program.h"
 
@@ -223,6 +224,7 @@ private:
   GalaxyProgram m_galaxyProgram;
   LiveSceneProgram m_liveSceneProgram;
   SakuraProgram m_sakuraProgram;
+  TurningGalaxyProgram m_turningGalaxyProgram;
   BlurProgram m_blurProgram;
   ShaderProgram m_fullscreenTextureProgram;
   ShaderProgram m_fullscreenTintProgram;

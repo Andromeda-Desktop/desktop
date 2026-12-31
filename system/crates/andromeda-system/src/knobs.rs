@@ -166,6 +166,7 @@ async fn place(
 
 /// The user's choice for `knob`: it ends the automatic episodes and client holds on it, then applies.
 pub async fn set_user(conn: &Connection, policy: &Shared, knob: &str, choice: KnobValue) -> Result<()> {
+    let shared = policy.clone();
     let mut policy = policy.lock().await;
     let changes = policy
         .engine
@@ -176,11 +177,12 @@ pub async fn set_user(conn: &Connection, policy: &Shared, knob: &str, choice: Kn
         KnobValue::Str(p) if knob == PROFILE => Some(p.as_str()),
         _ => None,
     };
-    policy.store_choices();
+    let saving = policy.store_choices();
+    tokio::spawn(policy::choices_saved(shared, saving));
     policy.commit(conn, changes, profile).await.map_err(|e| failed(&e))?;
     if let (CHARGE_LIMIT, KnobValue::Bool(on)) = (knob, &choice) {
         // The knob may not move, but each battery must follow the user's choice.
-        battery::set_charge_limit(conn, *on).await.map_err(|e| failed(&e))?;
+        policy.set_charge_limit(conn, *on).await.map_err(|e| failed(&e))?;
     }
     let emitter = SignalEmitter::new(conn, PATH)?;
     for (id, owner) in released {
@@ -211,7 +213,7 @@ pub async fn release_on_exit(conn: Connection, policy: Shared) -> zbus::Result<(
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::unused_self, clippy::used_underscore_binding)] // D-Bus signatures
 mod tests {
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
@@ -219,7 +221,7 @@ mod tests {
 
     use super::*;
     use crate::bus::tests::private_bus;
-    use crate::{manager, power};
+    use crate::{manager, power, store};
 
     const DEVICE: &str = "/org/freedesktop/UPower/devices/battery_BAT0";
     const SESSION: &str = ":1.99";
@@ -233,13 +235,25 @@ mod tests {
         }
     }
 
+    /// Each change of the limit, with the value from before that the note on disk had at that moment.
+    type Calls = Arc<Mutex<Vec<(bool, Option<bool>)>>>;
+
+    fn noted_limit(note: &Path) -> Option<bool> {
+        std::fs::read_to_string(note).ok()?.parse::<toml::Table>().ok()?.get("charge_limit")?.as_bool()
+    }
+
     /// The charge limit UPower keeps.
-    struct Battery(Arc<Mutex<bool>>);
+    struct Battery {
+        limit: Arc<Mutex<bool>>,
+        note: PathBuf,
+        calls: Calls,
+    }
 
     #[interface(name = "org.freedesktop.UPower.Device")]
     impl Battery {
         fn enable_charge_threshold(&self, enabled: bool) {
-            *self.0.lock().unwrap() = enabled;
+            self.calls.lock().unwrap().push((enabled, noted_limit(&self.note)));
+            *self.limit.lock().unwrap() = enabled;
         }
         #[zbus(property)]
         fn charge_threshold_supported(&self) -> bool {
@@ -247,7 +261,7 @@ mod tests {
         }
         #[zbus(property)]
         fn charge_threshold_enabled(&self) -> bool {
-            *self.0.lock().unwrap()
+            *self.limit.lock().unwrap()
         }
     }
 
@@ -284,8 +298,21 @@ mod tests {
     }
 
     async fn upower(bus: &str, limit: &Arc<Mutex<bool>>) -> Connection {
+        upower_noting(bus, limit, PathBuf::new(), Calls::default()).await
+    }
+
+    async fn upower_noting(bus: &str, limit: &Arc<Mutex<bool>>, note: PathBuf, calls: Calls) -> Connection {
         let bus = connection::Builder::address(bus).name(battery::UPOWER).serve_at("/org/freedesktop/UPower", UPower);
-        bus.serve_at(DEVICE, Battery(limit.clone())).build().await.unwrap()
+        bus.serve_at(DEVICE, Battery { limit: limit.clone(), note, calls }).build().await.unwrap()
+    }
+
+    /// Waits until the policy knows how the last save of the choices went.
+    async fn saved(policy: &Shared) {
+        on_disk();
+        while policy.lock().await.saving() {
+            tokio::task::yield_now().await;
+        }
+        on_disk();
     }
 
     async fn ppd(bus: &str, profiles: &Arc<Mutex<Profiles>>) -> Connection {
@@ -294,7 +321,13 @@ mod tests {
         bus.build().await.unwrap()
     }
 
+    fn on_disk() {
+        assert!(store::finish(Duration::from_secs(10)));
+    }
+
     fn started(dir: &Path) -> Shared {
+        // The run before it has written what it had.
+        on_disk();
         policy::new(dir.join("explain.jsonl"), dir.join("knobs.toml"), dir.join("before-holds.toml"))
     }
 
@@ -357,6 +390,88 @@ mod tests {
         set_user(&conn, &policy, CHARGE_LIMIT, KnobValue::Bool(true)).await.unwrap();
         started(&dir).lock().await.restore_charge_limit(&conn).await.unwrap();
         assert!(on());
+        on_disk();
+        tokio::fs::remove_dir_all(dir).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_hold_changes_the_limit_only_once_its_note_is_on_disk() {
+        let (_bus, address) = private_bus();
+        let (limit, calls) = (Arc::new(Mutex::new(false)), Calls::default());
+        let dir = state_dir("ahead");
+        let note = dir.join("before-holds.toml");
+        let _upower = upower_noting(&address, &limit, note, calls.clone()).await;
+        let conn = connection::Builder::address(address.as_str()).build().await.unwrap();
+        let policy = started(&dir);
+        let value = toml::Value::Boolean(true);
+
+        let held = store::hold();
+        let mut place =
+            std::pin::pin!(place(&conn, &policy, CHARGE_LIMIT, SESSION, "battery.optimized_charging", &value));
+        // UPower answers other calls while the write waits, many more than the hold needs to reach it.
+        let others = async {
+            for _ in 0..20 {
+                let peer = Some("org.freedesktop.DBus.Peer");
+                conn.call_method(Some(battery::UPOWER), DEVICE, peer, "Ping", &()).await.unwrap();
+            }
+        };
+        tokio::select! {
+            biased;
+            done = &mut place => panic!("the hold did not wait for its note: {done:?}"),
+            () = others => {}
+        }
+        assert!(calls.lock().unwrap().is_empty());
+        held.recv().unwrap();
+        place.await.unwrap();
+        assert_eq!(*calls.lock().unwrap(), [(true, Some(false))]);
+        on_disk();
+        tokio::fs::remove_dir_all(dir).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_hold_applies_when_its_note_cannot_be_written() {
+        let (_bus, address) = private_bus();
+        let limit = Arc::new(Mutex::new(false));
+        let _upower = upower(&address, &limit).await;
+        let conn = connection::Builder::address(address.as_str()).build().await.unwrap();
+        let dir = state_dir("unnoted");
+        let policy = started(&dir);
+        // Nothing can be renamed over a folder.
+        tokio::fs::create_dir(dir.join("before-holds.toml")).await.unwrap();
+
+        place(&conn, &policy, CHARGE_LIMIT, SESSION, "battery.optimized_charging", &true.into()).await.unwrap();
+        assert!(*limit.lock().unwrap());
+
+        // The note that was not written is written before the limit changes again.
+        on_disk();
+        tokio::fs::remove_dir(dir.join("before-holds.toml")).await.unwrap();
+        policy.lock().await.restore_charge_limit(&conn).await.unwrap();
+        assert_eq!(noted_limit(&dir.join("before-holds.toml")), Some(false));
+        tokio::fs::remove_dir_all(dir).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_note_stays_while_the_choice_is_not_saved() {
+        let (_bus, address) = private_bus();
+        let limit = Arc::new(Mutex::new(false));
+        let _upower = upower(&address, &limit).await;
+        let conn = connection::Builder::address(address.as_str()).build().await.unwrap();
+        let dir = state_dir("unsaved");
+        let (note, knobs) = (dir.join("before-holds.toml"), dir.join("knobs.toml"));
+        let policy = started(&dir);
+        place(&conn, &policy, CHARGE_LIMIT, SESSION, "battery.optimized_charging", &true.into()).await.unwrap();
+
+        tokio::fs::create_dir(&knobs).await.unwrap();
+        set_user(&conn, &policy, CHARGE_LIMIT, KnobValue::Bool(false)).await.unwrap();
+        saved(&policy).await;
+        assert!(!*limit.lock().unwrap());
+        assert_eq!(noted_limit(&note), Some(false));
+
+        tokio::fs::remove_dir(&knobs).await.unwrap();
+        set_user(&conn, &policy, CHARGE_LIMIT, KnobValue::Bool(true)).await.unwrap();
+        saved(&policy).await;
+        assert!(*limit.lock().unwrap());
+        assert_eq!(noted_limit(&note), None);
         tokio::fs::remove_dir_all(dir).await.unwrap();
     }
 
@@ -376,6 +491,7 @@ mod tests {
         profiles.lock().unwrap().refuse = false;
         hold().await.unwrap();
         assert_eq!(profiles.lock().unwrap().holds, [(1, "power-saver".to_owned())]);
+        on_disk();
         tokio::fs::remove_dir_all(dir).await.unwrap();
     }
 
@@ -421,6 +537,7 @@ mod tests {
         second.lock().unwrap().holds.pop();
         end(&conn, &policy).await;
         assert!(!*limit.lock().unwrap());
+        on_disk();
         tokio::fs::remove_dir_all(dir).await.unwrap();
     }
 }

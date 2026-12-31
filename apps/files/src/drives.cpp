@@ -503,17 +503,46 @@ void Drives::format(const std::string& device, const Identity& wanted, const std
   });
 }
 
-PhotoImport::PhotoImport(std::string file) : m_file(std::move(file)) {
-  std::ifstream in(fs::path(g_get_user_data_dir()) / "andromeda" / "files" / m_file);
-  const nlohmann::json list = nlohmann::json::parse(in, nullptr, false);
-  if (list.is_array()) {
-    for (const auto& k : list) {
-      if (k.is_string()) {
-        m_done.push_back(k.get<std::string>());
+namespace {
+  struct ImportLog {
+    std::vector<std::string> done;
+    nlohmann::json newer = nlohmann::json::array(); // a newer version's entries
+  };
+
+  fs::path importLogPath(const std::string& name) { return fs::path(g_get_user_data_dir()) / "andromeda" / "files" / name; }
+
+  // Read for each use: others add to the same list, and a copy still being written counts.
+  ImportLog readImportLog(const fs::path& file) {
+    ImportLog log;
+    if (const auto text = readStateFile(file)) {
+      const auto doc = nlohmann::json::parse(*text, nullptr, false);
+      if (doc.is_array()) {
+        for (const auto& item : doc) {
+          if (item.is_string()) {
+            log.done.push_back(item.get<std::string>());
+          } else {
+            log.newer.push_back(item);
+          }
+        }
       }
     }
+    return log;
   }
-}
+
+  void saveImportLog(const fs::path& file, const ImportLog& log) {
+    nlohmann::json list(log.done);
+    for (const auto& item : log.newer) {
+      list.push_back(item);
+    }
+    saveStateJson(file, list, -1, [list](const nlohmann::json& old) {
+      return old.is_array() && std::ranges::all_of(old, [&list](const nlohmann::json& item) {
+        return item.is_string() || std::ranges::find(list, item) != list.end();
+      });
+    });
+  }
+} // namespace
+
+PhotoImport::PhotoImport(std::string file) : m_file(std::move(file)) {}
 
 fs::path PhotoImport::dcim(const fs::path& root) {
   std::error_code ec;
@@ -544,7 +573,8 @@ std::string PhotoImport::key(const fs::path& file) {
 std::vector<fs::path> PhotoImport::pending(const fs::path& dcim) const {
   static const std::set<std::string> kMedia{".jpg", ".jpeg", ".png", ".heic", ".heif", ".dng", ".raw", ".cr2", ".cr3",
                                             ".nef", ".arw", ".orf", ".rw2", ".mp4", ".mov", ".m4v", ".3gp", ".avi", ".webp"};
-  const std::set<std::string> done(m_done.begin(), m_done.end());
+  const ImportLog log = readImportLog(importLogPath(m_file));
+  const std::set<std::string> done(log.done.begin(), log.done.end());
   std::vector<fs::path> out;
   std::error_code ec;
   for (fs::recursive_directory_iterator it(dcim, fs::directory_options::skip_permission_denied, ec), end;
@@ -564,17 +594,17 @@ std::vector<fs::path> PhotoImport::pending(const fs::path& dcim) const {
 }
 
 void PhotoImport::remember(const std::vector<fs::path>& files) {
+  const fs::path file = importLogPath(m_file);
+  ImportLog log = readImportLog(file);
   for (const fs::path& f : files) {
     if (std::string k = key(f); !k.empty()) {
-      m_done.push_back(std::move(k));
+      log.done.push_back(std::move(k));
     }
   }
-  save();
-}
-
-void PhotoImport::save() const {
-  const fs::path file = fs::path(g_get_user_data_dir()) / "andromeda" / "files" / m_file;
-  writeStateJson(file, nlohmann::json(m_done));
+  if (log.done.size() > kMostImported) {
+    log.done.erase(log.done.begin(), log.done.end() - static_cast<std::ptrdiff_t>(kMostImported));
+  }
+  saveImportLog(file, log);
 }
 
 fs::path PhotoImport::destination() {

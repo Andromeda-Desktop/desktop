@@ -30,6 +30,7 @@
 #include "output/stall_probe.h"
 #include "overview/overview.h"
 #include "protocols/async_file_writer.h"
+#include "protocols/window_list.h"
 #include "protocols/xdg_dirs.h"
 #include "provider/provider.h"
 #include "qos/controller.h"
@@ -1149,12 +1150,7 @@ namespace andromeda {
     if (m_xdgSessions != nullptr) {
       m_xdgSessions->flush();
     }
-    if (!m_lockFileManaged || m_sessionExit != SessionExit::Idle) {
-      return;
-    }
-    const std::string state = xdg::stateHome();
-    const std::filesystem::path dir = state.empty() ? std::filesystem::path() : std::filesystem::path(state) / "andromeda";
-    if (dir.empty()) {
+    if (!m_lockFileManaged || m_sessionExit != SessionExit::Idle || m_windowList.path().empty()) {
       return;
     }
     nlohmann::json windows = m_frontDoor->windows();
@@ -1170,7 +1166,7 @@ namespace andromeda {
         window["placement"] = sessionPlacementJson(sessionPlacementOf(*view->second));
       }
     }
-    writeFileAsync(dir / "session.json", jsonText({{"version", 1}, {"windows", windows}}));
+    m_windowList.writeAsync(jsonText({{"version", kWindowListVersion}, {"windows", windows}}));
   }
 
   void Server::emitIpcWindowsEvent() {

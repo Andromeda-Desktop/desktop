@@ -503,7 +503,7 @@ namespace term {
     }
     m_textPath = path;
     m_text.reset();
-    BlockingPool::instance().run([path, alive = std::weak_ptr<bool>(m_alive), this] {
+    BlockingPool::instance().run(path, [path, alive = std::weak_ptr<bool>(m_alive), this] {
       std::optional<std::string> text = readHead(path);
       DeferredCall::callLater([path, alive, this, text = std::move(text)]() mutable {
         const auto live = alive.lock();

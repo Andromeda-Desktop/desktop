@@ -12,7 +12,6 @@
 #include <chrono>
 #include <cstdlib>
 #include <format>
-#include <fstream>
 #include <iterator>
 #include <sstream>
 #include <thread>
@@ -97,6 +96,29 @@ namespace {
            : kind == "sheet" ? i18n::tr("files.smart.kind-sheet")
                              : std::string();
   }
+
+  // The saved searches of a smart-folders.json list; false when a part of it is not taken.
+  bool parseFolders(const nlohmann::json& list, std::vector<SmartFolder>& out) {
+    if (!list.is_array()) {
+      return false;
+    }
+    bool whole = true;
+    for (const auto& j : list) {
+      try {
+        SmartFolder folder{.name = j.value("name", ""), .text = j.value("text", ""), .kind = j.value("kind", ""),
+                           .days = j.value("days", 0), .folder = fs::path(j.value("folder", "")),
+                           .unknown = unknownKeys(j, {"name", "text", "kind", "days", "folder"})};
+        if (folder.name.empty()) {
+          whole = false;
+          continue;
+        }
+        out.push_back(std::move(folder));
+      } catch (const nlohmann::json::exception&) {
+        whole = false;
+      }
+    }
+    return whole;
+  }
 } // namespace
 
 std::string SmartFolder::sentence() const {
@@ -129,30 +151,24 @@ namespace smart_folders {
 
   std::vector<SmartFolder> load() {
     std::vector<SmartFolder> out;
-    std::ifstream in(configPath());
-    if (!in) {
-      return out;
-    }
-    const auto doc = nlohmann::json::parse(in, nullptr, false);
-    if (!doc.is_array()) {
-      return out;
-    }
-    for (const auto& j : doc) {
-      if (!j.is_object() || j.value("name", "").empty()) {
-        continue;
-      }
-      out.push_back({.name = j.value("name", ""), .text = j.value("text", ""), .kind = j.value("kind", ""),
-                     .days = j.value("days", 0), .folder = fs::path(j.value("folder", ""))});
+    if (const auto text = readStateFile(configPath())) {
+      parseFolders(nlohmann::json::parse(*text, nullptr, false), out);
     }
     return out;
   }
 
-  bool save(const std::vector<SmartFolder>& folders) {
+  void save(const std::vector<SmartFolder>& folders) {
     nlohmann::json doc = nlohmann::json::array();
     for (const auto& f : folders) {
-      doc.push_back({{"name", f.name}, {"text", f.text}, {"kind", f.kind}, {"days", f.days}, {"folder", f.folder.string()}});
+      doc.push_back(withKeys(
+          f.unknown,
+          {{"name", f.name}, {"text", f.text}, {"kind", f.kind}, {"days", f.days}, {"folder", f.folder.string()}}
+      ));
     }
-    return writeStateJson(configPath(), doc, 2);
+    saveStateJson(configPath(), doc, 2, [](const nlohmann::json& old) {
+      std::vector<SmartFolder> taken;
+      return parseFolders(old, taken);
+    });
   }
 
   void run(const SmartFolder& folder, IndexSearch* index, std::weak_ptr<bool> alive, std::function<void(Rows)> done) {
@@ -175,7 +191,7 @@ namespace smart_folders {
     const std::int64_t cutoff = cutoffNs(folder.days);
     const char* home = std::getenv("HOME");
     const fs::path root = folder.folder.empty() ? fs::path(home != nullptr ? home : "/") : folder.folder;
-    BlockingPool::instance().run([folder, root, cutoff, alive, done = std::move(done)] {
+    BlockingPool::instance().run(root, [folder, root, cutoff, alive, done = std::move(done)] {
       Rows rows;
       std::error_code ec;
       std::size_t seen = 0;

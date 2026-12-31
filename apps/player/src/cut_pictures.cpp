@@ -60,7 +60,7 @@ void CutPictures::read() {
   std::ranges::sort(times);
   m_reading = true;
   BlockingPool::instance().run<std::vector<video_cut::Picture>>(
-      m_alive,
+      first.source.file, m_alive,
       [first, times, stop = m_stop] { return video_cut::pictures(first.source.file, first.source.view, times, first.slack, first.width, first.height, *stop); },
       [this, source = first.source, times](std::vector<video_cut::Picture> pictures) {
         m_reading = false;

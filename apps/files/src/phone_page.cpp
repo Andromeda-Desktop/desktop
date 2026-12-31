@@ -193,7 +193,8 @@ void PhonePage::listFolders() {
     return;
   }
   m_foldersState = Folders::Listing;
-  BlockingPool::instance().run([weak = weak_from_this(), root = fs::path(g_get_home_dir()) / "Phone" / d->name] {
+  const fs::path phone = fs::path(g_get_home_dir()) / "Phone" / d->name;
+  BlockingPool::instance().run(phone, [weak = weak_from_this(), root = phone] {
     std::vector<fs::path> dirs;
     std::error_code ec;
     const bool shown = fs::is_directory(root, ec);

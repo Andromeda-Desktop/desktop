@@ -62,7 +62,7 @@ ClockPlacer::spot(Renderer& renderer, ClockState& state, const AuthClockOptions&
     } else {
       ClockSearch found = clockSearch(renderer, state, options, want);
       BlockingPool::instance().run<ClockSpot>(
-          m_alive, [dir = m_maskDir, want, found] { return placeIn(dir, want, found); },
+          want.backdrop.wallpaper, m_alive, [dir = m_maskDir, want, found] { return placeIn(dir, want, found); },
           [this, generation = m_generation, known = std::move(known), looks = found.looks](ClockSpot spot) mutable {
             // A later search is on its way.
             if (generation != m_generation) {

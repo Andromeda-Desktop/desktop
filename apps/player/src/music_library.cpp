@@ -66,6 +66,62 @@ namespace {
     return in.is_open() && !in.bad() ? std::optional(std::move(text)) : std::nullopt;
   }
 
+  // Writes the playlist that held `before` (nullopt: a new one); a file that another program changed since stays.
+  bool writePlaylist(const fs::path& file, const std::string& text, const std::optional<std::string>& before) {
+    return andromeda::writeFileReplacing(file, text, {.synced = true, .mayReplace = [&before](const fs::path& target) {
+                                           std::error_code ec;
+                                           return before.has_value() ? readWhole(target) == before : !fs::exists(target, ec);
+                                         }});
+  }
+
+  std::vector<PlaylistEntry> entriesOf(const std::vector<MusicTrack>& tracks, const std::vector<fs::path>& songs) {
+    std::vector<PlaylistEntry> entries;
+    entries.reserve(songs.size());
+    for (const fs::path& song : songs) {
+      const auto track = std::ranges::lower_bound(tracks, song, {}, &MusicTrack::path); // the scan sorts them
+      if (track != tracks.end() && track->path == song) {
+        entries.push_back({.path = song, .artist = track->artist, .title = track->title, .duration = track->duration});
+      } else {
+        entries.push_back({.path = song});
+      }
+    }
+    return entries;
+  }
+
+  // One entry as the person saw it: the song, and how often the list holds it above.
+  struct Seen {
+    fs::path song;
+    std::size_t above = 0;
+  };
+
+  Seen seenAt(const std::vector<fs::path>& entries, std::size_t index, const fs::path& song) {
+    const auto end = entries.begin() + static_cast<std::ptrdiff_t>(std::min(index, entries.size()));
+    return {.song = song, .above = static_cast<std::size_t>(std::count(entries.begin(), end, song))};
+  }
+
+  std::optional<std::size_t> placeOf(const std::vector<fs::path>& entries, const Seen& seen) {
+    std::size_t above = seen.above;
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+      if (entries[i] == seen.song && above-- == 0) {
+        return i;
+      }
+    }
+    return std::nullopt;
+  }
+
+  // Where a queued rename took `file`.
+  fs::path nowAt(const std::map<fs::path, fs::path>& renamed, fs::path file) {
+    std::error_code ec;
+    while (!fs::exists(file, ec)) {
+      const auto next = renamed.find(file);
+      if (next == renamed.end()) {
+        break;
+      }
+      file = next->second;
+    }
+    return file;
+  }
+
   // "3/12" -> 3
   int leadingNumber(const char* value) { return value != nullptr ? std::atoi(value) : 0; }
 
@@ -444,112 +500,248 @@ void MusicLibrary::reloadPlaylists() {
   }
 }
 
-bool MusicLibrary::writeEntries(const fs::path& file, std::string text, const std::vector<fs::path>& songs) {
-  std::vector<PlaylistEntry> entries;
-  entries.reserve(songs.size());
-  for (const fs::path& song : songs) {
-    const auto track = std::ranges::lower_bound(m_tracks, song, {}, &MusicTrack::path); // the scan sorts them
-    if (track != m_tracks.end() && track->path == song) {
-      entries.push_back({.path = song, .artist = track->artist, .title = track->title, .duration = track->duration});
-    } else {
-      entries.push_back({.path = song});
-    }
+void MusicLibrary::show(const Pending& pending) {
+  const auto list = std::ranges::find(m_playlists, pending.file, &MusicPlaylist::file);
+  if (pending.apply && list != m_playlists.end()) {
+    pending.apply(list->entries);
   }
-  if (!andromeda::writeFileReplacing(file, withEntries(std::move(text), entries, file.parent_path()))) {
-    kLog.warn("cannot write {}", file.string());
-    return false;
-  }
-  kLog.info("playlist {}: {} songs added", Private{file.stem().string()}, songs.size());
+}
+
+MusicLibrary::Entries MusicLibrary::entriesShown(const fs::path& file) const {
+  const auto list = std::ranges::find(m_playlists, file, &MusicPlaylist::file);
+  return list != m_playlists.end() ? list->entries : Entries{};
+}
+
+void MusicLibrary::changePlaylists(Pending pending, std::function<std::optional<fs::path>()> change, PlaylistFile done) {
   ++m_playlistEdits;
-  reloadPlaylists();
-  return true;
+  show(pending);
+  if (m_search != nullptr) {
+    m_search->setPlaylists(m_playlists);
+  }
+  m_pending.push_back(std::move(pending));
+  const auto changed = std::make_shared<std::optional<fs::path>>();
+  const auto read = std::make_shared<std::vector<MusicPlaylist>>();
+  andromeda::runFileOpAsync(
+      [change = std::move(change), changed, read, folder = playlistFolder()] {
+        *changed = change();
+        *read = readPlaylists(folder); // here: no later change has run yet
+        return changed->has_value();
+      },
+      [this, alive = m_alive, changed, read, trashed = m_trashed, done = std::move(done)](bool ok) {
+        if (!*alive) {
+          return;
+        }
+        const Pending landed = std::move(m_pending.front());
+        m_pending.pop_front();
+        if (!ok && landed.stands != nullptr && landed.stands == m_stands) {
+          m_stands = std::make_shared<bool>(true);
+          for (Pending& later : m_pending) {
+            if (later.stands == landed.stands) {
+              later.apply = nullptr; // asked of a list that did not come to be
+            }
+          }
+        }
+        ++m_playlistEdits;
+        m_playlists = std::move(*read);
+        if (trashed != m_trashed) {
+          std::erase_if(m_playlists, [](const MusicPlaylist& list) {
+            std::error_code ec;
+            return !fs::exists(list.file, ec);
+          });
+        }
+        for (Pending& later : m_pending) {
+          if (!landed.file.empty() && changed->has_value() && later.file == landed.file) {
+            later.file = **changed;
+          }
+          show(later);
+        }
+        if (m_search != nullptr) {
+          m_search->setPlaylists(m_playlists);
+        }
+        done(std::move(*changed));
+      }
+  );
 }
 
-std::optional<fs::path> MusicLibrary::createPlaylist(const std::string& name, const std::vector<fs::path>& songs) {
-  const std::string stem = playlistFileName(name);
-  if (stem.empty()) {
-    return std::nullopt;
-  }
-  std::vector<std::string> taken;
-  for (const MusicPlaylist& list : readPlaylists(playlistFolder())) {
-    taken.push_back(list.name);
-  }
-  fs::path file = playlistFolder() / (freeName(stem, taken) + ".m3u8");
-  return writeEntries(file, {}, songs) ? std::optional(std::move(file)) : std::nullopt;
+void MusicLibrary::changeEntries(const fs::path& file, std::function<void(Entries&)> apply,
+                                 std::function<bool(const fs::path& file)> write, PlaylistDone done) {
+  changePlaylists(
+      {.file = file, .apply = std::move(apply), .stands = m_stands},
+      [file, write = std::move(write), stands = m_stands, renamed = m_renamed]() -> std::optional<fs::path> {
+        if (*stands && write(nowAt(*renamed, file))) {
+          return file;
+        }
+        *stands = false;
+        return std::nullopt;
+      },
+      [done = std::move(done)](const std::optional<fs::path>& changed) { done(changed.has_value()); }
+  );
 }
 
-bool MusicLibrary::addToPlaylist(const fs::path& file, const std::vector<fs::path>& songs) {
-  std::error_code ec;
-  const fs::path target = fs::canonical(file, ec); // a link stays a link
-  const auto text = ec ? std::nullopt : readWhole(target);
-  if (!text.has_value()) {
-    kLog.warn("cannot read {}", file.string());
-    return false;
-  }
-  return writeEntries(target, *text, songs);
+void MusicLibrary::createPlaylist(const std::string& name, const std::vector<fs::path>& songs, PlaylistFile done) {
+  changePlaylists(
+      {},
+      [stem = playlistFileName(name), folder = playlistFolder(),
+       entries = entriesOf(m_tracks, songs)]() -> std::optional<fs::path> {
+        if (stem.empty()) {
+          return std::nullopt;
+        }
+        std::vector<std::string> taken;
+        for (const MusicPlaylist& list : readPlaylists(folder)) {
+          taken.push_back(list.name);
+        }
+        fs::path file = folder / (freeName(stem, taken) + ".m3u8");
+        if (!writePlaylist(file, withEntries({}, entries, folder), std::nullopt)) {
+          kLog.warn("cannot write {}", file.string());
+          return std::nullopt;
+        }
+        kLog.info("playlist {}: {} songs added", Private{file.stem().string()}, entries.size());
+        return file;
+      },
+      std::move(done)
+  );
 }
 
-bool MusicLibrary::removeFromPlaylist(const fs::path& file, std::size_t index, const fs::path& song) {
-  std::error_code ec;
-  const fs::path target = fs::canonical(file, ec);
-  const auto text = ec ? std::nullopt : readWhole(target);
-  const MusicPlaylist now = readPlaylist(file);
-  const auto rest = text.has_value() && index < now.entries.size() && now.entries[index] == song ? withoutEntry(*text, index) : std::nullopt;
-  if (!rest.has_value() || !andromeda::writeFileReplacing(target, *rest)) {
-    kLog.warn("cannot take entry {} out of {}", index + 1, file.string());
-    return false;
-  }
-  kLog.info("playlist {}: entry {} removed", Private{now.name}, index + 1);
-  ++m_playlistEdits;
-  reloadPlaylists();
-  return true;
+void MusicLibrary::addToPlaylist(const fs::path& file, const std::vector<fs::path>& songs, PlaylistDone done) {
+  changeEntries(
+      file,
+      [songs](Entries& shown) {
+        for (const fs::path& song : songs) {
+          // As withEntries writes it and readPlaylist reads it back.
+          if (!song.empty() && !song.native().contains('\n') && !song.native().contains('\r')) {
+            shown.push_back(song.is_absolute() ? song.lexically_normal() : song);
+          }
+        }
+      },
+      [entries = entriesOf(m_tracks, songs)](const fs::path& list) {
+        std::error_code ec;
+        const fs::path target = fs::canonical(list, ec); // a link stays a link
+        const auto text = ec ? std::nullopt : readWhole(target);
+        if (!text.has_value() || !writePlaylist(target, withEntries(*text, entries, target.parent_path()), text)) {
+          kLog.warn("cannot add to {}", list.string());
+          return false;
+        }
+        kLog.info("playlist {}: {} songs added", Private{list.stem().string()}, entries.size());
+        return true;
+      },
+      std::move(done)
+  );
 }
 
-bool MusicLibrary::moveInPlaylist(const fs::path& file, std::size_t from, std::size_t to, const fs::path& song) {
-  std::error_code ec;
-  const fs::path target = fs::canonical(file, ec);
-  const auto text = ec ? std::nullopt : readWhole(target);
-  const MusicPlaylist now = readPlaylist(file);
-  const auto moved = text.has_value() && from < now.entries.size() && now.entries[from] == song ? withEntryMoved(*text, from, to) : std::nullopt;
-  if (!moved.has_value() || !andromeda::writeFileReplacing(target, *moved)) {
-    kLog.warn("cannot move entry {} of {}", from + 1, file.string());
-    return false;
-  }
-  kLog.info("playlist {}: entry {} moved before {}", Private{now.name}, from + 1, to + 1);
-  ++m_playlistEdits;
-  reloadPlaylists();
-  return true;
+void MusicLibrary::removeFromPlaylist(const fs::path& file, std::size_t index, const fs::path& song, PlaylistDone done) {
+  const Seen entry = seenAt(entriesShown(file), index, song);
+  changeEntries(
+      file,
+      [entry](Entries& shown) {
+        if (const auto at = placeOf(shown, entry)) {
+          shown.erase(shown.begin() + static_cast<std::ptrdiff_t>(*at));
+        }
+      },
+      [entry](const fs::path& list) {
+        std::error_code ec;
+        const fs::path target = fs::canonical(list, ec);
+        const auto text = ec ? std::nullopt : readWhole(target);
+        if (text.has_value()) {
+          const auto at = placeOf(readPlaylist(list).entries, entry);
+          if (!at.has_value()) {
+            return true; // another program took it out
+          }
+          if (const auto rest = withoutEntry(*text, *at); rest.has_value() && writePlaylist(target, *rest, text)) {
+            kLog.info("playlist {}: entry {} removed", Private{list.stem().string()}, *at + 1);
+            return true;
+          }
+        }
+        kLog.warn("cannot take a song out of {}", list.string());
+        return false;
+      },
+      std::move(done)
+  );
 }
 
-std::optional<fs::path> MusicLibrary::renamePlaylist(const fs::path& file, const std::string& name) {
-  const std::string stem = playlistFileName(name);
-  if (stem.empty()) {
-    return std::nullopt;
-  }
-  std::vector<std::string> taken;
-  for (const MusicPlaylist& list : m_playlists) {
-    if (list.file != file) {
-      taken.push_back(list.name);
-    }
-  }
-  fs::path target = file.parent_path() / (freeName(stem, taken) + file.extension().string());
-  if (target == file) {
-    return target;
-  }
-  std::error_code ec;
-  if (fs::exists(fs::symlink_status(target, ec))) {
-    kLog.warn("cannot rename {}: {} is there", file.string(), target.string());
-    return std::nullopt;
-  }
-  fs::rename(file, target, ec);
-  if (ec) {
-    kLog.warn("cannot rename {}: {}", file.string(), ec.message());
-    return std::nullopt;
-  }
-  kLog.info("playlist {} is now {}", Private{file.stem().string()}, Private{target.stem().string()});
-  ++m_playlistEdits;
-  reloadPlaylists();
-  return target;
+void MusicLibrary::moveInPlaylist(const fs::path& file, std::size_t from, std::size_t to, const fs::path& song,
+                                  PlaylistDone done) {
+  const Entries seen = entriesShown(file);
+  const Seen entry = seenAt(seen, from, song);
+  // The entry it goes before; none at the end.
+  const std::optional<Seen> next = to < seen.size() ? std::optional(seenAt(seen, to, seen[to])) : std::nullopt;
+  const auto before = [next, to](const Entries& now) {
+    const std::size_t end = std::min(to, now.size());
+    return next.has_value() ? placeOf(now, *next).value_or(end) : end;
+  };
+  changeEntries(
+      file,
+      [entry, before](Entries& shown) {
+        if (const auto at = placeOf(shown, entry)) {
+          const std::size_t place = before(shown);
+          const fs::path moved = shown[*at];
+          shown.erase(shown.begin() + static_cast<std::ptrdiff_t>(*at));
+          shown.insert(shown.begin() + static_cast<std::ptrdiff_t>(place > *at ? place - 1 : place), moved);
+        }
+      },
+      [entry, before](const fs::path& list) {
+        std::error_code ec;
+        const fs::path target = fs::canonical(list, ec);
+        const auto text = ec ? std::nullopt : readWhole(target);
+        if (text.has_value()) {
+          const Entries now = readPlaylist(list).entries;
+          const auto at = placeOf(now, entry);
+          if (!at.has_value()) {
+            return true; // another program took it out
+          }
+          const std::size_t place = before(now);
+          if (const auto moved = withEntryMoved(*text, *at, place); moved.has_value() && writePlaylist(target, *moved, text)) {
+            kLog.info("playlist {}: entry {} moved before {}", Private{list.stem().string()}, *at + 1, place + 1);
+            return true;
+          }
+        }
+        kLog.warn("cannot move a song of {}", list.string());
+        return false;
+      },
+      std::move(done)
+  );
+}
+
+void MusicLibrary::renamePlaylist(const fs::path& file, const std::string& name, PlaylistFile done) {
+  changePlaylists(
+      {.file = file},
+      [file = file, stem = playlistFileName(name), folder = playlistFolder(), renamed = m_renamed]() mutable
+          -> std::optional<fs::path> {
+        file = nowAt(*renamed, file); // a rename queued before this one moved it
+        if (stem.empty()) {
+          return file;
+        }
+        std::vector<std::string> taken;
+        for (const MusicPlaylist& list : readPlaylists(folder)) {
+          if (list.file != file) {
+            taken.push_back(list.name);
+          }
+        }
+        fs::path target = file.parent_path() / (freeName(stem, taken) + file.extension().string());
+        if (target == file) {
+          return target;
+        }
+        std::error_code ec;
+        if (fs::exists(fs::symlink_status(target, ec))) {
+          kLog.warn("cannot rename {}: {} is there", file.string(), target.string());
+          return std::nullopt;
+        }
+        fs::rename(file, target, ec);
+        if (ec) {
+          kLog.warn("cannot rename {}: {}", file.string(), ec.message());
+          return std::nullopt;
+        }
+        if (!andromeda::syncPublishedPath(target.parent_path())) {
+          fs::rename(target, file, ec);
+          kLog.warn("cannot keep the new name of {}", file.string());
+          return std::nullopt;
+        }
+        (*renamed)[file] = target;
+        renamed->erase(target);
+        kLog.info("playlist {} is now {}", Private{file.stem().string()}, Private{target.stem().string()});
+        return target;
+      },
+      std::move(done)
+  );
 }
 
 bool MusicLibrary::trashPlaylist(const fs::path& file) {
@@ -564,7 +756,16 @@ bool MusicLibrary::trashPlaylist(const fs::path& file) {
   }
   kLog.info("playlist {} is in the trash", Private{file.stem().string()});
   ++m_playlistEdits;
-  reloadPlaylists();
+  ++m_trashed;
+  if (m_pending.empty()) {
+    reloadPlaylists();
+  } else {
+    // The disk can hold a part of the changes on their way: their own reads replace the lists.
+    std::erase_if(m_playlists, [&file](const MusicPlaylist& list) { return list.file == file; });
+    if (m_search != nullptr) {
+      m_search->setPlaylists(m_playlists);
+    }
+  }
   return true;
 }
 
@@ -731,6 +932,11 @@ void MusicLibrary::scan(std::function<void()> done, std::function<void()> finish
         finished();
       }
       const auto sameFile = [](const MusicTrack& a, const MusicTrack& b) { return a.mtimeNs == b.mtimeNs && a.path == b.path; };
+      // Changes on their way replace the lists with their own reads; the scan's can hold a part of them.
+      const bool changing = !m_pending.empty();
+      if (changing) {
+        result->playlists = m_playlists;
+      }
       if (std::exchange(m_scanned, true) && std::ranges::equal(result->tracks, m_tracks, sameFile) && result->playlists == m_playlists
           && std::ranges::equal(result->albums, m_albums, {}, &MusicAlbum::art, &MusicAlbum::art)) {
         return;
@@ -741,7 +947,9 @@ void MusicLibrary::scan(std::function<void()> done, std::function<void()> finish
       m_songs = std::move(result->songs);
       m_playlists = std::move(result->playlists);
       m_search = std::move(result->search);
-      if (edits != m_playlistEdits) {
+      if (changing) {
+        m_search->setPlaylists(m_playlists);
+      } else if (edits != m_playlistEdits) {
         reloadPlaylists();
       }
       kLog.info("library: {} albums, {} tracks, {} playlists", m_albums.size(), m_tracks.size(), m_playlists.size());

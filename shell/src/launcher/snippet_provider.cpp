@@ -38,7 +38,7 @@ namespace {
   }
 
   bool writePrivate(const fs::path& path, std::string_view text) {
-    return andromeda::writeFileReplacing(path, text, 0600, 0700);
+    return andromeda::writeFileReplacing(path, text, {.fileMode = 0600, .dirMode = 0700, .synced = true});
   }
 
   // What the user copied may be a password.

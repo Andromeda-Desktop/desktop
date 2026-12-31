@@ -268,7 +268,7 @@ void GitWatch::refresh() {
     return;
   }
   m_running = true;
-  BlockingPool::instance().run([this, folder = m_folder, alive = std::weak_ptr<bool>(m_alive)] {
+  BlockingPool::instance().run(m_folder, [this, folder = m_folder, alive = std::weak_ptr<bool>(m_alive)] {
     DeferredCall::callLater([this, folder, alive, status = git_status::read(folder)] {
       if (alive.expired()) {
         return;

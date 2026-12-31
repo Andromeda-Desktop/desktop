@@ -30,7 +30,7 @@ expect() {
 expect gcc "shell/src/app/application.cpp:42: 'foo' was not declared in this scope
 shell/src/app/application.h:17: expected ';' after class definition
 shell/src/ui/panel.cpp:88: undefined reference to \`Panel::layout()'" \
-  "$q" parse-build "$fx/gcc.log" shell/build-f7
+  "$q" parse-build "$fx/gcc.log" build
 
 expect rustc "system/src/power.rs:41: cannot find value \`level\` in this scope
 system/src/main.rs:12: expected one of \`,\` or \`}\`, found \`;\`" \

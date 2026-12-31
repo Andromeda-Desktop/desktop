@@ -13,7 +13,7 @@ env_logger.workspace = true
 futures-util.workspace = true
 log.workspace = true
 netlink-sys.workspace = true
-rustix.workspace = true
+rustix = { workspace = true, features = ["process"] }
 sd-notify.workspace = true
 serde.workspace = true
 serde_json.workspace = true

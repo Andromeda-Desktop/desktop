@@ -31,11 +31,16 @@ headless_compositor() {
     "${ANDROMEDA:?}" "${config_arg[@]}" --trust-binary "$HEADLESS_ROOT/" --trust-binary /usr/bin/ --trust-binary "$runtime/"
 }
 
-# wait_compositor PID PATH [TIMEOUT_S]: waits until the socket PATH exists. Returns 1 when PID exits first, 124 on timeout
-# (default 10 s).
+# The socket PATH accepts connections: between bind and listen its file is there and a connect is refused.
+socket_listens() {
+  [[ -S $1 ]] && awk -v path="$1" '$4 == "00010000" && $8 == path { found = 1 } END { exit !found }' /proc/net/unix
+}
+
+# wait_compositor PID PATH [TIMEOUT_S]: waits until the socket PATH accepts connections. Returns 1 when PID exits first,
+# 124 on timeout (default 10 s).
 wait_compositor() {
   local pid=$1 path=$2 ticks=$((${3:-10} * 100))
-  while [[ ! -S $path ]]; do
+  while ! socket_listens "$path"; do
     kill -0 "$pid" 2> /dev/null || return 1
     ((ticks-- > 0)) || return 124
     sleep 0.01

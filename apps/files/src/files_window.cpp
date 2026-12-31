@@ -1129,7 +1129,8 @@ void FilesWindow::saveData(const fs::path& folder, const std::string& mime, cons
         FILE* out = std::fopen((folder / *name).c_str(), "wbx");
         const bool written = out != nullptr && std::fwrite(data.data(), 1, data.size(), out) == data.size();
         const bool closed = out != nullptr && std::fclose(out) == 0;
-        if (written && closed) {
+        // The other app may drop its own copy once told, so the data is on the disk first.
+        if (written && closed && andromeda::syncPublishedPath(folder / *name) && andromeda::syncPublishedPath(folder)) {
           return true;
         }
         if (out != nullptr) {
@@ -1205,39 +1206,71 @@ void FilesWindow::newFromTemplate(const fs::path& file) {
     return;
   }
   // "Report.odt" -> "Report.odt", "Report 2.odt", … ; a small file, copied here so the name is known for the rename.
-  const std::string stem = file.stem().string();
-  const std::string ext = file.extension().string();
-  std::string name = file.filename().string();
-  std::error_code ec;
-  for (int n = 2; fs::exists(location() / name, ec); ++n) {
-    name = std::format("{} {}{}", stem, n, ext);
-  }
-  if (!fs::copy_file(file, location() / name, ec)) {
-    showToast(i18n::tr("files.window.create-failed", "name", name, "error", ec.message()), false);
-    return;
-  }
-  kLog.debug("new from template {}", Private{name});
-  m_browser->renameWhenListed(name);
+  createFile(
+      "new from template", file.filename().string(),
+      [stem = file.stem().string(), ext = file.extension().string()](int n) { return std::format("{} {}{}", stem, n, ext); },
+      [file](const fs::path& path) {
+        std::error_code error;
+        fs::copy_file(file, path, error);
+        return error;
+      }
+  );
 }
 
 void FilesWindow::newEmptyFile() {
   if (!inFolder()) {
     return;
   }
-  std::string name = i18n::tr("files.window.new-file");
-  std::error_code ec;
-  for (int n = 2; fs::exists(fs::symlink_status(location() / name, ec)); ++n) {
-    name = i18n::tr("files.window.new-file-numbered", "n", n);
-  }
-  // "x": a file that took the name since is never emptied.
-  FILE* out = std::fopen((location() / name).c_str(), "wbxe");
-  if (out == nullptr) {
-    showToast(i18n::tr("files.window.create-failed", "name", name, "error", std::generic_category().message(errno)), false);
-    return;
-  }
-  (void)std::fclose(out);
-  kLog.debug("new file {}", Private{name});
-  m_browser->renameWhenListed(name);
+  // Translated here, on the loop; the number goes in where the name is picked.
+  const std::string numbered = i18n::tr("files.window.new-file-numbered", "n", "{n}");
+  createFile(
+      "new file", i18n::tr("files.window.new-file"),
+      [numbered](int n) {
+        std::string name = numbered;
+        if (const auto at = name.find("{n}"); at != std::string::npos) {
+          name.replace(at, 3, std::to_string(n));
+        }
+        return name;
+      },
+      [](const fs::path& path) {
+        // "x": a file that took the name since is never emptied.
+        FILE* out = std::fopen(path.c_str(), "wbxe");
+        if (out == nullptr) {
+          return std::error_code(errno, std::generic_category());
+        }
+        (void)std::fclose(out);
+        return std::error_code{};
+      }
+  );
+}
+
+void FilesWindow::createFile(std::string_view done, std::string first, std::function<std::string(int)> numbered,
+                             std::function<std::error_code(const fs::path&)> make) {
+  const auto name = std::make_shared<std::string>(std::move(first));
+  const auto error = std::make_shared<std::error_code>();
+  andromeda::runFileOpAsync(
+      [folder = location(), numbered = std::move(numbered), make = std::move(make), name, error] {
+        std::error_code ec;
+        for (int n = 2; fs::exists(fs::symlink_status(folder / *name, ec)); ++n) {
+          *name = numbered(n);
+        }
+        *error = make(folder / *name);
+        return !*error;
+      },
+      [this, alive = std::weak_ptr<bool>(m_alive), folder = location(), done, name, error](bool ok) {
+        if (alive.expired()) {
+          return;
+        }
+        if (!ok) {
+          showToast(i18n::tr("files.window.create-failed", "name", *name, "error", error->message()), false);
+          return;
+        }
+        kLog.debug("{} {}", done, Private{*name});
+        if (folder == location()) {
+          m_browser->renameWhenListed(*name);
+        }
+      }
+  );
 }
 
 void FilesWindow::addDetails(float width) {
@@ -1901,13 +1934,13 @@ void FilesWindow::makePane(std::size_t index) {
     }
   };
   host.galleryMotionVideo = [](const fs::path& photo, std::function<void(fs::path)> done) {
-    BlockingPool::instance().run([photo, done = std::move(done)]() mutable {
+    BlockingPool::instance().run(photo, [photo, done = std::move(done)]() mutable {
       fs::path video = cutMotionVideo(photo);
       DeferredCall::callLater([done = std::move(done), video = std::move(video)]() mutable { done(std::move(video)); });
     });
   };
   host.galleryInfo = [this](const fs::path& path, int mapW, int mapH, std::function<void(FileGallery::PhotoInfo)> done) {
-    BlockingPool::instance().run([path, mapW, mapH, scale = m_window.uiScale(), tags = m_app.tags().tagsOf(path),
+    BlockingPool::instance().run(path, [path, mapW, mapH, scale = m_window.uiScale(), tags = m_app.tags().tagsOf(path),
                  done = std::move(done)]() mutable {
       auto info = readPhotoInfo(path, mapW, mapH, scale, tags);
       DeferredCall::callLater([done = std::move(done), info = std::move(info)]() mutable { done(std::move(info)); });
@@ -2307,7 +2340,8 @@ void FilesWindow::loadTrash(std::function<void()> then) {
     m_trashThen.push_back(std::move(then));
   }
   const LatestRequest::Ticket trashTicket = m_trashRequest.begin();
-  BlockingPool::instance().run([this, dirs = trashDirs(), trashTicket, alive = std::weak_ptr<bool>(m_alive)] {
+  const std::vector<fs::path> dirs = trashDirs();
+  BlockingPool::instance().run(dirs, [this, dirs, trashTicket, alive = std::weak_ptr<bool>(m_alive)] {
     std::vector<TrashItem> items;
     std::vector<std::shared_ptr<const FileInfo>> rows;
     for (const fs::path& dir : dirs) {
@@ -3680,8 +3714,10 @@ void FilesWindow::refreshCompare() {
   }
   m_comparedDirs = {m_panes[0]->location(), m_panes[1]->location()};
   // Nested folders are walked to the bottom: on a worker, the marks land when it is done.
-  BlockingPool::instance().run([left = m_comparedDirs.first, right = m_comparedDirs.second, hidden = m_browser->showHidden(),
-               run = m_compareRun, alive = std::weak_ptr<bool>(m_alive), this, marksOf] {
+  const std::array<fs::path, 2> compared{m_comparedDirs.first, m_comparedDirs.second};
+  BlockingPool::instance().run(compared, [left = m_comparedDirs.first, right = m_comparedDirs.second,
+                                          hidden = m_browser->showHidden(), run = m_compareRun,
+                                          alive = std::weak_ptr<bool>(m_alive), this, marksOf] {
     auto r = folder_compare::compare(left, right, hidden);
     DeferredCall::callLater([this, alive, run, marksOf, r = std::move(r)]() mutable {
       if (alive.expired() || run != m_compareRun || m_panes[1] == nullptr) {
@@ -4676,7 +4712,7 @@ void FilesWindow::importPhotos() {
     return;
   }
   // A card of thousands of photos takes a while to walk, and a slow card longer: the scan runs on a worker.
-  BlockingPool::instance().run([this, dcim, imports = m_app.imports(), alive = std::weak_ptr<bool>(m_alive)] {
+  BlockingPool::instance().run(dcim, [this, dcim, imports = m_app.imports(), alive = std::weak_ptr<bool>(m_alive)] {
     std::vector<fs::path> files = imports.pending(dcim);
     DeferredCall::callLater([this, dcim, files = std::move(files), alive]() mutable {
       if (!alive.expired()) {
@@ -5108,7 +5144,7 @@ std::vector<std::string> FilesWindow::pathMatches() {
   // One listing per folder typed: a folder on a hung mount blocks only its own worker, never the next folder.
   if (dir != m_pathListDir && dir != m_pathListAsked) {
     m_pathListAsked = dir;
-    BlockingPool::instance().run([this, dir, alive = std::weak_ptr<bool>(m_alive)] {
+    BlockingPool::instance().run(dir, [this, dir, alive = std::weak_ptr<bool>(m_alive)] {
       std::vector<std::string> names;
       std::error_code ec;
       std::size_t read = 0;

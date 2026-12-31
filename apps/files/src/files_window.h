@@ -258,6 +258,11 @@ public:
   [[nodiscard]] static std::vector<std::filesystem::path> templates();
   void newFromTemplate(const std::filesystem::path& file);
   void newEmptyFile();
+  // `make` makes a file here on the file-op thread, under the first free name of `first`, `numbered(2)`, …, picked there
+  // so that two calls in a row take two names; the name is then ready to type over. `done` is the log's word for it and
+  // lives as long as the program.
+  void createFile(std::string_view done, std::string first, std::function<std::string(int)> numbered,
+                  std::function<std::error_code(const std::filesystem::path&)> make);
   void duplicateSelection();        // a copy of each selected item next to it
   void sendToFolder(bool move);     // Copy To / Move To: asks for the folder, then starts the job
   // Share › (mockup §4): each paired Link phone, Email…; the selection goes.
@@ -298,6 +303,8 @@ public:
   void makeCopies(std::vector<std::filesystem::path> paths, const std::filesystem::path& folder, photo_copy::Want want,
                   std::function<void(std::vector<std::filesystem::path>)> then);
   void saveCopies();
+  // Says so once the copies are on the disk.
+  void tellCopiesSaved(const std::filesystem::path& folder, const std::vector<std::filesystem::path>& made);
   void toggleSendAs(bool smaller);
   [[nodiscard]] static std::filesystem::path picturesFolder();
   void placeToast(); // over what floats at the bottom of the window
@@ -674,10 +681,23 @@ private:
   void submitPickerFolder(const std::shared_ptr<FolderSheet>& sheet);
   void cancelPickerFolder();
   [[nodiscard]] std::unique_ptr<Node> buildPickerFolderSheet(const std::shared_ptr<FolderSheet>& sheet, float scale);
+  // What Open or Save was pressed on.
+  struct PickerPress {
+    std::filesystem::path destination; // empty outside a folder
+    std::filesystem::path location;    // the folder shown, empty outside one
+    std::string name;
+    std::vector<std::filesystem::path> selected;
+    std::optional<std::size_t> filter;
+    bool confirmCopy = false;
+    bool operator==(const PickerPress&) const = default;
+  };
+  struct PickerLooked; // what a worker saw of a press's files
   struct Picker {
     std::uint64_t id = 0;
     PickerPortal::Request request;
     std::string name;
+    std::optional<PickerPress> looking; // the press whose files are looked at; the same one again does nothing
+    std::uint64_t looks = 0;            // only the newest look answers
     std::optional<std::size_t> filter;
     std::optional<pdfSave::Target> confirmReplace; // the target the Replace question was asked about
     std::optional<std::filesystem::path> confirmHidden; // the place in a hidden folder that was asked about
@@ -696,8 +716,11 @@ private:
     bool nameFocused = false; // the stem is selected and focused once, on the first build
     std::vector<std::string> tags; // Save: tags to set on the file once the app has written it
   };
+  [[nodiscard]] PickerPress pickerPress(bool confirmCopy) const;
+  // Answers a press from what was seen of its files.
+  void pickerDecide(const PickerPress& press, PickerLooked looked);
   // True when `path` is in a hidden folder and the user has not said yes to it yet: the footer asks.
-  [[nodiscard]] bool asksForHidden(const std::filesystem::path& path);
+  [[nodiscard]] bool asksForHidden(const std::filesystem::path& path, bool hidden);
   ConsentPause m_pickerPause;
   void openPickerOptions(const Node* anchor, bool tags);
   class Button* m_pickerPrimary = nullptr; // relabelled in place as the selection changes ("Open 2 Items")

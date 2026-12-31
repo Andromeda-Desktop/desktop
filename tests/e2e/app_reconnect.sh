@@ -9,8 +9,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/app-reconnect}
 source "$(dirname "$0")/lib.sh"
-FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
-TERMINAL_APP=${TERMINAL_APP:-$ROOT/apps/terminal/build/andromeda-terminal}
 HOME_DIR=$RUNTIME/home
 mkdir -p "$OUT" "$HOME_DIR/Documents"
 fail() { echo "FAIL: $*"; exit 1; }

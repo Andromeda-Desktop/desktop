@@ -660,7 +660,8 @@ namespace settings {
         }
         const auto keep = std::make_shared<int>(0);
         BlockingPool::instance().run<wallpaper_library::Added>(
-            keep, [file = *file, directory] { return wallpaper_library::add({file}, directory); },
+            std::array{*file, std::filesystem::path(directory)}, keep,
+            [file = *file, directory] { return wallpaper_library::add({file}, directory); },
             [pick, keep](const wallpaper_library::Added& added) {
               if (!added.files.empty()) {
                 pick(added.files.front().string());
@@ -675,8 +676,8 @@ namespace settings {
     if (pictures.empty() && !complete) {
       shown = sentence(i18n::tr("wallpaper.panel.loading"), scale);
     } else if (pictures.empty()) {
-      std::error_code ec;
-      const bool missing = !std::filesystem::is_directory(directory, ec);
+      const WallpaperScanResult* seen = picker.scanner.cached(directory, subfolders);
+      const bool missing = seen == nullptr || !seen->stamp.directory;
       shown = sentence(
           i18n::tr(
               missing ? "settings.schema.wallpaper.picture.missing-folder"

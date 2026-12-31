@@ -1357,7 +1357,7 @@ void ScreenshotService::encode(
   // Clipboard and pipe consumers always receive PNG; only the saved file uses the configured format.
   const bool handedOn = options.copyToClipboard || pipes(options);
   BlockingPool::instance().run<capture::EncodedPicture>(
-      m_alive,
+      path.value_or(std::filesystem::path()), m_alive,
       [image = std::move(image), format = options.format, quality = options.quality, saveFile, handedOn,
        path]() mutable {
         capture::EncodedPicture result;
@@ -1402,7 +1402,7 @@ void ScreenshotService::encode(
 }
 
 void ScreenshotService::write(const std::filesystem::path& path, std::string bytes, std::function<void(bool ok)> done) {
-  andromeda::writeFileAsync(path, std::move(bytes), {}, std::move(done));
+  andromeda::writeFileAsync(path, std::move(bytes), andromeda::writeSynced, std::move(done));
 }
 
 std::optional<std::filesystem::path>
@@ -1712,8 +1712,9 @@ void ScreenshotService::copyFromPreview(capture::CapturePreviewUi::PictureSource
     return;
   }
   const std::uint64_t offerId = *offered;
+  const std::filesystem::path file = source.path.value_or(std::filesystem::path());
   BlockingPool::instance().run<std::shared_ptr<const std::vector<std::uint8_t>>>(
-      m_alive,
+      file, m_alive,
       [source = std::move(source)]() -> std::shared_ptr<const std::vector<std::uint8_t>> {
         std::string error;
         if (source.path) {

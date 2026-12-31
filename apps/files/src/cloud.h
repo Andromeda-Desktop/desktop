@@ -72,6 +72,7 @@ private:
   std::vector<Remote> m_remotes;
   std::map<std::string, std::set<std::string>> m_queued; // remote -> paths inside it waiting to upload
   std::set<std::string> m_pins;                            // absolute paths kept on this device
+  std::string m_pinsUnknown;                               // cloud.json's keys this version does not know, as JSON
   std::string m_adding;                                    // remote name of a sign-in in progress
   int m_addPid = 0;
   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
