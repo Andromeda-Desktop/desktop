@@ -1,0 +1,53 @@
+--- a/backend/drm/libliftoff.c
++++ b/backend/drm/libliftoff.c
+@@ -1,6 +1,7 @@
+ #include <errno.h>
+ #include <fcntl.h>
+ #include <libliftoff.h>
++#include <stdatomic.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <sys/stat.h>
+@@ -322,6 +323,23 @@
+ 	wlr_drm_format_set_finish(&formats);
+ }
+ 
++// Diagnostic only: force a full KMS update of the primary buffer on layered frames, without repainting it.
++static uint32_t primary_damage_hint(const struct wlr_output_state *base, uint32_t damage_blob) {
++	if (damage_blob == 0 || !(base->committed & WLR_OUTPUT_STATE_LAYERS)) {
++		return damage_blob;
++	}
++	const char *full = getenv("ANDROMEDA_KMS_FULL_PRIMARY_DAMAGE");
++	if (full == NULL || full[0] != '1' || full[1] != '\0') {
++		return damage_blob;
++	}
++	for (size_t i = 0; i < base->layers_len; i++) {
++		if (base->layers[i].buffer != NULL) {
++			return 0;
++		}
++	}
++	return damage_blob;
++}
++
+ static bool add_connector(drmModeAtomicReq *req,
+ 		const struct wlr_drm_connector_state *state,
+ 		bool modeset, struct wl_array *fb_damage_clips_arr) {
+@@ -362,10 +380,16 @@
+ 			&state->primary_viewport.dst_box,
+ 			&state->primary_viewport.src_box);
+ 
++		const uint32_t damage_hint = primary_damage_hint(state->base, state->fb_damage_clips);
++		static atomic_flag diagnostic_logged = ATOMIC_FLAG_INIT;
++		if (damage_hint != state->fb_damage_clips &&
++				!atomic_flag_test_and_set_explicit(&diagnostic_logged, memory_order_relaxed)) {
++			wlr_log(WLR_INFO, "KMS diagnostic: forcing full primary damage on a layered frame");
++		}
+ 		liftoff_layer_set_property(crtc->primary->liftoff_layer,
+-			"FB_DAMAGE_CLIPS", state->fb_damage_clips);
++			"FB_DAMAGE_CLIPS", damage_hint);
+ 		liftoff_layer_set_property(crtc->liftoff_composition_layer,
+-			"FB_DAMAGE_CLIPS", state->fb_damage_clips);
++			"FB_DAMAGE_CLIPS", damage_hint);
+ 
+ 		// Also -1 without a fence: the layers keep their last value, and the previous commit's fd is closed by now,
+ 		// so the kernel would reject every allocation with EINVAL and the CRTC would scan out no plane.
