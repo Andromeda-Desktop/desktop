@@ -39,11 +39,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: d58bf5bf0f4bf69f1a46f6ab5c749c74f33b9c79
+          ref: e8fe793764335c21206d8dbd009e779366c8d220
       - name: Verify exact PR checkout and signed index fixture
         run: |
           git config --global --add safe.directory "$PWD"
-          test "$(git rev-parse HEAD)" = d58bf5bf0f4bf69f1a46f6ab5c749c74f33b9c79
+          test "$(git rev-parse HEAD)" = e8fe793764335c21206d8dbd009e779366c8d220
           bash tools/tests/stable_selection_test.sh
       - name: Source mutation and private-bus contract on disposable distro
         run: |
