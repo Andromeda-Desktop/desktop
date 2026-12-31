@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # The Link app (andromeda-link-app) against a private andromeda-linkd and the headless phone: before the service runs,
-# the page says Link is not running; with the service and no phone, the app opens Pair a Phone with a QR code, and
+# the page says Link is not running; with the service and no phone, clicking Pair a phone shows a QR code, and
 # pairing the phone with that code lists it. Once the phone holds with a status and a player, the daemon exports its
 # MPRIS player; Waiting shows a notification with Reply, a missed call, and the phone's file offer. A reply typed on
-# the notification and the phone card's Send clipboard both reach the phone. The dark shots follow the shell's theme.
+# the notification and the Home sheet's Clipboard tile both reach the phone. The dark shots follow the shell's theme.
 # Writes app-down.png, app-empty.png, app-pairing.png, app-away.png, app-player.png, app-waiting.png, app-light.png,
 # app-dark.png, app-settings.png, app-settings-away.png, app-<view>[-away|-dark].png, steps.txt,
 # hold.jsonl, linkd.log, session.log, app.log, and phone.log to $OUT (default ./artifacts/link-app).
@@ -38,7 +38,7 @@ cat > "$RUNTIME/texts.json" << EOF
  {"id": 2, "thread": 3, "address": "NTC", "body": "Your data pack of 10 GB is active until 30 Nov", "date": $((NOW_MS - 90000000)), "sent": false}]
 EOF
 
-with_noctalia '
+BEFORE_NOCTALIA=start_a11y_bus with_noctalia '
   BIN='"$LINK_BIN"'
   LINK_APP='"$LINK_APP"'
   fail() { grim "$OUT/app-fail.png" || true; echo "FAIL: $*" >&2; exit 1; }
@@ -49,26 +49,12 @@ with_noctalia '
   shot() { sleep 1.5; grim "$OUT/app-$1.png"; } # real time: the window repaints
   # -s: wtype waits after its keymap upload, else the compositor drops the first key.
   key() { wtype -s 300 "$@"; }
-  click() { "'"$ROOT"'/compositor/build-debug/tests/pointer-client" 1280 720 move "$1" "$2" click 272 > /dev/null; }
+  POINTER='"$ROOT"'/compositor/build-debug/tests/pointer-client
+  source "$A11Y_DIR/link_window.inc"
   app() {
     "$LINK_APP" >> "$OUT/app.log" 2>&1 &
     app_pid=$!
-    w=
-    link_window_mapped() {
-      w=$("$ANDROMEDA" windows --json | jq -c "[.. | objects | select(.app_id? == \"dev.andromeda.Link\")][0] // empty")
-      [[ -n $w && $(jq .w <<< "$w") -gt 0 ]]
-    }
-    WAIT_S=10 wait_for "the Link window did not map" link_window_mapped
-    [[ $(jq -r "[.w, .h] | join(\"x\")" <<< "$w") == 1200x592 ]] || fail "the points below assume a 1200x592 window: $w"
-    WX=$(jq .x <<< "$w") WY=$(jq .y <<< "$w")
-  }
-  # Window points of the sidebar rows and the phone card.
-  at() { click $((WX + $1)) $((WY + $2)); }
-  view() {
-    case $1 in
-      waiting) at 68 88 ;; messages) at 75 140 ;; calls) at 59 193 ;; photos) at 65 244 ;; files) at 59 290 ;;
-      activity) at 68 351 ;; settings) at 62 435 ;; *) fail "no view $1" ;;
-    esac
+    WAIT_S=10 wait_for "the Link window did not map" link_geometry
   }
   clips() { grep -c "\"event\":\"clip-offered\"" "$OUT/hold.jsonl" || true; }
 
@@ -86,7 +72,8 @@ with_noctalia '
   step "empty: the service runs and no phone is paired"
 
   prop() { gdbus call --session -d org.andromeda.Link1 -o /org/andromeda/Link1 -m org.freedesktop.DBus.Properties.Get org.andromeda.Link1 "$1"; }
-  # With no phone the app opens Pair a Phone by itself.
+  # Home offers pairing explicitly; use its visible button, not the daemon StartPairing method.
+  link_control "push button" "Pair a phone"
   wait_for "the app did not start pairing" eval "[[ \$(prop Pairing) == *true* ]]"
   shot pairing
   # The phone scans the QR code on the screen, as the camera would.
@@ -133,9 +120,9 @@ with_noctalia '
   head -c 4200000 /dev/urandom > "$RUNTIME/src/IMG_2201.jpg"
   say "send $RUNTIME/src/IMG_2201.jpg"
 
-  # Reply on the WhatsApp notification in Waiting opens its inline field with the focus.
+  # Place the keyboard focus in the real reply field on the WhatsApp notification.
   shot waiting
-  at 600 260
+  link_control entry Reply
   sleep 0.5 # real time: the field takes the focus
   key "See you at 6"
   key -k Return
@@ -144,10 +131,12 @@ with_noctalia '
 
   printf "INV-2026-1043, Rs 13,000" | wl-copy
   wait_for "link-session never synced the copy" eval "(( \$(clips) >= 1 ))"
-  # Send clipboard on the phone card shares the text with the phone.
-  at 120 507
+  # Clipboard is a tile on the Home sheet; its visible label is inside the clickable tile.
+  view home
+  link_control label Clipboard
   wait_for "Send clipboard did not reach the phone" grep -q "\"event\":\"received\",\"kind\":\"text\",\"text\":\"INV-2026-1043" "$OUT/hold.jsonl"
   step "send clipboard: the phone received the copied text"
+  view waiting
   shot light
   view settings
   shot settings
