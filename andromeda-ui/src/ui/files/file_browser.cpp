@@ -190,6 +190,9 @@ namespace {
   // A full path, displayed from the home folder ("sitish › Documents"), or from / outside home.
   std::vector<std::pair<std::string, fs::path>> pathSegments(const fs::path& dir, bool full) {
     std::vector<std::pair<std::string, fs::path>> out;
+    if (dir.empty()) {
+      return out; // a browser that opened no place yet
+    }
     const fs::path home = g_get_home_dir();
     fs::path p = dir;
     while (true) {

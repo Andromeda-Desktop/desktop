@@ -391,11 +391,8 @@ void FilesApp::openPicker(std::uint64_t id, const PickerPortal::Request& request
       .contentFollowsSize = true,
       .stripInset = 2.0F,
   });
-  std::error_code ec;
-  const fs::path folder = request.currentFolder.is_absolute() && fs::is_directory(request.currentFolder, ec)
-      ? request.currentFolder
-      : fs::path(g_get_home_dir());
-  auto& files = m_windows[&window] = std::make_unique<FilesWindow>(*this, window, folder, FilesWindow::Mode::Picker);
+  // setPicker opens the start folder once it was looked at.
+  auto& files = m_windows[&window] = std::make_unique<FilesWindow>(*this, window, fs::path{}, FilesWindow::Mode::Picker);
   files->setPicker(id, request);
   window.setCloseRequestedCallback([] {});
   window.setParentLostCallback([this, &window] {

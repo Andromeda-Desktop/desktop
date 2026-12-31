@@ -716,6 +716,7 @@ private:
     bool nameFocused = false; // the stem is selected and focused once, on the first build
     std::vector<std::string> tags; // Save: tags to set on the file once the app has written it
   };
+  void openPickerStart();
   [[nodiscard]] PickerPress pickerPress(bool confirmCopy) const;
   // Answers a press from what was seen of its files.
   void pickerDecide(const PickerPress& press, PickerLooked looked);
