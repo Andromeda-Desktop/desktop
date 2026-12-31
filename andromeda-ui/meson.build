@@ -59,6 +59,8 @@ _desk_ui_inc = [
   include_directories('.'),
   include_directories('third_party/wuffs', is_system: true),
 ]
+# Public generated headers are included relative to this root, including tokens/*.h.
+desk_ui_generated_include_root = meson.current_build_dir()
 desk_ui_assets_dir = meson.current_source_dir() / 'assets'
 desk_ui_themes_dir = meson.current_source_dir() / 'themes'
 # The meson sandbox lets another project name these files only as File objects from here.
