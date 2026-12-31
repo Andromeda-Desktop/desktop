@@ -182,13 +182,10 @@ namespace {
 
 } // namespace
 
-LockSurface::LockSurface(WaylandConnection& connection, ConfigService* config) : WaylandSurface(connection), m_config(config), m_scene(AndromedaScene{}) {
+LockSurface::LockSurface(WaylandConnection& connection, ConfigService* config) : WaylandSurface(connection), m_config(config), m_scene(std::in_place_type<AndromedaScene>) {
   // The lock must cover the screen at once, even before its wallpaper or avatar decodes.
   skipFirstFrameHold();
-  m_clockDepth.setOnReady([this] {
-    m_clockGlass.depthChanged();
-    requestLayout();
-  });
+  m_clockGlass.setOnReady([this] { requestLayout(); });
   m_clockPlacer.setOnReady([this] { requestLayout(); });
   m_clockGlass.setLive([this](const GlassCoverage& mask, int across, int down, std::vector<std::uint8_t>& out) {
     if (width() == 0 || height() == 0) {
@@ -1210,8 +1207,7 @@ void LockSurface::useLiveTicks() {
 }
 
 void LockSurface::depthMasksChanged() {
-  m_clockDepth.forget();
-  m_clockGlass.depthChanged();
+  m_clockGlass.forget();
   requestLayout();
 }
 
@@ -2422,7 +2418,9 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
          .sh = sh,
          .scale = scale,
          .size = input.clockSize * scale,
-         .reasonCard = input.reasonCard}
+         .at = clockPlaceFor(lock.clockPlace),
+         .reasonCard = input.reasonCard,
+         .depth = lock.clockDepth}
     );
   }
   m_columnTells = picture && (input.reasonCard || (state.hintError && !state.hint.empty()));
@@ -2452,14 +2450,18 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
     andromeda.column.setUnlocking(true);
     restartUnlockIdle();
   }
-  m_clockGlass.sync(m_connection, *this, renderer, andromeda.column, clockBackdrop(sw, sh));
+  m_clockGlass.sync(
+      m_connection, *this, renderer, andromeda.column, clockBackdrop(sw, sh),
+      m_config != nullptr && !lockscreenSettings(m_config->config()).clockDepth
+  );
   m_clockUnplaced =
       picture && (!input.spot || (input.spot->kind == ClockSpot::Kind::Behind && m_clockGlass.waiting()));
   syncClockShown();
   AuthDimSlots dimSlots = andromeda.column.dimSlots(scale);
   dimSlots.restHint = dimSlots.restHint || m_authExtras.face || m_authExtras.fingerprint;
   dimSlots.callCard = call.deviceId.empty() ? 0.0F : LockCallCard::kBlockHeight - Tokens::spaceP32;
-  dimSlots.anywhere = m_widgetLayer->visible() && !m_widgetLayer->children().empty();
+  // The user's own texts read by themselves, as the clock does.
+  dimSlots.anywhere = m_widgetLayer->visible() && m_widgetLayer->children().size() > m_clockGlass.texts();
   updateBackdropDim(place, dimSlots, sw, sh);
   m_cards.layout(renderer, place, scale);
   m_callCard.setState(std::move(call));
@@ -2927,6 +2929,7 @@ AuthClockOptions lockClockOptions(const LockscreenConfig& lock, bool h24) {
       .style = lock.clockStyle,
       .h24 = h24,
       .seconds = lock.clockSeconds,
+      .stacked = lock.clockStacked,
       .axes = {.weight = lock.clockWeight, .width = lock.clockWidth, .round = lock.clockRound, .slant = lock.clockSlant},
       .color = lock.clockColor,
       .material = lock.clockMaterial,
@@ -3596,7 +3599,7 @@ void LockSurface::applyBackdrop() {
   if (m_blackout || width() == 0 || height() == 0) {
     return;
   }
-  const auto* andromeda = std::get_if<AndromedaScene>(&m_scene);
+  auto* andromeda = std::get_if<AndromedaScene>(&m_scene);
   // A still picture has a blurred copy. The compositor blurs what has none: a live wallpaper, or a background another
   // program draws. Ryoku paints an opaque scene over the background, so a blur behind it is never seen.
   const bool compositorBlurs = andromeda != nullptr
@@ -3619,7 +3622,9 @@ void LockSurface::applyBackdrop() {
     // Nothing that stands in front can be seen over the blur.
     whole = ready && andromeda->column.unlocking();
   }
-  m_clockGlass.setWhole(m_connection, *this, whole);
+  if (andromeda != nullptr) {
+    m_clockGlass.setWhole(m_connection, *this, andromeda->column, whole);
+  }
 
   syncBlurRegion(compositorBlurs, width(), height());
   // The sharp picture cross-fades into the blurred copy: one draw.

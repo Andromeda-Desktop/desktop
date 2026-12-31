@@ -271,9 +271,7 @@ std::vector<std::string> DesktopWidgetsHost::depthWallpapers() const {
     return paths;
   }
   for (const auto& instance : m_instances) {
-    if (instance->clock == nullptr
-        || !instance->clock->settings().behind
-        || instance->clock->settings().material != desktop_clock::Material::Glass) {
+    if (instance->clock == nullptr || !instance->clock->settings().behind) {
       continue;
     }
     const WaylandOutput* output = desktop_widgets::findOutputByKey(*m_wayland, instance->placed.screen);
@@ -320,9 +318,6 @@ std::string_view DesktopWidgetsHost::depthNote(std::string_view id) const {
     return {};
   }
   const DesktopWidgetInstance& instance = **found;
-  if (instance.clock->settings().material != desktop_clock::Material::Glass) {
-    return "desktop-widgets.style.depth-notes.glass";
-  }
   if (Style::reduceTransparency()) {
     return "desktop-widgets.style.depth-notes.transparency";
   }
@@ -335,34 +330,7 @@ std::string_view DesktopWidgetsHost::depthNote(std::string_view id) const {
   if (picture.empty()) {
     return "desktop-widgets.style.depth-notes.still";
   }
-  const auto status = m_depthStatus(picture);
-  if (!status) {
-    return "desktop-widgets.style.depth-notes.missing";
-  }
-  switch (*status) {
-  case WallpaperDepth::Status::Making:
-    return "desktop-widgets.style.depth-notes.making";
-  case WallpaperDepth::Status::NotAllowed:
-    return "desktop-widgets.style.depth-notes.memory";
-  case WallpaperDepth::Status::Moving:
-    return "desktop-widgets.style.depth-notes.still";
-  case WallpaperDepth::Status::Unreadable:
-    return "desktop-widgets.style.depth-notes.unreadable";
-  case WallpaperDepth::Status::Ready:
-    break;
-  }
-  switch (instance.clockDepth->answer()) {
-  case ClockDepth::Answer::Flat:
-    return "desktop-widgets.style.depth-notes.flat";
-  case ClockDepth::Answer::Beside:
-    return "desktop-widgets.style.depth-notes.beside";
-  case ClockDepth::Answer::Hides:
-    return "desktop-widgets.style.depth-notes.hides";
-  case ClockDepth::Answer::Nothing:
-  case ClockDepth::Answer::Shown:
-    break;
-  }
-  return {};
+  return depthNoteFor(m_depthStatus(picture), instance.clockDepth->answer());
 }
 
 void DesktopWidgetsHost::reloadPluginWidgets() {
@@ -558,10 +526,10 @@ bool DesktopWidgetsHost::restyle(DesktopWidgetInstance& instance, const desktop_
   }
   if (instance.clock != nullptr) {
     // Its place and its box follow with the layout.
-    if (!desktop_clock::drawsClock(placed.widget.settings)) {
+    if (!desktop_clock::drawn(placed.widget.type, placed.widget.settings)) {
       return false;
     }
-    instance.clock->setSettings(desktop_clock::settingsFrom(placed.widget.settings));
+    instance.clock->setSettings(desktop_clock::settingsFrom(placed.widget.type, placed.widget.settings));
   } else {
     // A card and a plugin read their settings as they are made, and so does a widget that lost one.
     if (instance.card || instance.placed.size != placed.size || instance.sceneRoot == nullptr) {
@@ -1095,7 +1063,6 @@ void DesktopWidgetsHost::syncClockGlass(
   if (m_wallpaper != nullptr
       && (!m_lift || m_lift->id != instance.placed.widget.id)
       && settings.behind
-      && settings.material == desktop_clock::Material::Glass
       && !Style::reduceTransparency()) {
     if (ShownWallpaper shown = m_wallpaper->shownOn(output.connectorName); !shown.picture.empty()) {
       backdrop = {
@@ -1111,6 +1078,20 @@ void DesktopWidgetsHost::syncClockGlass(
     }
   }
   instance.clockGlass->sync(*m_wayland, *instance.surface, renderer, *instance.clock, backdrop);
+  // The compositor cuts the front out of glass; solid and tinted digits are cut here.
+  const GlassCoverage ink = instance.clock->inkMask();
+  if (ink.alpha.empty()) {
+    instance.clock->setInkFront(renderer, {});
+    return;
+  }
+  if (auto front = instance.clockDepth->front(
+          backdrop, ink,
+          {.place = instance.clock->clockPlace(),
+           .draw = [&] { return instance.clock->clockGlassFaces(renderer); },
+           .words = settings.words}
+      )) {
+    instance.clock->setInkFront(renderer, std::move(*front));
+  }
 }
 
 bool DesktopWidgetsHost::dropFilesAt(

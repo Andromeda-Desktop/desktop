@@ -7,6 +7,8 @@
 #include "core/log.h"
 #include "core/poll_source.h"
 #include "core/sys/sys.h"
+#include "core/timer_manager.h"
+#include "protocols/ipc_channel.h"
 
 #include <nlohmann/json.hpp>
 
@@ -85,7 +87,8 @@ namespace term {
 
     protected:
       void doAddPollFds(std::vector<pollfd>& fds) override {
-        fds.push_back({m_listen, POLLIN, 0});
+        // poll() passes over a negative descriptor; dispatch() counts on the entry.
+        fds.push_back({m_acceptRest.active() ? -1 : m_listen, POLLIN, 0});
         for (const Client& c : m_clients) {
           const short events = static_cast<short>((c.peerDone ? 0 : POLLIN) | (c.out.empty() ? 0 : POLLOUT));
           fds.push_back({c.fd, events, 0});
@@ -105,6 +108,9 @@ namespace term {
         for (;;) {
           const int fd = ::accept(m_listen, nullptr, nullptr);
           if (fd < 0) {
+            if (ipc::acceptShortage(errno)) {
+              m_acceptRest.start(ipc::kAcceptRest, [] {});
+            }
             return;
           }
           uid_t uid = 0;
@@ -163,6 +169,7 @@ namespace term {
 
       AppLoop& m_loop;
       int m_listen;
+      Timer m_acceptRest;
       std::string m_path;
       Handler m_handler;
       std::vector<Client> m_clients;

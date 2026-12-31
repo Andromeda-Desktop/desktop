@@ -32,6 +32,7 @@
 #include "shell/bar/widgets/spacer_widget.h"
 #include "shell/bar/widgets/tray_widget.h"
 #include "shell/bar/widgets/window_menu_widget.h"
+#include "shell/bar/widgets/workspaces_widget.h"
 #include "shell/panel/panel_manager.h"
 #include "wayland/dsk_surface_client.h"
 #include "wayland/glass_surface.h"
@@ -634,7 +635,8 @@ namespace {
 
   // Placement: a widget changed its size and keeps its laid-out content, so the bar puts its widgets in their places
   // and lays out only those whose room changed.
-  enum class BarPass : std::uint8_t { Layout, Placement };
+  // DirtyWidgets: only widgets dirtied by requestUpdate() run layout(); others keep their laid-out content.
+  enum class BarPass : std::uint8_t { Layout, DirtyWidgets, Placement };
 
   // Which side of the clock has no pill at all, because the user turned it off: -1 before it, 1 after it, 0 neither or
   // both. A pill with nothing to say still counts: its room stays, so the clock does not move during the day.
@@ -705,8 +707,16 @@ namespace {
     // regardless of per-widget content scale. The max() guard keeps a thin bar from yielding a 0px capsule.
     const float capsuleCross = std::max(1.0F, std::round(slotCross * instance.barConfig.capsuleThickness));
 
+    bool contentLaidOut = pass == BarPass::Layout;
     auto layoutWidgets = [&](std::vector<std::unique_ptr<Widget>>& widgets) {
       for (auto& widget : widgets) {
+        const bool dirty = pass == BarPass::Layout || widget->consumeBarLayoutDirty();
+        if (pass == BarPass::Layout) {
+          (void)widget->consumeBarLayoutDirty();
+        }
+        if (!dirty) {
+          continue;
+        }
         if (auto* bell = dynamic_cast<NotificationWidget*>(widget.get())) {
           bell->setCapsuleCross(capsuleCross);
         }
@@ -719,11 +729,11 @@ namespace {
         }
         if (widget->root() != nullptr) {
           widget->layout(renderer, barAreaW, barAreaH);
+          contentLaidOut = true;
         }
       }
     };
-    bool contentLaidOut = pass == BarPass::Layout;
-    if (contentLaidOut) {
+    if (pass != BarPass::Placement) {
       layoutWidgets(instance.startWidgets);
       layoutWidgets(instance.centerWidgets);
       layoutWidgets(instance.endWidgets);
@@ -1591,7 +1601,33 @@ void Bar::buildScene(BarInstance& instance, std::uint32_t width, std::uint32_t h
   syncBarSurfaceChrome(instance);  syncSheetTracker(instance);
 }
 
-void Bar::updateWidgets(BarInstance& instance) {
+void Bar::refreshWindowState() {
+  for (auto& inst : m_instances) {
+    if (inst->surface == nullptr) {
+      continue;
+    }
+    bool any = false;
+    for (const auto* lane : {&inst->startWidgets, &inst->centerWidgets, &inst->endWidgets}) {
+      for (const auto& widget : *lane) {
+        if (dynamic_cast<ActiveWindowWidget*>(widget.get()) != nullptr
+            || dynamic_cast<WorkspacesWidget*>(widget.get()) != nullptr
+            || dynamic_cast<TaskbarWidget*>(widget.get()) != nullptr
+            || dynamic_cast<WindowMenuWidget*>(widget.get()) != nullptr) {
+          widget->markBarUpdateDirty();
+          any = true;
+        }
+      }
+    }
+    if (any) {
+      inst->surface->requestUpdateOnly();
+      if (inst->animations.hasActive() || instanceNeedsFrameTick(*inst)) {
+        inst->surface->requestRedraw();
+      }
+    }
+  }
+}
+
+void Bar::updateWidgets(BarInstance& instance, bool fullLayout) {
   if (m_renderContext == nullptr || instance.surface == nullptr) {
     return;
   }
@@ -1607,20 +1643,38 @@ void Bar::updateWidgets(BarInstance& instance) {
   const float barAreaW = barVisual.width;
   const float barAreaH = barVisual.height;
 
+  const bool full = fullLayout || std::exchange(instance.allWidgetsDirty, false);
   auto updateSection = [&](std::vector<std::unique_ptr<Widget>>& widgets) {
     const auto* menu = widgets.size() > 1 ? dynamic_cast<WindowMenuWidget*>(widgets[1].get()) : nullptr;
+    const bool menuDirty = menu != nullptr && (full || menu->barUpdateDirty());
     for (auto& widget : widgets) {
-      if (widget->root() == nullptr || (widget == widgets.front() && menu && menu->holdsAnchor())) {
+      if (widget->root() == nullptr) {
+        continue;
+      }
+      const bool isAnchor = (widget == widgets.front() && menu != nullptr);
+      const bool dirty = full || widget->consumeBarUpdateDirty() || (isAnchor && menuDirty);
+      if (!dirty) {
+        continue;
+      }
+      if (isAnchor && menu->holdsAnchor()) {
         continue;
       }
       widget->update(renderer);
+      widget->markBarLayoutDirty();
+    }
+    if (menu != nullptr && menuDirty && !menu->holdsAnchor() && widgets.front()->root() != nullptr
+        && !widgets.front()->barLayoutDirty()) {
+      widgets.front()->update(renderer);
+      widgets.front()->markBarLayoutDirty();
     }
   };
 
   updateSection(instance.startWidgets);
   updateSection(instance.centerWidgets);
   updateSection(instance.endWidgets);
-  layoutBarSections(instance, renderer, barAreaW, barAreaH, padding, isVertical, BarPass::Layout);
+  layoutBarSections(
+      instance, renderer, barAreaW, barAreaH, padding, isVertical, full ? BarPass::Layout : BarPass::DirtyWidgets
+  );
   notifyCenterIslandSpace(instance);
   applyBarCompositorBlur(instance);
   syncSheetTracker(instance);
@@ -1631,17 +1685,21 @@ void Bar::prepareFrame(BarInstance& instance, bool needsUpdate, bool needsLayout
     return;
   }
 
-  m_renderContext->makeCurrent(instance.surface->renderTarget());
   Renderer& renderer = instance.surface->renderTarget().renderer();
 
   if (needsUpdate) {
+    m_renderContext->makeCurrent(instance.surface->renderTarget());
     UiPhaseScope updatePhase(UiPhase::Update);
-    updateWidgets(instance);
+    updateWidgets(instance, needsLayout);
     if (instance.widgetsNew) {
       syncFocusRows(instance);
       instance.widgetsNew = false;
     }
     return;
+  }
+
+  if (needsLayout) {
+    m_renderContext->makeCurrent(instance.surface->renderTarget());
   }
 
   const auto w = static_cast<float>(instance.surface->width());

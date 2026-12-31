@@ -90,7 +90,7 @@ void PlayerWindow::startCut() {
   mpv().setPaused(true);
   m_cutOpening = true;
   BlockingPool::instance().run<video_cut::Facts>(
-      m_alive, [path = mpv().state().path] { return video_cut::look(path); },
+      mpv().state().path, m_alive, [path = mpv().state().path] { return video_cut::look(path); },
       [this, path = mpv().state().path](const video_cut::Facts& facts) {
         m_cutOpening = false;
         if (!canCut() || mpv().state().path != path) {
@@ -567,12 +567,13 @@ bool PlayerWindow::afterAnswer(std::function<void()> action) {
   return m_cut->asking;
 }
 
-void PlayerWindow::askPicture(std::function<double()> ask, std::function<void(double)> then) {
+void PlayerWindow::askPicture(const std::filesystem::path& file, std::function<double()> ask,
+                              std::function<void(double)> then) {
   if (m_cut->asking || m_cut->saving.has_value()) {
     return;
   }
   m_cut->asking = true;
-  BlockingPool::instance().run<double>(m_cut->alive, std::move(ask),
+  BlockingPool::instance().run<double>(file, m_cut->alive, std::move(ask),
                                        [this, revision = m_cut->list.revision(), then = std::move(then)](double time) {
                                          m_cut->asking = false;
                                          if (m_cut->list.revision() == revision && !m_cut->saving.has_value()) {
@@ -591,7 +592,8 @@ void PlayerWindow::splitCut() {
     return;
   }
   const CutList::Place place = m_cut->list.at(m_cut->at);
-  askPicture([file = m_cut->list.pieces()[place.piece].file, at = place.time] { return video_cut::nearestPicture(file, at); },
+  const std::filesystem::path piece = m_cut->list.pieces()[place.piece].file;
+  askPicture(piece, [file = piece, at = place.time] { return video_cut::nearestPicture(file, at); },
              [this, piece = place.piece](double time) {
                if (m_cut->list.split({.piece = piece, .time = time})) {
                  cutChanged();
@@ -624,6 +626,7 @@ void PlayerWindow::endCutHere(CutList::End end) {
   }
   const CutList::Place place = m_cut->list.at(m_cut->at);
   askPicture(
+      m_cut->list.pieces()[place.piece].file,
       [file = m_cut->list.pieces()[place.piece].file, at = place.time, end] {
         const double here = video_cut::nearestPicture(file, at);
         return end == CutList::End::From ? here : video_cut::nextPicture(file, here, true);
@@ -655,7 +658,7 @@ void PlayerWindow::dropCutEnd(std::size_t index, CutList::End end) {
     cutChanged(); // where it was, or at the end of the file: no picture to look for
     return;
   }
-  askPicture([file = piece.file, time] { return video_cut::nearestPicture(file, time); },
+  askPicture(piece.file, [file = piece.file, time] { return video_cut::nearestPicture(file, time); },
              [this, index, end](double at) {
                m_cut->list.trim(index, end, at);
                m_cut->at = end == CutList::End::From ? m_cut->list.begins(index) : std::max(0.0, m_cut->list.begins(index + 1) - kPicture);
@@ -675,7 +678,8 @@ void PlayerWindow::stepCut(bool forward) {
     --place.piece; // over a join: the last picture of the piece before
     place.time = list.pieces()[place.piece].to;
   }
-  askPicture([file = list.pieces()[place.piece].file, at = place.time, forward] { return video_cut::nextPicture(file, at, forward); },
+  const std::filesystem::path shown = list.pieces()[place.piece].file;
+  askPicture(shown, [file = shown, at = place.time, forward] { return video_cut::nextPicture(file, at, forward); },
              [this, place, forward](double time) {
                const CutList& now = m_cut->list;
                const CutPiece& piece = now.pieces()[place.piece];
@@ -712,8 +716,9 @@ void PlayerWindow::addClips(std::vector<std::string> files) {
   if (files.empty() || m_cut == nullptr || m_cut->saving.has_value()) {
     return;
   }
+  const std::vector<fs::path> paths(files.begin(), files.end());
   BlockingPool::instance().run<std::vector<video_cut::Facts>>(
-      m_cut->alive,
+      paths, m_cut->alive,
       [files] {
         std::vector<video_cut::Facts> out;
         out.reserve(files.size());
@@ -821,8 +826,12 @@ void PlayerWindow::saveCut() {
       });
     }
   };
+  std::vector<fs::path> paths{saving.to};
+  for (const video_cut::Part& part : m_cut->list.parts()) {
+    paths.push_back(part.file);
+  }
   BlockingPool::instance().run<video_cut::Result>(
-      alive,
+      paths, alive,
       [parts = m_cut->list.parts(), to = saving.to, progress, stop = saving.stop, ended] {
         video_cut::Result result = video_cut::write(parts, to, progress, *stop);
         ended->set_value();

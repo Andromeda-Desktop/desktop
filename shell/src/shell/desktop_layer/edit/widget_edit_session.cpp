@@ -660,7 +660,7 @@ namespace desktop_edit {
       if (saved == nullptr || saved->settings == event.settings) {
         return;
       }
-      const bool goesOn = !event.run.empty() && state.run == event.run;
+      const bool goesOn = event.joins || (!event.run.empty() && state.run == event.run);
       if (!goesOn) {
         pushUndo(state, layout);
       }

@@ -28,6 +28,8 @@ public:
   [[nodiscard]] virtual std::string clockPlace() const = 0;
   // clockGlassMask with each digit place showing 0, then 1 to 9, in the same box; none for a time written in words.
   [[nodiscard]] virtual ClockFacesJob clockGlassFaces(Renderer& renderer) const = 0;
+  // The user's own words, which are theirs to hide: the faces are then the one coverage.
+  [[nodiscard]] virtual bool clockIsWords() const noexcept { return false; }
   // The compositor draws the digits as glass, so their ink hides: the glass would blur it into its own colours.
   virtual void setClockGlassDrawn(bool drawn) = 0;
   // The ink the compositor names for text beside the glass (DskSurfaceClient::setOnGlassMaskInk): the date takes it.

@@ -5,6 +5,7 @@
 #include "render/text/cairo_text_renderer.h"
 
 #include <poll.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <sys/wait.h>
@@ -15,6 +16,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <print>
@@ -229,6 +231,31 @@ int main(int argc, char** argv) {
              && WEXITSTATUS(replacedStatus) == 0,
          "a replaced zygote did not exit after refusing");
   expect(!std::filesystem::exists(replacedResult), "a replaced zygote started a child");
+
+  // A zygote out of descriptors rests instead of spinning in accept(), and serves again once it has them.
+  rlimit normal{};
+  expect(prlimit(server, RLIMIT_NOFILE, nullptr, &normal) == 0, "read the zygote's descriptor limit");
+  const rlimit none{.rlim_cur = 0, .rlim_max = normal.rlim_max};
+  expect(prlimit(server, RLIMIT_NOFILE, &none, nullptr) == 0, "take the zygote's descriptors");
+  // The accept() in progress already holds its descriptor: this connection moves the zygote on to the next one.
+  const int poke = ::socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
+  expect(connect(poke, reinterpret_cast<const sockaddr*>(&addr), sizeof(addr)) == 0, "connect to the zygote");
+  clockid_t serverClock{};
+  expect(clock_getcpuclockid(server, &serverClock) == 0, "find the zygote's CPU clock");
+  const auto serverCpu = [&] {
+    timespec spent{};
+    clock_gettime(serverClock, &spent);
+    return std::chrono::seconds(spent.tv_sec) + std::chrono::nanoseconds(spent.tv_nsec);
+  };
+  const auto spentBefore = serverCpu();
+  std::this_thread::sleep_for(std::chrono::milliseconds(500)); // the window the CPU time is measured over
+  expect(serverCpu() - spentBefore < std::chrono::milliseconds(100), "a zygote out of descriptors spins");
+  expect(prlimit(server, RLIMIT_NOFILE, &normal, nullptr) == 0, "give the zygote's descriptors back");
+  close(poke);
+  const auto recovered = dir / "result-recovered";
+  expect(waitFor([&] { return process::zygote::launch("test.zygote", {.argv = {self.string(), recovered.string()}}).outcome == Started; }),
+         "zygote never answered after it had descriptors again");
+  expect(waitFor([&] { return !readFile(recovered).empty(); }), "the launch after the shortage wrote no result");
 
   close(silent);
   kill(server, SIGTERM);

@@ -173,6 +173,10 @@ public:
   [[nodiscard]] bool needsSystemFirst() const noexcept {
     return m_run.state() == RunState::Failed && m_resultMessage.starts_with("needs a system update first");
   }
+  // The last run failed after packages began to change.
+  [[nodiscard]] bool partlyUpdated() const noexcept {
+    return m_run.state() == RunState::Failed && m_resultMessage.starts_with("some packages may already be updated");
+  }
   // Update lock: `then(waited)` runs at once when no system update runs, else after it finishes (at most 60 min; an
   // update that takes longer holds nothing back any more). `waiting` runs when the wait starts. One pending action: a
   // later call replaces it. Does not start the helper.

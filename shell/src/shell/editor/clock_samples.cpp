@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <format>
+#include <glib.h>
 #include <ranges>
 
 namespace editor {
@@ -26,7 +27,9 @@ namespace editor {
       return {.weight = weight, .width = width, .round = round, .slant = 0};
     }
 
-    constexpr std::array<CardFont, 8> kCardFonts{{
+    // The card shows the first eight; the last is known for the desktop's clock.
+    constexpr std::size_t kShownFonts = 8;
+    constexpr std::array<CardFont, 9> kCardFonts{{
         {.name = "bold", .style = "flex", .axes = axes(760, 100, 0), .face = "bold"},
         {.name = "light", .style = "flex", .axes = axes(330, 88, 0), .face = "light"},
         {.name = "soft", .style = "flex", .axes = axes(980, 112, 100), .face = "soft"},
@@ -34,6 +37,7 @@ namespace editor {
         {.name = "serif", .style = "editorial", .axes = {}, .face = "serif"},
         {.name = "italic", .style = "italic", .axes = {}, .face = "serif"},
         {.name = "poster", .style = "poster", .axes = {}, .face = "serif"},
+        {.name = "devanagari", .style = "devanagari", .axes = {}, .face = "devanagari"},
         {.name = "grotesk", .style = "outline", .axes = {}, .face = "grotesk"},
     }};
 
@@ -63,7 +67,7 @@ namespace editor {
 
   } // namespace
 
-  std::span<const CardFont> lockCardFonts() noexcept { return kCardFonts; }
+  std::span<const CardFont> lockCardFonts() noexcept { return std::span(kCardFonts).first(kShownFonts); }
 
   int cardFontOf(std::string_view style, const ClockAxisValues& values) noexcept {
     int nearest = -1;
@@ -120,6 +124,9 @@ namespace editor {
       sample.glyph = "grid-dots";
       break;
     }
+    if (style.devanagari) {
+      std::ranges::transform(sample.lines, sample.lines.begin(), devanagariDigits);
+    }
     return sample;
   }
 
@@ -138,6 +145,23 @@ namespace editor {
         .variations = std::move(variations),
         .tracking = -0.005F,
     };
+  }
+
+  ClockSample sampleOf(const desktop_clock::Face& face, std::string_view text) {
+    // Longer ones would be too small to tell the fonts apart.
+    constexpr glong kLetters = 6;
+    ClockSample sample = sampleOf(face);
+    const std::size_t from = std::min(text.find_first_not_of(" \n"), text.size());
+    std::string word(text.substr(from, text.find_first_of(" \n", from) - from));
+    if (face.devanagari) {
+      // A Devanagari letter is one with its signs, which must not be cut off it.
+      word = word.size() <= 24 ? word : std::string{};
+    } else if (g_utf8_strlen(word.c_str(), -1) > kLetters) {
+      word.resize(static_cast<std::size_t>(g_utf8_offset_to_pointer(word.c_str(), kLetters) - word.c_str()));
+    }
+    sample.lines = {word.empty() ? std::string(face.devanagari ? "नमस्ते" : "Hello") : std::move(word)};
+    sample.tracking = 0.0F;
+    return sample;
   }
 
   std::span<const Look> looks() {

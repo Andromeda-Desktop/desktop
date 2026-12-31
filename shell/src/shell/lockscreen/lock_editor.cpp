@@ -125,17 +125,13 @@ void LockEditor::initialize(
   m_renderContext = renderContext;
   m_textureCache = textureCache;
   m_lockScreen = lockScreen;
-  m_clockDepth.setOnReady([this] {
-    m_clockGlass.depthChanged();
-    refresh();
-  });
+  m_clockGlass.setOnReady([this] { refresh(); });
   m_clockPlacer.setOnReady([this] { refresh(); });
 }
 
 void LockEditor::onDepthMasksChanged() {
-  m_clockDepth.forget();
   m_clockPlacer.forget();
-  m_clockGlass.depthChanged();
+  m_clockGlass.forget();
   refresh();
 }
 
@@ -229,6 +225,9 @@ void LockEditor::open(std::optional<editor::Tab> tab, bool fromDesktop) {
   // A drag held when the editor last closed would index the widgets loaded now.
   m_free.cancel();
   m_freeState = {};
+  if (onText()) {
+    m_freeState.selected = textAt();
+  }
   m_stretchDrag = false;
   m_blurChanging = false;
   m_frameHover = false;
@@ -361,6 +360,8 @@ void LockEditor::close() {
   m_arrived = false;
   // The live widgets go first, while the scene that holds their nodes (and their GL context) is still alive.
   m_renderContext->makeCurrent(m_surface->renderTarget());
+  m_clockGlass.setTexts({});
+  m_auth.dropClockInk();
   m_free.clear();
   m_surface->setSceneRoot(nullptr);
   m_root.reset();
@@ -369,8 +370,12 @@ void LockEditor::close() {
   m_themeNotice = nullptr;
   m_frame = nullptr;
   m_handle = nullptr;
+  m_guide = nullptr;
+  m_moveDrag.reset();
+  m_moved.reset();
+  m_handSpot.reset();
   // A new surface may reuse the old wl_surface address; the sync must not take it for the same surface.
-  m_clockGlass = ClockGlassSync(&m_clockDepth);
+  m_clockGlass.reset();
   m_surface.reset();
   reportDepthWallpaper({});
   if (m_openChanged) {
@@ -430,8 +435,9 @@ void LockEditor::buildScene(float width, float height) {
   m_themeNotice->setZIndex(5);
   m_cards.build(m_auth.restLayer());
   m_slots.build(*m_root);
-  m_free.setFactory(m_widgetFactory.get(), &m_animations, [this] { refresh(); });
+  m_free.setFactory(m_widgetFactory.get(), &m_animations, &m_clockGlass, [this] { refresh(); });
   m_free.build(*m_root);
+  m_guide = rect(9);
   m_frame = rect(10);
   m_handle = rect(10);
   m_surface->setSceneRoot(m_root.get());
@@ -647,8 +653,25 @@ void LockEditor::layoutScene(float width, float height) {
          .sw = width,
          .sh = height,
          .scale = scale,
-         .size = input.clockSize * scale}
+         .size = input.clockSize * scale,
+         .at = clockPlaceFor(lock.clockPlace),
+         .depth = lock.clockDepth}
     );
+    if (m_moved && !m_moveDrag && input.spot && !m_clockPlacer.looking()) {
+      // Where it was let go, give or take what rounding moves it by: a second cut for a pixel would show.
+      constexpr float kSame = 3.0F;
+      if (std::abs(input.spot->x - m_moved->x) <= kSame && std::abs(input.spot->y - m_moved->y) <= kSame) {
+        m_handSpot = m_moved;
+      }
+      m_moved.reset();
+    }
+    if (m_moved) {
+      m_handSpot.reset();
+      input.spot = *m_moved;
+    } else if (m_handSpot && m_handPlace == lock.clockPlace && input.spot->size == m_handSpot->size) {
+      input.spot->x = m_handSpot->x;
+      input.spot->y = m_handSpot->y;
+    }
   }
   const AuthPlacement place = placeAuth(input);
   // Glance previews the glance layer: the auth sheet stays closed until a key, as on the lock.
@@ -661,16 +684,24 @@ void LockEditor::layoutScene(float width, float height) {
   }
   m_cards.layout(renderer, place, scale);
   m_auth.glanceLayer().setVisible(!ryoku);
-  reportDepthWallpaper(lock.clockMaterial == "glass" ? backdrop.wallpaper : std::string{});
+  reportDepthWallpaper(backdrop.wallpaper);
   // As on the lock: the clock is whole over a blurred picture.
-  m_clockGlass.setWhole(*m_wayland, *m_surface, m_restsSharp && !m_showSharp && lock.blurIntensity > 0.0F);
-  m_clockGlass.sync(*m_wayland, *m_surface, renderer, m_auth, backdrop);
+  m_clockGlass.setWhole(*m_wayland, *m_surface, m_auth, m_restsSharp && !m_showSharp && lock.blurIntensity > 0.0F);
+  // Whole while it is moved: what stands in front is cut where it is let go.
+  m_clockGlass.sync(
+      *m_wayland, *m_surface, renderer, m_auth, backdrop, !lock.clockDepth || (m_moveDrag && m_moveDrag->moved)
+  );
   m_auth.setClockWaiting(
-      picture && (!input.spot || (input.spot->kind == ClockSpot::Kind::Behind && m_clockGlass.waiting()))
+      picture
+      && !m_moved
+      && !(m_handSpot && m_handPlace == lock.clockPlace)
+      && (!input.spot || (input.spot->kind == ClockSpot::Kind::Behind && m_clockGlass.waiting()))
   );
   // As on the lock at rest, over the picture shown here.
   AuthDimSlots dimSlots = m_auth.dimSlots(scale);
-  dimSlots.anywhere = lock.placed && !m_draft.placed.empty();
+  dimSlots.anywhere = lock.placed && std::ranges::any_of(m_draft.placed, [](const LockEditorFree::Item& item) {
+    return item.type != desktop_clock::kWordsType;
+  });
   dimSlots.restHint = dimSlots.restHint || (m_lockScreen != nullptr && m_lockScreen->hasUnlockMethod());
   const LumaGrid& luma = plain || m_showSharp ? sharpLuma : m_wallpaperLease.luma();
   const float tint = lock.tintIntensity;
@@ -741,9 +772,21 @@ void LockEditor::layoutScene(float width, float height) {
 
   m_zones = lock_free::zones(place, width, height, scale);
   m_freeState.active = widgets || m_freeState.selected >= 0;
+  m_freeState.luma = sharpLuma;
+  m_freeState.width = width;
+  m_freeState.height = height;
   m_freeState.snapZones = m_draft.snapZones;
   m_freeState.items = ryoku ? std::vector<LockEditorFree::Item>{} : m_draft.placed;
   m_free.layout(renderer, m_freeState, m_zones, scale);
+}
+
+void LockEditor::showGuide(bool shown, float scale) {
+  m_guide->setVisible(shown);
+  if (shown) {
+    m_guide->setPosition(std::round(m_width * 0.5F), 0.0F);
+    m_guide->setSize(std::max(1.0F, std::round(scale)), m_height);
+    m_guide->setStyle(RoundedRectStyle{.fill = rgba(1.0F, 1.0F, 1.0F, 0.4F)});
+  }
 }
 
 void LockEditor::layoutFrame(const AuthPlacement& place, float scale) {
@@ -755,6 +798,20 @@ void LockEditor::layoutFrame(const AuthPlacement& place, float scale) {
     const float w = 3.0F * place.clockSize;
     block = {
         place.clockCentred ? place.clockX - w * 0.5F : place.clockX, place.clockY, w, place.clockHeight()
+    };
+  }
+  if (!block.empty()) {
+    m_clockMiddle = block.y + block.h * 0.5F - place.clockY;
+    m_clockHalf = {block.w * 0.5F, block.h * 0.5F};
+    m_clockSpot = {
+        .kind = ClockSpot::Kind::Open,
+        .x = block.x + block.w * 0.5F,
+        .y = place.clockY,
+        .size = place.clockSize,
+        .dateX = place.date.empty() ? block.x + block.w * 0.5F : place.date.x + place.date.w * 0.5F,
+        .dateY = place.date.empty() ? place.clockY : place.date.y,
+        .dateGrey = place.dateDark ? 1.0F : 0.0F,
+        .dateDetail = place.dateHalo > 0.0F ? 0.14F : 0.0F,
     };
   }
   if (!block.empty() && !place.date.empty()) {
@@ -769,6 +826,8 @@ void LockEditor::layoutFrame(const AuthPlacement& place, float scale) {
                                          std::round(block.w + 2.0F * gap), std::round(block.h + 2.0F * gap)};
   const bool picked = m_tab == editor::Tab::Clock;
   const bool frame = !m_frameRect.empty() && (picked || m_frameHover);
+  const bool guide = m_moveDrag && m_moveDrag->moved && m_moveSnapped;
+  showGuide(guide || (m_free.dragging() && m_textSnapped), scale);
   m_frame->setVisible(frame);
   m_handle->setVisible(frame && picked);
   m_handleRect = {};
@@ -813,7 +872,7 @@ void LockEditor::prepareTools() {
   const auto height = static_cast<float>(m_toolSurface->height());
   m_toolRoot->setSize(width, height);
   m_chrome->setTools(tools());
-  m_chrome->setAway(m_free.dragging() || m_stretchDrag);
+  m_chrome->setAway(m_free.dragging() || m_stretchDrag || (m_moveDrag && m_moveDrag->moved));
   m_chrome->setClockAt(m_frameRect);
   m_chrome->layout(
       m_toolSurface->renderTarget().renderer(), {0.0F, 0.0F, width, height},
@@ -864,6 +923,7 @@ editor::EditorTools LockEditor::tools() const {
       .canRedo = !m_redo.empty(),
       .tab = m_tab,
       .allFonts = m_allFonts,
+      .text = m_draft.lock.theme != kRyoku,
       .widgets = editor::WidgetTools{},
   };
   if (m_tab == editor::Tab::Pictures) {
@@ -872,6 +932,8 @@ editor::EditorTools LockEditor::tools() const {
     tools.looks = lookTools();
   } else if (m_tab == editor::Tab::Clock) {
     tools.clock = clockTools();
+  } else if (onText()) {
+    tools.clock = textTools();
   } else if (m_tab == editor::Tab::Widgets) {
     tools.widgets = widgetTools();
   }
@@ -966,7 +1028,14 @@ editor::LookTools LockEditor::lookTools() const {
 }
 
 std::vector<LockEditor::ClockToggle> LockEditor::clockToggles() const {
-  std::vector<ClockToggle> toggles{ClockToggle::AutoSize, ClockToggle::Seconds, ClockToggle::Hour24};
+  std::vector<ClockToggle> toggles{ClockToggle::Depth, ClockToggle::AutoSize};
+  if (layout() == AuthLayout::Picture) {
+    toggles.push_back(ClockToggle::AutoPlace);
+  }
+  if (clockStacks(clockStyleById(m_draft.lock.clockStyle))) {
+    toggles.push_back(ClockToggle::Stacked);
+  }
+  toggles.insert(toggles.end(), {ClockToggle::Seconds, ClockToggle::Hour24});
   if (isMoving(clockStyleById(m_draft.lock.clockStyle))) {
     toggles.push_back(ClockToggle::Motion);
   }
@@ -1049,8 +1118,19 @@ editor::ClockTools LockEditor::clockTools() const {
   }
   for (const ClockToggle toggle : clockToggles()) {
     switch (toggle) {
+    case ClockToggle::Depth:
+      tools.toggles.push_back({.name = i18n::tr("editor.clock.depth"), .on = lock.clockDepth});
+      break;
+    case ClockToggle::Stacked:
+      tools.toggles.push_back({.name = i18n::tr("editor.clock.stacked"), .on = lock.clockStacked});
+      break;
     case ClockToggle::AutoSize:
       tools.toggles.push_back({.name = i18n::tr("editor.clock.auto-size"), .on = lock.clockSize.empty()});
+      break;
+    case ClockToggle::AutoPlace:
+      tools.toggles.push_back(
+          {.name = i18n::tr("editor.clock.auto-place"), .on = !clockPlaceFor(lock.clockPlace).has_value()}
+      );
       break;
     case ClockToggle::Seconds:
       tools.toggles.push_back({.name = i18n::tr("editor.clock.seconds"), .on = lock.clockSeconds});
@@ -1063,6 +1143,7 @@ editor::ClockTools LockEditor::clockTools() const {
       break;
     }
   }
+  tools.note = depthNote();
   for (const char* material : kMaterials) {
     tools.materials.push_back(i18n::tr(std::string("editor.clock.") + material));
   }
@@ -1162,8 +1243,11 @@ void LockEditor::settled() {
 
 void LockEditor::restore(Draft draft) {
   m_free.cancel();
-  m_freeState.selected = -1;
   m_draft = std::move(draft);
+  m_freeState.selected = -1;
+  if (onText()) {
+    m_freeState.selected = textAt();
+  }
   m_run.clear();
   startClock();
   refresh();
@@ -1212,7 +1296,9 @@ void LockEditor::showSide(editor::Side side) {
 void LockEditor::showTab(std::optional<editor::Tab> tab) {
   m_tab = tab;
   m_allFonts = false;
-  if (tab != editor::Tab::Widgets) {
+  if (tab == editor::Tab::Text) {
+    m_freeState.selected = textAt();
+  } else if (tab != editor::Tab::Widgets) {
     m_freeState.selected = -1;
   }
   if (tab == editor::Tab::Pictures) {
@@ -1334,6 +1420,10 @@ void LockEditor::pressLookChip(std::size_t index) {
 }
 
 void LockEditor::pickFont(std::size_t index, bool all) {
+  if (onText()) {
+    dressText([&](editor::WidgetSettings& settings) { editor::pickTextFont(settings, index); });
+    return;
+  }
   change();
   LockscreenConfig& lock = m_draft.lock;
   if (all) {
@@ -1362,6 +1452,15 @@ void LockEditor::showAllFonts(bool shown) {
 }
 
 void LockEditor::setClockShape(float weight, float width) {
+  if (onText()) {
+    dressText(
+        [&](editor::WidgetSettings& settings) {
+          editor::setShape(desktop_clock::kWordsType, settings, weight, width);
+        },
+        "shape"
+    );
+    return;
+  }
   change("shape");
   const ClockFontAxes axes = clockFontAxes(clockStyleById(m_draft.lock.clockStyle));
   if (axes.weight()) {
@@ -1373,7 +1472,12 @@ void LockEditor::setClockShape(float weight, float width) {
 }
 
 void LockEditor::setClockSlider(editor::ClockSlider slider, float value) {
-  change(std::format("slider-{}", std::to_underlying(slider)));
+  const std::string run = std::format("slider-{}", std::to_underlying(slider));
+  if (onText()) {
+    dressText([&](editor::WidgetSettings& settings) { editor::setSlider(settings, slider, value); }, run);
+    return;
+  }
+  change(run);
   LockscreenConfig& lock = m_draft.lock;
   const int whole = static_cast<int>(std::lround(value));
   switch (slider) {
@@ -1395,21 +1499,46 @@ void LockEditor::setClockSlider(editor::ClockSlider slider, float value) {
   case editor::ClockSlider::Frost:
     lock.clockFrost = whole;
     break;
+  case editor::ClockSlider::Spacing:
+  case editor::ClockSlider::Tilt:
+    break;
   }
 }
 
 void LockEditor::pressClockToggle(std::size_t index) {
+  if (onText()) {
+    dressText([](editor::WidgetSettings& settings) {
+      settings.insert_or_assign(
+          "behind", !desktop_clock::settingsFrom(desktop_clock::kWordsType, settings).behind
+      );
+    });
+    return;
+  }
   const std::vector<ClockToggle> toggles = clockToggles();
   if (index >= toggles.size()) {
     return;
   }
   change();
   switch (toggles[index]) {
+  case ClockToggle::Depth:
+    m_draft.lock.clockDepth = !m_draft.lock.clockDepth;
+    break;
+  case ClockToggle::Stacked:
+    m_draft.lock.clockStacked = !m_draft.lock.clockStacked;
+    break;
   case ClockToggle::AutoSize:
     m_draft.lock.clockSize =
         m_draft.lock.clockSize.empty()
         ? std::to_string(std::clamp(static_cast<int>(std::lround(m_clockPx)), kClockSizeMin, kClockSizeMax))
         : std::string{};
+    break;
+  case ClockToggle::AutoPlace:
+    m_draft.lock.clockPlace = clockPlaceFor(m_draft.lock.clockPlace)
+        ? std::string{}
+        : clockPlaceText(
+              {.x = static_cast<int>(std::lround(m_clockSpot.x / m_width * 1000.0F)),
+               .y = static_cast<int>(std::lround((m_clockSpot.y + m_clockMiddle) / m_height * 1000.0F))}
+          );
     break;
   case ClockToggle::Seconds:
     m_draft.lock.clockSeconds = !m_draft.lock.clockSeconds;
@@ -1425,6 +1554,10 @@ void LockEditor::pressClockToggle(std::size_t index) {
 }
 
 void LockEditor::pickMaterial(std::size_t index) {
+  if (onText()) {
+    dressText([&](editor::WidgetSettings& settings) { editor::pickMaterial(settings, index); });
+    return;
+  }
   if (index < kMaterials.size()) {
     change();
     m_draft.lock.clockMaterial = kMaterials[index];
@@ -1433,6 +1566,12 @@ void LockEditor::pickMaterial(std::size_t index) {
 
 void LockEditor::pickColour(std::size_t index) {
   const editor::PictureColours& inks = m_shelf->colours();
+  if (onText()) {
+    if (index < inks.size()) {
+      dressText([&](editor::WidgetSettings& settings) { editor::pickColour(settings, inks, index); });
+    }
+    return;
+  }
   if (index > inks.size()) {
     return;
   }
@@ -1447,12 +1586,20 @@ void LockEditor::pickColour(std::size_t index) {
 
 void LockEditor::chooseColour() {
   ColorPickerDialogOptions options{
-      .initialColor = editor::inkOf(m_draft.lock.clockColor, accentInk(), pictureInk()),
+      .initialColor = editor::inkOf(
+          onText() ? desktop_clock::settingsFrom(desktop_clock::kWordsType, textSettings()).colour
+                   : m_draft.lock.clockColor,
+          accentInk(), pictureInk()
+      ),
       .title = i18n::tr("editor.clock.any-colour"),
   };
   (void)ColorPickerDialog::open(
       std::move(options), [this, alive = std::weak_ptr<char>(m_alive)](std::optional<Color> colour) {
         if (alive.expired() || !isOpen() || !colour.has_value()) {
+          return;
+        }
+        if (onText()) {
+          dressText([&](editor::WidgetSettings& settings) { editor::setColour(settings, *colour); });
           return;
         }
         change();
@@ -1578,7 +1725,25 @@ void LockEditor::nudgePlaced(int dx, int dy, bool big, bool resize) {
   if (index < 0 || index >= static_cast<int>(m_draft.placed.size())) {
     return;
   }
-  const AuthRect box = m_draft.placed[static_cast<std::size_t>(index)].box;
+  const LockEditorFree::Item& item = m_draft.placed[static_cast<std::size_t>(index)];
+  if (resize && item.type == desktop_clock::kWordsType) {
+    const int more = (dx != 0 ? dx : dy) * (big ? 16 : 4);
+    dressText(
+        [&](editor::WidgetSettings& settings) {
+          const float size = desktop_clock::settingsFrom(desktop_clock::kWordsType, settings).size;
+          editor::setSlider(
+              settings, editor::ClockSlider::Size,
+              std::clamp(
+                  size + static_cast<float>(more), static_cast<float>(Tokens::componentDesktopClockWordsMin),
+                  static_cast<float>(Tokens::componentDesktopClockSizeMax)
+              )
+          );
+        },
+        "nudge"
+    );
+    return;
+  }
+  const AuthRect box = item.box;
   const auto next = lock_free::place(
       lock_free::nudge(box, dx, dy, big, resize, m_scale), m_zones, m_draft.snapZones, lock_free::zoneOf(box, m_zones),
       false, m_width, m_height, m_scale
@@ -1598,6 +1763,11 @@ void LockEditor::savePlaced() {
     (widget.type != "login_box" && widget.outputName == m_connector ? mine : kept).push_back(std::move(widget));
   }
   for (const LockEditorFree::Item& item : m_draft.placed) {
+    if (item.type == desktop_clock::kWordsType
+        && desktop_clock::settingsFrom(item.type, item.settings).text.find_first_not_of(" \n") == std::string::npos) {
+      // Nothing was written.
+      continue;
+    }
     DesktopWidgetState state;
     if (const auto old = std::ranges::find(mine, item.id, &DesktopWidgetState::id); old != mine.end()) {
       state = *old;
@@ -1647,12 +1817,15 @@ void LockEditor::save() {
   change("theme", next.theme, lock.theme);
   change("clock_style", next.clockStyle, lock.clockStyle);
   change("clock_size", next.clockSize, lock.clockSize);
+  change("clock_place", next.clockPlace, lock.clockPlace);
   // The 24-hour chip sets the system clock format, which the lock clock follows.
   if (const std::string& format = localeSettings(m_config->config()).timeFormat;
       m_draft.hour24 != formatIs24Hour(format)) {
     changes.push_back({{"shell", "time_format"}, formatWithHourCycle(format, m_draft.hour24)});
   }
   change("clock_seconds", next.clockSeconds, lock.clockSeconds);
+  change("clock_stacked", next.clockStacked, lock.clockStacked);
+  change("clock_depth", next.clockDepth, lock.clockDepth);
   change("clock_weight", next.clockWeight, lock.clockWeight);
   change("clock_width", next.clockWidth, lock.clockWidth);
   change("clock_round", next.clockRound, lock.clockRound);
@@ -1749,7 +1922,7 @@ bool LockEditor::onPointerEvent(const PointerEvent& event) {
 bool LockEditor::toolsPointer(const PointerEvent& event) {
   const auto x = static_cast<float>(event.sx);
   const auto y = static_cast<float>(event.sy);
-  const bool canvasHolds = m_stretchDrag || m_free.dragging();
+  const bool canvasHolds = m_stretchDrag || m_moveDrag || m_free.dragging();
   const bool over = !canvasHolds && (m_dispatcher.pointerCaptured() || m_chrome->covers(x, y));
   switch (event.type) {
   case PointerEvent::Type::Enter:
@@ -1802,13 +1975,44 @@ void LockEditor::canvasPointer(const PointerEvent& event) {
     }
     return;
   }
+  if (m_moveDrag) {
+    constexpr float kFar = 4.0F;
+    if (motion) {
+      const float dx = x - m_moveDrag->x;
+      const float dy = y - m_moveDrag->y;
+      if (m_moveDrag->moved || std::hypot(dx, dy) > kFar * m_scale) {
+        m_moveDrag->moved = true;
+        m_wayland->setCursorShape(event.serial, std::to_underlying(CursorShape::Grabbing));
+        moveClock(dx, dy, true);
+      }
+    } else if (left && !event.pressed) {
+      const bool moved = m_moveDrag->moved;
+      m_moveDrag.reset();
+      if (moved) {
+        settled();
+      }
+      refresh();
+    }
+    return;
+  }
   if (m_free.dragging()) {
     auto& item = m_draft.placed[static_cast<std::size_t>(m_free.dragIndex())];
     if (motion && m_free.moved(x, y)) {
-      change("place");
-      item.box = m_free.drag(x, y, m_scale);
+      if (item.type == desktop_clock::kWordsType) {
+        m_free.resizing() ? stretchText(item, x, y) : moveText(item, x, y);
+      } else {
+        change("place");
+        item.box = m_free.drag(x, y, m_scale);
+      }
     } else if (left && !event.pressed) {
-      if (m_free.moved(x, y)) {
+      if (item.type == desktop_clock::kWordsType) {
+        // Over the password it goes back to where it was.
+        if (lock_free::overlaps(item.box, m_zones.auth)) {
+          item.box = m_freeDragStart;
+        }
+        m_free.cancel();
+        m_textSnapped = false;
+      } else if (m_free.moved(x, y)) {
         // A refused drop (over the auth area) puts the box back where the drag started.
         item.box = m_free.end(x, y, m_freeState, m_zones, m_width, m_height, m_scale).value_or(m_freeDragStart);
       } else {
@@ -1847,7 +2051,7 @@ void LockEditor::canvasPointer(const PointerEvent& event) {
     }
     const CursorShape shape = handle ? CursorShape::NwseResize
         : !free                      ? CursorShape::Pointer
-        : clock                      ? CursorShape::Pointer
+        : clock                      ? CursorShape::Grab
                                      : CursorShape::Default;
     m_wayland->setCursorShape(event.serial, std::to_underlying(shape));
     return;
@@ -1864,10 +2068,15 @@ void LockEditor::canvasPointer(const PointerEvent& event) {
   }
   if (placed.target != LockEditorFree::Target::None) {
     m_freeState.selected = placed.index;
-    if (m_tab != editor::Tab::Widgets) {
+    const LockEditorFree::Item& item = m_draft.placed[static_cast<std::size_t>(placed.index)];
+    if (item.type == desktop_clock::kWordsType) {
+      m_tab = editor::Tab::Text;
+      m_allFonts = false;
+    } else if (m_tab != editor::Tab::Widgets) {
       m_tab.reset();
     }
-    m_freeDragStart = m_draft.placed[static_cast<std::size_t>(placed.index)].box;
+    m_textBase = desktop_clock::settingsFrom(item.type, item.settings).size;
+    m_freeDragStart = item.box;
     m_free.begin(m_freeState, placed.index, placed.target == LockEditorFree::Target::Resize, x, y);
     refresh();
     return;
@@ -1893,6 +2102,8 @@ void LockEditor::canvasPointer(const PointerEvent& event) {
   }
   m_freeState.selected = -1;
   if (clock) {
+    m_moveDrag = ClockMove{.x = x, .y = y};
+    m_moveFrom = m_clockSpot;
     if (m_tab != editor::Tab::Clock) {
       showTab(editor::Tab::Clock);
     }
@@ -1914,6 +2125,72 @@ void LockEditor::stretchClock(float x, float y) {
     change("stretch");
     m_draft.lock.clockSize = size;
   }
+}
+
+void LockEditor::moveClock(float dx, float dy, bool snap) {
+  if (m_width <= 0.0F || m_height <= 0.0F) {
+    return;
+  }
+  change("move");
+  LockscreenConfig& lock = m_draft.lock;
+  if (layout() != AuthLayout::Picture) {
+    lock.layout = "picture";
+  }
+  if (lock.clockSize.empty() || clockFillsSpace(lock.clockSize)) {
+    // It keeps the size that it had where it was.
+    lock.clockSize = std::to_string(std::clamp(static_cast<int>(std::lround(m_clockPx)), kClockSizeMin, kClockSizeMax));
+  }
+  constexpr float kSnap = 8.0F;
+  float x = m_moveFrom.x + dx;
+  m_moveSnapped = snap && std::abs(x - m_width * 0.5F) < kSnap * m_scale;
+  x = m_moveSnapped ? m_width * 0.5F : x;
+  // The middle of the digits stays on the screen and over the password field, as their place will.
+  const AuthClockBand band = pictureClockBand(m_height, m_scale, false);
+  const float halfH = std::max(1.0F, m_clockHalf.second);
+  const float halfW = std::max(1.0F, m_clockHalf.first);
+  const float margin = m_width * 0.045F;
+  x = std::clamp(x, margin + halfW, std::max(margin + halfW, m_width - margin - halfW));
+  const float middle = std::clamp(
+      m_moveFrom.y + m_clockMiddle + dy, band.top + halfH, std::max(band.top + halfH, band.bottom - halfH)
+  );
+  lock.clockPlace = clockPlaceText({
+      .x = static_cast<int>(std::lround(x / m_width * 1000.0F)),
+      .y = static_cast<int>(std::lround(middle / m_height * 1000.0F)),
+  });
+  m_handPlace = lock.clockPlace;
+  m_moved = m_moveFrom;
+  m_moved->x = std::round(x);
+  m_moved->y = std::round(middle - m_clockMiddle);
+  m_moved->dateX += x - m_moveFrom.x;
+  m_moved->dateY += m_moved->y - m_moveFrom.y;
+  refresh();
+}
+
+std::string LockEditor::depthNote() const {
+  const LockscreenConfig& lock = m_draft.lock;
+  if (lock.theme == kRyoku || !lock.clockDepth || m_moved) {
+    return {};
+  }
+  return depthNoteOf(
+      lock.clockMaterial == "glass", clockStyleById(lock.clockStyle).inkIsDigits(), m_clockGlass.answer()
+  );
+}
+
+std::string LockEditor::depthNoteOf(bool glass, bool cuts, ClockDepth::Answer answer) const {
+  if (m_draft.picture.starts_with("color:") || m_wallpaperPath.empty() || !m_depthStatus) {
+    return {};
+  }
+  // A live wallpaper of our own brings what stands in front in it, for the glass that is cut in every frame.
+  const bool art = wallpaper_library::isArt(m_wallpaperPath);
+  if (!glass && (art || !cuts)) {
+    return i18n::tr("desktop-widgets.style.depth-notes.glass");
+  }
+  if (Style::reduceTransparency()) {
+    return i18n::tr("desktop-widgets.style.depth-notes.transparency");
+  }
+  const auto status = art ? std::optional(WallpaperDepth::Status::Ready) : m_depthStatus(m_wallpaperPath);
+  const std::string_view note = depthNoteFor(status, answer);
+  return note.empty() ? std::string{} : i18n::tr(note);
 }
 
 void LockEditor::onKeyboardEvent(const KeyboardEvent& event) {
@@ -1957,6 +2234,17 @@ void LockEditor::onKeyboardEvent(const KeyboardEvent& event) {
     m_dispatcher.keyEvent(event.sym, event.utf32, event.modifiers, event.pressed, event.preedit);
     if (m_toolSurface != nullptr) {
       m_toolSurface->requestLayout();
+    }
+    return;
+  }
+  if (down && m_freeState.selected < 0 && m_tab == editor::Tab::Clock && !m_frameRect.empty()) {
+    // The clock moves by the arrows as a widget does.
+    const float step = (shift ? 32.0F : 4.0F) * m_scale;
+    const float dx = event.sym == XKB_KEY_Left ? -step : event.sym == XKB_KEY_Right ? step : 0.0F;
+    const float dy = event.sym == XKB_KEY_Up ? -step : event.sym == XKB_KEY_Down ? step : 0.0F;
+    if (dx != 0.0F || dy != 0.0F) {
+      m_moveFrom = m_clockSpot;
+      moveClock(dx, dy, false);
     }
     return;
   }

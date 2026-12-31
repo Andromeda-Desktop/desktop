@@ -86,6 +86,7 @@ public:
   }
   [[nodiscard]] std::vector<std::filesystem::path> folders() const; // of every tab of both panes, the shown one first
   void openFoldersChanged() { buildPlaces(); }
+  void placeFactsChanged(); // the drives or the gone pins that FilesApp keeps
   void searchAnswered(const std::filesystem::path& folder, const std::string& text,
                       const std::vector<std::shared_ptr<const FileInfo>>& rows);
   void tagsChanged();
@@ -113,6 +114,7 @@ public:
   void applySettings(const FilesSettings& before); // another process or a hand edit changed files.toml
   void goStarred();
   void reopenPlace(const std::string& place); // a listing id saved by rememberPlace
+  void fallBackTo(const std::filesystem::path& dir); // for the folder the window opens on, should it be gone
   void toggleStar(); // Ctrl+D on the selection
   [[nodiscard]] bool selectionStarred() const;
   void openTerminalHere(); // the selected folder, else the current one
@@ -302,6 +304,9 @@ public:
   void withCopies(std::vector<std::filesystem::path> paths, std::function<void(std::vector<std::filesystem::path> files, std::filesystem::path folder)> then);
   void makeCopies(std::vector<std::filesystem::path> paths, const std::filesystem::path& folder, photo_copy::Want want,
                   std::function<void(std::vector<std::filesystem::path>)> then);
+  // makeCopies' second half: `paths` are files.
+  void copyFiles(std::vector<std::filesystem::path> paths, const std::filesystem::path& folder, photo_copy::Want want,
+                 std::function<void(std::vector<std::filesystem::path>)> then);
   void saveCopies();
   // Says so once the copies are on the disk.
   void tellCopiesSaved(const std::filesystem::path& folder, const std::vector<std::filesystem::path>& made);
@@ -328,6 +333,9 @@ public:
   void togglePin();
   [[nodiscard]] bool selectionPinned() const;
   [[nodiscard]] bool selectionIsFolders() const;
+  // For a place a worker reads: says whether its click is still the newest and the user stayed where it was made.
+  [[nodiscard]] std::function<bool()> placeRequest();
+  void showRecents(std::vector<std::shared_ptr<const FileInfo>> rows, const std::function<bool()>& wanted);
   // Vaults (FB-VAULT): New Vault sheet, Unlock sheet for a locked vault, Lock from the sidebar eject button.
   void askNewVault(const std::string& name = {});
   void askUnlockVault(const std::string& name);
@@ -339,7 +347,8 @@ public:
   void mountDrive(const std::string& id);
   [[nodiscard]] std::filesystem::path importSource() const;
   void importPhotos();
-  void importFiles(const std::filesystem::path& dcim, std::vector<std::filesystem::path> files);
+  void importFiles(const std::filesystem::path& dcim, const std::filesystem::path& dest,
+                   std::vector<std::filesystem::path> files);
   [[nodiscard]] std::string formatTarget() const;
   void askFormat();
   void checkFormatDrive(); // closes the Format sheet once its drive is taken out or swapped
@@ -389,7 +398,8 @@ public:
 private:
   // Reads the Trash on a worker, then updates the Trash listing and the sidebar and runs `then`.
   void loadTrash(std::function<void()> then = {});
-  void buildPlaces();
+  void buildPlaces(bool reread = true); // reread: have FilesApp look at the drives and pins again
+  [[nodiscard]] FileBrowser::Listing thisPcListing();
   void placeUsed(); // for the group "Open now" of Open and Save windows
   void presentEmptyTrashSheet();
   void rebuild();
@@ -508,6 +518,7 @@ private:
   std::vector<TrashItem> m_trash;
   FileBrowser::Listing m_trashListing; // built by loadTrash() while another folder shows
   LatestRequest m_trashRequest;
+  LatestRequest m_placeRead;
   std::vector<std::function<void()>> m_trashThen; // run when the newest Trash read applies
   std::vector<service_menus::Action> m_serviceActions; // the last item menu's Actions rows
   std::vector<service_menus::Script> m_scripts; // of the item menu that is open
@@ -520,6 +531,17 @@ private:
   void refreshCommandBar();
   std::uint32_t m_commandBarKey = 0;
   std::map<std::string, FileOpsClient::Job> m_phoneJobs; // Link transfers this window started, by "link:<id>"
+  std::set<std::pair<std::string, std::vector<std::filesystem::path>>> m_phoneLooks; // sends whose files are looked at
+  // The DCIM folder a worker found under `here`.
+  struct ImportLook {
+    std::filesystem::path here;
+    std::filesystem::path dcim;
+    std::optional<std::filesystem::path> looking; // the folder looked at now
+    bool again = false;                           // it changed since
+    LatestRequest request;
+  };
+  ImportLook m_import;
+  void lookForImport();
   std::set<std::string> m_trashReloaded; // other windows' finished jobs the Trash view reloaded for
   std::map<std::string, std::function<void(const std::string&)>> m_renameDone; // rename job -> its inline field
   struct wl_surface* m_dropSurface = nullptr;
@@ -565,6 +587,7 @@ private:
   std::filesystem::path m_detailsFolder; // of the last selection change
   std::optional<std::filesystem::path> m_detailsCursor; // what the wait below started for
   Timer m_detailsTimer;
+  Timer m_pickerStartTimer; // runs while a worker looks for the picker's start folder
   void measureDetails(float width);
   void followSelection();
   void settleSelection(bool now);
@@ -601,6 +624,8 @@ private:
   void refreshPathMatches();           // the typed text or its folder's names changed
   std::string m_pathText;  // Go to Folder field
   std::string m_pathError;
+  LatestRequest m_pathSubmit;       // the worker that looks at the submitted path
+  std::weak_ptr<bool> m_pathSheet;  // expires once the Go to Folder sheet is dismissed or replaced
   static constexpr std::size_t kPathMatchScan = 4096; // subfolders kept per completion; 16 times as many entries read at most
   static constexpr std::size_t kPathMatchesShown = 8;
   [[nodiscard]] std::string absolutePathText() const;
@@ -681,10 +706,23 @@ private:
   void submitPickerFolder(const std::shared_ptr<FolderSheet>& sheet);
   void cancelPickerFolder();
   [[nodiscard]] std::unique_ptr<Node> buildPickerFolderSheet(const std::shared_ptr<FolderSheet>& sheet, float scale);
+  // What Open or Save was pressed on.
+  struct PickerPress {
+    std::filesystem::path destination; // empty outside a folder
+    std::filesystem::path location;    // the folder shown, empty outside one
+    std::string name;
+    std::vector<std::filesystem::path> selected;
+    std::optional<std::size_t> filter;
+    bool confirmCopy = false;
+    bool operator==(const PickerPress&) const = default;
+  };
+  struct PickerLooked; // what a worker saw of a press's files
   struct Picker {
     std::uint64_t id = 0;
     PickerPortal::Request request;
     std::string name;
+    std::optional<PickerPress> looking; // the press whose files are looked at; the same one again does nothing
+    std::uint64_t looks = 0;            // only the newest look answers
     std::optional<std::size_t> filter;
     std::optional<pdfSave::Target> confirmReplace; // the target the Replace question was asked about
     std::optional<std::filesystem::path> confirmHidden; // the place in a hidden folder that was asked about
@@ -703,8 +741,13 @@ private:
     bool nameFocused = false; // the stem is selected and focused once, on the first build
     std::vector<std::string> tags; // Save: tags to set on the file once the app has written it
   };
+  void openPickerStart();
+  void openPickerAt(const std::filesystem::path& folder, bool callers);
+  [[nodiscard]] PickerPress pickerPress(bool confirmCopy) const;
+  // Answers a press from what was seen of its files.
+  void pickerDecide(const PickerPress& press, PickerLooked looked);
   // True when `path` is in a hidden folder and the user has not said yes to it yet: the footer asks.
-  [[nodiscard]] bool asksForHidden(const std::filesystem::path& path);
+  [[nodiscard]] bool asksForHidden(const std::filesystem::path& path, bool hidden);
   ConsentPause m_pickerPause;
   void openPickerOptions(const Node* anchor, bool tags);
   class Button* m_pickerPrimary = nullptr; // relabelled in place as the selection changes ("Open 2 Items")

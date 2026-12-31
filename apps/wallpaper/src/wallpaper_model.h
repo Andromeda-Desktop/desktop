@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -61,7 +62,6 @@ namespace wallpaper_model {
 
   [[nodiscard]] bool samePicture(std::string_view a, std::string_view b);
   [[nodiscard]] std::string displayName(std::string_view path);
-  [[nodiscard]] bool sameDirectory(const std::filesystem::path& a, const std::filesystem::path& b);
 
   // Which wallpapers the grid lists.
   enum class Source : std::uint8_t { All, Andromeda, Added, Favorites };
@@ -74,9 +74,29 @@ namespace wallpaper_model {
     std::uint64_t randomSeed = 0;
   };
 
+  // What a worker saw of the folders and favourites that filter and order the list. A path it has not seen is taken as
+  // written, without a time.
+  struct Seen {
+    struct File {
+      std::filesystem::path real; // symlinks resolved
+      std::uint64_t device = 0;
+      std::uint64_t inode = 0; // 0: nothing is there
+      std::optional<std::filesystem::file_time_type> modified;
+      bool operator==(const File&) const = default;
+    };
+    std::map<std::filesystem::path, File> files;
+    bool operator==(const Seen&) const = default;
+  };
+
+  // What `look` has to see for this list.
+  [[nodiscard]] std::vector<std::filesystem::path> lookedAt(const Choices& choices, const Browse& browse);
+  // For a worker: these are file calls, and visibleEntries makes none.
+  [[nodiscard]] Seen look(const std::vector<std::filesystem::path>& paths);
+
   // All: favourites, added pictures, Andromeda's own, then the folder's folders and pictures, each part in the chosen
   // order. An open subfolder lists only what is in it.
-  [[nodiscard]] std::vector<WallpaperEntry>
-  visibleEntries(const Choices& choices, const Browse& browse, const wallpaper_library::Shelf& shelf);
+  [[nodiscard]] std::vector<WallpaperEntry> visibleEntries(
+      const Choices& choices, const Browse& browse, const wallpaper_library::Shelf& shelf, const Seen& seen = {}
+  );
 
 } // namespace wallpaper_model

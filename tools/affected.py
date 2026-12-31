@@ -334,7 +334,7 @@ def main(argv=None):
         print("usage: affected.py [--json] (--files | BASE [HEAD])", file=sys.stderr)
         return 2
     use_json, use_files, base, head = parsed
-    fallback_mods = []
+    fallback_mods = None
     try:
         mc = load_module_check()
         root = mc.ROOT
@@ -361,6 +361,9 @@ def main(argv=None):
         return 0
     except Exception as exc:
         print(f"affected.py: internal error: {exc}", file=sys.stderr)
+        # Without a complete module list, "all" could silently select no CI jobs.
+        if fallback_mods is None:
+            return 1
         emit(use_json, True, f"internal error: {exc}", fallback_mods)
         return 0
 

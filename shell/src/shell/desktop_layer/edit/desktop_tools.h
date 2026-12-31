@@ -18,7 +18,7 @@ class ConfigService;
 class DesktopWidgetsHost;
 class WaylandConnection;
 
-// What the editor's tools show and do on the desktop: its wallpaper and its clock, as steps of the edit session. The
+// What the editor's tools show and do on the desktop: its wallpaper, its clock and the user's own texts, as steps of the edit session. The
 // Widgets tab is the overlay's own.
 class DesktopTools final : public editor::EditorListener {
 public:
@@ -37,8 +37,10 @@ public:
     std::function<void(std::optional<editor::Tab>)> showLockScreen;
     // The screen of the last press or key.
     std::function<std::string()> screen;
-    // Puts a clock on that screen; false without room.
-    std::function<bool()> addClock;
+    // Puts a widget of this type on that screen and selects it; false without room.
+    std::function<bool(std::string_view)> add;
+    // The keys go to the words on the Text tab.
+    std::function<void()> typeWords;
     std::function<void(const std::string&)> announce;
   };
 
@@ -49,10 +51,11 @@ public:
   void begin(std::optional<editor::Tab> tab);
   [[nodiscard]] std::optional<editor::Tab> tab() const noexcept { return m_tab; }
   [[nodiscard]] editor::EditorTools tools(const std::string& screen);
-  // The clock that the tools set: the selected one, else the first of this screen, else any.
-  [[nodiscard]] const GridWidgetState* clock(const std::string& screen) const;
-  // Whether the Clock tab holds all settings of this widget.
-  [[nodiscard]] static bool sets(const GridWidgetState& widget);
+  // The widget that the tools set, on the Text tab a text and otherwise a clock: the selected one, else the first of
+  // this screen, else any.
+  [[nodiscard]] const GridWidgetState* subject(const std::string& screen) const;
+  // The tab that holds all settings of this widget, if one does.
+  [[nodiscard]] static std::optional<editor::Tab> tabOf(const GridWidgetState& widget);
   [[nodiscard]] desktop_edit::Pictures shownPictures() const;
   // For the session's HangPictures.
   void hang(const desktop_edit::Pictures& pictures);
@@ -79,6 +82,8 @@ public:
   void pickMaterial(std::size_t index) override;
   void pickColour(std::size_t index) override;
   void chooseColour() override;
+  void setWords(const std::string& words) override;
+  void addText() override;
   void pickWidget(std::size_t) override {}
   void pressWidgetChip(std::size_t) override {}
   void settled() override;
@@ -89,6 +94,12 @@ private:
   [[nodiscard]] editor::PictureTools pictureTools(const std::string& screen) const;
   [[nodiscard]] editor::LookTools lookTools(const std::string& screen) const;
   [[nodiscard]] editor::ClockTools clockTools(const std::string& screen) const;
+  [[nodiscard]] editor::ClockTools textTools(const std::string& screen) const;
+  // Why nothing stands in front of `widget`, which shows as `settings`.
+  [[nodiscard]] std::string depthNote(const GridWidgetState* widget, const desktop_clock::Settings& settings) const;
+  bool makeText();
+  [[nodiscard]] bool onText() const noexcept { return m_tab == editor::Tab::Text; }
+  [[nodiscard]] std::string_view subjectType() const noexcept;
   [[nodiscard]] std::vector<editor::ClockLook> shownLooks() const;
   [[nodiscard]] std::string connector(const std::string& screen) const;
   [[nodiscard]] std::string pictureOf(const std::string& screen) const;
@@ -96,12 +107,14 @@ private:
   // The lock screen's own picture, where the desktop can show it.
   [[nodiscard]] std::string lockPicture() const;
   void hangOn(const std::string& picture);
-  // Makes the clock's settings what `change` makes of them, a clock where there is none, no larger than its room.
-  void dress(const std::function<void(Settings&)>& change, const std::string& run = {});
+  // Makes the subject's settings what `change` makes of them, one where there is none, no larger than its room.
+  void dress(const std::function<void(Settings&)>& change, const std::string& run = {}, bool joins = false);
 
   Host m_host;
   editor::PictureShelf m_shelf;
   std::optional<editor::Tab> m_tab;
   bool m_allDisplays = true;
+  // The text just made: its first words belong to that step.
+  std::string m_fresh;
   std::shared_ptr<char> m_alive = std::make_shared<char>();
 };

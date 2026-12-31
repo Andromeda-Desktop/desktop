@@ -152,5 +152,51 @@ TEST_MAIN(dock_edge_overlap) {
     TEST_CHECK(actualLength == expectedLength);
   }
 
+  // Buffered surface geometry keeps headroom so opening/closing 1-4 unpinned apps causes zero surface resizes,
+  // grows once items exceed headroom, shrinks once excess exceeds hysteresis, and centers the pill cleanly.
+  for (const DockEdge edge : {DockEdge::Bottom, DockEdge::Left}) {
+    const DockSettings cfg = dockAt(edge);
+    const ShadowStyle shadow;
+    const bool vert = shell::dock::isVerticalEdge(edge);
+    auto mainOf = [vert](const shell::dock::DockSurfaceGeometry& g) { return vert ? g.surfaceH : g.surfaceW; };
+
+    const auto initial = shell::dock::dockBufferedSurfaceGeometry(cfg, shadow, 5, 0, false, 1920, 1080);
+    const auto exact5 = shell::dock::computeSurfaceGeometry(cfg, shadow, 5, false, 1920, 1080);
+    TEST_CHECK(mainOf(initial) > mainOf(exact5));
+
+    // Adding 1..4 items keeps the exact same surface dimension (no resize).
+    for (std::size_t items = 5; items <= 9; ++items) {
+      const auto next =
+          shell::dock::dockBufferedSurfaceGeometry(cfg, shadow, items, mainOf(initial), false, 1920, 1080);
+      TEST_CHECK(mainOf(next) == mainOf(initial));
+    }
+
+    // Adding a 5th unpinned item grows the surface with fresh headroom.
+    const auto grown = shell::dock::dockBufferedSurfaceGeometry(cfg, shadow, 10, mainOf(initial), false, 1920, 1080);
+    TEST_CHECK(mainOf(grown) > mainOf(initial));
+
+    // Dropping back to 5 items from 10+4 headroom exceeds shrink hysteresis and shrinks back.
+    const auto shrunk = shell::dock::dockBufferedSurfaceGeometry(cfg, shadow, 5, mainOf(grown), false, 1920, 1080);
+    TEST_CHECK(mainOf(shrunk) == mainOf(initial));
+
+    // Centered pill inside a larger buffered surface has exact dockContentSize and symmetric margins.
+    ShadowStyle centeredShadow;
+    centeredShadow.direction = ShadowDirection::Center;
+    const auto centeredSurface =
+        shell::dock::dockBufferedSurfaceGeometry(cfg, centeredShadow, 5, 0, false, 1920, 1080);
+    const auto contentMain = static_cast<float>(shell::dock::dockContentSize(cfg, 5));
+    const auto panel = shell::dock::computePanelGeometry(
+        cfg, centeredShadow, static_cast<float>(centeredSurface.surfaceW),
+        static_cast<float>(centeredSurface.surfaceH), 0, contentMain
+    );
+    const float actualMain = vert ? panel.panelH : panel.panelW;
+    TEST_CHECK(std::abs(actualMain - contentMain) < 0.01F);
+    const float startGap = vert ? panel.panelY : panel.panelX;
+    const float endGap =
+        vert ? static_cast<float>(centeredSurface.surfaceH) - panel.panelY - panel.panelH
+             : static_cast<float>(centeredSurface.surfaceW) - panel.panelX - panel.panelW;
+    TEST_CHECK(std::abs(startGap - endGap) <= 1.0F);
+  }
+
   return 0;
 }

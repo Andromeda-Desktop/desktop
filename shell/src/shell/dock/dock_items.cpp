@@ -600,14 +600,18 @@ namespace shell::dock {
         .callbacks = callbacks,
     });
 
-    instance.glideFrom.clear();
-    for (auto& item : instance.items) {
-      if (item.area != nullptr && !item.idLower.empty() && !item.isDragGhost) {
-        instance.glideFrom[item.idLower] = {
-            .pos = item.restMainPos + item.glideMainOffset + item.dragMainOffset,
-            .velocity = instance.animations.velocity(item.glideAnimId) + instance.animations.velocity(item.dragAnimId),
-        };
+    if (!instance.awaitingResizeConfigure) {
+      instance.glideFrom.clear();
+      for (auto& item : instance.items) {
+        if (item.area != nullptr && !item.idLower.empty() && !item.isDragGhost) {
+          instance.glideFrom[item.idLower] = {
+              .pos = item.restMainPos + item.glideMainOffset + item.dragMainOffset,
+              .velocity = instance.animations.velocity(item.glideAnimId) + instance.animations.velocity(item.dragAnimId),
+          };
+        }
       }
+    }
+    for (auto& item : instance.items) {
       if (item.dragAnimId != 0) {
         instance.animations.cancel(item.dragAnimId);
         item.dragAnimId = 0;
@@ -624,12 +628,18 @@ namespace shell::dock {
         instance.animations.cancel(item.scaleAnimId);
         item.scaleAnimId = 0;
       }
+      if (item.runningAnimId != 0) {
+        instance.animations.cancel(item.runningAnimId);
+        item.runningAnimId = 0;
+      }
     }
 
-    // Clear previous items by recreating the row.
+    // Clear previous items by recreating the row; keep the old subtree until the new icons bind so
+    // shared texture cache entries do not drop to zero refs across the rebuild.
     instance.shelfToggleArea = nullptr;
+    std::unique_ptr<Node> previousRow;
     if (instance.row != nullptr && instance.row->parent() != nullptr) {
-      instance.row->parent()->removeChild(instance.row);
+      previousRow = instance.row->parent()->removeChild(instance.row);
       instance.row = nullptr;
     }
     instance.items.clear();
@@ -1031,7 +1041,8 @@ namespace shell::dock {
 
     shell::dock::resizeSurface(instance, cfg, shadowSettings(deps.model.config.config()));
 
-    if (cfg.magnification && instance.surface != nullptr) {
+    if (cfg.magnification && instance.surface != nullptr && !instance.awaitingResizeConfigure
+        && (instance.pointerInside || instance.hoverAmount > 0.0F || instance.hoverAnimId != 0)) {
       instance.surface->requestFrameTick();
       instance.surface->requestRedraw();
     }
@@ -1099,25 +1110,33 @@ namespace shell::dock {
           item.runningShown = runningNow;
           if (item.runningAnimId != 0) {
             instance.animations.cancel(item.runningAnimId);
+            item.runningAnimId = 0;
           }
-          // The dot grows from its center on the effects spring.
-          item.runningAnimId = instance.animations.animateSpatial(
-              item.runningScale, runningNow ? 1.0F : 0.0F,
-              Style::spring(Tokens::springFade),
-              [&instance, itemPtr = &item, vert = shell::dock::isVerticalEdge(cfg.position)](float v) {
-                itemPtr->runningScale = v;
-                Node* bar = itemPtr->runningIndicator;
-                bar->setTransformOrigin(bar->width() * 0.5F, bar->height() * 0.5F);
-                if (vert) {
-                  bar->setScale(1.0F, std::max(v, 0.0F));
-                } else {
-                  bar->setScale(std::max(v, 0.0F), 1.0F);
-                }
-                bar->setVisible(v > 0.001F);
-                instance.surface->requestRedraw();
-              },
-              [itemPtr = &item] { itemPtr->runningAnimId = 0; }, item.runningIndicator
-          );
+          const bool vert = shell::dock::isVerticalEdge(cfg.position);
+          const bool hidden = !instance.shown && instance.hideOpacity < 0.02F && !instance.compositorSliding;
+          auto applyRunningScale = [&instance, itemPtr = &item, vert](float v) {
+            itemPtr->runningScale = v;
+            Node* bar = itemPtr->runningIndicator;
+            bar->setTransformOrigin(bar->width() * 0.5F, bar->height() * 0.5F);
+            if (vert) {
+              bar->setScale(1.0F, std::max(v, 0.0F));
+            } else {
+              bar->setScale(std::max(v, 0.0F), 1.0F);
+            }
+            bar->setVisible(v > 0.001F);
+            instance.surface->requestRedraw();
+          };
+          if (hidden || item.enterAnimId != 0) {
+            applyRunningScale(runningNow ? 1.0F : 0.0F);
+          } else {
+            const float barExtent =
+                std::max(item.runningIndicator->width(), item.runningIndicator->height());
+            item.runningAnimId = instance.animations.animateSpring(
+                item.runningScale, runningNow ? 1.0F : 0.0F, Style::spring(Tokens::springFollow),
+                std::move(applyRunningScale), [itemPtr = &item] { itemPtr->runningAnimId = 0; },
+                item.runningIndicator, 0.0F, Threshold::px(barExtent)
+            );
+          }
         }
       }
 
@@ -1647,9 +1666,6 @@ namespace shell::dock {
     if (ends.active) {
       applyDockOverflowEnds(instance, cfg);
     }
-    if (needsMoreFrames && instance.sceneRoot != nullptr) {
-      instance.sceneRoot->markPaintDirty();
-    }
     return needsMoreFrames;
   }
 
@@ -1692,9 +1708,6 @@ namespace shell::dock {
         item.area->setHitTestVisible(opacity > 0.0F);
       }
     }
-    if (instance.sceneRoot != nullptr) {
-      instance.sceneRoot->markPaintDirty();
-    }
   }
 
   void syncDockItemRestPositions(DockInstance& instance, const DockSettings& cfg) {
@@ -1717,6 +1730,7 @@ namespace shell::dock {
         instance.launcherHoverMainOffset = 0.0F;
       }
     }
+    const bool dockHidden = !instance.shown && instance.hideOpacity < 0.02F && !instance.compositorSliding;
     for (auto& item : instance.items) {
       if (item.area == nullptr) {
         continue;
@@ -1727,22 +1741,24 @@ namespace shell::dock {
       if (!instance.hoverPointerValid) {
         item.hoverMainOffset = 0.0F;
       }
+      if (dockHidden) {
+        continue;
+      }
       const auto from = instance.glideFrom.find(item.idLower);
       if (from == instance.glideFrom.end() && !instance.glideFrom.empty() && !item.isDragGhost) {
         // An icon that joins the row (an app that runs without a pin) grows in while its neighbours glide apart; under
         // reduced motion it only fades in.
         DockItemView* view = &item;
-        auto enter = [view, &instance, grows = !MotionService::instance().reduced()](float v) {
+        auto enter = [view, grows = !MotionService::instance().reduced()](float v) {
           view->area->setTransformOrigin(view->area->width() * 0.5F, view->area->height() * 0.5F);
           view->area->setScale(grows ? v : 1.0F);
           view->area->setOpacity(v);
-          if (instance.sceneRoot != nullptr) {
-            instance.sceneRoot->markPaintDirty();
-          }
         };
         enter(0.0F);
         item.enterAnimId = instance.animations.animateSpring(
-            0.0F, 1.0F, Style::spring(Tokens::springMove), enter, [view] { view->enterAnimId = 0; }, view
+            0.0F, 1.0F, Style::spring(Tokens::springFollow), enter, [view] { view->enterAnimId = 0; }, view, 0.0F,
+            MotionService::instance().reduced() ? Threshold(Unit::Opacity)
+                                                : Threshold::px(static_cast<float>(cfg.iconSize))
         );
         continue;
       }
@@ -1755,13 +1771,10 @@ namespace shell::dock {
       applyItemMainOffset(item.area, vertical, item.glideMainOffset);
       DockItemView* view = &item;
       item.glideAnimId = instance.animations.drive(
-          0, item.glideMainOffset, 0.0F, Style::spring(Tokens::springMove),
-          [view, vertical, &instance](float offset) {
+          0, item.glideMainOffset, 0.0F, Style::spring(Tokens::springFollow),
+          [view, vertical](float offset) {
             view->glideMainOffset = offset;
             applyItemMainOffset(view->area, vertical, view->hoverMainOffset + view->dragMainOffset + offset);
-            if (instance.sceneRoot != nullptr) {
-              instance.sceneRoot->markPaintDirty();
-            }
           },
           [view] { view->glideAnimId = 0; }, view, from->second.velocity, Unit::Px, true
       );
@@ -1810,9 +1823,6 @@ namespace shell::dock {
       applyItemMainOffset(item.area, vertical, item.hoverMainOffset + item.dragMainOffset + item.glideMainOffset);
       if (instance.lensActiveIndex < instance.items.size() && &item == &instance.items[instance.lensActiveIndex]) {
         placeLensOnIcon(instance);
-      }
-      if (instance.sceneRoot != nullptr) {
-        instance.sceneRoot->markPaintDirty();
       }
     }
 

@@ -95,6 +95,7 @@
 #include "pipewire/pipewire_spectrum.h"
 #include "pipewire/pipewire_spectrum_poll_source.h"
 #include "pipewire/sound_player.h"
+#include "protocols/window_list.h"
 #include "protocols/xdg_dirs.h"
 #include "render/backend/render_backend.h"
 #include "render/core/texture_manager.h"
@@ -157,7 +158,6 @@
 #include <cstdlib>
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
 #include <limits>
 #include <memory>
 #include <malloc.h>
@@ -168,7 +168,6 @@
 #include <utility>
 #include <vector>
 
-#include <nlohmann/json.hpp>
 #include <sdbus-c++/sdbus-c++.h>
 
 namespace {
@@ -179,13 +178,8 @@ namespace {
   // App ids of the windows open before the last compositor crash (written by the compositor, docs/resilience.md §5).
   std::vector<std::string> crashSessionAppIds() {
     const std::filesystem::path path = std::filesystem::path(xdg::stateHome()) / "andromeda/session-crash.json";
-    std::ifstream in(path);
-    const nlohmann::json session = nlohmann::json::parse(in, nullptr, false);
     std::vector<std::string> ids;
-    if (session.is_discarded() || !session.contains("windows") || !session["windows"].is_array()) {
-      return ids;
-    }
-    for (const auto& window : session["windows"]) {
+    for (const auto& window : andromeda::readWindowList(path)) {
       const std::string id = window.value("app_id", "");
       if (!id.empty() && std::ranges::find(ids, id) == ids.end()) {
         ids.push_back(id);
@@ -1227,7 +1221,7 @@ void Application::initNotificationAndOsd() {
     m_pluginIdleWatches.onCapabilitiesReady();
   });
   startWaiting(*m_idleModule);
-  m_screenSaverModule = m_services.add<ScreenSaverModule>(m_systemBus.get());
+  m_screenSaverModule = m_services.add<ScreenSaverModule>(m_systemBus.get(), m_bus.get());
   if (!m_services.start(m_configService.config())) {
     kLog.error("service modules: {}", m_services.error());
   }
@@ -1635,9 +1629,9 @@ void Application::initDockAndWidgetControllers() {
     }
   });
   startWaiting(*m_wallpaperDepthModule);
-  m_desktopWidgetsController.setDepthStatus([this](const std::string& picture) {
-    return m_wallpaperDepthModule->status(picture);
-  });
+  const auto depthStatus = [this](const std::string& picture) { return m_wallpaperDepthModule->status(picture); };
+  m_desktopWidgetsController.setDepthStatus(depthStatus);
+  m_lockscreenWidgetsController.setDepthStatus(depthStatus);
   m_desktopWidgetsController.setOnExitEditCallback([this, islandUnderEditor] {
     islandUnderEditor();
     DeferredCall::callLaterIfAlive(m_alive, [this] {

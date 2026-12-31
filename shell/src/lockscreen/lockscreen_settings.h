@@ -93,7 +93,13 @@ struct LockscreenConfig {
   // Clock style id (shell/auth/clock_style.h); s | m | l | xl | fill, empty = the layout's size.
   std::string clockStyle = "flex";
   std::string clockSize;
+  // "x,y" in thousandths of the screen (clockPlaceFor), for the layout "picture"; empty: where it suits the picture.
+  std::string clockPlace;
   bool clockSeconds = false;
+  // The hours over the minutes, in a style of one line (clockStacks).
+  bool clockStacked = false;
+  // Behind what stands in front in the picture.
+  bool clockDepth = true;
   // Font axes of the clock (clock_style.h ClockAxisValues): 0 (round -1) = the style's own value; slant in degrees.
   int clockWeight = 0;
   int clockWidth = 0;

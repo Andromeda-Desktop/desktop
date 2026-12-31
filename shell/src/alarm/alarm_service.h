@@ -111,7 +111,7 @@ private:
   bool m_cameBack = false;
   bool m_canWake = false;
   bool m_sleepsThrough = false; // saved: what the last alarm during a sleep showed
-  // The last check, to tell sleep from a clock that was set.
+  // The last check, to tell sleep from a clock that was set. Without alarms nothing checks; the first one starts anew.
   Clock m_checked;
   // Until when a clock before the saved time counts as not set yet, on the boot clock.
   std::optional<alarms::milliseconds> m_waitForClock;

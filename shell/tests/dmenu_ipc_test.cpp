@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <poll.h>
 #include <string>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <unistd.h>
 #include <utility>
@@ -56,6 +57,25 @@ TEST_MAIN(dmenu_ipc) {
     TEST_CHECK(static_cast<bool>(client));
     TEST_CHECK(ipc::writeAll(client.get(), "Pick\none\ntwo\n", end));
     TEST_CHECK(::shutdown(client.get(), SHUT_WR) == 0);
+
+    // Out of descriptors, the client stays queued: the server stops watching for it, then takes it.
+    const auto turn = [&source] {
+      std::vector<pollfd> fds;
+      const auto start = source.addPollFds(fds);
+      const int ready = ::poll(fds.data(), static_cast<nfds_t>(fds.size()), 0);
+      source.dispatch(fds, start);
+      return ready;
+    };
+    rlimit normal{};
+    TEST_CHECK(::getrlimit(RLIMIT_NOFILE, &normal) == 0);
+    const int lowest = ::dup(0);
+    ::close(lowest);
+    const rlimit none{.rlim_cur = static_cast<rlim_t>(lowest), .rlim_max = normal.rlim_max};
+    TEST_CHECK(::setrlimit(RLIMIT_NOFILE, &none) == 0);
+    TEST_CHECK(turn() == 1);
+    TEST_CHECK(turn() == 0);
+    TEST_CHECK(::setrlimit(RLIMIT_NOFILE, &normal) == 0);
+    TimerManager::instance().tickAt(Clock::now() + ipc::kAcceptRest);
 
     bool scoped = false;
     bool answered = false;

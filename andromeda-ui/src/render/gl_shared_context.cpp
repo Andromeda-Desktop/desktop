@@ -294,6 +294,7 @@ void GlSharedContext::recreateRootContext() {
   if (m_sharedContextEnabled) {
     m_rootContext = createContext(EGL_NO_CONTEXT, "root recovery");
   }
+  m_rootContextBorrowed = false;
   m_graphicsResetReported = false;
 }
 
@@ -301,9 +302,18 @@ void GlSharedContext::renewRootContext(EGLContext member) {
   if (m_rootContext == EGL_NO_CONTEXT) {
     return;
   }
+  const bool wasCurrent = eglGetCurrentContext() == m_rootContext;
   const EGLContext renewed = createContext(member, "root");
   if (renewed == EGL_NO_CONTEXT) {
     kLog.warn("the root context stays: no new one (EGL error 0x{:04x})", static_cast<unsigned>(eglGetError()));
+    return;
+  }
+  if (wasCurrent && eglMakeCurrent(m_display, EGL_NO_SURFACE, EGL_NO_SURFACE, renewed) != EGL_TRUE) {
+    kLog.warn(
+        "the root context stays: new one could not be made current (EGL error 0x{:04x})",
+        static_cast<unsigned>(eglGetError())
+    );
+    eglDestroyContext(m_display, renewed);
     return;
   }
   eglDestroyContext(m_display, std::exchange(m_rootContext, renewed));
@@ -389,8 +399,44 @@ void GlSharedContext::usePlainContextAttributes() noexcept {
   m_videoMemoryPurgeNotificationEnabled = false;
 }
 
+EGLContext GlSharedContext::acquireRenderContext(bool& ownsContext) {
+  {
+    std::unique_lock lock(m_preloadMutex);
+    m_preloadCv.wait(lock, [this] { return !m_preloading; });
+  }
+  if (m_rootContext != EGL_NO_CONTEXT && !m_rootContextBorrowed) {
+    m_rootContextBorrowed = true;
+    ownsContext = false;
+    return m_rootContext;
+  }
+  ownsContext = true;
+  return createContext(m_rootContext, "render");
+}
+
+void GlSharedContext::releaseRenderContext(EGLContext context) noexcept {
+  if (context != EGL_NO_CONTEXT && context == m_rootContext) {
+    m_rootContextBorrowed = false;
+  }
+}
+
 void GlSharedContext::preloadPrograms(const std::string& appId, const std::function<void()>& started) const {
-  if (appId.empty() || !hasSharedContext() || !makeCurrentSurfaceless()) {
+  if (appId.empty() || !hasSharedContext()) {
+    started();
+    return;
+  }
+  {
+    const std::lock_guard lock(m_preloadMutex);
+    m_preloading = true;
+  }
+  struct PreloadGuard {
+    const GlSharedContext& self;
+    ~PreloadGuard() {
+      const std::lock_guard lock(self.m_preloadMutex);
+      self.m_preloading = false;
+      self.m_preloadCv.notify_all();
+    }
+  } guard{*this};
+  if (!makeCurrentSurfaceless()) {
     started();
     return;
   }
@@ -400,6 +446,9 @@ void GlSharedContext::preloadPrograms(const std::string& appId, const std::funct
 
 bool GlSharedContext::makeCurrentSurfaceless() const {
   if (m_display == EGL_NO_DISPLAY || m_rootContext == EGL_NO_CONTEXT) {
+    return true;
+  }
+  if (eglGetCurrentContext() == m_rootContext) {
     return true;
   }
   if (eglMakeCurrent(m_display, EGL_NO_SURFACE, EGL_NO_SURFACE, m_rootContext) != EGL_TRUE) {
@@ -465,6 +514,11 @@ void GlSharedContext::cleanup() {
     eglDestroyContext(m_display, m_rootContext);
     m_rootContext = EGL_NO_CONTEXT;
   }
+  if (m_spareContext != EGL_NO_CONTEXT) {
+    eglDestroyContext(m_display, m_spareContext);
+    m_spareContext = EGL_NO_CONTEXT;
+  }
+  m_rootContextBorrowed = false;
 
   eglTerminate(m_display);
   m_display = EGL_NO_DISPLAY;

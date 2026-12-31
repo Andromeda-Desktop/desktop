@@ -7,6 +7,7 @@
 
 #include <poll.h>
 
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -50,8 +51,9 @@ namespace andromeda::index {
     QueryServer(const QueryServer&) = delete;
     QueryServer& operator=(const QueryServer&) = delete;
 
-    // Appends the fds to poll: the listening socket, then the clients.
-    void addPollFds(std::vector<pollfd>& fds) const;
+    // Appends the fds to poll: the listening socket, then the clients. A time: poll no longer than until then, as the
+    // socket is left out while accept() lacks a descriptor.
+    [[nodiscard]] std::optional<std::chrono::steady_clock::time_point> addPollFds(std::vector<pollfd>& fds);
     // Handles the entries addPollFds() appended, after poll() returned; true when it answered a request.
     bool handle(std::span<const pollfd> fds);
 
@@ -75,6 +77,7 @@ namespace andromeda::index {
     std::vector<FileRow> present(int limit, std::size_t wanted, FileKind kind, bool byText, Search search);
     std::vector<FileRow> newestFiles(std::string_view folder, std::size_t limit);
     void accept();
+    void drop(int fd);
     // Reads what the client sent and answers each full line; false when the client is gone or misbehaves.
     bool serve(int fd);
     void sendPassages();
@@ -101,6 +104,7 @@ namespace andromeda::index {
     const LiveIndex& m_live;
     std::vector<std::string> m_stale;
     int m_listen = -1;
+    std::optional<std::chrono::steady_clock::time_point> m_restsUntil;
     bool m_answered = false; // since handle() started
     ipc::ClientSlots m_slots{32};
     std::unordered_map<int, Client> m_clients; // by conn fd

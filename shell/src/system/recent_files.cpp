@@ -35,6 +35,10 @@ namespace {
     return byUse;
   }
 
+  // Its own lock: knownPaths() never waits for a read.
+  std::mutex lastMutex;
+  std::shared_ptr<const std::vector<recent_files::Entry>> last;
+
 } // namespace
 
 std::shared_ptr<const std::vector<recent_files::Entry>> recent_files::entries() {
@@ -52,6 +56,24 @@ std::shared_ptr<const std::vector<recent_files::Entry>> recent_files::entries() 
     rows = std::make_shared<const std::vector<Entry>>(readRecentPaths(path.string()));
     cachedPath = path;
     modified = current;
+    const std::lock_guard publish(lastMutex);
+    last = rows;
   }
   return rows;
+}
+
+std::vector<std::filesystem::path> recent_files::knownPaths() {
+  std::shared_ptr<const std::vector<Entry>> rows;
+  {
+    const std::lock_guard lock(lastMutex);
+    rows = last;
+  }
+  std::vector<std::filesystem::path> paths;
+  if (rows != nullptr) {
+    paths.reserve(rows->size());
+    for (const auto& [used, path] : *rows) {
+      paths.emplace_back(path);
+    }
+  }
+  return paths;
 }

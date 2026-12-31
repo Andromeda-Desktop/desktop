@@ -240,6 +240,7 @@ void main() {
         }
         eglDestroySurface(m_display, m_surface);
         m_surface = EGL_NO_SURFACE;
+        m_swapIntervalSet = false;
         // Mesa's context frees a destroyed surface's buffers only when it is made current again.
         if (const EGLContext context = eglGetCurrentContext(); context != EGL_NO_CONTEXT) {
           const EGLSurface draw = eglGetCurrentSurface(EGL_DRAW);
@@ -255,6 +256,8 @@ void main() {
 
     [[nodiscard]] bool isReady() const noexcept override { return m_surface != EGL_NO_SURFACE; }
     [[nodiscard]] EGLSurface eglSurface() const noexcept { return m_surface; }
+    [[nodiscard]] bool swapIntervalSet() const noexcept { return m_swapIntervalSet; }
+    void markSwapIntervalSet() noexcept { m_swapIntervalSet = true; }
 
   private:
     EGLDisplay m_display = EGL_NO_DISPLAY;
@@ -262,6 +265,7 @@ void main() {
     std::unique_ptr<NativeEglWindow> m_window;
     EGLSurface m_surface = EGL_NO_SURFACE;
     bool m_createFailureLogged = false;
+    bool m_swapIntervalSet = false;
   };
 
   // Owns an FBO that stands in for the window buffer; created in the first frame, when the context is current.
@@ -335,10 +339,11 @@ void main() {
 } // namespace
 
 void GlesRenderBackend::initialize(GlSharedContext& shared) {
+  m_shared = &shared;
   m_display = shared.display();
   m_config = shared.config();
 
-  m_context = shared.createContext(shared.rootContext(), "render");
+  m_context = shared.acquireRenderContext(m_ownsContext);
   if (m_context == EGL_NO_CONTEXT) {
     throw std::runtime_error(
         std::format("eglCreateContext failed (EGL error 0x{:04x})", static_cast<unsigned>(eglGetError()))
@@ -442,10 +447,13 @@ bool GlesRenderBackend::makeCurrent(RenderTarget& target) {
   // Non-blocking swap: pacing is driven by wl_surface.frame callbacks, not by
   // eglSwapBuffers. Default interval=1 can block indefinitely when the
   // compositor holds our buffer.
-  const auto intervalStart = std::chrono::steady_clock::now();
-  eglSwapInterval(m_display, 0);
-  ms = elapsedSince(intervalStart);
-  logSlowRenderOperation(ms, "eglSwapInterval(0) took {:.1F}ms", ms);
+  if (!surface.swapIntervalSet()) {
+    const auto intervalStart = std::chrono::steady_clock::now();
+    eglSwapInterval(m_display, 0);
+    surface.markSwapIntervalSet();
+    ms = elapsedSince(intervalStart);
+    logSlowRenderOperation(ms, "eglSwapInterval(0) took {:.1F}ms", ms);
+  }
   return true;
 }
 
@@ -733,13 +741,17 @@ void GlesRenderBackend::abandonAfterGraphicsReset() noexcept {
   if (m_display != EGL_NO_DISPLAY) {
     eglMakeCurrent(m_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
   }
-  if (m_context != EGL_NO_CONTEXT && m_display != EGL_NO_DISPLAY) {
+  if (m_ownsContext && m_context != EGL_NO_CONTEXT && m_display != EGL_NO_DISPLAY) {
     eglDestroyContext(m_display, m_context);
+  } else if (m_shared != nullptr) {
+    m_shared->releaseRenderContext(m_context);
   }
 
+  m_shared = nullptr;
   m_display = EGL_NO_DISPLAY;
   m_config = nullptr;
   m_context = EGL_NO_CONTEXT;
+  m_ownsContext = false;
   m_maxTextureSize = 0;
 }
 
@@ -892,6 +904,13 @@ void GlesRenderBackend::renewContext(GlSharedContext& shared) {
     return;
   }
 
+  if (!m_ownsContext) {
+    shared.renewRootContext(m_context);
+    m_context = shared.rootContext();
+    forgetContextState();
+    return;
+  }
+
   const EGLContext renewed = shared.createContext(m_context, "render");
   if (renewed == EGL_NO_CONTEXT || eglMakeCurrent(m_display, EGL_NO_SURFACE, EGL_NO_SURFACE, renewed) != EGL_TRUE) {
     kLog.warn("the render context stays: no new one ({})", eglErrorDetail(eglGetError()));
@@ -911,6 +930,11 @@ void GlesRenderBackend::forgetContextState() {
   m_scissor.reset();
   glDisable(GL_SCISSOR_TEST);
   m_glScissor.reset();
+}
+
+void GlesRenderBackend::releaseUnusedLiveArt() {
+  m_sakuraProgram.pruneExpired();
+  m_turningGalaxyProgram.pruneExpired();
 }
 
 void GlesRenderBackend::releaseLayer() {
@@ -1736,12 +1760,16 @@ void GlesRenderBackend::cleanup() {
     eglMakeCurrent(m_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
   }
 
-  if (m_context != EGL_NO_CONTEXT && m_display != EGL_NO_DISPLAY) {
+  if (m_ownsContext && m_context != EGL_NO_CONTEXT && m_display != EGL_NO_DISPLAY) {
     eglDestroyContext(m_display, m_context);
+  } else if (m_shared != nullptr) {
+    m_shared->releaseRenderContext(m_context);
   }
 
+  m_shared = nullptr;
   m_display = EGL_NO_DISPLAY;
   m_config = nullptr;
   m_context = EGL_NO_CONTEXT;
+  m_ownsContext = false;
   m_maxTextureSize = 0;
 }

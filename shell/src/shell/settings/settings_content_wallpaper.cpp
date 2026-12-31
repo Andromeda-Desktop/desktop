@@ -306,12 +306,52 @@ namespace settings {
     }};
 
     // What the screen shows in this part of the day: its picture, the nearest part's, or the one there now.
-    std::string shownIn(const WallpaperAutomationConfig& automation, wallpaper::DayPart part, const std::string& now) {
-      const std::string picture = wallpaper::dayPicture(automation, part, [](const std::string& path) {
-        std::error_code ec;
-        return std::filesystem::is_regular_file(path, ec);
-      });
+    std::string shownIn(
+        const WallpaperAutomationConfig& automation, wallpaper::DayPart part, const std::string& now,
+        const std::set<std::string>& gone
+    ) {
+      const std::string picture =
+          wallpaper::dayPicture(automation, part, [&gone](const std::string& path) { return !gone.contains(path); });
       return picture.empty() ? now : picture;
+    }
+
+    // The page is built again when the worker's answer differs from the one it was built with.
+    void lookForDayPictures(
+        DayPictureFiles& files, const WallpaperAutomationConfig& automation, std::function<void()> rebuild
+    ) {
+      std::vector<std::filesystem::path> paths;
+      for (const std::string* path : {&automation.morning, &automation.day, &automation.evening, &automation.night}) {
+        if (!path->empty()) {
+          paths.emplace_back(*path);
+        }
+      }
+      if (paths.empty() || files.looking == paths) {
+        return;
+      }
+      files.looking = paths;
+      BlockingPool::instance().run<std::set<std::string>>(
+          paths, files.alive,
+          [paths] {
+            std::set<std::string> gone;
+            for (const std::filesystem::path& path : paths) {
+              std::error_code ec;
+              if (!std::filesystem::is_regular_file(path, ec)) {
+                gone.insert(path.string());
+              }
+            }
+            return gone;
+          },
+          [&files, ticket = files.request.begin(), rebuild = std::move(rebuild)](std::set<std::string> gone) {
+            if (!files.request.current(ticket)) {
+              return;
+            }
+            files.looking.reset();
+            if (gone != files.gone) {
+              files.gone = std::move(gone);
+              rebuild();
+            }
+          }
+      );
     }
 
     // The parts of the day as small pictures; the grid under them sets the picture of the chosen one.
@@ -326,7 +366,7 @@ namespace settings {
             .label = i18n::tr("settings.schema.wallpaper.automation-" + std::string(day.key) + ".label"),
             .selected = picker.dayPart == day.key,
             .draw =
-                [renderer = picker.renderer, path = shownIn(automation, day.part, now)](float width) {
+                [renderer = picker.renderer, path = shownIn(automation, day.part, now, picker.dayFiles.gone)](float width) {
                   Picture art(width, pieces::kChoiceWidth, pieces::kChoiceHeight, Tokens::radiusR8);
                   art.wallpaper(renderer, path, {0, 0, 80, 50}, Tokens::radiusR8);
                   art.root().setHitTestVisible(false);
@@ -569,7 +609,10 @@ namespace settings {
     }
 
     const std::string now = wallpaper::selectionWallpaper(*config, picker.display);
-    const std::string current = byTheDay ? shownIn(automation, day->part, now) : now;
+    if (byTheDay) {
+      lookForDayPictures(picker.dayFiles, automation, ctx.requestContentRebuild);
+    }
+    const std::string current = byTheDay ? shownIn(automation, day->part, now, picker.dayFiles.gone) : now;
 
     // Whose screen the picture is.
     if (connectors.size() > 1 && !byTheDay) {
@@ -660,7 +703,8 @@ namespace settings {
         }
         const auto keep = std::make_shared<int>(0);
         BlockingPool::instance().run<wallpaper_library::Added>(
-            keep, [file = *file, directory] { return wallpaper_library::add({file}, directory); },
+            std::array{*file, std::filesystem::path(directory)}, keep,
+            [file = *file, directory] { return wallpaper_library::add({file}, directory); },
             [pick, keep](const wallpaper_library::Added& added) {
               if (!added.files.empty()) {
                 pick(added.files.front().string());
@@ -675,8 +719,8 @@ namespace settings {
     if (pictures.empty() && !complete) {
       shown = sentence(i18n::tr("wallpaper.panel.loading"), scale);
     } else if (pictures.empty()) {
-      std::error_code ec;
-      const bool missing = !std::filesystem::is_directory(directory, ec);
+      const WallpaperScanResult* seen = picker.scanner.cached(directory, subfolders);
+      const bool missing = seen == nullptr || !seen->stamp.directory;
       shown = sentence(
           i18n::tr(
               missing ? "settings.schema.wallpaper.picture.missing-folder"

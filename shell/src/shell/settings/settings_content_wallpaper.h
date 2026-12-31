@@ -1,10 +1,15 @@
 #pragma once
 
+#include "core/latest_request.h"
 #include "shell/settings/settings_content.h"
 #include "shell/settings/settings_row_pieces.h"
 #include "wallpaper/wallpaper_selection.h"
 
+#include <filesystem>
 #include <functional>
+#include <memory>
+#include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -17,6 +22,15 @@ namespace settings {
 
   class SettingsControlFactory;
 
+  // Which of the day's pictures a worker did not find. A picture can be on a mount that does not answer, so the page
+  // takes each as there until a worker says otherwise.
+  struct DayPictureFiles {
+    std::set<std::string> gone;
+    std::optional<std::vector<std::filesystem::path>> looking;
+    LatestRequest request;
+    std::shared_ptr<int> alive = std::make_shared<int>(0);
+  };
+
   struct WallpaperPickerContext {
     const WaylandConnection* wayland = nullptr;
     ThumbnailService* thumbnails = nullptr;
@@ -25,6 +39,7 @@ namespace settings {
     std::string& display;
     // The part of the day whose picture the grid sets, a key of [wallpaper.automation], while the wallpaper follows it.
     std::string& dayPart;
+    DayPictureFiles& dayFiles;
     // The picks made while the window is open, for the undo arrow.
     std::vector<wallpaper::ReplacedSelection>& replaced;
     bool lightMode = false;

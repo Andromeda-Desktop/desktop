@@ -1,6 +1,7 @@
 #include "server/xdg_session_state.h"
 
 #include "protocols/json_unknown_keys.h"
+#include "protocols/window_list.h"
 #include "settings/window_rule.h"
 
 #include <algorithm>
@@ -38,9 +39,7 @@ namespace andromeda {
   StateFile openWindowList(std::filesystem::path path) {
     StateFile file(std::move(path));
     if (const auto text = file.read()) {
-      const auto json = nlohmann::json::parse(*text, nullptr, false);
-      const auto version = json.is_object() ? json.find("version") : json.end();
-      if (!json.is_object() || version == json.end() || *version != kWindowListVersion) {
+      if (!isWindowList(nlohmann::json::parse(*text, nullptr, false))) {
         file.damaged("it is not a window list of this version");
       }
     }

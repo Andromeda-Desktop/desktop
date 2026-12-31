@@ -81,6 +81,8 @@ void AuthColumn::build(Node& root, AnimationManager& animations, Node* clockRoot
   m_clockReady = 1.0F;
   m_clockGone = 0.0F;
   m_clock.build(*m_clockGroup, animations);
+  m_inkDrawn = {};
+  m_cutInk.build(*m_clockGroup, &animations);
   m_restGroup = addGroup(*m_glanceGroup);
   m_greeting.build(*m_restGroup, animations);
   m_greetingPlayed = 0;
@@ -149,16 +151,58 @@ GlassCoverage AuthColumn::clockGlassMask(Renderer& renderer) const {
 }
 
 ClockFacesJob AuthColumn::clockGlassFaces(Renderer& renderer) const {
+  ClockState covered = m_state;
+  covered.clockGlass = true;
   std::vector<GlassCoverage> faces =
-      clockShows() ? m_clock.faces(renderer, m_state, covering()) : std::vector<GlassCoverage>{};
+      clockShows() ? m_clock.faces(renderer, covered, covering()) : std::vector<GlassCoverage>{};
   return [faces = std::move(faces)]() mutable { return std::move(faces); };
 }
 
 std::string AuthColumn::clockPlace() const {
-  return m_clock.placeName(m_state, std::to_string(static_cast<int>(m_place.layout)));
+  // Where it stands counts: what is in front there is another thing.
+  return m_clock.placeName(m_state, std::format("{} {}", static_cast<int>(m_place.layout), m_place.clockX));
 }
 
-void AuthColumn::setClockGlassDrawn(bool drawn) { m_clock.setGlassDrawn(drawn); }
+void AuthColumn::setClockGlassDrawn(bool drawn) {
+  m_glassDrawn = drawn;
+  m_clock.setGlassDrawn(drawn || m_cutInk.shown());
+}
+
+GlassCoverage AuthColumn::clockInkMask(Renderer& renderer) const {
+  if (m_state.clockGlass || !m_state.inkIsDigits() || !clockShows()) {
+    return {};
+  }
+  ClockState covered = m_state;
+  covered.clockGlass = true;
+  return m_clock.mask(renderer, covered, covering());
+}
+
+void AuthColumn::setClockInkFront(Renderer& renderer, const GlassCoverage& mask, std::vector<std::uint8_t> front) {
+  InkDrawn now;
+  if (!front.empty() && front.size() == mask.alpha.size()) {
+    now = {.mask = mask, .front = std::move(front), .ink = {}};
+    if (m_state.clockGradientFrom != 0 || m_state.clockGradientTo != 0) {
+      now.ink = {.colour = rgbaHex(m_state.clockGradientFrom), .gradientTo = rgbaHex(m_state.clockGradientTo)};
+    } else {
+      now.ink.colour = m_state.clockInk != 0 ? rgbaHex(m_state.clockInk) : lock_ink::ink1();
+      now.ink.colour.a *= m_state.clockTint ? ClockView::kTintShare : 1.0F;
+    }
+  }
+  if (now == m_inkDrawn) {
+    return;
+  }
+  m_inkDrawn = std::move(now);
+  // An empty front takes it away.
+  m_cutInk.draw(renderer, m_inkDrawn.mask, {}, m_inkDrawn.front, m_inkDrawn.ink);
+  m_clock.setGlassDrawn(m_glassDrawn || m_cutInk.shown());
+}
+
+void AuthColumn::setClockInkWhole(bool whole) { m_cutInk.setWhole(whole); }
+
+void AuthColumn::dropClockInk() {
+  m_inkDrawn = {};
+  m_cutInk.drop();
+}
 
 void AuthColumn::setClockGlassInk(glass::Ink ink, bool animate) { m_clock.setGlassInk(ink, animate); }
 
@@ -610,7 +654,7 @@ AuthDimSlots AuthColumn::dimSlots(float scale) const {
   const Status& st = m_state.status;
   return {
       .scale = std::max(0.1F, scale),
-      .glassClock = m_clock.glassDrawn(),
+      .glassClock = m_glassDrawn,
       .greeting = !m_state.greetingText.empty(),
       .restHint = !m_state.hint.empty(),
       .ownerMessage = !m_state.ownerMessage.empty(),

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "shell/lockscreen/lock_glass.h"
 #include "shell/lockscreen/lock_prompt_hint.h"
 
 #include "compositors/screencopy_capture.h"
@@ -18,7 +19,6 @@
 #include "shell/auth/auth_clock.h"
 #include "shell/auth/auth_column.h"
 #include "shell/auth/password_peek.h"
-#include "shell/auth/clock_glass_sync.h"
 #include "shell/auth/clock_placer.h"
 #include "shell/auth/clock_style.h"
 #include "shell/auth/ryoku_auth_scene.h"
@@ -119,7 +119,7 @@ public:
   // Escape: the layouts that always show the column drop the blur at once; Glance keeps its sheet until it is idle.
   void endUnlocking();
   // A depth mask that is not there yet is waited for on `files`.
-  void setFileWatcher(FileWatcher* files) { m_clockDepth.setFileWatcher(files); }
+  void setFileWatcher(FileWatcher* files) { m_clockGlass.setFileWatcher(files); }
   // Auth facts the Andromeda column shows beyond the status line.
   struct AuthExtras {
     PasswordRequirement::Reason passwordReason = PasswordRequirement::Reason::None;
@@ -237,6 +237,10 @@ public:
   // Above the wallpaper, below the tint: a video or shader wallpaper from the lock helper.
   [[nodiscard]] Node* liveWallpaperLayer() noexcept { return m_liveWallpaperLayer; }
   void setOutputKey(std::string outputKey) { m_outputKey = std::move(outputKey); }
+  // How bright the picture is, as it is shown.
+  [[nodiscard]] LumaGrid wallpaperLuma(float sw, float sh) const;
+  // The clock's glass and that of the texts on it.
+  [[nodiscard]] LockGlass& glass() noexcept { return m_clockGlass; }
   void setWidgetsHost(LockscreenWidgetsHost* host) noexcept { m_widgetsHost = host; }
 
   [[nodiscard]] bool readyForSleep() const noexcept { return m_sleepFrameReady; }
@@ -308,7 +312,6 @@ private:
   // Which pictures show under the dim, and whether the compositor blurs behind the surface.
   void applyBackdrop();
   // The brightness of the sharp wallpaper as it lies on the output; empty = unknown.
-  [[nodiscard]] LumaGrid wallpaperLuma(float sw, float sh) const;
   // Black at tint_intensity (rulebook 9.15), raised until the text of `place` reaches 4.5:1, at rest and unlocked.
   void updateBackdropDim(const AuthPlacement& place, AuthDimSlots slots, float sw, float sh);
   void applyBackdropDim();
@@ -463,8 +466,7 @@ private:
   Button* m_loginButton = nullptr;
   // lockscreen.theme at construction picks the scene; it stays for the surface's life.
   std::variant<AndromedaScene, RyokuScene> m_scene;
-  ClockDepth m_clockDepth{WallpaperDepth::defaultCacheDir()};
-  ClockGlassSync m_clockGlass{&m_clockDepth};
+  LockGlass m_clockGlass;
   // Picture layout: where the time goes in the wallpaper.
   ClockPlacer m_clockPlacer{WallpaperDepth::defaultCacheDir()};
   // The clock has no place yet, or what stands in front of it there is not cut yet.

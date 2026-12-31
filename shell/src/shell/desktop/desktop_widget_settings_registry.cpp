@@ -46,6 +46,7 @@ namespace desktop_settings {
         {.type = "todo", .labelKey = "desktop-widgets.gallery.names.todo", .offered = false},
         {.type = "volume", .labelKey = "desktop-widgets.editor.types.volume"},
         {.type = "weather", .labelKey = "desktop-widgets.editor.types.weather"},
+        {.type = "words", .labelKey = "desktop-widgets.gallery.names.words", .offered = false},
         {.type = "world_clock", .labelKey = "desktop-widgets.gallery.names.world-clock", .offered = false},
     };
 
@@ -579,6 +580,8 @@ namespace desktop_settings {
       }
       if (type == "clock") {
         std::ranges::move(desktop_clock::settingSchema(), std::back_inserter(out));
+      } else if (type == desktop_clock::kWordsType) {
+        return desktop_clock::wordSchema();
       }
     }
     for (const auto& spec : commonDesktopWidgetSettingSpecs(type)) {

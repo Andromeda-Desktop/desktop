@@ -50,10 +50,17 @@ namespace {
 
 } // namespace
 
-OskKeymap::OskKeymap() : m_context(xkb_context_new(XKB_CONTEXT_NO_FLAGS)) {
+OskKeymap::OskKeymap() = default;
+
+bool OskKeymap::ensureContext() {
+  if (m_contextInitialized) {
+    return m_context != nullptr;
+  }
+  m_contextInitialized = true;
+  m_context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
   if (m_context == nullptr) {
     kLog.warn("no xkb context; the on-screen keyboard has no letters");
-    return;
+    return false;
   }
   const char* locale = std::setlocale(LC_CTYPE, nullptr);
   if (auto* table = xkb_compose_table_new_from_locale(
@@ -62,6 +69,7 @@ OskKeymap::OskKeymap() : m_context(xkb_context_new(XKB_CONTEXT_NO_FLAGS)) {
     m_compose = xkb_compose_state_new(table, XKB_COMPOSE_STATE_NO_FLAGS);
     xkb_compose_table_unref(table);
   }
+  return true;
 }
 
 OskKeymap::~OskKeymap() {
@@ -98,7 +106,7 @@ void OskKeymap::add(const std::shared_ptr<xkb_keymap>& keymap, std::uint32_t gro
 void OskKeymap::load(const std::string& seatKeymap, const std::vector<std::string>& extra) {
   m_layouts.clear();
   resetCompose();
-  if (m_context == nullptr) {
+  if (!ensureContext()) {
     return;
   }
   if (const auto english = compile("us")) {
@@ -213,7 +221,8 @@ std::string OskKeymap::text(std::size_t layout) const {
 }
 
 std::optional<OskKeymap::Symbol> OskKeymap::compose(Symbol symbol) {
-  if (m_compose == nullptr || xkb_compose_state_feed(m_compose, symbol.sym) == XKB_COMPOSE_FEED_IGNORED) {
+  if (!ensureContext() || m_compose == nullptr
+      || xkb_compose_state_feed(m_compose, symbol.sym) == XKB_COMPOSE_FEED_IGNORED) {
     return symbol;
   }
   switch (xkb_compose_state_get_status(m_compose)) {

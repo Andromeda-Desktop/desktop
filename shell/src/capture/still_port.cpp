@@ -19,6 +19,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <utility>
+#include <wayland-client-core.h>
 
 namespace capture {
 
@@ -940,6 +941,9 @@ namespace capture {
         m_wayland, m_renderContext, m_fences, m_sharedMemory, pointer || toggle, done
     );
     if (still->ask()) {
+      // The compositor copies while the reader is built.
+      wl_display_flush(m_wayland.display());
+      prepareRead();
       return still;
     }
     return std::make_unique<ScreencopyStill>(
@@ -947,7 +951,7 @@ namespace capture {
     );
   }
 
-  void ScreenStillPort::prepare() {
+  void ScreenStillPort::prepareRead() {
     RenderContext* context = m_renderContext();
     if (context != nullptr && context->backend().makeCurrentNoSurface()) {
       context->backend().preparePictureRead();

@@ -26,7 +26,8 @@ namespace heap {
     if (void* symbol = dlsym(RTLD_DEFAULT, "mallctl"); symbol != nullptr) {
       Mallctl mallctl = nullptr;
       std::memcpy(&mallctl, &symbol, sizeof(mallctl));
-      // 4096 is MALLCTL_ARENAS_ALL: every arena.
+      // Flush this thread's tcache into its arena before purging every arena (4096 = MALLCTL_ARENAS_ALL).
+      (void)mallctl("thread.tcache.flush", nullptr, nullptr, nullptr, 0);
       return mallctl("arena.4096.purge", nullptr, nullptr, nullptr, 0);
     }
 #ifdef __GLIBC__

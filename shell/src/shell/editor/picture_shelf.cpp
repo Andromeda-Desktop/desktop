@@ -45,8 +45,9 @@ namespace editor {
   PictureShelf::~PictureShelf() = default;
 
   void PictureShelf::load(std::string folder) {
+    const std::filesystem::path place(folder);
     BlockingPool::instance().run<std::vector<PictureEntry>>(
-        m_alive, [folder = std::move(folder), players = players()] { return pictureList(folder, players); },
+        place, m_alive, [folder = std::move(folder), players = players()] { return pictureList(folder, players); },
         [this](std::vector<PictureEntry> list) {
           for (PictureEntry& entry : list) {
             if (const auto old = std::ranges::find(m_pictures, entry.value, &PictureEntry::value);
@@ -113,8 +114,9 @@ namespace editor {
       return;
     }
     using Found = std::vector<std::pair<std::string, std::string>>;
+    const std::vector<std::filesystem::path> files(live.begin(), live.end());
     BlockingPool::instance().run<Found>(
-        m_alive,
+        files, m_alive,
         [live = std::move(live), find = m_stills->find] {
           Found found;
           for (const std::string& file : live) {
@@ -157,7 +159,7 @@ namespace editor {
       return;
     }
     BlockingPool::instance().run<PictureColours>(
-        m_alive, [picture] { return pictureColoursOf(picture); },
+        std::filesystem::path(picture), m_alive, [picture] { return pictureColoursOf(picture); },
         [this, picture](const PictureColours& colours) {
           if (picture == m_coloursOf) {
             m_colours = colours;
@@ -185,7 +187,7 @@ namespace editor {
             return;
           }
           BlockingPool::instance().run<wallpaper_library::Added>(
-              m_alive,
+              std::array{*file, std::filesystem::path(folder)}, m_alive,
               [file = *file, folder, players = players()] {
                 return wallpaper_library::add({file}, folder, [players](const std::filesystem::path& path) {
                   return isPictureFile(path, players);

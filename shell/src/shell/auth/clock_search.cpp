@@ -1,7 +1,9 @@
 #include "shell/auth/clock_search.h"
 
+#include "core/files/wallpaper_library.h"
 #include "render/core/renderer.h"
 #include "shell/auth/auth_layout.h"
+#include "shell/auth/clock_style.h"
 #include "shell/auth/clock_view.h"
 #include "shell/auth/flip_clock.h"
 #include "ui/controls/label.h"
@@ -20,6 +22,22 @@ namespace {
 
   bool isDigit(char c) { return c >= '0' && c <= '9'; }
 
+  // A line of the time with its digits as "0" to "9", whichever digits it is written with.
+  std::string latinLine(std::string_view line) {
+    std::string out;
+    for (std::size_t i = 0; i < line.size(); ++i) {
+      // U+0966..U+096F.
+      if (i + 2 < line.size() && line[i] == '\xE0' && line[i + 1] == '\xA5' && line[i + 2] >= '\xA6'
+          && line[i + 2] <= '\xAF') {
+        out += static_cast<char>('0' + (line[i + 2] - '\xA6'));
+        i += 2;
+      } else {
+        out += line[i];
+      }
+    }
+    return out;
+  }
+
   // The digits that can come at `at` in a line of the time: hours to 23, minutes and seconds to 59.
   std::uint16_t digitsAt(const std::string& line, std::size_t at, bool hours, bool h24) {
     const bool first = (at == 0 || !isDigit(line[at - 1])) && at + 1 < line.size() && isDigit(line[at + 1]);
@@ -33,7 +51,7 @@ namespace {
   bool drawsDigits(const ClockState& state) {
     return state.analogHour < 0 && !state.flip && state.wordGridLit.empty() && !state.clockLines.empty()
         && std::ranges::all_of(state.clockLines, [](const std::string& line) {
-             return std::ranges::all_of(line, [](char c) { return isDigit(c) || c == ':'; });
+             return std::ranges::all_of(latinLine(line), [](char c) { return isDigit(c) || c == ':'; });
            });
   }
 
@@ -79,6 +97,12 @@ namespace {
       return [cut = wholeBlock(renderer, state)] { return cut; };
     }
     const TextFont font = fontOf(state);
+    const bool devanagari = std::ranges::any_of(state.clockLines, [](const std::string& line) {
+      return line != latinLine(line);
+    });
+    const auto written = [devanagari](std::string_view text) {
+      return devanagari ? devanagariDigits(text) : std::string(text);
+    };
     ClockCut cut{
         .weight = state.clockWeight,
         .variations = state.clockVariations,
@@ -94,9 +118,9 @@ namespace {
     label.setVariations(font.variations);
     label.setFontSize(kUnit);
     label.setLineHeight(kUnit);
-    label.setText("0");
+    label.setText(written("0"));
     label.measure(renderer);
-    const TextMetrics digits = renderer.measureText("0123456789", kUnit, font);
+    const TextMetrics digits = renderer.measureText(written("0123456789"), kUnit, font);
     const std::size_t rows = state.clockLines.size();
     // A stretched line fills a block of two (clockLines): its letters are drawn half the block high, over stretch.
     const bool tall = cut.stretch > 1.0F && rows == 2 && state.clockLines[1].empty();
@@ -109,7 +133,7 @@ namespace {
     cut.unit = kUnit / shrink;
     cut.height = static_cast<float>(rows);
     for (std::size_t row = 0; row < rows; ++row) {
-      std::string text = state.clockLines[row];
+      std::string text = latinLine(state.clockLines[row]);
       if (text.empty()) {
         continue;
       }
@@ -119,11 +143,11 @@ namespace {
       }
       std::ranges::replace_if(text, isDigit, '0');
       ClockCut::Line line{
-          .width = renderer.measureText(text, kUnit, font).width / kUnit * shrink,
+          .width = renderer.measureText(written(text), kUnit, font).width / kUnit * shrink,
           .baseline = lineBaseline(row),
       };
       for (std::size_t at = 0; at < text.size(); ++at) {
-        const float x = at == 0 ? 0.0F : renderer.measureText(text.substr(0, at), kUnit, font).width / kUnit * shrink;
+        const float x = at == 0 ? 0.0F : renderer.measureText(written(text.substr(0, at)), kUnit, font).width / kUnit * shrink;
         line.slots.push_back(
             {.x = x, .digits = isDigit(text[at]) ? digitsAt(text, at, row == 0, h24) : std::uint16_t{0}}
         );
@@ -135,7 +159,7 @@ namespace {
     cut.inkBottom = cut.lines.back().baseline + digits.inkBottom / kUnit * box;
     std::array<std::function<TextAlphaRaster()>, 11> letters;
     for (std::size_t i = 0; i < letters.size(); ++i) {
-      letters[i] = renderer.deferTextAlpha(i < 10 ? std::string(1, static_cast<char>('0' + i)) : ":", kUnit, font);
+      letters[i] = renderer.deferTextAlpha(i < 10 ? written(std::string(1, static_cast<char>('0' + i))) : ":", kUnit, font);
     }
     return [cut = std::move(cut), letters = std::move(letters)] {
       ClockCut drawn = cut;
@@ -202,11 +226,14 @@ ClockSearch clockSearch(
     search.looks.push_back({.weight = as.clockWeight, .variations = as.clockVariations});
   };
   add(state);
-  for (const ClockWidth& width : clockWidths(clockStyleById(options.style), options.axes)) {
-    ClockState as = state;
-    as.clockWeight = width.weight;
-    as.clockVariations = std::string(width.variations);
-    add(as);
+  // Where the user put it, it has the look that they gave it.
+  if (!want.at) {
+    for (const ClockWidth& width : clockWidths(clockStyleById(options.style), options.axes)) {
+      ClockState as = state;
+      as.clockWeight = width.weight;
+      as.clockVariations = std::string(width.variations);
+      add(as);
+    }
   }
   const float s = std::max(0.1F, want.scale);
   const AuthClockBand band = pictureClockBand(want.sh, s, want.reasonCard);
@@ -214,9 +241,13 @@ ClockSearch clockSearch(
   ClockSpotInput input{
       .sw = want.sw,
       .sh = want.sh,
-      // Only the clock's glass takes a front.
-      .behind = state.clockGlass,
+      // Ink takes a front too, but not one that moves.
+      .behind = want.depth && (state.clockGlass || (state.inkIsDigits() && !wallpaper_library::isArt(want.backdrop.wallpaper))),
       .size = want.size,
+      .at = want.at ? std::optional(std::pair{
+                          static_cast<float>(want.at->x) * 0.001F * want.sw, static_cast<float>(want.at->y) * 0.001F * want.sh
+                      })
+                    : std::nullopt,
       .top = band.top,
       .bottom = band.bottom,
       .dateWidth =

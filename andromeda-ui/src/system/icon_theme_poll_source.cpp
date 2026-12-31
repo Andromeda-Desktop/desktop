@@ -37,7 +37,6 @@ namespace {
   struct ActiveWatch {
     DirectoryWatcher::WatchId id = -1;
     std::uint8_t roles = 0;
-    std::unordered_set<std::string> settingsFiles;
   };
 
   bool hasRole(std::uint8_t roles, WatchRole role) { return (roles & static_cast<std::uint8_t>(role)) != 0; }
@@ -57,6 +56,7 @@ struct IconThemePollSource::Impl {
   Scope scope;
   std::function<void()> changeCallback;
   std::unordered_map<std::string, ActiveWatch> watches; // by directory
+  std::unordered_map<std::string, std::unordered_set<std::string>> settingsFiles; // only for WATCH_SETTINGS_DIR
   Clock::time_point nextCheck = Clock::now() + kCheckInterval;
   Clock::time_point debounceUntil;
   bool contentPending = false;
@@ -75,6 +75,7 @@ struct IconThemePollSource::Impl {
       dirs.unwatch(watch.id);
     }
     watches.clear();
+    settingsFiles.clear();
   }
 
   void resetWatches() {
@@ -101,21 +102,26 @@ struct IconThemePollSource::Impl {
       watch.settingsFiles.emplace(settingsPath.filename().string());
     }
 
-    // A missing directory (dconf creates ~/.config/dconf on its first write) is followed until it exists; then
-    // Overflow resets the watches.
+    // Existing icon/theme directories only need Follow::Inode (removal emits Gone -> resetWatches); settings dirs and
+    // missing directories (e.g. ~/.config/dconf before its first write) use Follow::Path so creation triggers Overflow.
     for (auto& [path, watch] : desired) {
+      std::error_code ec;
+      const auto follow = hasRole(watch.roles, WATCH_SETTINGS_DIR) || !fs::is_directory(path, ec)
+          ? DirectoryWatcher::Follow::Path
+          : DirectoryWatcher::Follow::Inode;
       const auto id = dirs.watch(
           path,
           [this, path](DirectoryWatcher::Event event, const std::string& name, const std::string& newName) {
             handleEvent(path, event, name, newName);
           },
-          DirectoryWatcher::Follow::Path
+          follow
       );
       watchesComplete = watchesComplete && id >= 0;
       if (id >= 0) {
-        watches[path] = ActiveWatch{.id = id,
-                                    .roles = watch.roles,
-                                    .settingsFiles = std::move(watch.settingsFiles)};
+        watches[path] = ActiveWatch{.id = id, .roles = watch.roles};
+        if (!watch.settingsFiles.empty()) {
+          settingsFiles[path] = std::move(watch.settingsFiles);
+        }
       }
     }
   }
@@ -149,30 +155,34 @@ struct IconThemePollSource::Impl {
     switch (event) {
     case Event::Written:
     case Event::Deleted:
-      handleName(it->second, name, true, false);
+      handleName(path, it->second, name, true, false);
       break;
     case Event::Created:
-      handleName(it->second, name, false, isDirectory(name));
+      handleName(path, it->second, name, false, isDirectory(name));
       break;
     case Event::MovedIn:
-      handleName(it->second, name, true, isDirectory(name));
+      handleName(path, it->second, name, true, isDirectory(name));
       break;
     case Event::Renamed:
-      handleName(it->second, name, true, false);
-      handleName(it->second, newName, true, isDirectory(newName));
+      handleName(path, it->second, name, true, false);
+      handleName(path, it->second, newName, true, isDirectory(newName));
       break;
     default:
       break;
     }
   }
 
-  void handleName(const ActiveWatch& watch, std::string_view name, bool completedFileChange, bool directoryChange) {
+  void handleName(
+      const std::string& path, const ActiveWatch& watch, std::string_view name, bool completedFileChange,
+      bool directoryChange
+  ) {
     bool content = false;
     bool metadata = false;
-    if (hasRole(watch.roles, WATCH_SETTINGS_DIR)
-        && completedFileChange
-        && watch.settingsFiles.contains(std::string(name))) {
-      metadata = true;
+    if (hasRole(watch.roles, WATCH_SETTINGS_DIR) && completedFileChange) {
+      if (const auto sfIt = settingsFiles.find(path);
+          sfIt != settingsFiles.end() && sfIt->second.contains(std::string(name))) {
+        metadata = true;
+      }
     }
     if (hasRole(watch.roles, WATCH_BASE_DIR) && directoryChange) {
       metadata = true;

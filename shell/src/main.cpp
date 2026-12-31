@@ -35,7 +35,7 @@ namespace {
   // thp:never keeps khugepaged from backing the sparse heap with 2 MiB pages when transparent huge pages are `always`;
   // it does not cover jemalloc's own tables, which heap::refuseHugePages does.
   constexpr const char* kJemallocConf =
-      "background_thread:true,narenas:2,dirty_decay_ms:1000,muzzy_decay_ms:5000,lg_tcache_max:12,thp:never";
+      "background_thread:true,narenas:1,dirty_decay_ms:250,muzzy_decay_ms:0,lg_tcache_max:10,thp:never";
 
   void execWithJemalloc(char* argv[]) {
     if ((std::getenv("ANDROMEDA_JEMALLOC") ? std::getenv("ANDROMEDA_JEMALLOC") : std::getenv("NOCTALIA_JEMALLOC")) != nullptr || access(NOCTALIA_JEMALLOC_PATH, R_OK) != 0) {

@@ -181,7 +181,7 @@ void PlayerWindow::loadLyrics() {
   setLyrics(Phase::Loading);
   const bool file = m_lyrics.song.path.native().starts_with('/');
   BlockingPool::instance().run<Found>(
-      m_alive,
+      m_lyrics.song.path, m_alive,
       [song = m_lyrics.song, file] {
         Found found;
         found.words = lyrics_source::chosen(song, keptFolder());
@@ -233,7 +233,7 @@ void PlayerWindow::lookUpLyrics() {
 }
 
 void PlayerWindow::shiftLyrics(double shift) {
-  m_app.state().set(lyricsKey(), std::abs(shift) < 0.05 ? nlohmann::json(nullptr) : nlohmann::json(shift));
+  keepForFile(lyricsKey(), std::abs(shift) < 0.05 ? nlohmann::json(nullptr) : nlohmann::json(shift));
   m_lyrics.content.shift = shift;
   updateLyrics();
 }

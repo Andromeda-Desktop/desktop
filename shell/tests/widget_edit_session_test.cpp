@@ -646,6 +646,16 @@ namespace {
     }
     check(settings() == start && state.pictures == first, "back to the start");
 
+    // What belongs to the step before goes with it, and the run it starts too.
+    send(Dress{"clock-1", size(60.0)});
+    const std::size_t steps = state.undo.size();
+    send(Dress{"clock-1", size(61.0), "words", true});
+    send(Dress{"clock-1", size(62.0), "words"});
+    send(Settled{});
+    check(applied.saved && state.undo.size() == steps, "a part of the last step is none of its own");
+    send(Undo{});
+    check(settings() == start, "both go at once");
+
     // A slider still held as the editor closes keeps what it shows.
     send(Dress{"clock-1", size(70.0), "size"});
     send(Done{});

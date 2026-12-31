@@ -3,6 +3,7 @@
 #include "core/files/resource_paths.h"
 #include "core/log.h"
 #include "core/scoped_timer.h"
+#include "core/sys/sys.h"
 #include "core/ui_phase.h"
 #include "render/backend/render_backend.h"
 #include "render/core/galaxy_draw.h"
@@ -408,6 +409,15 @@ void RenderContext::prepareForGraphicsReset() {
   m_backend->abandonAfterGraphicsReset();
 }
 
+void RenderContext::scheduleIdleCacheExpiry() {
+  if (m_backend != nullptr && !m_graphicsResetPending && !m_cacheExpiryTimer.active()) {
+    m_cacheExpiryTimer.start(
+        std::chrono::duration_cast<std::chrono::milliseconds>(kGpuCacheIdleExpiry + kCacheExpirySlack),
+        [this] { expireIdleCaches(); }
+    );
+  }
+}
+
 void RenderContext::expireIdleCaches() {
   const auto now = std::chrono::steady_clock::now();
   if (!makeCurrentNoSurface()) {
@@ -416,6 +426,7 @@ void RenderContext::expireIdleCaches() {
   m_textRenderer.evictUnusedBefore(now - kGpuCacheIdleExpiry);
   m_glyphRenderer.evictUnusedBefore(now - kGpuCacheIdleExpiry);
   m_idleCacheExpiry.emit(now - kGpuCacheIdleExpiry);
+  m_backend->releaseUnusedLiveArt();
   if (m_lastLayerUse < now - kGpuCacheIdleExpiry) {
     m_backend->releaseLayer();
   }
@@ -423,6 +434,8 @@ void RenderContext::expireIdleCaches() {
   const auto next = m_lastSceneDraw + kGpuCacheIdleExpiry + kCacheExpirySlack;
   if (next > now) {
     m_cacheExpiryTimer.start(std::chrono::ceil<std::chrono::milliseconds>(next - now), [this] { expireIdleCaches(); });
+  } else {
+    sys::releaseFreeHeap();
   }
 }
 
@@ -713,12 +726,7 @@ bool RenderContext::renderScene(RenderTarget& target, Node* sceneRoot, const Wal
   m_lastSceneDraw = std::chrono::steady_clock::now();
   m_textRenderer.evictUnusedBefore(m_lastSceneDraw - kGpuCacheIdleExpiry);
   m_glyphRenderer.evictUnusedBefore(m_lastSceneDraw - kGpuCacheIdleExpiry);
-  if (!m_cacheExpiryTimer.active()) {
-    m_cacheExpiryTimer.start(
-        std::chrono::duration_cast<std::chrono::milliseconds>(kGpuCacheIdleExpiry + kCacheExpirySlack),
-        [this] { expireIdleCaches(); }
-    );
-  }
+  scheduleIdleCacheExpiry();
   const bool presented = m_backend->endFrame(target, changed.rects());
   if (!presented) {
     target.forgetPixels();
@@ -844,6 +852,7 @@ void RenderContext::releaseUnusedCaches() {
     m_textRenderer.evictUnusedBefore(now);
     m_glyphRenderer.evictUnusedBefore(now);
     BoundedCacheList::releaseUnderPressure();
+    m_backend->releaseUnusedLiveArt();
   }
   m_textRenderer.releaseLayouts();
   m_unusedCacheRelease.emit();

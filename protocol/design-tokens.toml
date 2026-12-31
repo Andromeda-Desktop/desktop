@@ -460,6 +460,8 @@ detail_header = 48.0 # 9.16 detail page header
 size = 212.0         # the desktop-widgets mockup
 size_min = 40.0
 size_max = 320.0
+words = 84.0          # the capitals of a text of the user's own
+words_min = 24.0
 
 [component.share_qr]  # a Wi-Fi join code on its white card (Share network, Hotspot)
 size = 216.0         # Share: the code
@@ -664,6 +666,7 @@ add_width = 168.0        # "Add a picture"
 card_width = 364.0       # the clock's card
 card_top = 84.0
 font_tile = 52.0
+words = 64.0             # the field of a text of the user's own: two lines
 pad_width = 172.0        # the shape pad
 pad_height = 132.0
 swatch = 28.0

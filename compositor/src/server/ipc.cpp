@@ -189,6 +189,11 @@ namespace andromeda {
       kLog.error("XDG_RUNTIME_DIR not set, IPC socket disabled");
       return;
     }
+    m_acceptRest = wl_event_loop_add_timer(wl_display_get_event_loop(server.display()), onAcceptRested, this);
+    if (m_acceptRest == nullptr) {
+      kLog.error("failed to create the IPC accept timer, IPC socket disabled");
+      return;
+    }
     m_socketPath = runtimeDir + "/andromeda-" + waylandSocketName + ".sock";
 
     m_listenFd = ipc::listenUnix(m_socketPath, SOCK_STREAM | SOCK_NONBLOCK, 4, S_IRUSR | S_IWUSR, ipc::Stale::Replace)
@@ -252,6 +257,10 @@ namespace andromeda {
       wl_event_source_remove(m_eventSource);
       m_eventSource = nullptr;
     }
+    if (m_acceptRest != nullptr) {
+      wl_event_source_remove(m_acceptRest);
+      m_acceptRest = nullptr;
+    }
     if (m_listenFd >= 0) {
       close(m_listenFd);
       m_listenFd = -1;
@@ -267,6 +276,11 @@ namespace andromeda {
 
   int Ipc::onListenReadable(int /*fd*/, uint32_t /*mask*/, void* data) {
     static_cast<Ipc*>(data)->acceptConnections();
+    return 0;
+  }
+
+  int Ipc::onAcceptRested(void* data) {
+    wl_event_source_fd_update(static_cast<Ipc*>(data)->m_eventSource, WL_EVENT_READABLE);
     return 0;
   }
 
@@ -295,7 +309,12 @@ namespace andromeda {
         continue;
       }
       if (errno != EAGAIN && errno != EWOULDBLOCK) {
-        kLog.warn("failed to accept IPC connection: {}", strerror(errno));
+        const int error = errno;
+        kLog.warn("failed to accept IPC connection: {}", strerror(error));
+        if (ipc::acceptShortage(error)
+            && wl_event_source_timer_update(m_acceptRest, static_cast<int>(ipc::kAcceptRest.count())) == 0) {
+          wl_event_source_fd_update(m_eventSource, 0);
+        }
       }
       return;
     }

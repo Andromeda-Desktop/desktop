@@ -207,12 +207,7 @@ bool TurningGalaxyProgram::ensurePrograms() {
   return true;
 }
 
-const TurningGalaxyProgram::Loaded&
-TurningGalaxyProgram::loaded(const std::shared_ptr<const live::TurningGalaxy>& art) {
-  if (const auto it = std::ranges::find(m_loaded, art->id(), &Loaded::id); it != m_loaded.end()) {
-    return *it;
-  }
-  // Those that nobody holds any more leave when a new one comes.
+void TurningGalaxyProgram::pruneExpired() {
   std::erase_if(m_loaded, [](Loaded& old) {
     if (!old.art.expired()) {
       return false;
@@ -221,6 +216,14 @@ TurningGalaxyProgram::loaded(const std::shared_ptr<const live::TurningGalaxy>& a
     glDeleteBuffers(1, &old.stars);
     return true;
   });
+}
+
+const TurningGalaxyProgram::Loaded&
+TurningGalaxyProgram::loaded(const std::shared_ptr<const live::TurningGalaxy>& art) {
+  if (const auto it = std::ranges::find(m_loaded, art->id(), &Loaded::id); it != m_loaded.end()) {
+    return *it;
+  }
+  pruneExpired();
   Loaded fresh{.art = art, .id = art->id()};
   glGenTextures(static_cast<GLsizei>(fresh.textures.size()), fresh.textures.data());
   glActiveTexture(GL_TEXTURE0);

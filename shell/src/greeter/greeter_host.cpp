@@ -119,8 +119,11 @@ namespace {
     std::string layout;
     std::string clockStyle = "classic";
     std::string clockSize;
+    std::string clockPlace;
     bool clockFormat24h = true;
     bool clockSeconds = false;
+    bool clockStacked = false;
+    bool clockDepth = true;
     ClockAxisValues clockAxes;
     std::string clockColor;
     std::string clockMaterial;
@@ -170,8 +173,11 @@ namespace {
       config.layout = lock->layout;
       config.clockStyle = lock->clockStyle.empty() ? config.clockStyle : lock->clockStyle;
       config.clockSize = lock->clockSize;
+      config.clockPlace = lock->clockPlace;
       config.clockFormat24h = lock->clockFormat24h;
       config.clockSeconds = lock->clockSeconds;
+      config.clockStacked = lock->clockStacked;
+      config.clockDepth = lock->clockDepth;
       config.clockAxes = {.weight = lock->clockWeight, .width = lock->clockWidth, .round = lock->clockRound, .slant = lock->clockSlant};
       config.clockColor = lock->clockColor;
       config.clockMaterial = lock->clockMaterial;
@@ -961,6 +967,7 @@ namespace {
           .style = m_config.clockStyle,
           .h24 = m_config.clockFormat24h,
           .seconds = m_config.clockSeconds,
+          .stacked = m_config.clockStacked,
           .axes = m_config.clockAxes,
           .color = m_config.clockColor,
           .material = m_config.clockMaterial,
@@ -1023,7 +1030,9 @@ namespace {
              .sw = w,
              .sh = h,
              .scale = m_config.uiScale,
-             .size = input.clockSize * m_config.uiScale}
+             .size = input.clockSize * m_config.uiScale,
+             .at = clockPlaceFor(m_config.clockPlace),
+             .depth = m_config.clockDepth}
         );
         input.spot = view.spot;
       }
@@ -1036,7 +1045,14 @@ namespace {
       view.auth.layout(
           renderer, place, w, m_config.uiScale, plain ? std::string_view(m_password) : std::string_view{}
       );
-      view.clockGlass.sync(m_wayland, *view.surface, renderer, view.auth, backdrop);
+      const ClockBackdrop behind = m_config.clockDepth ? backdrop : ClockBackdrop{};
+      view.clockGlass.sync(m_wayland, *view.surface, renderer, view.auth, behind);
+      // Tinted and solid digits are cut here, as on the lock screen.
+      const GlassCoverage ink = view.auth.clockInkMask(renderer);
+      auto front = view.front.front(
+          behind, ink, {.place = view.auth.clockPlace(), .draw = [&] { return view.auth.clockGlassFaces(renderer); }}
+      );
+      view.auth.setClockInkFront(renderer, ink, std::move(front).value_or(std::vector<std::uint8_t>{}));
       view.chrome.setVisible(place.chrome);
       view.chrome.setState(chromeState(view));
       view.chrome.layout(renderer, w, h, m_config.uiScale, input.keyboardTop, view.keyboard.width(w, h, m_config.uiScale));

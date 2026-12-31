@@ -19,6 +19,7 @@ on:
     paths:
       - apps/terminal/**
       - andromeda-ui/**
+      - protocol/**
       - andromeda-app-kit/**
       - andromeda-term/**
       - andromeda-services/**
@@ -27,6 +28,7 @@ on:
       - system/crates/andromeda-app-updater/**
       - system/Cargo.lock
       - .github/actions/macos-tools/**
+      - .github/actions/macos-sign/**
       - .github/workflows/check-macos.yml
 
 permissions:

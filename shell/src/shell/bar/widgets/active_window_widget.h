@@ -141,6 +141,7 @@ private:
   std::uint32_t m_widthAnimId = 0;
   std::uint32_t m_presenceAnimId = 0;
   bool m_collapsing = false;
+  bool m_opening = false;
   float m_contentFade = 1.0F; // owner key and value of the title and icon fade on a window change
   bool m_fromHidden = false;
   bool m_gapExcluded = false;

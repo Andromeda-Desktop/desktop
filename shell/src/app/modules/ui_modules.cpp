@@ -2,13 +2,14 @@
 
 #include <exception>
 
-ScreenSaverModule::ScreenSaverModule(SystemBus* systemBus) : m_systemBus(systemBus) {}
+ScreenSaverModule::ScreenSaverModule(SystemBus* systemBus, SessionBus* sessionBus)
+    : m_systemBus(systemBus), m_sessionBus(sessionBus) {}
 
 ScreenSaverModule::~ScreenSaverModule() = default;
 
 void ScreenSaverModule::start(const Config& /*config*/) {
   try {
-    m_service = std::make_unique<ScreenSaverService>(m_systemBus);
+    m_service = std::make_unique<ScreenSaverService>(m_systemBus, m_sessionBus);
     if (!m_service->active()) {
       m_service.reset();
     }

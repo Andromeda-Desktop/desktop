@@ -300,7 +300,7 @@ namespace settings {
           const Plain text = plain(updateProblem(error.name, error.message), "settings.update.failed");
           hero.glyph = "alert-triangle";
           hero.title = text.title;
-          hero.status = text.body;
+          hero.status = service.partlyUpdated() ? i18n::tr("settings.update.partly-updated") : text.body;
           failure = "run";
           technical = technicalText(error);
           hero.action = rows::plainButton(i18n::tr("settings.update.try-again"), ButtonVariant::Primary, scale,

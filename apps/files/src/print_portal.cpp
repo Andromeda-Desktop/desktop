@@ -320,7 +320,7 @@ bool PrintPortal::savePdf(std::uint64_t id, pdfSave::Target target, std::functio
   const auto gate = p.saveCommit = std::make_shared<pdfSave::CommitGate>();
   const std::filesystem::path path = target.path;
   BlockingPool::instance().run<pdfSave::Result>(
-      m_alive,
+      path, m_alive,
       [fd = ::fcntl(p.fd, F_DUPFD_CLOEXEC, 0), target = std::move(target), gate] {
         const auto outcome = pdfSave::write(fd, target, *gate);
         if (fd >= 0)

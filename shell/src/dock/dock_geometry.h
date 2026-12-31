@@ -92,6 +92,14 @@ namespace shell::dock {
   // brings the dock, and keeps it on the way from there to its pill.
   void standPastBars(DockSurfaceGeometry& geometry, const DockSettings& cfg, std::int32_t barDepth);
 
+  // `barDepth` as for standPastBars. Adds main-axis item headroom so opening/closing a few unpinned apps does not
+  // resize the Wayland surface and reallocate its EGL buffers.
+  [[nodiscard]] DockSurfaceGeometry dockBufferedSurfaceGeometry(
+      const DockSettings& cfg, const ShadowStyle& shadow, std::size_t itemCount, std::uint32_t currentSurfaceMain,
+      bool fractionalScale, std::int32_t outputLogicalWidth, std::int32_t outputLogicalHeight,
+      std::size_t separators = 0, std::size_t glyphCells = 0, std::int32_t barDepth = 0
+  );
+
   // `barDepth` as for standPastBars.
   [[nodiscard]] LayerSurfaceConfig makeLayerSurfaceConfig(
       const DockSettings& cfg, const ShadowStyle&shadow, std::size_t itemCount, bool fractionalScale,
@@ -101,7 +109,7 @@ namespace shell::dock {
   [[nodiscard]] DockPanelGeometry
   computePanelGeometry(
       const DockSettings& cfg, const ShadowStyle& shadow, float surfaceW, float surfaceH,
-      std::int32_t barDepth = 0
+      std::int32_t barDepth = 0, float contentMainSize = 0.0F
   );
   [[nodiscard]] std::pair<float, float> computeHiddenSlideDelta(
       const DockSettings& cfg, const ShadowStyle&shadow, float surfaceW, float surfaceH,

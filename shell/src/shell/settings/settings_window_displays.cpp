@@ -192,7 +192,7 @@ void SettingsWindow::addColorProfile(std::string target) {
         }
         using Added = std::expected<std::filesystem::path, settings::ColorProfileProblem>;
         BlockingPool::instance().run<Added>(
-            m_aliveGuard,
+            *file, m_aliveGuard,
             [from = *file, folder = settings::ownColorProfiles()] { return settings::addColorProfile(from, folder); },
             [this, tell, target](const Added& added) {
               if (!added) {

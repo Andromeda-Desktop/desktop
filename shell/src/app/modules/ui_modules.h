@@ -6,12 +6,13 @@
 #include <memory>
 #include <string>
 
+class SessionBus;
 class SystemBus;
 
 // org.freedesktop.ScreenSaver inhibit service. The service is null when it fails to start or finds no bus.
 class ScreenSaverModule final : public ServiceModule {
 public:
-  explicit ScreenSaverModule(SystemBus* systemBus);
+  explicit ScreenSaverModule(SystemBus* systemBus, SessionBus* sessionBus = nullptr);
   ~ScreenSaverModule() override;
 
   [[nodiscard]] std::string_view name() const override { return "screensaver"; }
@@ -24,6 +25,7 @@ public:
 
 private:
   SystemBus* m_systemBus;
+  SessionBus* m_sessionBus;
   std::unique_ptr<ScreenSaverService> m_service;
   std::string m_startError;
 };

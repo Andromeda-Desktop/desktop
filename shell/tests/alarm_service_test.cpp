@@ -260,6 +260,15 @@ TEST_MAIN(alarm_service) {
     world.pass(*alarms.wakeTime() - world.clock.wall + 1s, true);
     alarms.onSystemResumed();
     TEST_CHECK(alarms.wakes() && alarms.remove(wake));
+
+    // A sleep without any alarm is not held against the next one.
+    world.pass(1h, true);
+    alarms.onSystemResumed();
+    const int soon = static_cast<int>(duration_cast<minutes>(world.clock.wall % 24h).count()) + 2;
+    wake = *alarms.add({.minute = soon % 1440, .days = alarms::kEveryDay});
+    world.pass(30min);
+    alarms.onSystemResumed();
+    TEST_CHECK(alarms.wakes() && alarms.remove(wake));
   }
   std::filesystem::remove_all(root);
   return 0;

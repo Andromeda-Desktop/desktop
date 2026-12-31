@@ -108,6 +108,7 @@ namespace andromeda {
     };
 
     static int onListenReadable(int fd, uint32_t mask, void* data);
+    static int onAcceptRested(void* data);
     static int onConnectionEvent(int fd, uint32_t mask, void* data);
     static int onConnectionTimeout(void* data);
     static void onSettleRecheck(void* data);
@@ -142,6 +143,7 @@ namespace andromeda {
     Connection* m_audio = nullptr;
     int m_listenFd = -1;
     wl_event_source* m_eventSource = nullptr;
+    wl_event_source* m_acceptRest = nullptr;
     wl_event_source* m_settleRecheck = nullptr;
     bool m_renderSettleKick = false;
     // Subscribers (shell, portal) stay connected; one-shot CLI requests close after their reply.
