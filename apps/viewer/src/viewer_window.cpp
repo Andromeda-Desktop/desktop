@@ -266,6 +266,7 @@ namespace viewer {
     if (active && m_focusPassword && m_password != nullptr) {
       m_focusPassword = false;
       m_window.input().setFocus(m_password->inputArea());
+      kLog.info("a password is asked for");
     }
     // Once per rebuild: a document shorter than the old offset clamps, and must not loop.
     // A placed note's field takes the keys at once.
@@ -335,6 +336,7 @@ namespace viewer {
     dropHelper();
     m_budget.inFlight -= m_inFlight;
     unloadTextures();
+    util::secureWipe(m_openPassword);
   }
 
   void ViewerWindow::unloadTextures() {
@@ -474,6 +476,9 @@ namespace viewer {
     m_savedDepth = 0;
     m_copiedDepth.reset();
     m_changing = 0;
+    if (path != m_path) {
+      util::secureWipe(m_openPassword);
+    }
     m_path = path;
     m_keepPlace.reset();
     follow();
@@ -546,7 +551,7 @@ namespace viewer {
     m_password->setValue("");
   }
 
-  void ViewerWindow::openPdf(const std::string& password) {
+  void ViewerWindow::openPdf(const std::string& password, bool kept) {
     m_mode = Mode::Loading;
     if (!m_lost) {
       m_file = OpenedFile::open(m_path);
@@ -561,21 +566,37 @@ namespace viewer {
     watchHelper();
     m_loop.addSource(m_helper.get());
     std::vector<std::uint8_t> bytes(password.begin(), password.end());
+    if (!password.empty() && !kept) {
+      util::secureWipe(m_openPassword);
+      m_openPassword = password;
+    }
     m_helper->request({.op = preview::op::Info}, bytes,
-                      [this, generation = m_generation, withPassword = !password.empty()](const preview::HelperReply& reply) {
+                      [this, kept, generation = m_generation, withPassword = !password.empty()](const preview::HelperReply& reply) {
       if (generation != m_generation) {
         return;
       }
       if (reply.msg.op != preview::op::InfoReply || reply.msg.b == 0) {
-        DeferredCall::callLaterIfAlive(m_alive, [this, generation] {
+        const bool locked = reply.msg.op == preview::op::Error && reply.msg.a == preview::kPasswordRequired;
+        // Another version of a document whose password the user gave here.
+        const bool again = locked && !withPassword && !m_lost && !m_openPassword.empty();
+        DeferredCall::callLaterIfAlive(m_alive, [this, generation, again] {
           if (generation == m_generation) {
             dropHelper();
+            if (again) {
+              openPdf(m_openPassword, true);
+            }
           }
         });
-        if (reply.msg.op == preview::op::Error && reply.msg.a == preview::kPasswordRequired) {
+        if (again) {
+          return;
+        }
+        if (locked) {
+          if (withPassword) {
+            util::secureWipe(m_openPassword);
+          }
           m_mode = Mode::Locked;
           m_focusPassword = true;
-          m_error = withPassword ? i18n::tr("viewer.locked.wrong") : "";
+          m_error = withPassword && !kept ? i18n::tr("viewer.locked.wrong") : "";
           rebuild();
         } else if (m_lost) {
           tellNotRepaired(false);

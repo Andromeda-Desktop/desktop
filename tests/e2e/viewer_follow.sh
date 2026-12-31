@@ -4,7 +4,9 @@
 #   - a PDF renamed or written over the open one is not read again, or the view leaves its place,
 #   - half a PDF takes the place of the pages,
 #   - a PDF with unsaved changes is read again, or the question about the other version does not come by itself,
-#   - a picture written over the open one is not shown.
+#   - a picture written over the open one is not shown,
+#   - a new version of a PDF with a password is not opened with the one given, or its prompt does not come when
+#     that one no longer fits, or a password is written anywhere.
 # Writes viewer-*.log and the picture 1-read-again.png to $OUT (default ./artifacts/viewer-follow).
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/viewer-follow}
@@ -33,6 +35,48 @@ for page, name in enumerate(["one", "two", "three", "four"][: int(sys.argv[3])])
         c.move_to(72, 130 + i * 21); c.show_text("The trail leaves the road at the stone arch and drops to the river.")
     c.show_page()
 s.finish()
+PY
+}
+locked() { # file password edition: three pages behind a password, five lines with "trail" on each
+  python3 -I - "$1" "$2" "$3" <<'PY'
+import hashlib, sys
+path, password, edition = sys.argv[1:]
+PAD = bytes.fromhex("28bf4e5e4e758a4164004e56fffa01082e2e00b6d0683e802f0ca9fe6453697a")
+def rc4(key, data):
+    s, j = list(range(256)), 0
+    for i in range(256):
+        j = (j + s[i] + key[i % len(key)]) & 255
+        s[i], s[j] = s[j], s[i]
+    out, i, j = bytearray(), 0, 0
+    for byte in data:
+        i = (i + 1) & 255
+        j = (j + s[i]) & 255
+        s[i], s[j] = s[j], s[i]
+        out.append(byte ^ s[(s[i] + s[j]) & 255])
+    return bytes(out)
+def md5(data):
+    return hashlib.md5(data).digest()
+user = (password.encode() + PAD)[:32]
+owner = rc4(md5((b"owner" + PAD)[:32])[:5], user)
+key = md5(user + owner + (-4).to_bytes(4, "little", signed=True) + bytes(16))[:5]
+objects = {1: b"<< /Type /Catalog /Pages 2 0 R >>", 2: b"<< /Type /Pages /Count 3 /Kids [3 0 R 4 0 R 5 0 R] >>",
+           9: b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+           10: b"<< /Filter /Standard /V 1 /R 2 /P -4 /O <%s> /U <%s> >>" % (owner.hex().encode(), rc4(key, PAD).hex().encode())}
+for i in range(3):
+    objects[3 + i] = b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F 9 0 R >> >> /Contents %d 0 R >>" % (6 + i)
+    text = [f"Page {i + 1}, {edition}"] + ["The trail leaves the road."] * 5
+    draw = "".join(f"BT /F 18 Tf 72 {760 - 40 * n} Td ({line}) Tj ET\n" for n, line in enumerate(text)).encode()
+    sealed = rc4(md5(key + (6 + i).to_bytes(3, "little") + bytes(2))[:10], draw)
+    objects[6 + i] = b"<< /Length %d >>\nstream\n%s\nendstream" % (len(sealed), sealed)
+out, at = b"%PDF-1.4\n", {}
+for number, body in sorted(objects.items()):
+    at[number] = len(out)
+    out += b"%d 0 obj\n%s\nendobj\n" % (number, body)
+table = len(out)
+out += b"xref\n0 11\n0000000000 65535 f \n" + b"".join(b"%010d 00000 n \n" % at[n] for n in range(1, 11))
+zero = b"00" * 16
+out += b"trailer\n<< /Size 11 /Root 1 0 R /Encrypt 10 0 R /ID [<%s> <%s>] >>\nstartxref\n%d\n%%%%EOF\n" % (zero, zero, table)
+open(path, "wb").write(out)
 PY
 }
 png() { # file width height
@@ -137,3 +181,26 @@ png "$NEW/picture.png" 300 150
 mv "$NEW/picture.png" "$PICTURE"
 wait_for "the new picture was not shown" logged image "opened image 300x150"
 echo "PASS a picture that was written over is shown"
+action app.quit
+wait_for "the Viewer did not quit after the picture" unmapped
+
+LOCKED=$DOCS/Locked.pdf
+locked "$LOCKED" "open sesame" "first edition"
+start locked "$LOCKED"
+wait_for "the locked PDF did not ask for its password" logged locked "a password is asked for"
+run wtype "open sesame"
+run wtype -k Return
+wait_for "the password did not open it" logged locked "shown pdf page 1"
+locked "$NEW/locked.pdf" "open sesame" "second edition"
+mv "$NEW/locked.pdf" "$LOCKED"
+wait_for "the new version was not opened with the password already given" logged locked "read again, at page"
+echo "PASS a new version of a PDF with a password shows"
+
+locked "$NEW/locked.pdf" "another word" "third edition"
+mv "$NEW/locked.pdf" "$LOCKED"
+wait_for "a password that no longer fits did not bring the prompt" logged locked "a password is asked for" 2
+run wtype "another word"
+run wtype -k Return
+wait_for "the new password did not open it" logged locked "opened pdf" 3
+! grep -rqs -e "open sesame" -e "another word" "$OUT/viewer-locked.log" "$RUNTIME/home" || fail "a password is in the log or on the disk"
+echo "PASS a password that no longer fits is asked for again, and none is written anywhere"
