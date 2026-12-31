@@ -1,5 +1,5 @@
-//! Random runs of every writer of the hub (edits, passwords, network changes, proxies that ask, late results,
-//! restarts) against what must hold after each step.
+//! Random runs of every writer of the hub (edits, passwords, network changes, setup files that break, proxies that
+//! ask, late results, restarts) against what must hold after each step.
 
 #![allow(clippy::unwrap_used)]
 
@@ -83,14 +83,17 @@ fn holds(hub: &Hub, at: &[String], secrets: &Memory, given: &Given, dir: &Path) 
 #[allow(clippy::too_many_lines)]
 async fn run(seed: u64) {
     let dir = tempfile::tempdir().unwrap();
-    let files: Vec<String> = ["asked", "other"]
+    let names = ["asked", "other"];
+    let file = |name: &str| dir.path().join(format!("{name}.pac"));
+    let script = |name: &str| {
+        let at = format!("{name}.example:1");
+        format!("function FindProxyForURL() {{ return 'PROXY {at}; HTTPS {at}; SOCKS5 {at}'; }}")
+    };
+    let files: Vec<String> = names
         .iter()
         .map(|name| {
-            let path = dir.path().join(format!("{name}.pac"));
-            let at = format!("{name}.example:1");
-            let script = format!("function FindProxyForURL() {{ return 'PROXY {at}; HTTPS {at}; SOCKS5 {at}'; }}");
-            std::fs::write(&path, script).unwrap();
-            format!("file://{}", path.display())
+            std::fs::write(file(name), script(name)).unwrap();
+            format!("file://{}", file(name).display())
         })
         .collect();
     let secrets = Memory::default();
@@ -110,7 +113,7 @@ async fn run(seed: u64) {
         };
         let count = proxies.len();
         let password = format!("pw-{seed}-{step}");
-        match (random.below(10), entry) {
+        match (random.below(11), entry) {
             (0, _) if count < 4 => {
                 let kind = random.pick(&[Kind::Http, Kind::Socks5, Kind::Direct, Kind::Setup]);
                 let signed = matches!(kind, Kind::Http | Kind::Socks5) && random.below(2) == 0;
@@ -176,8 +179,22 @@ async fn run(seed: u64) {
                 hub.set_networks(at.clone());
             }
             (6, _) => {
-                let plan = hub.plan("site.example", "http://site.example/").await.unwrap();
-                let used = hub.proxies().into_iter().find(|p| matches!(p.state, State::InUse | State::Failing(_)));
+                let in_use = || hub.proxies().into_iter().find(|p| matches!(p.state, State::InUse | State::Failing(_)));
+                let plan = hub.plan("site.example", "http://site.example/").await;
+                let used = in_use();
+                let setup = used.as_ref().filter(|used| used.entry.kind == Kind::Setup);
+                let unusable = State::Failing(Reason::SetupFile);
+                let plan = match plan {
+                    Ok(plan) => {
+                        assert!(setup.is_none_or(|used| used.state != unusable), "seed {seed} step {step}");
+                        plan
+                    }
+                    Err(refusal) => {
+                        assert_eq!(refusal.reason, Reason::SetupFile, "seed {seed} step {step}");
+                        assert_eq!(setup.map(|used| used.state), Some(unusable), "seed {seed} step {step}");
+                        continue;
+                    }
+                };
                 assert_eq!(plan.ticket.is_some(), used.is_some());
                 if let (Some(ticket), Some(used)) = (&plan.ticket, used) {
                     for choice in &plan.choices {
@@ -232,6 +249,11 @@ async fn run(seed: u64) {
                 }
                 Kind::Direct => {}
             },
+            (10, _) => {
+                let name = names[random.below(2)];
+                let text = if random.below(2) == 0 { "<html>Sign in</html>".into() } else { script(name) };
+                std::fs::write(file(name), text).unwrap();
+            }
             _ => {}
         }
         holds(&hub, &at, &secrets, &given, dir.path());

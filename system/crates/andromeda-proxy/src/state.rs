@@ -41,25 +41,43 @@ pub enum Event {
     Changed,
     Succeeded,
     Failed(Reason),
+    /// Its setup file was read, or answered.
+    FileRead,
 }
 
 impl State {
     #[must_use]
     pub fn after(self, event: Event) -> Self {
         match (self, event) {
-            (_, Event::SwitchedOff) => Self::Off,
-            (Self::Off, Event::Chosen | Event::NotChosen | Event::Changed | Event::Succeeded | Event::Failed(_)) => {
-                Self::Off
-            }
+            (_, Event::SwitchedOff)
+            | (
+                Self::Off,
+                Event::Chosen
+                | Event::NotChosen
+                | Event::Changed
+                | Event::Succeeded
+                | Event::Failed(_)
+                | Event::FileRead,
+            ) => Self::Off,
             (Self::Off, Event::SwitchedOn) | (Self::Waiting | Self::InUse | Self::Failing(_), Event::NotChosen) => {
                 Self::Waiting
             }
-            (Self::Waiting, Event::SwitchedOn | Event::Changed | Event::Succeeded | Event::Failed(_)) => Self::Waiting,
+            (
+                Self::Waiting,
+                Event::SwitchedOn | Event::Changed | Event::Succeeded | Event::Failed(_) | Event::FileRead,
+            ) => Self::Waiting,
             (Self::Waiting, Event::Chosen)
-            | (Self::InUse, Event::SwitchedOn | Event::Chosen | Event::Changed | Event::Succeeded)
-            | (Self::Failing(_), Event::Changed | Event::Succeeded) => Self::InUse,
+            | (Self::InUse, Event::SwitchedOn | Event::Chosen | Event::Changed | Event::Succeeded | Event::FileRead)
+            | (Self::Failing(_), Event::Changed | Event::Succeeded)
+            | (Self::Failing(Reason::SetupFile), Event::FileRead) => Self::InUse,
             (Self::InUse | Self::Failing(_), Event::Failed(reason))
-            | (Self::Failing(reason), Event::SwitchedOn | Event::Chosen) => Self::Failing(reason),
+            | (Self::Failing(reason), Event::SwitchedOn | Event::Chosen)
+            | (
+                Self::Failing(
+                    reason @ (Reason::NoAnswer | Reason::WrongPassword | Reason::NeedsPassword | Reason::WindowsSignIn),
+                ),
+                Event::FileRead,
+            ) => Self::Failing(reason),
         }
     }
 
@@ -98,6 +116,7 @@ mod tests {
             Event::NotChosen,
             Event::Changed,
             Event::Succeeded,
+            Event::FileRead,
         ];
         events.extend(reasons.map(Event::Failed));
         for &state in &states {
@@ -111,7 +130,11 @@ mod tests {
                     assert!(matches!(state, State::InUse | State::Failing(_)), "a proxy not in use failed");
                 }
                 if next == State::InUse && state != State::InUse {
-                    assert!(matches!(event, Event::Chosen | Event::Changed | Event::Succeeded));
+                    let read = event == Event::FileRead && state == State::Failing(Reason::SetupFile);
+                    assert!(read || matches!(event, Event::Chosen | Event::Changed | Event::Succeeded));
+                }
+                if event == Event::FileRead && state != State::Failing(Reason::SetupFile) {
+                    assert_eq!(next, state, "a read file ends nothing but its own failure");
                 }
                 assert_eq!(next == State::Off, event == Event::SwitchedOff || (state == State::Off && next == state));
             }

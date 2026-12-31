@@ -58,8 +58,11 @@
     <!-- http://127.0.0.1:port, also in $XDG_RUNTIME_DIR/andromeda-proxy/address; empty while the list is empty and
          none was added since the session began. -->
     <property name="Address" type="s" access="read" />
-    <!-- A proxy another program set in the environment or in GNOME's setting, without its sign-in; empty when none.
-         It is left as it is. -->
+    <!-- A proxy another program set in the environment (http_proxy and the like), without its sign-in; empty when
+         none. It is left as it is, and no variables are set. -->
     <property name="ForeignProxy" type="s" access="read" />
+    <!-- A proxy another program set in org.gnome.system.proxy, without its sign-in: host:port or a setup file's link;
+         empty when none. It is left as it is, and the variables are still set. -->
+    <property name="ForeignGnomeProxy" type="s" access="read" />
   </interface>
 </node>

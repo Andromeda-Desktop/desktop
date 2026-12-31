@@ -132,10 +132,25 @@ enum Script {
         resolver: Arc<pac::Resolver>,
         next: Reread,
     },
+    /// None could be used yet: requests fail, and one that comes `SCRIPT_RETRY` after `since` starts another try.
     Unreadable {
-        at: Instant,
+        why: String,
+        since: Instant,
+    },
+    /// That try runs.
+    Retrying {
         why: String,
     },
+}
+
+impl Script {
+    /// What a read leaves while none could be used before it.
+    fn first(read: &Result<Arc<pac::Resolver>, String>) -> Self {
+        match read {
+            Ok(resolver) => Self::Read { resolver: resolver.clone(), next: Reread::after_a_read() },
+            Err(why) => Self::Unreadable { why: why.clone(), since: Instant::now() },
+        }
+    }
 }
 
 /// When a setup file in use is read again, never while a request waits.
@@ -147,46 +162,6 @@ enum Reread {
 impl Reread {
     fn after_a_read() -> Self {
         Self::At(Instant::now() + SCRIPT_AGE, Backoff::new(SCRIPT_RETRY, SCRIPT_RETRY_CAP))
-    }
-}
-
-async fn fetched(url: String, roots: Vec<CertificateDer<'static>>) -> Result<String, String> {
-    tokio::task::spawn_blocking(move || pac::fetch(&url, &roots)).await.map_err(|e| e.to_string())?
-}
-
-/// Reads the file of `cache` again; a text that does not load leaves the one in use.
-async fn reread(
-    url: String,
-    roots: Vec<CertificateDer<'static>>,
-    helper: PathBuf,
-    limit: Duration,
-    cache: Arc<tokio::sync::Mutex<Script>>,
-    mut backoff: Backoff,
-) {
-    let text = fetched(url, roots).await;
-    let before = match &*cache.lock().await {
-        Script::Read { resolver, .. } => resolver.clone(),
-        Script::Unread | Script::Unreadable { .. } => return,
-    };
-    let read = match text {
-        Ok(text) if text == before.text() => Ok(before),
-        Ok(text) => {
-            let resolver = pac::Resolver::new(helper, text);
-            resolver.load(limit).await.map(|()| resolver)
-        }
-        Err(why) => Err(why),
-    };
-    if let Script::Read { resolver, next } = &mut *cache.lock().await {
-        match read {
-            Ok(new) => {
-                *resolver = new;
-                *next = Reread::after_a_read();
-            }
-            Err(why) => {
-                log::warn!("a setup file could not be read again, so the last one stays: {why}");
-                *next = Reread::At(Instant::now() + backoff.next_delay(), backoff);
-            }
-        }
     }
 }
 
@@ -421,7 +396,10 @@ impl Hub {
                     let open = |asks: &String| !entry.signs_in.contains(asks) && same_place(&item.entry, &entry);
                     let asks = item.asks.clone().filter(open);
                     let state = item.state.after(Event::Changed);
-                    Item { asks, ..Item::new(entry, state, book.next_generation()) }
+                    // A setup file belongs to its link: no other edit has it read again.
+                    let file = (entry.kind == Kind::Setup && same_place(&item.entry, &entry)).then_some(item.script);
+                    let new = Item::new(entry, state, book.next_generation());
+                    Item { asks, script: file.unwrap_or_else(|| new.script.clone()), ..new }
                 }
                 None => Item::new(entry, State::Off, book.next_generation()),
             };
@@ -701,34 +679,108 @@ impl Hub {
         }
     }
 
-    /// What answers for the setup file at `url`. A request waits for the file only while none has been read.
-    async fn script(&self, url: &str, cache: &Arc<tokio::sync::Mutex<Script>>) -> Result<Arc<pac::Resolver>, String> {
+    /// Fetches the file at `url` and loads it; `before` stands for a text that has not changed.
+    async fn read_file(&self, url: &str, before: Option<Arc<pac::Resolver>>) -> Result<Arc<pac::Resolver>, String> {
+        let (url, roots) = (url.to_owned(), self.config.roots.clone());
+        let fetched = tokio::task::spawn_blocking(move || pac::fetch(&url, &roots)).await;
+        let text = fetched.map_err(|e| e.to_string())??;
+        if let Some(before) = before
+            && before.text() == text
+        {
+            return Ok(before);
+        }
+        let resolver = pac::Resolver::new(self.config.helper.clone(), text);
+        resolver.load(self.config.script_limit).await?;
+        Ok(resolver)
+    }
+
+    /// Reads the file of `cache` again; one that cannot be used leaves the last.
+    async fn reread(
+        self: Arc<Self>,
+        url: String,
+        before: Arc<pac::Resolver>,
+        cache: Arc<tokio::sync::Mutex<Script>>,
+        mut backoff: Backoff,
+    ) {
+        let read = self.read_file(&url, Some(before)).await;
+        match &mut *cache.lock().await {
+            Script::Read { resolver, next } => match read {
+                Ok(new) => {
+                    *resolver = new;
+                    *next = Reread::after_a_read();
+                    self.file_read(&cache);
+                }
+                Err(why) => {
+                    log::warn!("a setup file could not be read again, so the last one stays: {why}");
+                    *next = Reread::At(Instant::now() + backoff.next_delay(), backoff);
+                }
+            },
+            Script::Unread | Script::Unreadable { .. } | Script::Retrying { .. } => {}
+        }
+    }
+
+    /// Another try at a file none of which could be used yet.
+    async fn retry(self: Arc<Self>, url: String, cache: Arc<tokio::sync::Mutex<Script>>) {
+        let read = self.read_file(&url, None).await;
         let mut slot = cache.lock().await;
-        match &mut *slot {
+        *slot = Script::first(&read);
+        match read {
+            Ok(_) => self.file_read(&cache),
+            Err(why) => log::debug!("a setup file still cannot be used: {why}"),
+        }
+    }
+
+    /// The file of `cache` could be used, which ends a failure to use it for the proxy that holds it now.
+    fn file_read(&self, cache: &Arc<tokio::sync::Mutex<Script>>) {
+        let mut book = self.book();
+        let Some(item) = book.items.iter_mut().find(|i| Arc::ptr_eq(&i.script, cache)) else { return };
+        let next = item.state.after(Event::FileRead);
+        if next == item.state {
+            return;
+        }
+        item.state = next;
+        drop(book);
+        self.changed();
+    }
+
+    /// What answers for the setup file at `url`. Only its first read holds a request up. A failure counts against the
+    /// proxy of `ticket` while the cache is held, so that no later read is overtaken by it.
+    async fn script(
+        self: &Arc<Self>,
+        url: &str,
+        cache: &Arc<tokio::sync::Mutex<Script>>,
+        ticket: Option<&Ticket>,
+    ) -> Result<Arc<pac::Resolver>, String> {
+        let mut slot = cache.lock().await;
+        let why = match &mut *slot {
             Script::Read { resolver, next } => {
                 if matches!(next, Reread::At(at, _) if *at <= Instant::now())
                     && let Reread::At(_, backoff) = std::mem::replace(next, Reread::Running)
                 {
-                    let (helper, limit) = (self.config.helper.clone(), self.config.script_limit);
-                    let roots = self.config.roots.clone();
-                    tokio::spawn(reread(url.to_owned(), roots, helper, limit, cache.clone(), backoff));
+                    tokio::spawn(self.clone().reread(url.to_owned(), resolver.clone(), cache.clone(), backoff));
                 }
                 return Ok(resolver.clone());
             }
-            Script::Unreadable { at, why } if at.elapsed() < SCRIPT_RETRY => return Err(why.clone()),
-            Script::Unread | Script::Unreadable { .. } => {}
-        }
-        match fetched(url.to_owned(), self.config.roots.clone()).await {
-            Ok(text) => {
-                let resolver = pac::Resolver::new(self.config.helper.clone(), text);
-                *slot = Script::Read { resolver: resolver.clone(), next: Reread::after_a_read() };
-                Ok(resolver)
+            Script::Unreadable { why, since } if since.elapsed() >= SCRIPT_RETRY => {
+                let why = why.clone();
+                *slot = Script::Retrying { why: why.clone() };
+                tokio::spawn(self.clone().retry(url.to_owned(), cache.clone()));
+                why
             }
-            Err(why) => {
-                *slot = Script::Unreadable { at: Instant::now(), why: why.clone() };
-                Err(why)
+            Script::Unreadable { why, .. } | Script::Retrying { why } => why.clone(),
+            Script::Unread => {
+                let read = self.read_file(url, None).await;
+                *slot = Script::first(&read);
+                match read {
+                    Ok(resolver) => return Ok(resolver),
+                    Err(why) => why,
+                }
             }
+        };
+        if let Some(ticket) = ticket {
+            self.report(ticket, Err(Reason::SetupFile));
         }
+        Err(why)
     }
 
     async fn ask(&self, resolver: &pac::Resolver, url: &str, host: &str) -> Result<Vec<Choice>, String> {
@@ -737,7 +789,7 @@ impl Hub {
     }
 
     /// The routes for a connection to `host`; `url` is what a setup file is asked about.
-    pub async fn plan(&self, host: &str, url: &str) -> Result<Plan, Refusal> {
+    pub async fn plan(self: &Arc<Self>, host: &str, url: &str) -> Result<Plan, Refusal> {
         if route::is_loopback(host) {
             return Ok(Plan::direct());
         }
@@ -763,8 +815,15 @@ impl Hub {
                 vec![fixed(&entry).ok_or_else(|| refuse(Reason::NoAnswer, "its address is not valid".into()))?]
             }
             Kind::Setup => {
-                let resolver = self.script(&entry.address, &script).await.map_err(|e| refuse(Reason::SetupFile, e))?;
-                self.ask(&resolver, url, host).await.map_err(|e| refuse(Reason::SetupFile, e))?
+                let read = self.script(&entry.address, &script, Some(&ticket)).await;
+                let resolver = read.map_err(|detail| {
+                    let name = entry.name.clone();
+                    Refusal { name, reason: Reason::SetupFile, detail }
+                })?;
+                let choices = self.ask(&resolver, url, host).await.map_err(|e| refuse(Reason::SetupFile, e))?;
+                // Whatever it answers, going direct too.
+                self.file_read(&script);
+                choices
             }
         };
         // The keyring is read, and may be locked, only for a proxy that may get what it holds.
@@ -778,7 +837,7 @@ impl Hub {
     }
 
     /// Reads which kind `address` is and tries it, past the list and the relay.
-    pub async fn check(&self, address: &Secret) -> Result<Checked, Error> {
+    pub async fn check(self: &Arc<Self>, address: &Secret) -> Result<Checked, Error> {
         let pasted = address::parse(address.reveal(), None).map_err(|e| Error::Invalid(e.to_string()))?;
         let login = pasted.password.map(|password| Login { user: pasted.user.clone().unwrap_or_default(), password });
         let kind = pasted.kind;
@@ -792,7 +851,7 @@ impl Hub {
             Kind::Direct => Choice::Direct,
             Kind::Setup => {
                 let cache = Arc::new(tokio::sync::Mutex::new(Script::Unread));
-                let choices = match self.script(&pasted.address, &cache).await {
+                let choices = match self.script(&pasted.address, &cache, None).await {
                     Ok(resolver) => self.ask(&resolver, &format!("http://{PROBE}/"), PROBE).await,
                     Err(e) => Err(e),
                 };

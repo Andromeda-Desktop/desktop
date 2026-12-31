@@ -7,7 +7,7 @@ mod common;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-use andromeda_proxy::hub::Error;
+use andromeda_proxy::hub::{Error, Fields};
 use andromeda_proxy::keyring::Secret;
 use andromeda_proxy::list::Kind;
 use andromeda_proxy::state::{Reason, State};
@@ -63,7 +63,7 @@ async fn an_answer_is_followed_in_order_and_a_dead_proxy_gives_way_to_the_next()
     let target = origin("direct").await;
     let second = http_proxy("second").await;
     let socks = socks_proxy(None).await;
-    let dead = dead().await;
+    let dead = dead();
     let world = world().await;
     let script = format!(
         r#"function FindProxyForURL(url, host) {{
@@ -369,9 +369,110 @@ async fn a_read_that_fails_keeps_the_last_setup_file_and_holds_no_request_up() {
 }
 
 #[tokio::test]
+async fn a_sign_in_page_in_place_of_the_setup_file_holds_only_until_the_next_try() {
+    let proxy = http_proxy("from the file").await;
+    let file = format!("function FindProxyForURL() {{ return 'PROXY {}'; }}", proxy.at());
+    let (url, mut reads) = file_server().await;
+    let world = world().await;
+    let id = world.add(&url, Some(Kind::Setup), &[]).await;
+    let get = async || world.get("http://site.example/").await;
+    let failing = State::Failing(Reason::SetupFile);
+    let (answer, ()) = tokio::join!(get(), async {
+        reads.recv().await.unwrap().send((200, "<html>Sign in</html>".into())).unwrap();
+    });
+    assert!(answer.starts_with("HTTP/1.1 502 "), "{answer}");
+    assert_eq!(world.state(&id), failing);
+    assert!(get().await.starts_with("HTTP/1.1 502 "));
+    assert!(reads.try_recv().is_err(), "tried again at once");
+
+    // Each later try starts behind a request that does not wait for it, five seconds after the one before.
+    // The second step of the clock is for a try that was still under way at the first.
+    let next_try = async |reads: &mut mpsc::UnboundedReceiver<oneshot::Sender<(u16, String)>>| {
+        for _ in 0..2 {
+            pass(5).await;
+            let answer = tokio::time::timeout(Duration::from_secs(3), get()).await.expect("a request waited");
+            assert!(answer.starts_with("HTTP/1.1 502 "), "{answer}");
+            if let Ok(read) = tokio::time::timeout(Duration::from_millis(500), reads.recv()).await {
+                return read.unwrap();
+            }
+        }
+        panic!("the file was not tried again")
+    };
+    for page in ["<html>Sign in</html>", "<html>Still</html>", "<html>Still</html>"] {
+        next_try(&mut reads).await.send((200, page.into())).unwrap();
+    }
+    // Signed in. The good read ends the failure without another request.
+    next_try(&mut reads).await.send((200, file)).unwrap();
+    let cleared = async {
+        while world.state(&id) != State::InUse {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), cleared).await.expect("still failing after a good read");
+    assert!(get().await.ends_with("from the file"));
+}
+
+#[tokio::test]
+async fn a_setup_file_that_answers_ends_its_own_failure_and_no_other() {
+    let target = origin("direct").await;
+    let nothing = dead();
+    let world = world().await;
+    let script = format!(
+        r#"function FindProxyForURL(url, host) {{
+            if (url.indexOf("/throw") > 0) throw new Error("no");
+            return url.indexOf("/proxy") > 0 ? "PROXY {nothing}" : "DIRECT";
+        }}"#
+    );
+    let id = add(&world, "office.pac", &script).await;
+    let get = async |path: &str| world.get(&format!("http://{DIRECTLY}:{}/{path}", target.address.port())).await;
+
+    assert!(get("throw").await.starts_with("HTTP/1.1 502 "));
+    assert_eq!(world.state(&id), State::Failing(Reason::SetupFile));
+    assert!(get("").await.ends_with("direct"));
+    assert_eq!(world.state(&id), State::InUse);
+    assert!(get("proxy").await.starts_with("HTTP/1.1 502 "));
+    assert!(get("").await.ends_with("direct"));
+    assert_eq!(world.state(&id), State::Failing(Reason::NoAnswer), "a failure of the proxy stays");
+}
+
+#[tokio::test]
+async fn an_edit_that_keeps_the_link_keeps_the_setup_file() {
+    let proxy = http_proxy("from the file").await;
+    let file = format!("function FindProxyForURL() {{ return 'PROXY {}'; }}", proxy.at());
+    let (url, mut reads) = file_server().await;
+    let world = world().await;
+    let id = world.add(&url, Some(Kind::Setup), &[]).await;
+    let get = async || world.get("http://site.example/").await;
+    let (answer, ()) = tokio::join!(get(), async {
+        reads.recv().await.unwrap().send((200, file)).unwrap();
+    });
+    assert!(answer.ends_with("from the file"), "{answer}");
+
+    let kept = async |after: &str| {
+        let answer = tokio::time::timeout(Duration::from_secs(3), get()).await;
+        let answer = answer.unwrap_or_else(|_| panic!("the file is read again after {after}"));
+        assert!(answer.ends_with("from the file"), "{after}: {answer}");
+    };
+    let renamed = Fields {
+        name: Some("Elsewhere".into()),
+        networks: Some(Vec::new()),
+        direct: Some(vec!["*.internal".into()]),
+        ..Fields::default()
+    };
+    world.hub.change(&id, renamed).await.unwrap();
+    kept("a new name, networks and patterns").await;
+    world.set_password(&id, "me").await;
+    kept("a new sign-in").await;
+    world.hub.switch(&id, false).await.unwrap();
+    world.hub.switch(&id, true).await.unwrap();
+    kept("off and on").await;
+    assert!(reads.try_recv().is_err());
+}
+
+#[tokio::test]
 async fn going_direct_neither_clears_a_proxys_failure_nor_counts_as_its_success() {
     let target = origin("direct").await;
-    let nothing = dead().await;
+    let nothing = dead();
     let world = world().await;
     let script = format!(
         r#"function FindProxyForURL(url, host) {{
@@ -398,7 +499,7 @@ async fn going_direct_neither_clears_a_proxys_failure_nor_counts_as_its_success(
 #[tokio::test]
 async fn a_proxy_that_could_not_be_reached_is_tried_last_for_a_minute() {
     let second = http_proxy("second").await;
-    let (one, two, three) = (dead().await, dead().await, dead().await);
+    let (one, two, three) = (dead(), dead(), dead());
     let world = world().await;
     let script = format!(
         r#"function FindProxyForURL(url, host) {{
@@ -413,19 +514,19 @@ async fn a_proxy_that_could_not_be_reached_is_tried_last_for_a_minute() {
     let get = async |host: &str| world.get(&format!("http://{host}.example/")).await;
 
     assert!(get("one").await.ends_with("second"));
-    let _one = http_proxy_at(&one, "one").await;
+    let _one = http_proxy_at(one, "one");
     assert!(get("one").await.ends_with("second"), "found dead a moment ago");
     pass(61).await;
     assert!(get("one").await.ends_with("one"), "a minute on, the script's order stands");
 
     assert!(get("two").await.ends_with("second"));
-    let _two = http_proxy_at(&two, "two").await;
+    let _two = http_proxy_at(two, "two");
     assert!(get("two").await.ends_with("second"));
     world.hub.set_networks(vec!["another".into()]);
     assert!(get("two").await.ends_with("two"), "another network starts over");
 
     assert!(get("three").await.ends_with("second"));
-    let _three = http_proxy_at(&three, "three").await;
+    let _three = http_proxy_at(three, "three");
     // With no other to try it is tried all the same, and it answers.
     assert!(get("four").await.ends_with("three"));
     assert!(get("three").await.ends_with("three"), "once it answered it is not put last");

@@ -19,7 +19,7 @@ use futures_util::FutureExt as _;
 use futures_util::future::BoxFuture;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::{TcpListener, TcpSocket, TcpStream};
 use tokio::sync::mpsc;
 
 /// Resolves to 127.0.0.1 and is not read as this computer by the route rules, so only a route that goes direct
@@ -301,10 +301,19 @@ where
     fake
 }
 
-/// A port nothing listens on.
-pub async fn dead() -> String {
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
-    listener.local_addr().unwrap().to_string()
+/// A port that refuses, held so that no other test's server gets it.
+pub struct Dead(TcpSocket);
+
+impl std::fmt::Display for Dead {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.local_addr().unwrap().fmt(f)
+    }
+}
+
+pub fn dead() -> Dead {
+    let socket = TcpSocket::new_v4().unwrap();
+    socket.bind((Ipv4Addr::LOCALHOST, 0).into()).unwrap();
+    Dead(socket)
 }
 
 fn answer(body: &str) -> String {
@@ -381,9 +390,8 @@ pub async fn http_proxy(name: &'static str) -> Fake {
 }
 
 /// One that begins to answer where nothing did.
-pub async fn http_proxy_at(address: &str, name: &'static str) -> Fake {
-    let listener = TcpListener::bind(address).await.unwrap();
-    serve_on(listener, move |stream, seen| http_proxy_on(stream, seen, name, None))
+pub fn http_proxy_at(dead: Dead, name: &'static str) -> Fake {
+    serve_on(dead.0.listen(16).unwrap(), move |stream, seen| http_proxy_on(stream, seen, name, None))
 }
 
 /// A server that reads a request's head and leaves the rest of the connection to the test.

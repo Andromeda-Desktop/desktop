@@ -25,8 +25,9 @@ async fn a_dead_proxy_never_turns_into_a_direct_connection() {
     let world = world().await;
     let url = format!("http://{DIRECTLY}:{port}/");
     assert!(world.get(&url).await.ends_with("target"), "the target is reachable without a proxy");
+    let dead = dead();
     for kind in [Kind::Http, Kind::Https, Kind::Socks5] {
-        let id = world.add(&dead().await, Some(kind), &[]).await;
+        let id = world.add(&dead.to_string(), Some(kind), &[]).await;
         for _ in 0..2 {
             let answer = world.get(&url).await;
             assert!(answer.starts_with("HTTP/1.1 502 "), "{kind:?}: {answer}");
@@ -417,6 +418,7 @@ async fn check_reads_the_kind_and_tries_it_without_adding_it() {
     let locked = guarded_proxy("Basic", basic("me")).await;
     let windows = guarded_proxy("NTLM", String::from("never")).await;
     let socks = socks_proxy(Some(("me", PASSWORD))).await;
+    let dead = dead();
     let world = world().await;
     let check = async |address: String| world.hub.check(&Secret::new(address)).await.unwrap();
     for (address, kind, answers, reason, wants) in [
@@ -426,7 +428,7 @@ async fn check_reads_the_kind_and_tries_it_without_adding_it() {
         (format!("me:wrong@{}", locked.at()), Kind::Http, true, Some(Reason::WrongPassword), true),
         (windows.at(), Kind::Http, true, Some(Reason::WindowsSignIn), false),
         (format!("socks5://{}", socks.at()), Kind::Socks5, true, None, true),
-        (dead().await, Kind::Http, false, Some(Reason::NoAnswer), false),
+        (dead.to_string(), Kind::Http, false, Some(Reason::NoAnswer), false),
         ("file:///nonexistent.pac".into(), Kind::Setup, false, Some(Reason::SetupFile), false),
     ] {
         let found = check(address.clone()).await;

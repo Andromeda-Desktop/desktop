@@ -15,6 +15,9 @@ const PROXY_VARS: [&str; 6] = ["http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS
 const NO_PROXY_VARS: [&str; 2] = ["no_proxy", "NO_PROXY"];
 const GNOME: &str = "org.gnome.system.proxy";
 const GNOME_HOSTS: [&str; 2] = ["org.gnome.system.proxy.http", "org.gnome.system.proxy.https"];
+/// Where another program's proxy can be: those of the relay first.
+const GNOME_ANY: [&str; 4] =
+    [GNOME_HOSTS[0], GNOME_HOSTS[1], "org.gnome.system.proxy.socks", "org.gnome.system.proxy.ftp"];
 const PATIENCE: Duration = Duration::from_secs(5);
 
 /// The relay's address as the environment holds it.
@@ -112,15 +115,22 @@ pub async fn gnome(settings: &dyn Settings, ports: &[u16]) -> io::Result<Gnome> 
     Ok(match mode.as_str() {
         "none" => Gnome::None,
         "manual" => {
-            let host = text(settings.get(GNOME_HOSTS[0], "host").await?);
-            let port = text(settings.get(GNOME_HOSTS[0], "port").await?);
-            if host == "127.0.0.1" && ports.iter().any(|p| p.to_string() == port) {
-                Gnome::Relay
-            } else {
-                Gnome::Foreign(shown(&format!("{host}:{port}")))
+            for schema in GNOME_ANY {
+                let host = text(settings.get(schema, "host").await?);
+                if host.is_empty() {
+                    continue;
+                }
+                let port = text(settings.get(schema, "port").await?);
+                let relay = host == "127.0.0.1" && ports.iter().any(|p| p.to_string() == port);
+                return Ok(if relay { Gnome::Relay } else { Gnome::Foreign(shown(&format!("{host}:{port}"))) });
             }
+            Gnome::None
         }
-        _ => Gnome::Foreign(shown(&text(settings.get(GNOME, "autoconfig-url").await?))),
+        _ => {
+            let link = text(settings.get(GNOME, "autoconfig-url").await?);
+            // Without a link GNOME looks for the host of this name.
+            Gnome::Foreign(if link.is_empty() { "wpad".into() } else { shown(&link) })
+        }
     })
 }
 
@@ -151,6 +161,15 @@ pub async fn reset_gnome(settings: &dyn Settings, ports: &[u16]) -> io::Result<(
 
 const SYSTEMD: &str = "org.freedesktop.systemd1";
 const MANAGER: &str = "org.freedesktop.systemd1.Manager";
+
+/// What another program set, each without its sign-in. Both are left as they are.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Foreign {
+    /// In the environment: the relay then sets no variables.
+    pub environment: Option<String>,
+    /// In GNOME's setting: the variables are set all the same.
+    pub gnome: Option<String>,
+}
 
 pub struct Publisher {
     bus: Connection,
@@ -206,23 +225,21 @@ impl Publisher {
         }
     }
 
-    /// The proxy another program set, in the environment or else in GNOME's setting.
-    pub async fn foreign(&self, ports: &[u16]) -> Option<String> {
-        if let Some(found) = foreign(&self.environment().await, ports) {
-            return Some(found);
-        }
-        match gnome(self.settings.as_ref(), ports).await {
+    pub async fn foreign(&self, ports: &[u16]) -> Foreign {
+        let environment = foreign(&self.environment().await, ports);
+        let gnome = match gnome(self.settings.as_ref(), ports).await {
             Ok(Gnome::Foreign(found)) => Some(found),
             Ok(Gnome::None | Gnome::Relay) => None,
             Err(e) => {
                 log::debug!("GNOME's proxy setting: {e}");
                 None
             }
-        }
+        };
+        Foreign { environment, gnome }
     }
 
-    /// Returns the foreign proxy that was left alone.
-    pub async fn publish(&self, port: u16, ports: &[u16]) -> Option<String> {
+    /// Returns what was left alone.
+    pub async fn publish(&self, port: u16, ports: &[u16]) -> Foreign {
         let environment = self.environment().await;
         let set = to_set(&environment, port, ports);
         if !set.is_empty() {
@@ -238,7 +255,7 @@ impl Publisher {
             log::warn!("GNOME's proxy setting: {e}");
             None
         });
-        foreign(&environment, ports).or(gnome)
+        Foreign { environment: foreign(&environment, ports), gnome }
     }
 
     pub async fn withdraw(&self, ports: &[u16]) {
@@ -320,5 +337,18 @@ mod tests {
         assert_eq!(set_gnome(&settings, 9000, &[9000]).await.unwrap().as_deref(), Some("corp:3128"));
         reset_gnome(&settings, &[9000]).await.unwrap();
         assert_eq!(settings.0.lock().unwrap().len(), 3, "a foreign setting was changed");
+    }
+
+    #[tokio::test]
+    async fn gnomes_setting_is_named_by_what_it_holds() {
+        let settings = Fake::default();
+        settings.set(GNOME, "mode", "'manual'").await.unwrap();
+        assert_eq!(gnome(&settings, &[9000]).await.unwrap(), Gnome::None, "no host is no proxy");
+        let socks = GNOME_ANY[2];
+        settings.set(socks, "host", "'corp'").await.unwrap();
+        settings.set(socks, "port", "1080").await.unwrap();
+        assert_eq!(gnome(&settings, &[9000]).await.unwrap(), Gnome::Foreign("corp:1080".into()));
+        settings.set(GNOME, "mode", "'auto'").await.unwrap();
+        assert_eq!(gnome(&settings, &[9000]).await.unwrap(), Gnome::Foreign("wpad".into()));
     }
 }

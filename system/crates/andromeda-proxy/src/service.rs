@@ -13,7 +13,7 @@ use zbus::{OwnedVariant, Variant, fdo, interface};
 use crate::hub::{Error, Fields, Hub, Listed};
 use crate::keyring::Secret;
 use crate::list::{self, Kind, Problem};
-use crate::publish::{Publisher, url};
+use crate::publish::{Foreign, Publisher, url};
 
 pub const NAME: &str = "org.andromeda.Proxy1";
 pub const PATH: &str = "/org/andromeda/Proxy1";
@@ -21,8 +21,8 @@ pub const PATH: &str = "/org/andromeda/Proxy1";
 /// Whether this session was told of the relay. It is never taken back while the session runs: open apps keep it.
 #[derive(Clone, Debug)]
 enum Told {
-    No { foreign: Option<String> },
-    Yes { foreign: Option<String> },
+    No { foreign: Foreign },
+    Yes { foreign: Foreign },
     Ended,
 }
 
@@ -49,7 +49,7 @@ impl Publication {
     pub fn new(publisher: Publisher, hub: Arc<Hub>, port: u16, previous: Option<u16>, runtime: PathBuf) -> Arc<Self> {
         let mut ports = vec![port];
         ports.extend(previous.filter(|&p| p != port));
-        let told = Mutex::new(Told::No { foreign: None });
+        let told = Mutex::new(Told::No { foreign: Foreign::default() });
         Arc::new(Self { publisher, hub, port, ports, runtime, told, turn: tokio::sync::Mutex::new(()) })
     }
 
@@ -69,10 +69,10 @@ impl Publication {
         }
     }
 
-    pub fn foreign(&self) -> String {
+    pub fn foreign(&self) -> Foreign {
         match self.told() {
-            Told::No { foreign } | Told::Yes { foreign } => foreign.unwrap_or_default(),
-            Told::Ended => String::new(),
+            Told::No { foreign } | Told::Yes { foreign } => foreign,
+            Told::Ended => Foreign::default(),
         }
     }
 
@@ -297,7 +297,12 @@ impl Service {
 
     #[zbus(property)]
     fn foreign_proxy(&self) -> String {
-        self.publication.foreign()
+        self.publication.foreign().environment.unwrap_or_default()
+    }
+
+    #[zbus(property)]
+    fn foreign_gnome_proxy(&self) -> String {
+        self.publication.foreign().gnome.unwrap_or_default()
     }
 }
 
@@ -319,10 +324,14 @@ pub async fn announce(service: InterfaceRef<Service>, hub: Arc<Hub>, publication
             address = publication.address();
             interface.address_changed(emitter).await.logged("PropertiesChanged");
         }
-        if publication.foreign() != foreign {
-            foreign = publication.foreign();
+        let now = publication.foreign();
+        if now.environment != foreign.environment {
             interface.foreign_proxy_changed(emitter).await.logged("PropertiesChanged");
         }
+        if now.gnome != foreign.gnome {
+            interface.foreign_gnome_proxy_changed(emitter).await.logged("PropertiesChanged");
+        }
+        foreign = now;
         // Many connections can report at once; one signal tells them all.
         tokio::time::sleep(Duration::from_millis(100)).await;
     }

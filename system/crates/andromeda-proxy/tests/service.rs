@@ -378,10 +378,19 @@ impl Desktop {
         self.texts("state").await.into_iter().zip(self.texts("reason").await).collect()
     }
 
+    fn set_gnome(&self, key: &str, value: &str) {
+        std::fs::write(self.file("settings").join(format!("org.gnome.system.proxy.{key}")), value).unwrap();
+    }
+
+    /// The service's `PropertiesChanged` signals from now on.
+    async fn changes(&self) -> MessageStream {
+        let rule = zbus::MatchRule::builder().interface("org.freedesktop.DBus.Properties").path(PATH).build().unwrap();
+        MessageStream::for_match_rule(rule, &self.fakes, None).await.unwrap()
+    }
+
     /// Changes the primary connection and waits for the service to signal that the proxy's state is `state`.
     async fn join(&self, active: u8, state: &str) {
-        let rule = zbus::MatchRule::builder().interface("org.freedesktop.DBus.Properties").path(PATH).build().unwrap();
-        let mut changes = MessageStream::for_match_rule(rule, &self.fakes, None).await.unwrap();
+        let mut changes = self.changes().await;
         let manager = self.fakes.object_server().interface::<_, Manager>("/org/freedesktop/NetworkManager");
         let manager = manager.await.unwrap();
         manager.get_mut().await.primary = path(&format!("/org/freedesktop/NetworkManager/ActiveConnection/{active}"));
@@ -712,14 +721,58 @@ async fn a_call_that_waits_for_the_keyring_keeps_the_service_from_idling_out() {
     assert!(!calls.quiet(Duration::from_secs(60)), "the wait starts when a call ends");
 }
 
+/// The value the service signals for `name`.
+async fn signalled(changes: &mut MessageStream, name: &str) -> String {
+    loop {
+        let message = tokio::time::timeout(PATIENCE, changes.next()).await;
+        let message = message.unwrap_or_else(|_| panic!("no signal of {name}")).unwrap().unwrap();
+        let (_, values, _): (String, HashMap<String, OwnedVariant>, Vec<String>) =
+            message.body().deserialize().unwrap();
+        if let Some(value) = values.get(name) {
+            return String::try_from(value.try_clone().unwrap()).unwrap();
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_proxy_another_program_set_is_left_alone_and_reported() {
     let mut desktop = Desktop::new(&["http_proxy=http://me:pw@corp.example:3128"]).await;
     desktop.start().await;
     assert_eq!(desktop.property::<String>("ForeignProxy").await, "http://corp.example:3128");
+    assert_eq!(desktop.property::<String>("ForeignGnomeProxy").await, "");
+
+    // Then GNOME's setting gets one too.
+    let mut changes = desktop.changes().await;
+    desktop.set_gnome("mode", "'manual'");
+    desktop.set_gnome("http.host", "'other.example'");
+    desktop.set_gnome("http.port", "8000");
     desktop.call("Add", &entry(&[("name", "Office".into()), ("address", "proxy:8080".into())])).await.unwrap();
+    assert_eq!(signalled(&mut changes, "ForeignGnomeProxy").await, "other.example:8000");
+    assert_eq!(desktop.property::<String>("ForeignProxy").await, "http://corp.example:3128");
     assert!(desktop.property::<String>("Address").await.starts_with("http://127.0.0.1:"));
     assert_eq!(*desktop.environment.0.lock().unwrap(), ["http_proxy=http://me:pw@corp.example:3128"]);
+
+    *desktop.environment.0.lock().unwrap() = vec!["https_proxy=http://new.example:1".into()];
+    desktop.call("Add", &entry(&[("name", "Home".into()), ("address", "proxy:8081".into())])).await.unwrap();
+    assert_eq!(signalled(&mut changes, "ForeignProxy").await, "http://new.example:1");
     desktop.stop().await;
-    assert_eq!(*desktop.environment.0.lock().unwrap(), ["http_proxy=http://me:pw@corp.example:3128"]);
+    assert_eq!(*desktop.environment.0.lock().unwrap(), ["https_proxy=http://new.example:1"]);
+    assert_eq!(desktop.setting("org.gnome.system.proxy.http.host").as_deref(), Some("'other.example'"));
+}
+
+#[tokio::test]
+async fn gnomes_own_proxy_is_named_apart_and_the_variables_are_still_set() {
+    let mut desktop = Desktop::new(&[]).await;
+    desktop.set_gnome("mode", "'auto'");
+    desktop.set_gnome("autoconfig-url", "'http://me:pw@corp.example/proxy.pac'");
+    desktop.start().await;
+    assert_eq!(desktop.property::<String>("ForeignGnomeProxy").await, "http://corp.example/proxy.pac");
+    assert_eq!(desktop.property::<String>("ForeignProxy").await, "");
+    desktop.call("Add", &entry(&[("name", "Office".into()), ("address", "proxy:8080".into())])).await.unwrap();
+    let address: String = desktop.property("Address").await;
+    assert_eq!(desktop.environment.get("http_proxy"), Some(address));
+    assert_eq!(desktop.property::<String>("ForeignProxy").await, "", "the variables are the relay's");
+    desktop.stop().await;
+    assert!(desktop.environment.0.lock().unwrap().is_empty());
+    assert_eq!(desktop.setting("org.gnome.system.proxy.mode").as_deref(), Some("'auto'"));
 }
