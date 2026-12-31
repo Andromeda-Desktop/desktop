@@ -9378,6 +9378,7 @@
       "needs-choice-detail": "Nothing was changed. These questions need an answer first.",
       "accept": "Accept and update",
       "failed": "The update failed",
+      "partly-updated": "Some packages may already be updated. Run the update again to finish it.",
       "try-again": "Try again",
       "restart-needed": "Restart to finish the update",
       "restart-andromeda": "Andromeda was updated. The new version runs after a restart.",
