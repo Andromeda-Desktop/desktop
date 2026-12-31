@@ -8,12 +8,18 @@ BusName=org.andromeda.Proxy1
 ExecStart=/usr/lib/andromeda/andromeda-proxy
 Restart=on-failure
 RestartSec=1
+# systemd holds the listening socket over a crash and a restart, so the port is never free in between. A stop, or a
+# unit that gave up restarting, lets it go.
+NotifyAccess=main
+FileDescriptorStoreMax=1
 # On a stop it takes the address back from the session and GNOME's setting.
 TimeoutStopSec=10
 # Two for each of its 1024 connections.
 LimitNOFILE=4096
-# Setup file helpers run here too, 256 MiB each at most.
+# Setup file helpers run here too, 128 MiB of heap each at most. Out of memory the kernel takes one of them first, and
+# the relay goes on.
 MemoryMax=1G
+OOMPolicy=continue
 
 [Install]
 WantedBy=graphical-session.target

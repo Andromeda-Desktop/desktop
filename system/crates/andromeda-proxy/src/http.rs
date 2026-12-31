@@ -185,24 +185,53 @@ pub fn response_body(response: &Response, method: &str) -> Result<Body, HeadErro
     })
 }
 
-fn cut() -> io::Error {
-    io::Error::new(io::ErrorKind::UnexpectedEof, "the body ended early")
+/// Which side of a body's passage failed.
+#[derive(Debug)]
+pub enum Cut {
+    /// It could not be read whole: it ended early or is not well framed.
+    From(io::Error),
+    To(io::Error),
+}
+
+impl std::fmt::Display for Cut {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::From(e) => write!(f, "reading: {e}"),
+            Self::To(e) => write!(f, "writing: {e}"),
+        }
+    }
+}
+
+fn short() -> Cut {
+    Cut::From(io::Error::new(io::ErrorKind::UnexpectedEof, "the body ended early"))
+}
+
+fn bad(what: &'static str) -> Cut {
+    Cut::From(io::Error::new(io::ErrorKind::InvalidData, what))
+}
+
+async fn put<W: AsyncWrite + Unpin>(to: &mut W, bytes: &[u8]) -> Result<(), Cut> {
+    to.write_all(bytes).await.map_err(Cut::To)
+}
+
+async fn flush<W: AsyncWrite + Unpin>(to: &mut W) -> Result<(), Cut> {
+    to.flush().await.map_err(Cut::To)
 }
 
 /// Passes `count` bytes on, a buffer at a time.
-async fn copy<R, W>(from: &mut R, to: &mut W, mut count: u64) -> io::Result<()>
+async fn copy<R, W>(from: &mut R, to: &mut W, mut count: u64) -> Result<(), Cut>
 where
     R: AsyncBufRead + Unpin,
     W: AsyncWrite + Unpin,
 {
     while count > 0 {
-        let have = from.fill_buf().await?;
+        let have = from.fill_buf().await.map_err(Cut::From)?;
         if have.is_empty() {
-            return Err(cut());
+            return Err(short());
         }
         let take = usize::try_from(count).map_or(have.len(), |count| have.len().min(count));
-        to.write_all(&have[..take]).await?;
-        to.flush().await?;
+        put(to, &have[..take]).await?;
+        flush(to).await?;
         from.consume(take);
         count -= take as u64;
     }
@@ -210,7 +239,7 @@ where
 }
 
 /// Passes one body on as it is framed.
-pub async fn copy_body<R, W>(from: &mut R, to: &mut W, body: Body) -> io::Result<()>
+pub async fn copy_body<R, W>(from: &mut R, to: &mut W, body: Body) -> Result<(), Cut>
 where
     R: AsyncBufRead + Unpin,
     W: AsyncWrite + Unpin,
@@ -219,17 +248,17 @@ where
         Body::Empty => Ok(()),
         Body::Length(length) => copy(from, to, length).await,
         Body::Close => loop {
-            let have = from.fill_buf().await?;
+            let have = from.fill_buf().await.map_err(Cut::From)?;
             if have.is_empty() {
-                return to.flush().await;
+                return flush(to).await;
             }
             let count = have.len();
-            to.write_all(have).await?;
-            to.flush().await?;
+            put(to, have).await?;
+            flush(to).await?;
             from.consume(count);
         },
         Body::Chunked => loop {
-            let size_line = line(from, 1024).await?;
+            let size_line = line(from, 1024).await.map_err(Cut::From)?;
             let digits = size_line.split(|&b| matches!(b, b';' | b'\r' | b'\n')).next().unwrap_or_default();
             let size = std::str::from_utf8(digits)
                 .ok()
@@ -237,31 +266,29 @@ where
                 .filter(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_hexdigit()))
                 .and_then(|d| u64::from_str_radix(d, 16).ok())
                 .filter(|_| size_line.ends_with(b"\n"))
-                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "bad chunk size"))?;
-            to.write_all(&size_line).await?;
+                .ok_or_else(|| bad("bad chunk size"))?;
+            put(to, &size_line).await?;
             if size == 0 {
                 let mut left = HEAD_LIMIT;
                 loop {
-                    let trailer = line(from, left).await?;
+                    let trailer = line(from, left).await.map_err(Cut::From)?;
                     if !trailer.ends_with(b"\n") {
-                        return Err(cut());
+                        return Err(short());
                     }
-                    left = left
-                        .checked_sub(trailer.len())
-                        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "trailers too large"))?;
-                    to.write_all(&trailer).await?;
+                    left = left.checked_sub(trailer.len()).ok_or_else(|| bad("trailers too large"))?;
+                    put(to, &trailer).await?;
                     if trailer == b"\r\n" || trailer == b"\n" {
-                        return to.flush().await;
+                        return flush(to).await;
                     }
                 }
             }
             copy(from, to, size).await?;
-            let end = line(from, 2).await?;
+            let end = line(from, 2).await.map_err(Cut::From)?;
             if end != b"\r\n" && end != b"\n" {
-                return Err(io::Error::new(io::ErrorKind::InvalidData, "bad chunk end"));
+                return Err(bad("bad chunk end"));
             }
-            to.write_all(&end).await?;
-            to.flush().await?;
+            put(to, &end).await?;
+            flush(to).await?;
         },
     }
 }

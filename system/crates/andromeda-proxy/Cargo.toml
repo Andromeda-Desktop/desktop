@@ -15,11 +15,14 @@ base64 = "0.23"
 boa_engine = { version = "0.21", default-features = false, features = ["annex-b"] }
 futures-util = { workspace = true, features = ["alloc"] }
 httparse = "1"
+# Takes the sockets systemd passes without unsafe code here.
+listenfd = "1"
 log.workspace = true
 netlink-sys.workspace = true
-rustix = { workspace = true, features = ["process"] }
+rustix = { workspace = true, features = ["net", "process"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rustls-native-certs = "0.8"
+sd-notify = { workspace = true, features = ["fdstore"] }
 serde.workspace = true
 serde_json.workspace = true
 tempfile = "3"
@@ -30,8 +33,8 @@ zbus.workspace = true
 
 [dev-dependencies]
 rcgen = { version = "0.14", default-features = false, features = ["ring"] }
-# The service test ends the service as a session does.
-rustix = { workspace = true, features = ["process"] }
+# The service test ends the service as a session does, and takes the socket it hands systemd.
+rustix = { workspace = true, features = ["net", "process"] }
 # The setup file tests move the clock past a helper's idle minute.
 tokio = { workspace = true, features = ["net", "test-util"] }
 

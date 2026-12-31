@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use andromeda_proxy::dial::{Dialer, Timeouts};
+use andromeda_proxy::dial::{Dialer, Resolve, Timeouts};
 use andromeda_proxy::hub::{Config, Fields, Hub, Listed};
 use andromeda_proxy::keyring::{Lookup, Secret, Secrets};
 use andromeda_proxy::list::Kind;
@@ -20,6 +20,7 @@ use futures_util::future::BoxFuture;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::mpsc;
 
 /// Resolves to 127.0.0.1 and is not read as this computer by the route rules, so only a route that goes direct
 /// reaches a local server by it.
@@ -78,12 +79,21 @@ pub struct Options {
     pub owner: Owner,
     pub roots: Vec<CertificateDer<'static>>,
     pub script_limit: Duration,
+    pub resolve: Option<Resolve>,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self { owner: Arc::new(peer::owner), roots: Vec::new(), script_limit: Duration::from_secs(3) }
+        Self { owner: Arc::new(peer::owner), roots: Vec::new(), script_limit: Duration::from_secs(3), resolve: None }
     }
+}
+
+/// Moves the clock on without the wait.
+pub async fn pass(seconds: u64) {
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(seconds)).await;
+    tokio::time::resume();
+    tokio::task::yield_now().await;
 }
 
 pub fn own_uid() -> u32 {
@@ -92,12 +102,16 @@ pub fn own_uid() -> u32 {
 
 pub fn hub(dir: &std::path::Path, secrets: Memory, port: u16, options: &Options) -> Arc<Hub> {
     let timeouts = Timeouts { connect: Duration::from_secs(2), reply: Duration::from_secs(2) };
+    let mut dialer = Dialer::new(&options.roots, timeouts, port).unwrap();
+    if let Some(resolve) = &options.resolve {
+        dialer = dialer.resolving(resolve.clone());
+    }
     let config = Config {
         dir: dir.into(),
         helper: env!("CARGO_BIN_EXE_andromeda-proxy").into(),
         script_limit: options.script_limit,
         roots: options.roots.clone(),
-        dialer: Dialer::new(&options.roots, timeouts, port).unwrap(),
+        dialer,
     };
     let loaded = list::load(dir).unwrap();
     Hub::new(config, Box::new(secrets), loaded.entries, loaded.problem)
@@ -268,7 +282,14 @@ where
     F: Fn(TcpStream, Arc<Mutex<Vec<String>>>) -> Fut + Send + 'static,
     Fut: Future<Output = ()> + Send + 'static,
 {
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    serve_on(TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap(), handle)
+}
+
+fn serve_on<F, Fut>(listener: TcpListener, handle: F) -> Fake
+where
+    F: Fn(TcpStream, Arc<Mutex<Vec<String>>>) -> Fut + Send + 'static,
+    Fut: Future<Output = ()> + Send + 'static,
+{
     let fake = Fake { address: listener.local_addr().unwrap(), seen: Arc::default(), connections: Arc::default() };
     let (seen, connections) = (fake.seen.clone(), fake.connections.clone());
     tokio::spawn(async move {
@@ -357,6 +378,54 @@ async fn http_proxy_on<S>(
 
 pub async fn http_proxy(name: &'static str) -> Fake {
     serve(move |stream, seen| http_proxy_on(stream, seen, name, None)).await
+}
+
+/// One that begins to answer where nothing did.
+pub async fn http_proxy_at(address: &str, name: &'static str) -> Fake {
+    let listener = TcpListener::bind(address).await.unwrap();
+    serve_on(listener, move |stream, seen| http_proxy_on(stream, seen, name, None))
+}
+
+/// A server that reads a request's head and leaves the rest of the connection to the test.
+pub async fn held_server() -> (Fake, mpsc::UnboundedReceiver<BufReader<TcpStream>>) {
+    let (held, requests) = mpsc::unbounded_channel();
+    let fake = serve(move |stream, seen| {
+        let held = held.clone();
+        async move {
+            let mut stream = BufReader::new(stream);
+            let request = head(&mut stream).await;
+            seen.lock().unwrap().push(request);
+            held.send(stream).unwrap();
+        }
+    })
+    .await;
+    (fake, requests)
+}
+
+/// Switches protocols, sends `first` along with the head, then says what it got.
+pub async fn upgrader(first: &'static str) -> Fake {
+    serve(move |stream, seen| async move {
+        let mut stream = BufReader::new(stream);
+        let request = head(&mut stream).await;
+        seen.lock().unwrap().push(request);
+        let answer = format!("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: x\r\n\r\n{first}");
+        stream.write_all(answer.as_bytes()).await.unwrap();
+        echo(stream).await;
+    })
+    .await
+}
+
+/// An address that takes no connection and says nothing: a listener whose queue of one is full. It hangs as long as
+/// the two returned are kept.
+pub async fn hanging_address() -> (TcpListener, TcpStream, SocketAddr) {
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.bind((Ipv4Addr::LOCALHOST, 0).into()).unwrap();
+    let listener = socket.listen(0).unwrap();
+    let address = listener.local_addr().unwrap();
+    let filler = TcpStream::connect(address).await.unwrap();
+    let next = tokio::time::timeout(Duration::from_millis(300), TcpStream::connect(address)).await;
+    assert!(next.is_err(), "the address answers");
+    (listener, filler, address)
 }
 
 /// `wants`: the scheme it offers and the `Proxy-Authorization` it takes.

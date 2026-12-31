@@ -6,6 +6,7 @@ pub mod http;
 pub mod hub;
 pub mod keyring;
 pub mod list;
+pub mod listener;
 pub mod network;
 pub mod pac;
 pub mod peer;

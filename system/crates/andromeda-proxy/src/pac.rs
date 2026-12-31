@@ -26,15 +26,15 @@ const FETCH_LIMIT: Duration = Duration::from_secs(10);
 /// A line of the helper, and the number of lookups one question may make.
 const LINE_LIMIT: u64 = 64 * 1024;
 const LOOKUPS: usize = 64;
-/// The helper's heap, and its processor time over its whole life; one that uses either up is replaced.
-const MEMORY: u64 = 256 << 20;
+/// A helper's heap and lifetime processor time; one that runs out is replaced. The largest file allowed takes 60 MiB.
+const MEMORY: u64 = 128 << 20;
 const CPU_SECONDS: u64 = 60;
 /// How long a kept helper stays without a question.
 const IDLE: Duration = Duration::from_secs(60);
 /// How long a question waits for the kept helper before it starts one of its own.
 const PATIENCE: Duration = Duration::from_millis(100);
 /// Helpers beside the kept one.
-const SPARE: usize = 7;
+const SPARE: usize = 3;
 
 #[derive(Serialize, Deserialize)]
 struct Question {
@@ -118,6 +118,8 @@ struct Process {
     _child: Child,
     input: ChildStdin,
     output: BufReader<ChildStdout>,
+    /// Why the file did not load; every question then gets that answer.
+    broken: Option<String>,
 }
 
 impl Process {
@@ -135,12 +137,11 @@ impl Process {
         let (Some(input), Some(output)) = (child.stdin.take(), child.stdout.take()) else {
             return Err("the helper has no pipes".into());
         };
-        let mut process = Self { _child: child, input, output: BufReader::new(output) };
+        let mut process = Self { _child: child, input, output: BufReader::new(output), broken: None };
         match process.converse(&script).await? {
             Said::Loaded => Ok(process),
-            Said::Answer(_) | Said::Error(_) | Said::Resolve(_) | Said::MyIp => {
-                Err("the helper did not load the file".into())
-            }
+            Said::Error(why) => Ok(Self { broken: Some(why), ..process }),
+            Said::Answer(_) | Said::Resolve(_) | Said::MyIp => Err("the helper did not load the file".into()),
         }
     }
 
@@ -182,8 +183,7 @@ enum Kept {
     Idle { process: Box<Process>, _timer: JoinSet<()> },
 }
 
-/// One setup file's text and the confined processes that answer for it: one is kept, more run only while it is busy,
-/// and it ends after a minute without a question.
+/// One setup file and its confined helpers: one is kept until a minute without a question, more run while it is busy.
 pub struct Resolver {
     helper: PathBuf,
     text: String,
@@ -201,6 +201,18 @@ impl Resolver {
 
     pub fn text(&self) -> &str {
         &self.text
+    }
+
+    /// Whether the file loads and has `FindProxyForURL`, within `limit`. The helper that found out is kept.
+    pub async fn load(&self, limit: Duration) -> Result<(), String> {
+        let mut slot = self.kept.lock().await;
+        let started = tokio::time::timeout(limit, Process::start(&self.helper, &self.text)).await;
+        let process = started.map_err(|_| "the script ran too long".to_owned())??;
+        if let Some(why) = process.broken {
+            return Err(why);
+        }
+        self.keep(&mut slot, Box::new(process));
+        Ok(())
     }
 
     /// What `FindProxyForURL(url, host)` answers, within `limit` of being asked.
@@ -369,6 +381,10 @@ fn load(script: &str) -> Result<Context, String> {
     }
     context.eval(Source::from_bytes(include_str!("pac.js"))).map_err(failed)?;
     context.eval(Source::from_bytes(script.as_bytes())).map_err(failed)?;
+    let find = context.global_object().get(js_string!("FindProxyForURL"), &mut context).map_err(failed)?;
+    if find.as_callable().is_none() {
+        return Err("the setup file has no FindProxyForURL".into());
+    }
     Ok(context)
 }
 
@@ -388,6 +404,8 @@ fn run(context: &mut Context, question: &Question) -> Result<String, String> {
 /// Lowers what this process may use, then takes away everything but its pipes and `/usr` (for the time zone).
 fn confine() -> Result<(), String> {
     use rustix::process::{Resource, Rlimit, setrlimit};
+    // Short of memory, the kernel takes a helper and not the relay.
+    fs::write("/proc/self/oom_score_adj", "1000").map_err(|e| e.to_string())?;
     for (resource, value) in [(Resource::Data, MEMORY), (Resource::Cpu, CPU_SECONDS), (Resource::Fsize, 0)] {
         setrlimit(resource, Rlimit { current: Some(value), maximum: Some(value) }).map_err(|e| e.to_string())?;
     }
@@ -411,7 +429,8 @@ fn serve() -> Result<(), String> {
     // JSON escapes at most six bytes for one.
     let Some(script) = next::<String>(SCRIPT_LIMIT * 6 + LINE_LIMIT)? else { return Ok(()) };
     let mut loaded = load(&script);
-    say(&Said::Loaded).map_err(failed)?;
+    let short = |error: &str| Said::Error(error.chars().take(200).collect());
+    say(&loaded.as_ref().map_or_else(|error| short(error), |_| Said::Loaded)).map_err(failed)?;
     while let Some(question) = next::<Question>(LINE_LIMIT)? {
         LOOKED_UP.with_borrow_mut(HashMap::clear);
         let answer = match &mut loaded {
@@ -421,7 +440,7 @@ fn serve() -> Result<(), String> {
         let said = match answer {
             Ok(answer) if (answer.len() as u64) < LINE_LIMIT / 2 => Said::Answer(answer),
             Ok(_) => Said::Error("the answer is too long".into()),
-            Err(error) => Said::Error(error.chars().take(200).collect()),
+            Err(error) => short(&error),
         };
         say(&said).map_err(failed)?;
     }

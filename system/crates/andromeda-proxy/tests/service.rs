@@ -7,17 +7,28 @@
 
 mod common;
 
-use std::collections::HashMap;
-use std::io::{BufRead, BufReader};
+use std::collections::{BTreeMap, HashMap};
+use std::io::{BufRead, BufReader, IoSliceMut};
+use std::mem::MaybeUninit;
+use std::net::Ipv4Addr;
+use std::os::fd::OwnedFd;
 use std::os::unix::fs::PermissionsExt as _;
+use std::os::unix::net::UnixDatagram;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use andromeda_proxy::dial::{Dialer, Timeouts};
+use andromeda_proxy::hub::{Config, Hub};
+use andromeda_proxy::keyring::{Lookup, Secret, Secrets};
+use andromeda_proxy::publish::{Publisher, Settings};
+use andromeda_proxy::service::{Publication, Service};
 use base64::Engine as _;
 use common::*;
-use futures_util::StreamExt as _;
+use futures_util::future::BoxFuture;
+use futures_util::{FutureExt as _, StreamExt as _};
+use rustix::net::{RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags};
 use tokio::io::{AsyncWriteExt as _, BufReader as Buffered};
 use tokio::net::TcpStream;
 use zbus::{Connection, MessageStream, ObjectPath, OwnedObjectPath, OwnedVariant, Variant, interface};
@@ -277,11 +288,11 @@ impl Desktop {
         std::fs::read_to_string(self.file("settings").join(name)).ok().map(|v| v.trim().to_owned())
     }
 
-    async fn start(&mut self) {
-        let dbus = zbus::fdo::DBusProxy::new(&self.fakes).await.unwrap();
-        let mut owners = dbus.receive_name_owner_changed_with_args(&[(0, NAME)]).await.unwrap();
+    /// `program` with the environment of the service in this desktop.
+    fn command(&self, program: &str) -> Command {
         let log = std::fs::File::options().create(true).append(true).open(self.file("log")).unwrap();
-        let service = Command::new(env!("CARGO_BIN_EXE_andromeda-proxy"))
+        let mut command = Command::new(program);
+        command
             .env_clear()
             .env("PATH", format!("{}:/usr/bin:/bin", self.file("bin").display()))
             .env("HOME", self.file("home"))
@@ -291,11 +302,44 @@ impl Desktop {
             .env("DBUS_SYSTEM_BUS_ADDRESS", &self.address)
             .env("FAKE_GSETTINGS", self.file("settings"))
             .env("RUST_LOG", "trace")
-            .stderr(log)
-            .spawn()
-            .unwrap();
-        self.service = Some(Daemon(service));
+            .stderr(log);
+        command
+    }
+
+    async fn run(&mut self, mut command: Command) {
+        let dbus = zbus::fdo::DBusProxy::new(&self.fakes).await.unwrap();
+        let mut owners = dbus.receive_name_owner_changed_with_args(&[(0, NAME)]).await.unwrap();
+        self.service = Some(Daemon(command.spawn().unwrap()));
         tokio::time::timeout(PATIENCE, owners.next()).await.expect("the service did not start").unwrap();
+    }
+
+    async fn start(&mut self) {
+        self.run(self.command(env!("CARGO_BIN_EXE_andromeda-proxy"))).await;
+    }
+
+    /// As systemd starts a unit that was passed `socket`, at descriptor 3, and takes notices at `notify`.
+    async fn start_holding(&mut self, socket: OwnedFd, notify: &Path) {
+        let mut command = self.command("/bin/sh");
+        command
+            .args(["-c", "exec 3<&0 0</dev/null; export LISTEN_PID=$$; exec \"$0\""])
+            .arg(env!("CARGO_BIN_EXE_andromeda-proxy"))
+            .env("LISTEN_FDS", "1")
+            .env("NOTIFY_SOCKET", notify)
+            .stdin(Stdio::from(socket));
+        self.run(command).await;
+    }
+
+    /// The service writes it once it serves, a moment after its name is up.
+    async fn saved_port(&self) -> u16 {
+        let written = async {
+            loop {
+                if let Ok(text) = std::fs::read_to_string(self.file("state/andromeda/proxy/port")) {
+                    return text.trim().parse().unwrap();
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        tokio::time::timeout(PATIENCE, written).await.expect("no port was saved")
     }
 
     /// SIGTERM, as at the end of a session.
@@ -525,6 +569,147 @@ async fn a_setup_files_proxy_is_named_on_the_bus_until_it_gets_the_password() {
     let list = std::fs::read_to_string(desktop.file("state/andromeda/proxy/list.json")).unwrap();
     assert!(list.contains(&proxy.at()) && !list.contains(PASSWORD), "{list}");
     desktop.stop().await;
+}
+
+/// The next notice the service sent systemd, with the descriptor that came with it.
+fn notice(socket: &UnixDatagram) -> (String, Option<OwnedFd>) {
+    let mut text = [0; 256];
+    let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
+    let mut control = RecvAncillaryBuffer::new(&mut space);
+    socket.set_read_timeout(Some(PATIENCE)).unwrap();
+    let flags = RecvFlags::CMSG_CLOEXEC;
+    let got = rustix::net::recvmsg(socket, &mut [IoSliceMut::new(&mut text)], &mut control, flags).unwrap();
+    let passed = control.drain().find_map(|message| match message {
+        RecvAncillaryMessage::ScmRights(mut descriptors) => descriptors.next(),
+        _ => None,
+    });
+    (String::from_utf8_lossy(&text[..got.bytes]).into_owned(), passed)
+}
+
+/// The listener systemd would now hold.
+fn stored(socket: &UnixDatagram) -> std::net::TcpListener {
+    assert_eq!(notice(socket).0, "FDSTOREREMOVE=1\nFDNAME=listener\n");
+    let (text, passed) = notice(socket);
+    assert_eq!(text, "FDSTORE=1\nFDNAME=listener\n");
+    passed.expect("no descriptor came").into()
+}
+
+#[tokio::test]
+async fn the_port_stays_bound_over_a_restart_and_a_client_waits_for_it() {
+    let target = origin("served").await;
+    let mut desktop = Desktop::new(&[]).await;
+    let notify = desktop.file("notify");
+    let notices = UnixDatagram::bind(&notify).unwrap();
+    let mut command = desktop.command(env!("CARGO_BIN_EXE_andromeda-proxy"));
+    command.env("NOTIFY_SOCKET", &notify);
+    desktop.run(command).await;
+    let held = stored(&notices);
+    let port = desktop.saved_port().await;
+    assert_eq!(held.local_addr().unwrap(), (Ipv4Addr::LOCALHOST, port).into());
+    // It crashes; the copy keeps the port.
+    desktop.service = None;
+
+    let mut early = Buffered::new(TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await.unwrap());
+    let request = format!("GET http://{DIRECTLY}:{}/ HTTP/1.1\r\nConnection: close\r\n\r\n", target.address.port());
+    early.write_all(request.as_bytes()).await.unwrap();
+    desktop.start_holding(held.try_clone().unwrap().into(), &notify).await;
+    let answer = rest(&mut early).await;
+    assert!(answer.ends_with("served"), "{answer}");
+    assert_eq!(desktop.saved_port().await, port);
+    desktop.stop().await;
+    notices.set_nonblocking(true).unwrap();
+    assert!(notices.recv(&mut [0]).is_err(), "what systemd holds already is not sent again");
+}
+
+#[tokio::test]
+async fn a_passed_socket_off_this_computers_address_is_not_served() {
+    let mut desktop = Desktop::new(&[]).await;
+    let notify = desktop.file("notify");
+    let notices = UnixDatagram::bind(&notify).unwrap();
+    let other = std::net::TcpListener::bind("127.0.0.2:0").unwrap();
+    let port = other.local_addr().unwrap().port();
+    desktop.start_holding(other.into(), &notify).await;
+    let held = stored(&notices);
+    let served = desktop.saved_port().await;
+    assert_eq!(held.local_addr().unwrap(), (Ipv4Addr::LOCALHOST, served).into());
+    assert_ne!(served, port);
+    desktop.stop().await;
+}
+
+/// A keyring that asks the user and is not yet answered.
+#[derive(Clone, Default)]
+struct Unanswered {
+    asked: Arc<tokio::sync::Notify>,
+    answer: Arc<tokio::sync::Notify>,
+}
+
+impl Secrets for Unanswered {
+    fn lookup<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<Lookup, String>> {
+        async { Ok(Lookup::Missing) }.boxed()
+    }
+
+    fn store<'a>(&'a self, _: &'a str, _: &'a str, _: &'a Secret) -> BoxFuture<'a, Result<(), String>> {
+        async {
+            self.asked.notify_one();
+            self.answer.notified().await;
+            Ok(())
+        }
+        .boxed()
+    }
+
+    fn erase<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<(), String>> {
+        async { Ok(()) }.boxed()
+    }
+}
+
+struct NoSettings;
+
+impl Settings for NoSettings {
+    fn get<'a>(&'a self, _: &'a str, _: &'a str) -> BoxFuture<'a, std::io::Result<String>> {
+        async { Ok("'none'".to_owned()) }.boxed()
+    }
+
+    fn set<'a>(&'a self, _: &'a str, _: &'a str, _: &'a str) -> BoxFuture<'a, std::io::Result<()>> {
+        async { Ok(()) }.boxed()
+    }
+
+    fn reset<'a>(&'a self, _: &'a str, _: &'a str) -> BoxFuture<'a, std::io::Result<()>> {
+        async { Ok(()) }.boxed()
+    }
+}
+
+#[tokio::test]
+async fn a_call_that_waits_for_the_keyring_keeps_the_service_from_idling_out() {
+    let desktop = Desktop::new(&[]).await;
+    let keyring = Unanswered::default();
+    let config = Config {
+        dir: desktop.file("state"),
+        helper: env!("CARGO_BIN_EXE_andromeda-proxy").into(),
+        script_limit: Duration::from_secs(5),
+        roots: Vec::new(),
+        dialer: Dialer::new(&[], Timeouts::default(), 1).unwrap(),
+    };
+    let hub = Hub::new(config, Box::new(keyring.clone()), Vec::new(), None);
+    let bus = zbus::connection::Builder::address(desktop.address.as_str()).build().await.unwrap();
+    let publisher = Publisher::new(bus.clone(), Box::new(NoSettings), BTreeMap::default());
+    let publication = Publication::new(publisher, hub.clone(), 1, None, desktop.file("run"));
+    let service = Service::new(hub, publication);
+    let calls = service.calls();
+    bus.object_server().at(PATH, service).await.unwrap();
+    bus.request_name(NAME).await.unwrap();
+
+    let added = entry(&[("name", "Office".into()), ("address", format!("me:{PASSWORD}@proxy:1").into())]);
+    let add = desktop.call("Add", &added);
+    tokio::pin!(add);
+    tokio::select! {
+        done = &mut add => panic!("it did not wait: {done:?}"),
+        () = keyring.asked.notified() => {}
+    }
+    assert!(!calls.quiet(Duration::ZERO), "idle under a call");
+    keyring.answer.notify_one();
+    add.await.unwrap();
+    assert!(calls.quiet(Duration::ZERO), "still busy after it");
+    assert!(!calls.quiet(Duration::from_secs(60)), "the wait starts when a call ends");
 }
 
 #[tokio::test]

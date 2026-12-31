@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::io;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use andromeda_rt::logged::Logged as _;
@@ -129,10 +129,48 @@ impl Publication {
     }
 }
 
+struct Activity {
+    running: usize,
+    /// When a method call last ended, or the service started.
+    last: Instant,
+}
+
+/// The method calls of the service, so that it never exits under one.
+#[derive(Clone)]
+pub struct Calls(Arc<Mutex<Activity>>);
+
+impl Calls {
+    fn activity(&self) -> MutexGuard<'_, Activity> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn start(&self) -> Call {
+        self.activity().running += 1;
+        Call(self.clone())
+    }
+
+    /// Whether no call runs and none ended within `limit`.
+    pub fn quiet(&self, limit: Duration) -> bool {
+        let activity = self.activity();
+        activity.running == 0 && activity.last.elapsed() >= limit
+    }
+}
+
+/// One running call, until dropped.
+struct Call(Calls);
+
+impl Drop for Call {
+    fn drop(&mut self) {
+        let mut activity = self.0.activity();
+        activity.running -= 1;
+        activity.last = Instant::now();
+    }
+}
+
 pub struct Service {
     hub: Arc<Hub>,
     publication: Arc<Publication>,
-    last_call: Arc<Mutex<Instant>>,
+    calls: Calls,
 }
 
 fn bus_error(error: &Error) -> fdo::Error {
@@ -189,54 +227,50 @@ fn described(Listed { entry, state, asks }: Listed) -> HashMap<String, OwnedVari
 
 impl Service {
     pub fn new(hub: Arc<Hub>, publication: Arc<Publication>) -> Self {
-        Self { hub, publication, last_call: Arc::new(Mutex::new(Instant::now())) }
+        let calls = Calls(Arc::new(Mutex::new(Activity { running: 0, last: Instant::now() })));
+        Self { hub, publication, calls }
     }
 
-    /// When the last method was called.
-    pub fn last_call(&self) -> Arc<Mutex<Instant>> {
-        self.last_call.clone()
-    }
-
-    fn called(&self) {
-        *self.last_call.lock().unwrap_or_else(PoisonError::into_inner) = Instant::now();
+    pub fn calls(&self) -> Calls {
+        self.calls.clone()
     }
 }
 
 #[interface(name = "org.andromeda.Proxy1")]
 impl Service {
     async fn add(&self, entry: HashMap<String, OwnedVariant>) -> fdo::Result<String> {
-        self.called();
+        let _call = self.calls.start();
         let id = self.hub.add(fields(entry)?).await.map_err(|e| bus_error(&e))?;
         self.publication.sync().await;
         Ok(id)
     }
 
     async fn change(&self, id: &str, entry: HashMap<String, OwnedVariant>) -> fdo::Result<()> {
-        self.called();
+        let _call = self.calls.start();
         self.hub.change(id, fields(entry)?).await.map_err(|e| bus_error(&e))?;
         self.publication.sync().await;
         Ok(())
     }
 
     async fn remove(&self, id: &str) -> fdo::Result<()> {
-        self.called();
+        let _call = self.calls.start();
         self.hub.remove(id).await.map_err(|e| bus_error(&e))?;
         self.publication.sync().await;
         Ok(())
     }
 
     async fn switch(&self, id: &str, on: bool) -> fdo::Result<()> {
-        self.called();
+        let _call = self.calls.start();
         self.hub.switch(id, on).await.map_err(|e| bus_error(&e))
     }
 
     async fn set_password(&self, id: &str, user: &str, password: String, host: &str) -> fdo::Result<()> {
-        self.called();
+        let _call = self.calls.start();
         self.hub.set_password(id, user, Secret::new(password), host).await.map_err(|e| bus_error(&e))
     }
 
     async fn check(&self, address: String) -> fdo::Result<HashMap<String, OwnedVariant>> {
-        self.called();
+        let _call = self.calls.start();
         let checked = self.hub.check(&Secret::new(address)).await.map_err(|e| bus_error(&e))?;
         Ok(dictionary([
             ("kind", checked.kind.name().into()),

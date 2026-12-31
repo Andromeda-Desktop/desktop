@@ -1,14 +1,19 @@
 //! The way out: direct, through an HTTP proxy (plain or TLS) or through a SOCKS5 proxy.
 
+use std::collections::VecDeque;
+use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 
 use base64::Engine as _;
+use futures_util::future::BoxFuture;
+use futures_util::stream::FuturesUnordered;
+use futures_util::{FutureExt as _, StreamExt as _};
 use rustls::pki_types::{CertificateDer, ServerName};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 use tokio_rustls::TlsConnector;
 
 use crate::http::{self, Response};
@@ -34,10 +39,53 @@ impl Login {
     }
 }
 
+/// The addresses of a host name and a port.
+pub type Resolve = Arc<dyn Fn(String, u16) -> BoxFuture<'static, io::Result<Vec<SocketAddr>>> + Send + Sync>;
+
+/// How long an address is given before the next is tried beside it (RFC 8305).
+const ATTEMPT_DELAY: Duration = Duration::from_millis(250);
+
+/// The two families in turn, beginning with that of the first address, each in its own order (RFC 8305).
+fn alternating(addresses: Vec<SocketAddr>) -> Vec<SocketAddr> {
+    let v6 = addresses.first().is_some_and(SocketAddr::is_ipv6);
+    let (mut same, mut other): (VecDeque<_>, VecDeque<_>) = addresses.into_iter().partition(|a| a.is_ipv6() == v6);
+    let mut turns = Vec::new();
+    while !same.is_empty() || !other.is_empty() {
+        turns.extend(same.pop_front());
+        turns.extend(other.pop_front());
+    }
+    turns
+}
+
+/// The first connection made: each address starts a moment after the one before, or at once when an attempt fails.
+/// The error is the last one, none without an address.
+async fn race(addresses: Vec<SocketAddr>) -> Result<TcpStream, Option<io::Error>> {
+    let mut waiting = addresses.into_iter();
+    let mut trying = FuturesUnordered::new();
+    trying.extend(waiting.next().map(TcpStream::connect));
+    let mut last = None;
+    while !trying.is_empty() {
+        tokio::select! {
+            Some(made) = trying.next() => match made {
+                Ok(stream) => return Ok(stream),
+                Err(e) => {
+                    last = Some(e);
+                    trying.extend(waiting.next().map(TcpStream::connect));
+                }
+            },
+            () = sleep(ATTEMPT_DELAY), if waiting.len() > 0 => trying.extend(waiting.next().map(TcpStream::connect)),
+        }
+    }
+    Err(last)
+}
+
 #[derive(Debug)]
 pub enum Failure {
     /// The proxy does not answer, or does not speak its protocol: the next route may be tried.
     Unreachable(String),
+    /// It took the connection and said nothing in time, which the destination can cause too: the next route may be
+    /// tried, and it is not taken for dead.
+    NoReply(String),
     /// The proxy wants a sign-in it did not get.
     SignIn(Demand),
     /// The route works and the destination does not.
@@ -102,6 +150,7 @@ pub struct Dialer {
     timeouts: Timeouts,
     /// The relay's own port: a route that leads back to it would loop.
     own: u16,
+    resolve: Resolve,
 }
 
 impl Dialer {
@@ -113,7 +162,15 @@ impl Dialer {
             .with_safe_default_protocol_versions()?
             .with_root_certificates(store)
             .with_no_client_auth();
-        Ok(Self { tls: TlsConnector::from(Arc::new(config)), timeouts, own })
+        let resolve: Resolve =
+            Arc::new(|host, port| async move { Ok(tokio::net::lookup_host((host, port)).await?.collect()) }.boxed());
+        Ok(Self { tls: TlsConnector::from(Arc::new(config)), timeouts, own, resolve })
+    }
+
+    /// Looks names up with `resolve` in place of the system's resolver.
+    #[must_use]
+    pub fn resolving(self, resolve: Resolve) -> Self {
+        Self { resolve, ..self }
     }
 
     fn loops(&self, address: SocketAddr) -> bool {
@@ -123,25 +180,18 @@ impl Dialer {
 
     async fn tcp(&self, to: &HostPort) -> Result<TcpStream, String> {
         let attempt = async {
-            let mut last = format!("{} has no address", to.host);
-            let addresses: Vec<SocketAddr> = match to.host.parse::<IpAddr>() {
+            let addresses = match to.host.parse::<IpAddr>() {
                 Ok(ip) => vec![SocketAddr::new(ip, to.port)],
-                Err(_) => tokio::net::lookup_host((to.host.as_str(), to.port))
-                    .await
-                    .map_err(|e| format!("{}: {e}", to.host))?
-                    .collect(),
+                Err(_) => (self.resolve)(to.host.clone(), to.port).await.map_err(|e| format!("{}: {e}", to.host))?,
             };
-            for address in addresses {
-                if self.loops(address) {
-                    last = "the address leads back to the relay".into();
-                    continue;
-                }
-                match TcpStream::connect(address).await {
-                    Ok(stream) => return Ok(stream),
-                    Err(e) => last = format!("{to}: {e}"),
-                }
-            }
-            Err(last)
+            let found = addresses.len();
+            let others: Vec<SocketAddr> = addresses.into_iter().filter(|&address| !self.loops(address)).collect();
+            let looped = others.len() < found;
+            race(alternating(others)).await.map_err(|e| match e {
+                Some(e) => format!("{to}: {e}"),
+                None if looped => "the address leads back to the relay".into(),
+                None => format!("{} has no address", to.host),
+            })
         };
         let stream = timeout(self.timeouts.connect, attempt).await.map_err(|_| format!("{to}: timed out"))??;
         stream.set_nodelay(true).map_err(|e| e.to_string())?;
@@ -176,7 +226,7 @@ impl Dialer {
                 let mut stream: Stream = BufReader::new(Box::new(stream));
                 timeout(self.timeouts.reply, socks5(&mut stream, target, login))
                     .await
-                    .map_err(|_| Failure::Unreachable(format!("{at}: timed out")))??;
+                    .map_err(|_| Failure::NoReply(format!("{at}: timed out")))??;
                 Ok(stream)
             }
         }
@@ -195,7 +245,7 @@ impl Dialer {
         let response: Response = match timeout(self.timeouts.reply, exchange).await {
             Ok(Ok(response)) => response,
             Ok(Err(e)) => return Err(Failure::Unreachable(format!("no answer to CONNECT: {e:?}"))),
-            Err(_) => return Err(Failure::Unreachable("no answer to CONNECT in time".into())),
+            Err(_) => return Err(Failure::NoReply("no answer to CONNECT in time".into())),
         };
         match response.status {
             200..=299 => Ok(proxy),
@@ -270,4 +320,19 @@ async fn socks5(stream: &mut Stream, target: &HostPort, login: Option<&Login>) -
     let mut rest = vec![0; bound + 2];
     stream.read_exact(&mut rest).await.map_err(broken)?;
     Ok(())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_families_take_turns_from_the_first_address_on() {
+        let at = |text: &str| -> SocketAddr { text.parse().unwrap() };
+        let (a, b, c, d) = (at("[::1]:1"), at("[::2]:1"), at("[::3]:1"), at("10.0.0.1:1"));
+        assert_eq!(alternating(vec![a, b, c, d]), [a, d, b, c]);
+        assert_eq!(alternating(vec![d, a, b]), [d, a, b]);
+        assert!(alternating(Vec::new()).is_empty());
+    }
 }

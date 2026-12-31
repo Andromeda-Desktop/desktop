@@ -1,12 +1,14 @@
 //! The one owner of the list and of each proxy's state: every edit, network change and connection result goes
 //! through here.
 
+use std::collections::HashMap;
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher as _, Hasher as _};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use andromeda_rt::backoff::Backoff;
 use rustls::pki_types::CertificateDer;
 use tokio::sync::watch;
 use tokio::time::Instant;
@@ -20,8 +22,11 @@ use crate::route::{self, Choice, HostPort};
 use crate::state::{Event, Reason, State};
 
 const SCRIPT_AGE: Duration = Duration::from_secs(3600);
-/// How long a setup file that could not be read is left alone.
+/// How long a setup file that could not be read is left alone; one in use is tried again ever more rarely.
 const SCRIPT_RETRY: Duration = Duration::from_secs(5);
+const SCRIPT_RETRY_CAP: Duration = Duration::from_secs(600);
+/// How long a proxy that could not be reached is tried after the others.
+const UNREACHABLE: Duration = Duration::from_secs(60);
 /// What `check` asks a proxy to reach: a name set aside for examples.
 const PROBE: &str = "example.com";
 
@@ -122,8 +127,67 @@ enum LoginCache {
 
 enum Script {
     Unread,
-    Read { at: Instant, resolver: Arc<pac::Resolver> },
-    Unreadable { at: Instant, why: String },
+    /// The last file that could be used; it answers until a newer one can.
+    Read {
+        resolver: Arc<pac::Resolver>,
+        next: Reread,
+    },
+    Unreadable {
+        at: Instant,
+        why: String,
+    },
+}
+
+/// When a setup file in use is read again, never while a request waits.
+enum Reread {
+    At(Instant, Backoff),
+    Running,
+}
+
+impl Reread {
+    fn after_a_read() -> Self {
+        Self::At(Instant::now() + SCRIPT_AGE, Backoff::new(SCRIPT_RETRY, SCRIPT_RETRY_CAP))
+    }
+}
+
+async fn fetched(url: String, roots: Vec<CertificateDer<'static>>) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || pac::fetch(&url, &roots)).await.map_err(|e| e.to_string())?
+}
+
+/// Reads the file of `cache` again; a text that does not load leaves the one in use.
+async fn reread(
+    url: String,
+    roots: Vec<CertificateDer<'static>>,
+    helper: PathBuf,
+    limit: Duration,
+    cache: Arc<tokio::sync::Mutex<Script>>,
+    mut backoff: Backoff,
+) {
+    let text = fetched(url, roots).await;
+    let before = match &*cache.lock().await {
+        Script::Read { resolver, .. } => resolver.clone(),
+        Script::Unread | Script::Unreadable { .. } => return,
+    };
+    let read = match text {
+        Ok(text) if text == before.text() => Ok(before),
+        Ok(text) => {
+            let resolver = pac::Resolver::new(helper, text);
+            resolver.load(limit).await.map(|()| resolver)
+        }
+        Err(why) => Err(why),
+    };
+    if let Script::Read { resolver, next } = &mut *cache.lock().await {
+        match read {
+            Ok(new) => {
+                *resolver = new;
+                *next = Reread::after_a_read();
+            }
+            Err(why) => {
+                log::warn!("a setup file could not be read again, so the last one stays: {why}");
+                *next = Reread::At(Instant::now() + backoff.next_delay(), backoff);
+            }
+        }
+    }
 }
 
 /// A proxy as it is shown.
@@ -186,9 +250,15 @@ struct Book {
     networks: Vec<String>,
     generations: u64,
     problem: Option<Problem>,
+    /// When each proxy last could not be reached, by its `Choice::key`, on the networks of now.
+    unreachable: HashMap<String, Instant>,
 }
 
 impl Book {
+    fn is_unreachable(&self, choice: &Choice) -> bool {
+        choice.key().and_then(|key| self.unreachable.get(&key)).is_some_and(|since| since.elapsed() < UNREACHABLE)
+    }
+
     fn next_generation(&mut self) -> u64 {
         self.generations += 1;
         self.generations
@@ -284,7 +354,8 @@ fn applied(entry: &Entry, fields: &Fields, new: bool) -> Result<(Entry, Option<S
 
 impl Hub {
     pub fn new(config: Config, secrets: Box<dyn Secrets>, entries: Vec<Entry>, problem: Option<Problem>) -> Arc<Self> {
-        let mut book = Book { items: Vec::new(), networks: Vec::new(), generations: 0, problem };
+        let unreachable = HashMap::new();
+        let mut book = Book { items: Vec::new(), networks: Vec::new(), generations: 0, problem, unreachable };
         for entry in entries {
             let generation = book.next_generation();
             book.items.push(Item::new(entry, State::Off, generation));
@@ -513,9 +584,41 @@ impl Hub {
             item.asks = None;
         }
         book.generations = generations;
+        book.unreachable.clear();
         book.settle();
         drop(book);
         self.changed();
+    }
+
+    /// `choices` with the proxies that could not be reached of late after the rest; otherwise in their order.
+    pub fn in_turn(&self, choices: &[Choice]) -> Vec<Choice> {
+        let book = self.book();
+        let (dead, mut turns): (Vec<Choice>, Vec<Choice>) =
+            choices.iter().cloned().partition(|choice| book.is_unreachable(choice));
+        turns.extend(dead);
+        turns
+    }
+
+    /// Whether a proxy that `choices` names before going direct could not be reached of late.
+    pub fn passed_over(&self, choices: &[Choice]) -> bool {
+        let book = self.book();
+        choices.iter().take_while(|choice| **choice != Choice::Direct).any(|choice| book.is_unreachable(choice))
+    }
+
+    /// The proxy of `choice` could not be reached for a connection planned with `ticket`.
+    pub fn unreachable(&self, ticket: &Ticket, choice: &Choice) {
+        let mut book = self.book();
+        // What an earlier network or setting found says nothing about this one.
+        let current = book.items.iter().any(|i| i.entry.id == ticket.id && i.generation == ticket.generation);
+        if current && let Some(key) = choice.key() {
+            book.unreachable.insert(key, Instant::now());
+        }
+    }
+
+    pub fn reachable(&self, choice: &Choice) {
+        if let Some(key) = choice.key() {
+            self.book().unreachable.remove(&key);
+        }
     }
 
     /// A proxy of `ticket` wanted a sign-in. One a setup file named, not yet allowed the password, is asked about.
@@ -598,23 +701,27 @@ impl Hub {
         }
     }
 
-    /// What answers for the setup file at `url`. A file that reads the same keeps what answered before.
-    async fn script(&self, url: &str, cache: &tokio::sync::Mutex<Script>) -> Result<Arc<pac::Resolver>, String> {
+    /// What answers for the setup file at `url`. A request waits for the file only while none has been read.
+    async fn script(&self, url: &str, cache: &Arc<tokio::sync::Mutex<Script>>) -> Result<Arc<pac::Resolver>, String> {
         let mut slot = cache.lock().await;
-        let before = match &*slot {
-            Script::Read { at, resolver } if at.elapsed() < SCRIPT_AGE => return Ok(resolver.clone()),
+        match &mut *slot {
+            Script::Read { resolver, next } => {
+                if matches!(next, Reread::At(at, _) if *at <= Instant::now())
+                    && let Reread::At(_, backoff) = std::mem::replace(next, Reread::Running)
+                {
+                    let (helper, limit) = (self.config.helper.clone(), self.config.script_limit);
+                    let roots = self.config.roots.clone();
+                    tokio::spawn(reread(url.to_owned(), roots, helper, limit, cache.clone(), backoff));
+                }
+                return Ok(resolver.clone());
+            }
             Script::Unreadable { at, why } if at.elapsed() < SCRIPT_RETRY => return Err(why.clone()),
-            Script::Read { resolver, .. } => Some(resolver.clone()),
-            Script::Unread | Script::Unreadable { .. } => None,
-        };
-        let (url, roots) = (url.to_owned(), self.config.roots.clone());
-        let read = tokio::task::spawn_blocking(move || pac::fetch(&url, &roots)).await.map_err(|e| e.to_string());
-        match read.and_then(|read| read) {
+            Script::Unread | Script::Unreadable { .. } => {}
+        }
+        match fetched(url.to_owned(), self.config.roots.clone()).await {
             Ok(text) => {
-                let resolver = before
-                    .filter(|resolver| resolver.text() == text)
-                    .unwrap_or_else(|| pac::Resolver::new(self.config.helper.clone(), text));
-                *slot = Script::Read { at: Instant::now(), resolver: resolver.clone() };
+                let resolver = pac::Resolver::new(self.config.helper.clone(), text);
+                *slot = Script::Read { resolver: resolver.clone(), next: Reread::after_a_read() };
                 Ok(resolver)
             }
             Err(why) => {
@@ -684,7 +791,7 @@ impl Hub {
             Kind::Socks5 => proxy(HostPort::parse(&pasted.address), Choice::Socks5)?,
             Kind::Direct => Choice::Direct,
             Kind::Setup => {
-                let cache = tokio::sync::Mutex::new(Script::Unread);
+                let cache = Arc::new(tokio::sync::Mutex::new(Script::Unread));
                 let choices = match self.script(&pasted.address, &cache).await {
                     Ok(resolver) => self.ask(&resolver, &format!("http://{PROBE}/"), PROBE).await,
                     Err(e) => Err(e),
@@ -707,7 +814,7 @@ impl Hub {
             Ok(_) | Err(Failure::Refused(..) | Failure::Target(_)) => (true, None, false),
             Err(Failure::SignIn(Demand { reason: Reason::NeedsPassword, .. })) => (true, None, true),
             Err(Failure::SignIn(Demand { reason, .. })) => (true, Some(reason), reason == Reason::WrongPassword),
-            Err(Failure::Unreachable(e)) => {
+            Err(Failure::Unreachable(e) | Failure::NoReply(e)) => {
                 log::info!("checking a proxy: {e}");
                 (false, Some(Reason::NoAnswer), false)
             }

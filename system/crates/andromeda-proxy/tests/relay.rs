@@ -5,12 +5,17 @@
 mod common;
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
+use andromeda_proxy::dial::Resolve;
 use andromeda_proxy::hub::Fields;
 use andromeda_proxy::keyring::Secret;
 use andromeda_proxy::list::Kind;
+use andromeda_proxy::relay::Owner;
 use andromeda_proxy::state::{Reason, State};
 use common::*;
+use futures_util::FutureExt as _;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 #[tokio::test]
@@ -254,6 +259,107 @@ async fn a_refused_sign_in_names_its_reason_and_the_next_success_ends_it() {
         }
         world.hub.remove(&id).await.unwrap();
     }
+}
+
+#[tokio::test]
+async fn what_follows_an_upgrade_in_one_packet_arrives_both_ways() {
+    let server = upgrader("server first;").await;
+    let world = world().await;
+    let request =
+        format!("GET http://{}/ HTTP/1.1\r\nConnection: Upgrade\r\nUpgrade: x\r\n\r\nclient first", server.at());
+    let mut client = world.connect().await;
+    client.write_all(request.as_bytes()).await.unwrap();
+    client.shutdown().await.unwrap();
+    let answer = rest(&mut client).await;
+    assert!(answer.starts_with("HTTP/1.1 101 "), "{answer}");
+    assert!(answer.ends_with("\r\n\r\nserver first;got:client first"), "{answer}");
+}
+
+#[tokio::test]
+async fn an_address_that_hangs_does_not_hold_up_the_next_one() {
+    let (_listener, _filler, hung) = hanging_address().await;
+    let target = origin("target").await;
+    let proxy = http_proxy("proxy").await;
+    let (server, gateway) = (target.address, proxy.address);
+    let resolve: Resolve = Arc::new(move |host, _| {
+        let live = if host == "proxy.test" { gateway } else { server };
+        async move { Ok(vec![hung, live]) }.boxed()
+    });
+    let world = world_with(Options { resolve: Some(resolve), ..Options::default() }).await;
+    // Well within the two seconds a connect may take.
+    let answer = world.get("http://two.test/").await;
+    assert!(answer.ends_with("target"), "{answer}");
+    world.add("proxy.test:3128", None, &[]).await;
+    let answer = world.get("http://site.example/").await;
+    assert!(answer.ends_with("proxy"), "{answer}");
+}
+
+#[tokio::test]
+async fn a_request_ends_when_its_client_leaves_and_waits_while_it_only_stopped_sending() {
+    let (server, mut held) = held_server().await;
+    let looks = Arc::new(AtomicUsize::new(0));
+    let counted = looks.clone();
+    let owner: Owner = Arc::new(move |peer, local| {
+        counted.fetch_add(1, Ordering::SeqCst);
+        andromeda_proxy::peer::owner(peer, local)
+    });
+    let world = world_with(Options { owner, ..Options::default() }).await;
+    let id = world.add(&server.at(), None, &[]).await;
+    let get = "GET http://site.example/ HTTP/1.1\r\n\r\n";
+
+    // Before the answer began, and while it is under way.
+    for begun in ["", "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\npart"] {
+        let mut client = world.connect().await;
+        client.write_all(get.as_bytes()).await.unwrap();
+        let mut upstream = held.recv().await.unwrap();
+        upstream.write_all(begun.as_bytes()).await.unwrap();
+        drop(client);
+        assert_eq!(rest(&mut upstream).await, "", "the exchange goes on");
+        assert_eq!(world.state(&id), State::InUse, "it was counted against the proxy");
+    }
+
+    let mut client = world.connect().await;
+    client.write_all(get.as_bytes()).await.unwrap();
+    client.shutdown().await.unwrap();
+    let mut upstream = held.recv().await.unwrap();
+    // The first look is the one at the connect.
+    let before = looks.load(Ordering::SeqCst);
+    while looks.load(Ordering::SeqCst) < before + 2 {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    upstream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nlate").await.unwrap();
+    assert!(rest(&mut client).await.ends_with("\r\n\r\nlate"));
+
+    // A body that stops short can never be answered.
+    let mut client = world.connect().await;
+    let cut = "POST http://site.example/ HTTP/1.1\r\nContent-Length: 10\r\n\r\nabc";
+    client.write_all(cut.as_bytes()).await.unwrap();
+    client.shutdown().await.unwrap();
+    let mut upstream = held.recv().await.unwrap();
+    assert!(rest(&mut client).await.starts_with("HTTP/1.1 400 "));
+    assert_eq!(rest(&mut upstream).await, "abc");
+    assert_eq!(world.state(&id), State::InUse);
+}
+
+#[tokio::test]
+async fn an_answer_before_the_upload_ended_reaches_the_client() {
+    let (server, mut held) = held_server().await;
+    let world = world().await;
+    let length = 16 << 20;
+    let (mut read, mut write) = world.connect().await.into_inner().into_split();
+    let start = format!("POST http://{}/ HTTP/1.1\r\nContent-Length: {length}\r\n\r\n", server.at());
+    let upload = tokio::spawn(async move {
+        write.write_all(start.as_bytes()).await?;
+        write.write_all(&vec![0; length]).await?;
+        write.shutdown().await
+    });
+    let mut upstream = held.recv().await.unwrap();
+    let refusal = "HTTP/1.1 413 Content Too Large\r\nContent-Length: 3\r\n\r\nbig";
+    upstream.write_all(refusal.as_bytes()).await.unwrap();
+    let answer = rest(&mut read).await;
+    assert!(answer.starts_with("HTTP/1.1 413 ") && answer.ends_with("big"), "{answer}");
+    assert!(answer.contains("\r\nConnection: close\r\n"), "{answer}");
+    upload.await.unwrap().expect("the client's upload was reset");
 }
 
 #[tokio::test]

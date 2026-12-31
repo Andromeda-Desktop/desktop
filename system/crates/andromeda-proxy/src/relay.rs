@@ -9,13 +9,13 @@ use std::time::Duration;
 use andromeda_rt::backoff::Backoff;
 use andromeda_rt::ipc::ClientSlots;
 use futures_util::FutureExt as _;
-use tokio::io::{AsyncBufRead, AsyncBufReadExt as _, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _, BufReader};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt as _, AsyncWrite, AsyncWriteExt as _, BufReader};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 
 use crate::dial::{Demand, Failure, Login, Stream, sign_in};
-use crate::http::{self, Body, HeadError, Request, Response};
+use crate::http::{self, Body, Cut, HeadError, Request, Response};
 use crate::hub::{Hub, Plan, Ticket};
 use crate::route::{Choice, HostPort, host_name};
 use crate::state::Reason;
@@ -24,6 +24,13 @@ use crate::state::Reason;
 const HEAD_TIMEOUT: Duration = Duration::from_secs(30);
 /// Each connection holds two descriptors; the service's unit allows 4096.
 pub const CONNECTIONS: usize = 1024;
+/// How often a request that waits for its answer looks whether its client is still there.
+const LEFT_CHECK: Duration = Duration::from_secs(1);
+/// How long what a client sent before it left may take to reach the server.
+const LAST_UPLOAD: Duration = Duration::from_secs(10);
+/// How long a close waits for a client that sends nothing more, and for one that goes on sending.
+const QUIET: Duration = Duration::from_secs(1);
+const DRAIN: Duration = Duration::from_secs(30);
 
 /// The uid that owns the socket at the first address, connected to the second.
 pub type Owner = Arc<dyn Fn(SocketAddr, SocketAddr) -> io::Result<Option<u32>> + Send + Sync>;
@@ -39,6 +46,12 @@ pub struct Relay {
 struct Client {
     read: BufReader<OwnedReadHalf>,
     write: OwnedWriteHalf,
+}
+
+#[derive(Clone, Copy)]
+struct Ends {
+    peer: SocketAddr,
+    local: SocketAddr,
 }
 
 /// The connection to a server or proxy of the last request, for the next one that takes the same way.
@@ -108,23 +121,25 @@ async fn refuse(client: &mut OwnedWriteHalf, status: &str, reason: &str) {
     }
 }
 
-/// `refuse`, then takes what the client still sends for a moment: closing on unread bytes would reset the connection
-/// and lose the answer.
-async fn fail(client: &mut Client, status: &str, reason: &str) {
-    refuse(&mut client.write, status, reason).await;
-    let drain = async {
-        let mut left = http::HEAD_LIMIT;
-        let mut sink = [0; 4096];
-        while left > 0 {
-            match client.read.read(&mut sink).await {
-                Ok(0) | Err(_) => break,
-                Ok(count) => left = left.saturating_sub(count),
-            }
+/// Takes what the client still sends until it closes or goes quiet: closing on unread bytes would reset the
+/// connection and lose the answer.
+async fn drain(client: &mut BufReader<OwnedReadHalf>) {
+    let all = async {
+        while let Ok(Ok(have)) = timeout(QUIET, client.fill_buf()).await
+            && !have.is_empty()
+        {
+            let count = have.len();
+            client.consume(count);
         }
     };
-    if timeout(Duration::from_secs(1), drain).await.is_err() {
-        log::debug!("a refused client did not close");
+    if timeout(DRAIN, all).await.is_err() {
+        log::debug!("a client went on sending");
     }
+}
+
+async fn fail(client: &mut Client, status: &str, reason: &str) {
+    refuse(&mut client.write, status, reason).await;
+    drain(&mut client.read).await;
 }
 
 /// The words of the reason a user reads; nothing of an address or a sign-in.
@@ -147,7 +162,6 @@ enum Need {
     Requests,
 }
 
-/// An open route.
 struct Ready {
     choice: Choice,
     stream: Stream,
@@ -160,7 +174,6 @@ impl Relay {
         Arc::new(Self { hub, owner, uid, slots: ClientSlots::new(CONNECTIONS), open: AtomicUsize::new(0) })
     }
 
-    /// Client connections open now.
     pub fn open(&self) -> usize {
         self.open.load(Ordering::Relaxed)
     }
@@ -197,35 +210,48 @@ impl Relay {
     }
 
     /// Only this user and root: the relay adds this user's password to what they send.
-    fn allowed(&self, stream: &TcpStream, peer: SocketAddr) -> bool {
-        let owner = stream.local_addr().and_then(|local| (self.owner)(peer, local));
+    fn allowed(&self, stream: &TcpStream, peer: SocketAddr) -> Option<Ends> {
+        let owner = stream.local_addr().and_then(|local| Ok((local, (self.owner)(peer, local)?)));
         match owner {
-            Ok(Some(uid)) if uid == self.uid || uid == 0 => true,
-            Ok(owner) => {
+            Ok((local, Some(uid))) if uid == self.uid || uid == 0 => Some(Ends { peer, local }),
+            Ok((_, owner)) => {
                 log::warn!(
                     "refused a connection of {}",
                     owner.map_or("an unknown user".into(), |u| format!("uid {u}"))
                 );
-                false
+                None
             }
             Err(e) => {
                 log::warn!("refused a connection whose user could not be read: {e}");
-                false
+                None
+            }
+        }
+    }
+
+    /// Returns once no process holds the client's end of the connection. One that only stopped sending still does,
+    /// which its end of the stream cannot tell apart.
+    async fn left(&self, ends: Ends) {
+        loop {
+            sleep(LEFT_CHECK).await;
+            match (self.owner)(ends.peer, ends.local) {
+                Ok(Some(_)) => {}
+                Ok(None) => return,
+                Err(e) => log::debug!("whether a client is still there: {e}"),
             }
         }
     }
 
     async fn client(&self, stream: TcpStream, peer: SocketAddr) {
-        let allowed = self.allowed(&stream, peer);
+        let ends = self.allowed(&stream, peer);
         if let Err(e) = stream.set_nodelay(true) {
             log::debug!("nodelay: {e}");
         }
         let (read, write) = stream.into_split();
         let mut client = Client { read: BufReader::new(read), write };
-        if !allowed {
+        let Some(ends) = ends else {
             fail(&mut client, "403 Forbidden", "this is another user's relay").await;
             return;
-        }
+        };
         let mut kept = None;
         loop {
             let head = match timeout(HEAD_TIMEOUT, http::read_head(&mut client.read)).await {
@@ -243,7 +269,7 @@ impl Relay {
             if request.method == "CONNECT" {
                 return self.connect(client, &request).await;
             }
-            if !self.forward(&mut client, &request, &mut kept).await {
+            if !self.forward(&mut client, ends, &request, &mut kept).await {
                 if let Err(e) = client.write.shutdown().await {
                     log::debug!("closing a client: {e}");
                 }
@@ -277,6 +303,21 @@ impl Relay {
         }
     }
 
+    /// Only a proxy's own answer says that it works.
+    fn answered(&self, plan: &Plan, choice: &Choice) {
+        if *choice != Choice::Direct {
+            self.report(plan, Ok(()));
+        }
+    }
+
+    /// The route taken. Going direct past a proxy that could not be reached leaves that one failing.
+    fn ready(&self, plan: &Plan, choice: &Choice, stream: Stream, reused: bool) -> Ready {
+        if *choice == Choice::Direct && self.hub.passed_over(&plan.choices) {
+            self.report(plan, Err(Reason::NoAnswer));
+        }
+        Ready { choice: choice.clone(), stream, reused }
+    }
+
     async fn open_route(&self, choice: &Choice, to: &HostPort, plan: &Plan, need: Need) -> Result<Stream, Failure> {
         let dialer = self.hub.dialer();
         match (choice, need) {
@@ -288,7 +329,7 @@ impl Relay {
         }
     }
 
-    /// Tries the routes of `plan` in order until one is there; a proxy that does not answer gives way to the next.
+    /// Tries the routes of `plan` in turn until one is there; a proxy that does not answer gives way to the next.
     /// `None`: the client has been told why none is.
     async fn try_routes(
         &self,
@@ -300,35 +341,49 @@ impl Relay {
     ) -> Option<Ready> {
         let mut silent = false;
         let mut target = String::new();
-        for choice in &plan.choices {
+        for choice in &self.hub.in_turn(&plan.choices) {
             let way = Way::new(choice, to, plan.ticket.as_ref());
             if let Some(mut last) = kept.take_if(|last| last.way == way)
                 && idle(&mut last.stream)
             {
-                return Some(Ready { choice: choice.clone(), stream: last.stream, reused: true });
+                return Some(self.ready(plan, choice, last.stream, true));
             }
             match self.open_route(choice, to, plan, need).await {
-                Ok(stream) => return Some(Ready { choice: choice.clone(), stream, reused: false }),
+                Ok(stream) => {
+                    self.hub.reachable(choice);
+                    return Some(self.ready(plan, choice, stream, false));
+                }
                 Err(Failure::Unreachable(why)) => {
+                    log::info!("{}: {why}", plan.name);
+                    silent = true;
+                    if let Some(ticket) = &plan.ticket {
+                        self.hub.unreachable(ticket, choice);
+                    }
+                }
+                Err(Failure::NoReply(why)) => {
                     log::info!("{}: {why}", plan.name);
                     silent = true;
                 }
                 Err(Failure::SignIn(demand)) => {
+                    self.hub.reachable(choice);
                     self.refused(plan, choice, demand);
                     fail(client, "502 Bad Gateway", &told(&plan.name, demand.reason)).await;
                     return None;
                 }
                 Err(Failure::Target(why)) => {
                     log::debug!("{why}");
-                    target = why;
-                    // A proxy that says so works; a direct connection says nothing about it.
+                    // A proxy that says so works; a direct connection says nothing about one.
                     if *choice != Choice::Direct {
-                        silent = false;
-                        break;
+                        self.hub.reachable(choice);
+                        self.answered(plan, choice);
+                        fail(client, "502 Bad Gateway", &why).await;
+                        return None;
                     }
+                    target = why;
                 }
                 Err(Failure::Refused(response, mut stream)) => {
-                    self.report(plan, Ok(()));
+                    self.hub.reachable(choice);
+                    self.answered(plan, choice);
                     pass(client, &response, &mut stream).await;
                     return None;
                 }
@@ -338,7 +393,6 @@ impl Relay {
             self.report(plan, Err(Reason::NoAnswer));
             fail(client, "502 Bad Gateway", &told(&plan.name, Reason::NoAnswer)).await;
         } else {
-            self.report(plan, Ok(()));
             fail(client, "502 Bad Gateway", &target).await;
         }
         None
@@ -355,8 +409,8 @@ impl Relay {
         };
         let Some(plan) = self.plan(&mut client, &at.host, &url).await else { return };
         let ready = self.try_routes(&mut client, &plan, &at, Need::Tunnel, &mut None).await;
-        let Some(Ready { stream: mut upstream, .. }) = ready else { return };
-        self.report(&plan, Ok(()));
+        let Some(Ready { choice, stream: mut upstream, .. }) = ready else { return };
+        self.answered(&plan, &choice);
         if client.write.write_all(b"HTTP/1.1 200 Connection established\r\n\r\n").await.is_err() {
             return;
         }
@@ -367,7 +421,7 @@ impl Relay {
     }
 
     /// An absolute-form request and its answer. Returns whether the client's connection takes another.
-    async fn forward(&self, client: &mut Client, request: &Request, kept: &mut Option<Kept>) -> bool {
+    async fn forward(&self, client: &mut Client, ends: Ends, request: &Request, kept: &mut Option<Kept>) -> bool {
         let Some(target) = absolute(&request.target) else {
             fail(client, "400 Bad Request", "only http:// requests and CONNECT pass").await;
             return false;
@@ -387,7 +441,7 @@ impl Relay {
             let proxied = matches!(ready.choice, Choice::Http(_) | Choice::Https(_));
             // Past a SOCKS proxy these bytes reach the server itself, which never gets the sign-in.
             let head = rewritten(request, &target, proxied, plan.login_for(&ready.choice).filter(|_| proxied));
-            match exchange(client, ready.stream, &head, body, request, proxied).await {
+            match exchange(client, ready.stream, &head, body, request, proxied, self.left(ends)).await {
                 Exchange::NoAnswer(why) if ready.reused && repeatable => {
                     log::debug!("a kept connection had closed: {why}");
                 }
@@ -396,9 +450,15 @@ impl Relay {
         };
         let way = Way::new(&choice, &target.at, plan.ticket.as_ref());
         match exchanged {
-            Exchange::Done { reuse, again } => {
-                self.report(&plan, Ok(()));
+            Exchange::Done { reuse, again, unread } => {
+                self.answered(&plan, &choice);
                 *kept = reuse.map(|stream| Kept { way, stream });
+                if unread {
+                    if let Err(e) = client.write.shutdown().await {
+                        log::debug!("closing a client: {e}");
+                    }
+                    drain(&mut client.read).await;
+                }
                 again
             }
             Exchange::SignIn(response) => {
@@ -415,6 +475,10 @@ impl Relay {
                 } else {
                     fail(client, "502 Bad Gateway", "the server did not answer").await;
                 }
+                false
+            }
+            Exchange::BadUpload => {
+                fail(client, "400 Bad Request", "the request's body did not arrive whole").await;
                 false
             }
             Exchange::Broken => false,
@@ -472,12 +536,12 @@ async fn pass(client: &mut Client, response: &Response, upstream: &mut Stream) {
         return fail(client, "502 Bad Gateway", "the proxy's answer is not clear").await;
     };
     let sent = async {
-        client.write.write_all(&response_head(response, 1, false, false)).await?;
+        client.write.write_all(&response_head(response, 1, false, false)).await.map_err(Cut::To)?;
         http::copy_body(upstream, &mut client.write, body).await?;
-        client.write.shutdown().await
+        client.write.shutdown().await.map_err(Cut::To)
     };
     match timeout(HEAD_TIMEOUT, sent).await {
-        Ok(Ok(())) => {}
+        Ok(Ok(())) => drain(&mut client.read).await,
         Ok(Err(e)) => log::debug!("passing a refusal on: {e}"),
         Err(_) => log::debug!("passing a refusal on took too long"),
     }
@@ -491,13 +555,23 @@ enum Exchange {
     Done {
         reuse: Option<Stream>,
         again: bool,
+        /// The answer came before the request's body had all gone on.
+        unread: bool,
     },
     /// The proxy answered 407.
     SignIn(Response),
     /// Nothing came back; the client has not been told anything.
     NoAnswer(String),
-    /// Ended part way, with the client's connection no longer usable.
+    /// The request's body ended early or is not well framed, and no answer has begun.
+    BadUpload,
+    /// Ended part way, or the client left: nothing more to say to it.
     Broken,
+}
+
+/// Why no answer head came.
+enum Lost {
+    Server(String),
+    Client,
 }
 
 /// How a response went back to the client.
@@ -515,10 +589,12 @@ async fn answer_head<W: AsyncWrite + Unpin>(
     upstream: &mut (impl AsyncBufRead + Unpin),
     client: &mut W,
     minor: u8,
-) -> Result<Response, String> {
+) -> Result<Response, Lost> {
+    let server = |e: HeadError| Lost::Server(format!("{e:?}"));
     loop {
-        let head = http::read_head(upstream).await.map_err(|e| format!("{e:?}"))?.ok_or("the connection closed")?;
-        let response = http::parse_response(&head).map_err(|e| format!("{e:?}"))?;
+        let head = http::read_head(upstream).await.map_err(server)?;
+        let head = head.ok_or_else(|| Lost::Server("the connection closed".into()))?;
+        let response = http::parse_response(&head).map_err(server)?;
         if !(100..200).contains(&response.status) || response.status == 101 {
             return Ok(response);
         }
@@ -527,7 +603,10 @@ async fn answer_head<W: AsyncWrite + Unpin>(
                 client.write_all(&head).await?;
                 client.flush().await
             };
-            sent.await.map_err(|e| e.to_string())?;
+            sent.await.map_err(|e| {
+                log::debug!("passing on an interim answer: {e}");
+                Lost::Client
+            })?;
         }
     }
 }
@@ -539,6 +618,7 @@ async fn exchange(
     body: Body,
     request: &Request,
     proxied: bool,
+    left: impl Future<Output = ()>,
 ) -> Exchange {
     let sent = async {
         upstream.write_all(head).await?;
@@ -548,39 +628,53 @@ async fn exchange(
         return Exchange::NoAnswer(e.to_string());
     }
     let (read, mut upstream_write) = tokio::io::split(upstream);
-    // `split` drops the buffer, which holds nothing before the first answer.
     let mut upstream_read = BufReader::new(read);
     let upload = http::copy_body(&mut client.read, &mut upstream_write, body);
-    let passed = match answer(upload, &mut upstream_read, &mut client.write, request, proxied).await {
+    let passed = match answer(upload, left, &mut upstream_read, &mut client.write, request, proxied).await {
         Ok(passed) => passed,
         Err(exchange) => return exchange,
     };
-    // Bytes the server sent past its answer would be taken for the next one.
-    let clean = upstream_read.buffer().is_empty();
-    let mut upstream = upstream_read.into_inner().unsplit(upstream_write);
     let Some(passed) = passed else {
-        // Upgraded: from here the two only carry bytes.
+        // Upgraded: from here the two only carry bytes, first those already read, which `unsplit` would drop.
         let mut client = tokio::io::join(&mut client.read, &mut client.write);
+        let mut upstream = tokio::io::join(upstream_read, upstream_write);
         if let Err(e) = tokio::io::copy_bidirectional(&mut client, &mut upstream).await {
             log::debug!("an upgraded connection ended: {e}");
         }
-        return Exchange::Done { reuse: None, again: false };
+        return Exchange::Done { reuse: None, again: false, unread: false };
     };
+    // Bytes the server sent past its answer would be taken for the next one.
+    let clean = upstream_read.buffer().is_empty();
+    let upstream = upstream_read.into_inner().unsplit(upstream_write);
     let reusable = passed.reusable && passed.uploaded && clean;
-    Exchange::Done { reuse: reusable.then_some(upstream), again: passed.keep && passed.uploaded }
+    Exchange::Done {
+        reuse: reusable.then_some(upstream),
+        again: passed.keep && passed.uploaded,
+        unread: !passed.uploaded,
+    }
 }
 
-/// Sends the response back while `upload` sends the request's body: a server may answer before it has it all. `None`
-/// once the head of an upgrade went back.
+/// Lets an upload finish, for a client that is gone.
+async fn deliver(upload: impl Future<Output = Result<(), Cut>>) {
+    match timeout(LAST_UPLOAD, upload).await {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => log::debug!("what a gone client had sent: {e}"),
+        Err(_) => log::debug!("what a gone client had sent was not taken"),
+    }
+}
+
+/// Sends the response back while `upload` sends the request's body: a server may answer before it has it all. Ends
+/// when `left` says the client is gone. `None` once the head of an upgrade went back.
 async fn answer(
-    upload: impl Future<Output = io::Result<()>>,
+    upload: impl Future<Output = Result<(), Cut>>,
+    left: impl Future<Output = ()>,
     upstream: &mut (impl AsyncBufRead + Unpin),
     client: &mut OwnedWriteHalf,
     request: &Request,
     proxied: bool,
 ) -> Result<Option<Passed>, Exchange> {
-    let upload = upload.fuse();
-    let mut upload = std::pin::pin!(upload);
+    let mut upload = std::pin::pin!(upload.fuse());
+    let mut left = std::pin::pin!(left);
     let mut uploaded = None;
     let response = {
         let head = answer_head(upstream, client, request.minor);
@@ -588,22 +682,42 @@ async fn answer(
         loop {
             tokio::select! {
                 biased;
-                sent = &mut upload, if uploaded.is_none() => uploaded = Some(sent.is_ok()),
+                sent = &mut upload, if uploaded.is_none() => match sent {
+                    Ok(()) => uploaded = Some(true),
+                    // The server takes no more of it; it may have said why.
+                    Err(Cut::To(_)) => uploaded = Some(false),
+                    // The server will never have the whole request.
+                    Err(Cut::From(e)) => {
+                        log::debug!("a request's body: {e}");
+                        return Err(Exchange::BadUpload);
+                    }
+                },
                 response = &mut head => break response,
+                () = &mut left => break Err(Lost::Client),
             }
         }
     };
-    let response = response.map_err(Exchange::NoAnswer)?;
+    let response = match response {
+        Ok(response) => response,
+        Err(Lost::Server(why)) => return Err(Exchange::NoAnswer(why)),
+        Err(Lost::Client) => {
+            if uploaded.is_none() {
+                deliver(upload).await;
+            }
+            return Err(Exchange::Broken);
+        }
+    };
     if proxied && response.status == 407 {
         return Err(Exchange::SignIn(response));
     }
     let upgrade = response.status == 101;
     let down = http::response_body(&response, &request.method).map_err(|_| Exchange::Broken)?;
     let words = [request.headers.words("connection"), request.headers.words("proxy-connection")].concat();
-    let keep = !upgrade && down != Body::Close && keeps_alive(request.minor, &words);
+    let keep = !upgrade && down != Body::Close && uploaded == Some(true) && keeps_alive(request.minor, &words);
     let back = async {
-        client.write_all(&response_head(&response, request.minor, keep, upgrade)).await?;
-        client.flush().await?;
+        let head = response_head(&response, request.minor, keep, upgrade);
+        client.write_all(&head).await.map_err(Cut::To)?;
+        client.flush().await.map_err(Cut::To)?;
         if upgrade { Ok(()) } else { http::copy_body(upstream, client, down).await }
     };
     let mut back = std::pin::pin!(back);
@@ -611,12 +725,22 @@ async fn answer(
         tokio::select! {
             biased;
             sent = &mut upload, if uploaded.is_none() => uploaded = Some(sent.is_ok()),
-            passed = &mut back => break passed,
+            passed = &mut back => break Some(passed),
+            () = &mut left => break None,
         }
     };
-    if let Err(e) = passed {
-        log::debug!("an answer ended early: {e}");
-        return Err(Exchange::Broken);
+    match passed {
+        Some(Ok(())) => {}
+        Some(Err(e)) => {
+            log::debug!("an answer ended early: {e}");
+            return Err(Exchange::Broken);
+        }
+        None => {
+            if uploaded.is_none() {
+                deliver(upload).await;
+            }
+            return Err(Exchange::Broken);
+        }
     }
     let reusable = down != Body::Close && keeps_alive(response.minor, &response.headers.words("connection"));
     Ok((!upgrade).then_some(Passed { uploaded: uploaded == Some(true), keep, reusable }))

@@ -5,7 +5,7 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::{Arc, PoisonError};
+use std::sync::Arc;
 use std::time::Duration;
 
 use andromeda_proxy::dial::{Dialer, Timeouts};
@@ -14,10 +14,11 @@ use andromeda_proxy::keyring::SecretService;
 use andromeda_proxy::publish::{Gsettings, Publisher};
 use andromeda_proxy::relay::Relay;
 use andromeda_proxy::service::{self, Publication, Service};
-use andromeda_proxy::{list, network, pac, peer};
+use andromeda_proxy::{list, listener, network, pac, peer};
 use andromeda_rt::Shutdown;
 use andromeda_rt::logged::Logged as _;
 use anyhow::{Context, Result, bail};
+use listenfd::ListenFd;
 use tokio::net::TcpListener;
 
 /// Name lookups of many connections share these.
@@ -39,7 +40,9 @@ fn main() -> ExitCode {
         None => {}
     }
     andromeda_rt::crash::init("andromeda-proxy");
-    match andromeda_rt::run(BLOCKING_THREADS, serve) {
+    // Read while this is the only thread: it takes the variables out of the environment.
+    let passed = ListenFd::from_env();
+    match andromeda_rt::run(BLOCKING_THREADS, |shutdown| serve(shutdown, passed)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             log::error!("{e:#}");
@@ -56,18 +59,29 @@ fn private(path: &Path) -> std::io::Result<()> {
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(path)
 }
 
-/// The last port again, so an app that outlived the relay finds it; another when it is taken.
-async fn listen(previous: Option<u16>) -> std::io::Result<TcpListener> {
-    if let Some(port) = previous {
-        match TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await {
-            Ok(listener) => return Ok(listener),
-            Err(e) => log::warn!("the last port {port}: {e}"),
-        }
+/// The socket systemd held, else the last port again for an app that outlived the relay, else any free one.
+async fn listen(passed: ListenFd, previous: Option<u16>) -> std::io::Result<TcpListener> {
+    if let Some(socket) = listener::stored(passed) {
+        socket.set_nonblocking(true)?;
+        return TcpListener::from_std(socket);
     }
-    TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await
+    let last = match previous {
+        Some(port) => TcpListener::bind((Ipv4Addr::LOCALHOST, port))
+            .await
+            .inspect_err(|e| log::warn!("the last port {port}: {e}"))
+            .ok(),
+        None => None,
+    };
+    let bound = match last {
+        Some(bound) => bound,
+        None => TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?,
+    };
+    let bound = bound.into_std()?;
+    listener::keep(&bound).logged("give systemd the socket to hold");
+    TcpListener::from_std(bound)
 }
 
-async fn serve(shutdown: Shutdown) -> Result<()> {
+async fn serve(shutdown: Shutdown, passed: ListenFd) -> Result<()> {
     let home = directory("HOME").context("no HOME")?;
     let state = directory("XDG_STATE_HOME").unwrap_or_else(|| home.join(".local/state")).join("andromeda/proxy");
     let runtime = directory("XDG_RUNTIME_DIR").context("no XDG_RUNTIME_DIR")?.join("andromeda-proxy");
@@ -88,8 +102,8 @@ async fn serve(shutdown: Shutdown) -> Result<()> {
             None
         }
     };
-    let listener = listen(previous).await.context("listen on 127.0.0.1")?;
-    let port = listener.local_addr().map(|a: SocketAddr| a.port())?;
+    let socket = listen(passed, previous).await.context("listen on 127.0.0.1")?;
+    let port = socket.local_addr().map(|a: SocketAddr| a.port())?;
     if let Some(previous) = previous
         && previous != port
     {
@@ -129,12 +143,12 @@ async fn serve(shutdown: Shutdown) -> Result<()> {
     }
 
     let relay = Relay::new(hub.clone(), Arc::new(peer::owner), rustix::process::getuid().as_raw());
-    tokio::spawn(relay.clone().serve(listener));
+    tokio::spawn(relay.clone().serve(socket));
 
     let publisher = Publisher::new(session.clone(), Box::new(Gsettings), std::env::vars().collect());
     let publication = Publication::new(publisher, hub.clone(), port, previous, runtime);
     let interface = Service::new(hub.clone(), publication.clone());
-    let last_call = interface.last_call();
+    let calls = interface.calls();
     session.object_server().at(service::PATH, interface).await?;
     publication.start().await;
     let announced = session.object_server().interface::<_, Service>(service::PATH).await?;
@@ -156,8 +170,7 @@ async fn serve(shutdown: Shutdown) -> Result<()> {
                 return Ok(());
             }
             _ = tick.tick() => {
-                let quiet = last_call.lock().unwrap_or_else(PoisonError::into_inner).elapsed() >= IDLE_EXIT;
-                if quiet && publication.address().is_empty() && relay.open() == 0 {
+                if calls.quiet(IDLE_EXIT) && publication.address().is_empty() && relay.open() == 0 {
                     log::info!("idle; exiting");
                     return Ok(());
                 }
