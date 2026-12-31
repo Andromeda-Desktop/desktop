@@ -312,7 +312,8 @@ impl Scopes {
         if let Some(message) = argument("shell") {
             return self.listed_message(message);
         }
-        let Some((shell, rest)) = argument("spawn").and_then(|rest| rest.trim_start_matches(' ').split_once(' ')) else {
+        let Some((shell, rest)) = argument("spawn").and_then(|rest| rest.trim_start_matches(' ').split_once(' '))
+        else {
             return false;
         };
         let message = rest.trim_start_matches(' ').strip_prefix("msg ");

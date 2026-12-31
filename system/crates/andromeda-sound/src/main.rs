@@ -188,7 +188,11 @@ fn refresh() -> Result<()> {
     let args = ["--profile", &last.profile, "--loudness", &last.loudness, "--bass", &last.bass, "--ieq", &last.ieq];
     let more = ["--width", &last.width, "--target", &target, "-o", new.to_str().context("path is not UTF-8")?];
     apply(args.into_iter().chain(more).map(str::to_owned))?;
-    if fs::read_to_string(&new)? == old { fs::remove_file(&new)? } else { fs::rename(&new, &path)? }
+    if fs::read_to_string(&new)? == old {
+        fs::remove_file(&new)?
+    } else {
+        fs::rename(&new, &path)?
+    }
     Ok(())
 }
 
