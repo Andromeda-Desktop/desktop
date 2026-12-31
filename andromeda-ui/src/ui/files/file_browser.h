@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/files/file_model.h"
+#include "core/latest_request.h"
 #include "core/timer_manager.h"
 #include "render/core/color.h"
 #include "ui/controls/context_menu.h"
@@ -123,6 +124,7 @@ public:
     std::function<void()> pressed;
     // Per-folder views (FILES-UI-SPEC §16): the view a folder opens with (nullopt = keep the current one), and the
     // view to keep after the user changes it there. Folders only: listings (Trash, Recents, search) never ask.
+    // viewFor runs on a worker and touches nothing of the window; viewSaved returns at once.
     std::function<std::optional<struct FileBrowserViewState>(const std::filesystem::path&)> viewFor;
     // Set and returning true: the host shows something else in place of the view the Gallery was opened from.
     std::function<bool()> leaveGallery;
@@ -565,6 +567,21 @@ private:
   std::string m_pendingGallery;
   bool m_galleryTransient = false; // the Gallery opened on one photo: leaving it restores the view, nothing is saved
   bool m_applyingView = false;             // navigate applies the folder's stored view: nothing to save
+  // The folder's stored view on its way from a worker: the new listing waits for it.
+  struct FolderView {
+    bool arrived = false;
+    std::optional<FileBrowserViewState> stored;
+  };
+  std::optional<FolderView> m_folderView; // from navigate until applied
+  LatestRequest m_viewRead;
+  // The parts of the view picked while m_folderView was set: they stay over the stored ones.
+  static constexpr std::uint8_t kChoseView = 1, kChoseIconSize = 2, kChoseSort = 4, kChoseHidden = 8, kChoseGroup = 16,
+                                kChoseExtensions = 32, kChoseColumns = 64;
+  std::uint8_t m_viewChosen = 0;
+  void chose(std::uint8_t part);
+  void readFolderView();
+  void applyFolderView();
+  void applyReloadedView(const FileBrowserViewState& view);
   void saveView();
   void applySort();
   void openSoon(const std::string& name); // after the running input callback

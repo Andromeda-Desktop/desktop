@@ -211,6 +211,8 @@ void FilesApp::search(const void* pane, const fs::path& folder, const std::strin
 }
 
 FilesApp::~FilesApp() {
+  // A folder view changed just before the quit is still on a worker; a hung mount's holds the exit 2 s at most.
+  view_store::flush(std::chrono::seconds(2));
   if (m_fileOps != nullptr) {
     for (const std::string& job : m_unattended.take()) {
       m_fileOps->cancel(job); // as a window does with its jobs when Files quits
