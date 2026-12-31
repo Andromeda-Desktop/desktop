@@ -95,6 +95,7 @@
 #include "server/xdg_session.h"
 #include "settings/config_diag.h"
 #include "shell_link/client_trust.h"
+#include "shell_link/clipboard_gate.h"
 #include "shell_link/color_manager.h"
 #include "shell_link/desktop_shell.h"
 #include "shell_link/still_capture.h"
@@ -396,6 +397,14 @@ namespace andromeda {
       const std::string group = appGroupOf(client);
       const std::string focusedGroup = focused != nullptr ? appGroupOf(focused->client) : std::string{};
       return dataControlAllowed(clientGrant(*server, client, *clientGlobalPolicy(client)), group, focusedGroup);
+    }
+
+    // A copy that the filter refused: the shell asks the user about it.
+    template <void (*End)(wl_resource*, wl_resource*, bool)>
+    bool dataControlRefused(wl_resource* device, wl_resource* source, void* data) {
+      DesktopShell* shell = static_cast<Server*>(data)->desktopShell();
+      return shell != nullptr
+          && shell->clipboardGate().refused(appGroupOf(wl_resource_get_client(source)), End, device, source);
     }
 
     bool denyAllDataControl(wl_client* /*client*/, void* /*data*/) { return false; }
@@ -1371,6 +1380,12 @@ namespace andromeda {
     }
     wlr_ext_data_control_manager_v1_set_filter(m_extDataControlManager, dataControlFilter, this);
     wlr_data_control_manager_v1_set_filter(m_dataControlManager, dataControlFilter, this);
+    wlr_ext_data_control_manager_v1_set_refused(
+        m_extDataControlManager, dataControlRefused<wlr_ext_data_control_device_v1_end_held>, this
+    );
+    wlr_data_control_manager_v1_set_refused(
+        m_dataControlManager, dataControlRefused<wlr_data_control_device_v1_end_held>, this
+    );
 
     wlr_output_layout* layout = wlr_output_layout_create(m_device.display());
     m_screens.setLayout(*layout);
@@ -1851,6 +1866,9 @@ namespace andromeda {
     if (clientOf(event->old_surface) == clientOf(event->new_surface)) {
       return;
     }
+    if (wl_client* client = clientOf(event->new_surface); client != nullptr && self->m_desktopShell != nullptr) {
+      self->m_desktopShell->clipboardGate().focused(appGroupOf(client));
+    }
     wlr_ext_data_control_manager_v1_refresh(self->m_extDataControlManager);
     wlr_data_control_manager_v1_refresh(self->m_dataControlManager);
   }
@@ -1996,6 +2014,8 @@ namespace andromeda {
   void Server::denyDataControl() {
     wlr_ext_data_control_manager_v1_set_filter(m_extDataControlManager, denyAllDataControl, nullptr);
     wlr_data_control_manager_v1_set_filter(m_dataControlManager, denyAllDataControl, nullptr);
+    wlr_ext_data_control_manager_v1_set_refused(m_extDataControlManager, nullptr, nullptr);
+    wlr_data_control_manager_v1_set_refused(m_dataControlManager, nullptr, nullptr);
   }
 
   // Runs after the desktop globals are gone and before the managers that clients still reference.

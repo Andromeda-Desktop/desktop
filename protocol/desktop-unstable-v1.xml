@@ -303,7 +303,7 @@
     </event>
   </interface>
 
-  <interface name="dsk_shell_v1" version="19">
+  <interface name="dsk_shell_v1" version="20">
     <description summary="compositor-to-shell events">
       Bound by the desktop shell. Keybinds that drive the shell arrive as
       action events on the connection the shell already holds, so no process
@@ -910,6 +910,35 @@
       <arg name="output" type="object" interface="wl_output"/>
       <arg name="x" type="int"/>
       <arg name="y" type="int"/>
+    </request>
+
+    <event name="clipboard_blocked" since="20">
+      <description summary="a program in the background tried to copy">
+        The program may set the clipboard only while its app has the keyboard
+        focus. Its copy waits for clipboard_answer. A new event replaces the
+        one before it, a copy of the same app, which is cancelled. Only the
+        session shell gets it, and never while the session is locked.
+      </description>
+      <arg name="serial" type="uint"/>
+      <arg name="app" type="string" summary="app id of the program's app, empty when unknown"/>
+    </event>
+
+    <event name="clipboard_blocked_end" since="20">
+      <description summary="the copy no longer waits">
+        No answer came in time, the session locked, or the program took its
+        copy back. Not sent after an answer.
+      </description>
+      <arg name="serial" type="uint"/>
+    </event>
+
+    <request name="clipboard_answer" since="20">
+      <description summary="the user's answer to clipboard_blocked">
+        With allow 1 this one copy is set. With 0 it is cancelled, and the app
+        is not asked about again until it had the keyboard focus. An answer to
+        another serial than the waiting one is ignored.
+      </description>
+      <arg name="serial" type="uint"/>
+      <arg name="allow" type="uint" summary="1 when the user allows the copy"/>
     </request>
   </interface>
 

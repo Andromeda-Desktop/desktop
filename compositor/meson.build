@@ -1044,6 +1044,7 @@ pure_sources = files(
   'src/view/drag_physics.cpp',
   'src/xwayland/xsettings.cpp',
   'src/shell_link/client_trust.cpp',
+  'src/shell_link/clipboard_ask.cpp',
   'src/seat/settings_commits.cpp',
 )
 
@@ -1128,6 +1129,7 @@ core_sources = files(
   'src/seat/desktop_settings_manager.cpp',
   'src/server/desktop_output_manager.cpp',
   'src/shell_link/area_scroller.cpp',
+  'src/shell_link/clipboard_gate.cpp',
   'src/shell_link/desktop_shell.cpp',
   'src/seat/global_shortcut_service.cpp',
   'src/surface/background_effect.cpp',

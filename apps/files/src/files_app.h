@@ -172,7 +172,9 @@ private:
   void openPrintSavePicker(AppWindow& parent, std::string currentName);
   void dialogAction(const std::string& name, const std::vector<std::string>& parameter);
   void tagAction(FilesWindow& window, const std::string& name, const std::vector<std::string>& parameter);
-  void scheduleIdleQuit();
+  // After a dialog the picker stays a while, so the next one opens at once.
+  static constexpr std::chrono::seconds kIdleAfterDialog{120};
+  void scheduleIdleQuit(std::chrono::seconds wait);
 
   DirectoryWatcher m_watcher;
   std::optional<FilesSettingsFile> m_settings; // set in startup(); its watch needs m_watcher

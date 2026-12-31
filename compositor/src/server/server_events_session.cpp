@@ -46,6 +46,7 @@
 #include "server/sleep_watch.h"
 #include "settings/identity.h"
 #include "shell_link/area_scroller.h"
+#include "shell_link/clipboard_gate.h"
 #include "shell_link/desktop_shell.h"
 #include "shell_link/still_capture.h"
 #include "view/popup.h"
@@ -326,6 +327,7 @@ namespace andromeda {
       if (m_desktopShell != nullptr) {
         m_desktopShell->releaseKeys();
         m_desktopShell->areaScroller().end();
+        m_desktopShell->clipboardGate().drop();
       }
       m_sessionState.apply(event);
       dismissSnapChrome();
