@@ -25,6 +25,7 @@ namespace andromeda::index {
     constexpr std::size_t kPageBytes = 64UL * 1024; // of paths
     constexpr std::string_view kKindPrefix = "kind:";
     constexpr int kFirstPassedFd = 3; // SD_LISTEN_FDS_START
+    constexpr std::chrono::seconds kAcceptRest{1};
     constexpr LatestRequest::Ticket kNoTicket{};
 
     char typeLetter(EntryType type) {
@@ -81,13 +82,18 @@ namespace andromeda::index {
     return ipc::listenUnix(path.string(), SOCK_STREAM | SOCK_NONBLOCK, 16, 0, ipc::Stale::Replace).release();
   }
 
-  void QueryServer::addPollFds(std::vector<pollfd>& fds) const {
-    fds.push_back({.fd = m_listen, .events = POLLIN, .revents = 0});
+  std::optional<std::chrono::steady_clock::time_point> QueryServer::addPollFds(std::vector<pollfd>& fds) {
+    if (m_restsUntil && std::chrono::steady_clock::now() >= *m_restsUntil) {
+      m_restsUntil.reset();
+    }
+    // poll() passes over a negative descriptor.
+    fds.push_back({.fd = m_restsUntil ? -1 : m_listen, .events = POLLIN, .revents = 0});
     fds.push_back({.fd = m_passages.fd(), .events = POLLIN, .revents = 0});
     for (const auto& [fd, client] : m_clients) {
       // A client that waits for its answer is only watched for hanging up.
       fds.push_back({.fd = fd, .events = client.waits() ? short{0} : short{POLLIN}, .revents = 0});
     }
+    return m_restsUntil;
   }
 
   bool QueryServer::handle(std::span<const pollfd> fds) {
@@ -103,7 +109,7 @@ namespace andromeda::index {
       } else if (const auto client = m_clients.find(p.fd); client == m_clients.end()) {
         continue; // dropped while the passages went out
       } else if (client->second.waits() || !serve(p.fd)) {
-        m_clients.erase(p.fd);
+        drop(p.fd);
       }
     }
     return m_answered;
@@ -115,6 +121,10 @@ namespace andromeda::index {
       if (!peer) {
         if (errno == EACCES) {
           continue; // another user, or a peer without a pidfd
+        }
+        // The connection stays queued, so the socket stays readable.
+        if (errno == EMFILE || errno == ENFILE || errno == ENOBUFS || errno == ENOMEM) {
+          m_restsUntil = std::chrono::steady_clock::now() + kAcceptRest;
         }
         return;
       }
@@ -202,10 +212,15 @@ namespace andromeda::index {
       const std::string out = std::format("at {}\n\n", m_db.changes(client.changes->kind));
       client.changes.reset();
       if (send(fd, out.data(), out.size(), MSG_NOSIGNAL | MSG_DONTWAIT) != static_cast<ssize_t>(out.size()) || !serve(fd)) {
-        m_clients.erase(fd);
+        drop(fd);
       }
     }
     return m_answered;
+  }
+
+  void QueryServer::drop(int fd) {
+    m_clients.erase(fd);
+    m_restsUntil.reset(); // its descriptor is free
   }
 
   std::string QueryServer::answerEvery(std::string_view request) const {
@@ -240,7 +255,7 @@ namespace andromeda::index {
       const std::string out = answer.text.empty() ? "\n" : answer.text + "\n\n";
       // Then the requests it sent meanwhile.
       if (send(fd, out.data(), out.size(), MSG_NOSIGNAL | MSG_DONTWAIT) != static_cast<ssize_t>(out.size()) || !serve(fd)) {
-        m_clients.erase(fd);
+        drop(fd);
       }
     }
   }

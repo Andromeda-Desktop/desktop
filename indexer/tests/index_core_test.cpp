@@ -9,8 +9,11 @@
 
 #include <sqlite3.h>
 #include <sys/resource.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <csignal>
 #include <cstdio>
@@ -227,6 +230,101 @@ namespace {
       }
     }
     check(expected().size() > 20, "the model had files to read");
+  }
+
+  // Clients come and go while the process runs out of descriptors and gets them back, in any order: the server goes
+  // quiet after each event, and every client is answered or turned away in the end.
+  void queryServerOutOfDescriptors(const fs::path& root) {
+    fs::create_directories(root / "docs");
+    IndexDb db(root / "index.db");
+    const LiveIndex live(db, {root / "docs"});
+    const fs::path path = root / "query.sock";
+    QueryServer server(db, live, QueryServer::listenSocket(path));
+    // One pass of the daemon's loop, waiting at most `most`.
+    const auto turn = [&](std::chrono::milliseconds most) {
+      std::vector<pollfd> fds;
+      if (const auto until = server.addPollFds(fds)) {
+        const auto rest = std::chrono::ceil<std::chrono::milliseconds>(*until - std::chrono::steady_clock::now());
+        most = std::clamp(rest, std::chrono::milliseconds(0), most);
+      }
+      const int ready = poll(fds.data(), fds.size(), static_cast<int>(most.count()));
+      if (ready > 0) {
+        server.handle(fds);
+      }
+      return ready;
+    };
+    rlimit normal{};
+    getrlimit(RLIMIT_NOFILE, &normal);
+    // -1 while the queue of the socket is full: clients that hung up unaccepted still take their place in it.
+    const auto connected = [&] {
+      sockaddr_un address{.sun_family = AF_UNIX, .sun_path = {}};
+      path.string().copy(address.sun_path, sizeof(address.sun_path) - 1);
+      const int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK, 0);
+      if (connect(fd, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) != 0) {
+        close(fd);
+        return -1;
+      }
+      check(send(fd, "nonsense\n", 9, MSG_NOSIGNAL) == 9, "a client asks");
+      return fd;
+    };
+    std::mt19937 random(20261231);
+    std::vector<int> clients;
+    bool exhausted = false;
+    for (int step = 0; step < 300; ++step) {
+      setrlimit(RLIMIT_NOFILE, &normal);
+      if (const auto event = random() % 4; event == 0 && clients.size() < 8) {
+        if (const int fd = connected(); fd >= 0) {
+          clients.push_back(fd);
+        }
+      } else if (event == 1 && !clients.empty()) {
+        const auto at = clients.begin() + static_cast<std::ptrdiff_t>(random() % clients.size());
+        close(*at);
+        clients.erase(at);
+      } else if (event > 1) {
+        exhausted = event == 2;
+      }
+      if (exhausted) {
+        const int lowest = dup(0);
+        close(lowest);
+        const rlimit none{.rlim_cur = static_cast<rlim_t>(lowest), .rlim_max = normal.rlim_max};
+        setrlimit(RLIMIT_NOFILE, &none);
+      }
+      int turns = 0;
+      while (turns < 40 && turn(std::chrono::milliseconds(0)) > 0) {
+        ++turns;
+      }
+      if (turns == 40) {
+        setrlimit(RLIMIT_NOFILE, &normal);
+        std::fprintf(stderr, "step %d\n", step);
+        check(false, "a server with nothing it can do sleeps");
+        break;
+      }
+    }
+    setrlimit(RLIMIT_NOFILE, &normal);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    // One more that can only be taken once there is a descriptor again.
+    int last = -1;
+    while ((last = connected()) < 0 && std::chrono::steady_clock::now() < deadline) {
+      turn(std::chrono::milliseconds(20));
+    }
+    const int lowest = dup(0);
+    close(lowest);
+    const rlimit none{.rlim_cur = static_cast<rlim_t>(lowest), .rlim_max = normal.rlim_max};
+    setrlimit(RLIMIT_NOFILE, &none);
+    turn(std::chrono::milliseconds(0));
+    setrlimit(RLIMIT_NOFILE, &normal);
+    clients.push_back(last);
+    for (const int fd : clients) {
+      char answer = 0;
+      ssize_t size = -1;
+      while ((size = recv(fd, &answer, 1, MSG_DONTWAIT)) < 0 && std::chrono::steady_clock::now() < deadline) {
+        // Long: a server that rests has to say until when.
+        turn(std::chrono::seconds(30));
+      }
+      check(size == 0 || (size == 1 && answer == '\n') || (size < 0 && errno == ECONNRESET), "no client is left waiting");
+      check(fd != last || size == 1, "a client that had to wait is answered");
+      close(fd);
+    }
   }
 } // namespace
 
@@ -512,6 +610,7 @@ int main() {
   }
 
   contentTasksFollowTheFiles(root / "state/tasks.db");
+  queryServerOutOfDescriptors(root / "server");
 
   // A file that was being read when the program ended is read once more, and not a third time.
   {
