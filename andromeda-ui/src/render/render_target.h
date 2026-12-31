@@ -118,9 +118,9 @@ public:
 
   // Damage of recent frames for buffer-age repaint, and the buffer size it belongs to.
   [[nodiscard]] DamageHistory& damageHistory() noexcept { return m_damageHistory; }
-  [[nodiscard]] std::uint64_t contentRecoveryGeneration() const noexcept { return m_contentRecoveryGeneration; }
-  void syncContentRecoveryGeneration(std::uint64_t generation) noexcept {
-    if (std::exchange(m_contentRecoveryGeneration, generation) != generation) {
+  [[nodiscard]] std::uint64_t contentRecoveryVersion() const noexcept { return m_contentRecoveryVersion; }
+  void syncContentRecoveryVersion(std::uint64_t version) noexcept {
+    if (std::exchange(m_contentRecoveryVersion, version) != version) {
       forgetPixels();
     }
   }
@@ -177,7 +177,7 @@ private:
   ScaledRenderer m_renderer;
   float m_contentScale = 1.0F;
   DamageHistory m_damageHistory;
-  std::uint64_t m_contentRecoveryGeneration = 0;
+  std::uint64_t m_contentRecoveryVersion = 0;
   std::uint32_t m_damageWidth = 0;
   std::uint32_t m_damageHeight = 0;
   bool m_staleSizeSwap = false;

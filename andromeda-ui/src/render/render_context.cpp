@@ -566,7 +566,7 @@ bool RenderContext::renderScene(RenderTarget& target, Node* sceneRoot, const Wal
   // changed; an unchanged mask is redrawn inside each repainted rect.
   // ANDROMEDA_FULL_REDRAW turns damage tracking off, to rule it out when a surface shows stale pixels.
   static const bool forceFull = (std::getenv("ANDROMEDA_FULL_REDRAW") ? std::getenv("ANDROMEDA_FULL_REDRAW") : std::getenv("NOCTALIA_FULL_REDRAW")) != nullptr;
-  target.syncContentRecoveryGeneration(m_backend->contentRecoveryGeneration());
+  target.syncContentRecoveryVersion(m_backend->contentRecoveryVersion());
   const bool damageReset = target.takeDamageReset();
   const bool maskChanged = target.takeWallpaperMaskChange(wallpaperMask);
   // Why this frame repaints everything (ANDROMEDA_PROFILE frame stats); the first reason found wins.
@@ -760,7 +760,7 @@ void RenderContext::drawWhole(RenderTarget& target, Node* sceneRoot, const Wallp
 
 void RenderContext::drawSpare(RenderTarget& target, Node& sceneRoot, const WallpaperMaskDrawParams* wallpaperMask) {
   if (m_backend == nullptr || m_graphicsResetPending || m_glyphTexturesDirty || target.pixelsForgotten()
-      || target.contentRecoveryGeneration() != m_backend->contentRecoveryGeneration() || target.hasSpare()
+      || target.contentRecoveryVersion() != m_backend->contentRecoveryVersion() || target.hasSpare()
       || sceneRoot.paintDirty() || sceneRoot.layoutDirty() || !m_backend->beginFrame(target)) {
     return;
   }
