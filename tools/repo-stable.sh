@@ -67,7 +67,7 @@ stable_open() {
 # Records are signed and installed only once; the matrix may then promote each repository independently.
 stable_ready() (
   local target=$1 system=all refs tag work names kind early run libdesk
-  local expected_run= expected_libdesk=
+  local expected_run= expected_libdesk= digest records='{}'
   [[ $target =~ ^[a-f0-9]{40}$ ]] || stable_error "supply the full commit SHA"
   refs=$(git ls-remote --tags origin 'refs/tags/v[0-9]*')
   tag=$(awk -v sha="$target" '$1 == sha { sub("^refs/tags/", "", $2); sub(/\^\{\}$/, "", $2); print $2 }' <<< "$refs" | sort -u)
@@ -87,6 +87,8 @@ stable_ready() (
     run=$(sed -n '2p' "$work/$system/coordinated-release" |
       jq -er 'select((.packages | type) == "array" and (.packages | length) > 0) | .run') ||
       stable_error "the signed record has no package run"
+    digest=$(sha256sum < "$work/$system/coordinated-release")
+    records=$(jq -c --arg system "$system" --arg digest "${digest%% *}" '. + {($system): $digest}' <<< "$records")
     if [[ -z $expected_run ]]; then
       expected_run=$run expected_libdesk=$libdesk
     else
@@ -94,8 +96,26 @@ stable_ready() (
         stable_error "incoherent Early set: $tag $libdesk run $run, expected $tag $expected_libdesk run $expected_run"
     fi
   done
-  echo "all systems: coherent Early set $tag libdesk-v$expected_libdesk package run $expected_run"
+  jq -cn --arg tag "$tag" --arg libdesk "$expected_libdesk" --arg run "$expected_run" --argjson records "$records" \
+    '{tag: $tag, libdesk: $libdesk, run: $run, records: $records}'
 )
+
+# A matrix job must use the receipt bytes the all-system preflight verified, even when its
+# signed Stable generation already names this commit. Never silently treat mixed history as success.
+stable_expected_record() {
+  [[ -n ${STABLE_EXPECTED_SET:-} ]] || return 0
+  local dir=$1 core libdesk run expected digest
+  read -r _ core libdesk < "$dir/coordinated-release"
+  run=$(sed -n '2p' "$dir/coordinated-release" | jq -er '.run') ||
+    stable_error "the signed record has no package run"
+  expected=$(jq -er --arg system "$system" --arg tag "v$core" --arg libdesk "$libdesk" --arg run "$run" '
+    select(.tag == $tag and .libdesk == $libdesk and .run == $run) | .records[$system] |
+    select(test("^[a-f0-9]{64}$"))' <<< "$STABLE_EXPECTED_SET") ||
+    stable_error "the signed record differs from the coherent Early proof (version or package run)"
+  digest=$(sha256sum < "$dir/coordinated-release")
+  [[ ${digest%% *} == "$expected" ]] ||
+    stable_error "the signed record differs from the coherent Early proof (record bytes)"
+}
 
 # Early serves a tested set whose record is missing: a run ended between the two.
 stable_unrecorded() {
@@ -225,6 +245,7 @@ stable_change() {
       git merge-base --is-ancestor "$current" "$target" || stable_error "Stable is on $current; promotion cannot move it to $target"
     fi
     if [[ $current == "$target" ]]; then
+      if [[ $mode == --promote ]]; then stable_expected_record "$out.base"; fi
       if ! stable_live "$out.base"; then
         if [[ $mode == --rollback && -z $(stable_previous "$target") ]]; then
           stable_error "$target has not finished publishing to Stable"
@@ -253,6 +274,7 @@ stable_change() {
     if [[ -n $tag ]]; then names=$(stable_assets "$tag"); fi
     grep -qxF "set-$system.gpg" <<< "$names" || stable_error "Early never published $target on this system"
     stable_open "$tag" "$source" "$target"
+    stable_expected_record "$source"
     stable_set "$source" "$tag"
     stable_index "$source"
     if [[ -n $current ]]; then
