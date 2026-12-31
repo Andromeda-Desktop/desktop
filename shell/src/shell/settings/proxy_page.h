@@ -125,7 +125,7 @@ namespace settings {
     void noteList();
     void refreshShown();
     [[nodiscard]] ProxyService::Done finish();
-    [[nodiscard]] std::string shownReceiver() const;
+    void dropRefused();
 
     Host m_host;
     std::string m_detail;

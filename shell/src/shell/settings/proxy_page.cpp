@@ -125,6 +125,11 @@ namespace settings {
       return;
     }
     noteList();
+    // A VPN's page draws none of this, and may hold what the user types.
+    if (!m_detail.empty() && m_detail != kAddDetail && !m_detail.starts_with(kProxyDetail)) {
+      return;
+    }
+    dropRefused();
     if (!holdsTyping()) {
       m_host.rebuild();
       return;
@@ -462,10 +467,9 @@ namespace settings {
       }
       if (!m_form.password.empty()) {
         fields.user = user();
-        fields.password = security::SecureBuffer::take(m_form.password);
+        fields.password = security::SecureBuffer{std::string_view(m_form.password)};
       }
     }
-    util::secureWipe(m_form.password);
     m_saving = true;
     m_error.reset();
     refreshShown();
@@ -494,11 +498,27 @@ namespace settings {
       m_saving = false;
       if (error.has_value()) {
         m_error = std::move(error);
+        dropRefused();
       } else {
         clearForm();
       }
       refreshShown();
     };
+  }
+
+  // A password refused for a receiver that has changed is not for the new one.
+  void ProxyPage::dropRefused() {
+    const ProxyEntry* saved = entry();
+    if (saved == nullptr || m_saving || !m_error.has_value() || !m_error->invalid) {
+      return;
+    }
+    const std::string& receiver = saved->kind == ProxyKind::SetupFile ? saved->asks : saved->address;
+    if (m_askHost != receiver) {
+      util::secureWipe(m_form.askPassword);
+    }
+    if (m_passwordHost != receiver) {
+      util::secureWipe(m_form.password);
+    }
   }
 
   void ProxyPage::save() {
@@ -525,7 +545,7 @@ namespace settings {
       std::string host;
     };
     std::shared_ptr<SignIn> after;
-    security::SecureBuffer password = security::SecureBuffer::take(m_form.password);
+    security::SecureBuffer password{std::string_view(m_form.password)};
     if (addressChanged()) {
       // Another address drops the stored password, so a new one travels in it; a setup file's link carries none.
       const bool carries = !password.empty() && kind() != ProxyKind::SetupFile;
@@ -574,7 +594,7 @@ namespace settings {
     }
     const std::string id = saved->id;
     const std::string user = m_form.askUser.value_or(saved->user);
-    security::SecureBuffer password = security::SecureBuffer::take(m_form.askPassword);
+    security::SecureBuffer password{std::string_view(m_form.askPassword)};
     m_saving = true;
     m_error.reset();
     refreshShown();
@@ -586,7 +606,10 @@ namespace settings {
           }
           m_saving = false;
           m_error = std::move(error);
-          if (!m_error.has_value()) {
+          if (m_error.has_value()) {
+            dropRefused();
+          } else {
+            util::secureWipe(m_form.askPassword);
             m_form.askUser.reset();
           }
           refreshShown();

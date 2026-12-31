@@ -174,13 +174,20 @@ namespace settings {
     return m_stage == Stage::Review || m_stage == Stage::ByHand || m_editingSignIn;
   }
 
+  void VpnPage::changed() {
+    // A proxy's page draws none of this, and may hold what the user types.
+    if (m_detail.empty() || m_detail == kAddDetail || m_detail.starts_with(kVpnDetail)) {
+      m_host.changed();
+    }
+  }
+
   void VpnPage::setStage(Stage stage) {
     if (m_stage == Stage::Scanning && stage != Stage::Scanning) {
       m_scanner.stop();
       m_feed->frame.reset();
     }
     m_stage = stage;
-    m_host.changed();
+    changed();
   }
 
   void VpnPage::leaveAdd() {
@@ -214,7 +221,7 @@ namespace settings {
     leaveAdd();
     m_replacing = std::move(replacing);
     findFiles();
-    m_host.changed();
+    changed();
   }
 
   void VpnPage::findFiles() {
@@ -224,7 +231,7 @@ namespace settings {
           const bool same = std::ranges::equal(files, m_found, {}, &FoundFile::path, &FoundFile::path);
           m_found = std::move(files);
           if (!same) {
-            m_host.changed();
+            changed();
           }
         }
     );
@@ -319,7 +326,7 @@ namespace settings {
           m_feed->frame.reset();
           m_scanState = ScanState::Looking;
           m_scanner.scanImage(picked->string(), [this](qr_scan::Result&& result) { onScanned(std::move(result)); });
-          m_host.changed();
+          changed();
         }
     );
   }
@@ -347,7 +354,7 @@ namespace settings {
     if (wireguard_config::looksLikeWireguard(text) || openvpn_config::looksLikeOpenVpn(text)) {
       readText(text);
     } else {
-      m_host.changed();
+      changed();
     }
     util::secureWipe(text);
   }
@@ -373,7 +380,7 @@ namespace settings {
     if (!config.has_value()) {
       m_problem = vpn_read::Problem{.kind = vpn_read::Problem::Kind::Wireguard, .wireguard = config.error()};
       m_problem->wireguard.line = 0;
-      m_host.changed();
+      changed();
       return;
     }
     m_sourceName.clear();
@@ -417,7 +424,7 @@ namespace settings {
                   if (step == VpnCheckStep::Connected) {
                     finish();
                   } else {
-                    m_host.changed();
+                    changed();
                   }
                 },
             .failed =
@@ -466,7 +473,7 @@ namespace settings {
             finish();
           } else if (here) {
             m_saveFailed = true;
-            m_host.changed();
+            changed();
           } else if (!success) {
             openvpn_import::removeStored(uuid);
           } else if (!replaced.empty()) {
@@ -504,7 +511,7 @@ namespace settings {
     if (replaced) {
       m_host.back(); // Past the page of the VPN that is gone.
     }
-    m_host.changed();
+    changed();
   }
 
   const std::optional<VpnDetails>& VpnPage::connected(const std::string& path) {
@@ -514,7 +521,7 @@ namespace settings {
       vpn->requestDetails(path, [this, alive = std::weak_ptr<int>(m_alive), path](std::optional<VpnDetails> details) {
         if (!alive.expired() && path == m_connectedPath) {
           m_connected = std::move(details);
-          m_host.changed();
+          changed();
         }
       });
     }
@@ -529,7 +536,7 @@ namespace settings {
                                    path = m_path](std::optional<VpnDetails> details) {
         if (!alive.expired() && path == m_path) {
           m_details = std::move(details);
-          m_host.changed();
+          changed();
         }
       });
     }
@@ -561,7 +568,7 @@ namespace settings {
         } else {
           m_changeFailed = true;
         }
-        m_host.changed();
+        changed();
       });
     }
   }
@@ -578,7 +585,7 @@ namespace settings {
 
   void VpnPage::editSignIn(bool on) {
     m_editingSignIn = on;
-    m_host.changed();
+    changed();
   }
 
 } // namespace settings

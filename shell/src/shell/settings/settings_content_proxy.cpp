@@ -327,11 +327,11 @@ namespace settings {
         const bool opened = page->form().signIn || (saved != nullptr && !saved->user.empty());
         present(*ask, allowed && !opened);
         present(*signIn, allowed && opened);
-        const bool open = page->signInUnencrypted();
+        const bool exposed = page->signInUnencrypted();
         const bool reenter = saved != nullptr && page->addressChanged() && !saved->user.empty();
-        present(*unencrypted, open);
+        present(*unencrypted, exposed);
         present(*again, reenter);
-        present(*notes, open || reenter);
+        present(*notes, exposed || reenter);
       });
     }
 

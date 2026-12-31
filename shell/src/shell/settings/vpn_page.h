@@ -72,7 +72,7 @@ namespace settings {
     // Another page shows. A draft stays, so that joining another network and coming back can check it again.
     void hide();
     // Builds the page again after a change to the draft.
-    void refresh() { m_host.changed(); }
+    void refresh() { changed(); }
     // The user types here, so news from the network must not build the page again.
     [[nodiscard]] bool holdsTyping() const;
 
@@ -123,6 +123,7 @@ namespace settings {
     [[nodiscard]] VpnSetup* setup() const;
 
   private:
+    void changed();
     void setStage(Stage stage);
     void leaveAdd();
     void dropDraft();

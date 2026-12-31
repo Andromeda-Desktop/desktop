@@ -222,6 +222,13 @@ namespace {
         .retitle = [this] { ++rebuilds; },
         .back = [this] { ++backs; },
     }};
+    int vpnRebuilds = 0;
+    settings::VpnPage vpn{{
+        .network = [this] { return &network; },
+        .changed = [this] { ++vpnRebuilds; },
+        .back = [] {},
+        .frameReady = [] {},
+    }};
 
     void draw() {
       m_pointer.setSceneRoot(nullptr);
@@ -253,7 +260,7 @@ namespace {
           *m_page,
           {
               .network = &network,
-              .vpn = &m_vpn,
+              .vpn = &vpn,
               .proxy = &page,
               .detail = detail,
               .factory = &factory,
@@ -372,12 +379,6 @@ namespace {
     std::string m_unused[7];
     std::unordered_map<std::string, std::unordered_set<std::string>> m_groups;
     std::string m_openPart;
-    settings::VpnPage m_vpn{{
-        .network = [this] { return &network; },
-        .changed = [] {},
-        .back = [] {},
-        .frameReady = [] {},
-    }};
     RenderTarget m_target;
     std::unique_ptr<Node> m_scene;
     Box* m_backdrop = nullptr;
@@ -551,11 +552,14 @@ namespace {
     TEST_CHECK(added.password.text() == "secret");
     TEST_CHECK(added.networks == std::vector<std::string>{"wired"});
     TEST_CHECK((added.direct == std::vector<std::string>{"*.office.example", "10.0.0.0/8"}));
-    // The page keeps no password after the call.
-    TEST_CHECK(stage.page.form().password.empty() && stage.inputs()[3]->value().empty());
-    TEST_CHECK(stage.backs == 0);
+    // A call that fails, as with the keyring's question closed, leaves the password to be sent again.
+    stage.proxy.reply(ProxyError{.invalid = false});
+    stage.tick();
+    TEST_CHECK(stage.backs == 0 && stage.inputs()[3]->value() == "secret");
+    stage.press("Add");
+    TEST_CHECK(stage.proxy.given.back().user == "ann" && stage.proxy.given.back().password.text() == "secret");
     stage.proxy.reply();
-    TEST_CHECK(stage.backs == 1);
+    TEST_CHECK(stage.backs == 1 && stage.page.form().password.empty());
 
     // Many networks: the first eight and Show all.
     stage.page.hide();
@@ -591,10 +595,14 @@ namespace {
     TEST_CHECK(stage.shows("Save"));
     stage.press("Save");
     TEST_CHECK(stage.proxy.calls.back() == "password a|ann|new|proxy.office.example:8080");
-    TEST_CHECK(stage.page.form().password.empty() && stage.inputs()[3]->value().empty());
+    stage.proxy.reply(ProxyError{.invalid = false});
+    stage.tick();
+    TEST_CHECK(stage.inputs()[3]->value() == "new");
+    stage.press("Save");
+    TEST_CHECK(stage.proxy.calls.back() == "password a|ann|new|proxy.office.example:8080");
     stage.proxy.reply();
     stage.tick();
-    TEST_CHECK(!stage.shows("Save"));
+    TEST_CHECK(!stage.shows("Save") && stage.page.form().password.empty() && stage.inputs()[3]->value().empty());
 
     stage.type(1, " 2");
     stage.press("Save");
@@ -617,8 +625,23 @@ namespace {
     stage.press("Save");
     TEST_CHECK(stage.proxy.given.back().address == "other.example:8080" && stage.proxy.given.back().user == "ann");
     TEST_CHECK(stage.proxy.given.back().password.text() == "moved");
+    stage.proxy.reply(ProxyError{.invalid = false});
+    stage.tick();
+    stage.press("Save");
+    TEST_CHECK(stage.proxy.given.back().password.text() == "moved");
     stage.proxy.reply();
-    TEST_CHECK(stage.proxy.pending.empty());
+    stage.tick();
+    TEST_CHECK(stage.proxy.pending.empty() && stage.page.form().password.empty());
+
+    // A password for a proxy that moved elsewhere meanwhile is refused, and is not for the new address.
+    stage.type(3, "old");
+    stage.proxy.now->proxies[0].address = "elsewhere.example:8080";
+    stage.page.onNews();
+    stage.press("Save");
+    TEST_CHECK(stage.proxy.calls.back() == "password a|ann|old|proxy.office.example:8080");
+    stage.proxy.reply(ProxyError{.invalid = true, .message = "that is another proxy now"});
+    stage.tick();
+    TEST_CHECK(stage.page.form().password.empty() && stage.inputs()[3]->value().empty());
 
     // With the name gone the password goes too.
     stage.page.typeUser("");
@@ -673,6 +696,59 @@ namespace {
     TEST_CHECK(stage.shows("third.example:1080 wants") && stage.inputs()[1]->value().empty());
     TEST_CHECK(stage.shows("That is another proxy now") && stage.page.form().askPassword.empty());
     TEST_CHECK(stage.inputs()[0]->value() == "ann");
+
+    // Any other failure keeps the password for another try: a closed keyring question, a refused name.
+    stage.type(1, "again");
+    for (const bool invalid : {false, true}) {
+      stage.press("Sign In");
+      TEST_CHECK(stage.proxy.calls.back() == "password a|ann|again|socks5://third.example:1080");
+      stage.proxy.reply(ProxyError{.invalid = invalid, .message = "no"});
+      stage.tick();
+      TEST_CHECK(stage.inputs()[1]->value() == "again");
+    }
+    // The news of another proxy can come after the refusal.
+    stage.proxy.now->proxies[0].asks = "http://fourth.example:3128";
+    stage.page.onNews();
+    stage.tick();
+    TEST_CHECK(stage.shows("fourth.example:3128 wants") && stage.inputs()[1]->value().empty());
+
+    stage.type(1, "last");
+    stage.press("Sign In");
+    stage.proxy.reply();
+    stage.tick();
+    TEST_CHECK(stage.page.form().askPassword.empty() && stage.inputs()[1]->value().empty());
+  }
+
+  // Each page asks to be built again only while it draws something, so what is typed on the other one stays.
+  void newsLeavesTheOtherPageAlone(RenderContext& context, Renderer& renderer) {
+    const auto listed = [](Stage& stage) {
+      return waitFor([&stage] {
+        for (const auto& call : DeferredCall::takePending()) {
+          call();
+        }
+        return !stage.vpn.found().empty();
+      });
+    };
+    Stage stage(context, renderer);
+    stage.proxy.now = twoProxies();
+    for (const char* detail : {"vpn-add", "vpn:Office\t/vpn/office"}) {
+      stage.detail = detail;
+      stage.draw();
+      stage.page.onNews();
+      TEST_CHECK(stage.rebuilds == 0);
+    }
+    stage.detail.clear();
+    stage.draw();
+    stage.page.onNews();
+    TEST_CHECK(stage.rebuilds == 1);
+
+    // The files in Downloads are listed a moment after a page opens.
+    Stage proxyPage(context, renderer);
+    proxyPage.vpn.show("proxy-add");
+    TEST_CHECK(listed(proxyPage) && proxyPage.vpnRebuilds == 0);
+    Stage list(context, renderer);
+    list.vpn.show("");
+    TEST_CHECK(listed(list) && list.vpnRebuilds == 1);
   }
 
   void theSignInSaysWhenThePasswordTravelsUnencrypted(RenderContext& context, Renderer& renderer) {
@@ -819,6 +895,14 @@ namespace {
 } // namespace
 
 TEST_MAIN(settings_proxy) {
+  // The VPN page lists the VPN files of Downloads: one made here, not the ones of whoever runs the test.
+  std::string home = (std::filesystem::temp_directory_path() / "settings-proxy-XXXXXX").string();
+  TEST_CHECK(mkdtemp(home.data()) != nullptr);
+  const std::filesystem::path root(home);
+  std::filesystem::create_directories(root / "Downloads");
+  std::ofstream(root / "user-dirs.dirs") << "XDG_DOWNLOAD_DIR=\"" << home << "/Downloads\"\n";
+  std::ofstream(root / "Downloads/office.conf") << "[Interface]\nPrivateKey = a\n\n[Peer]\nPublicKey = b\n";
+  TEST_CHECK(setenv("XDG_CONFIG_HOME", home.c_str(), 1) == 0);
   i18n::Service::instance().init("en");
   words();
   GlSharedContext shared;
@@ -836,10 +920,12 @@ TEST_MAIN(settings_proxy) {
   theSignInASetupFileAsksFor(context, renderer);
   theSignInSaysWhenThePasswordTravelsUnencrypted(context, renderer);
   leavingWhileAnswersAreOutstanding(context, renderer);
+  newsLeavesTheOtherPageAlone(context, renderer);
   for (const bool light : {true, false}) {
     setPalette(tokenPalette(light));
     setResolvedThemeLight(light);
     pictures(context, renderer, light);
   }
+  std::filesystem::remove_all(root);
   return EXIT_SUCCESS;
 }
