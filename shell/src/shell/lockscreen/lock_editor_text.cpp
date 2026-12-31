@@ -103,6 +103,10 @@ void LockEditor::dressText(const std::function<void(editor::WidgetSettings&)>& d
   editor::WidgetSettings next = m_draft.placed[at].settings;
   dress(next);
   if (next == m_draft.placed[at].settings) {
+    // An over-limit paste can leave the stored value unchanged; sync the field without a new undo step.
+    if (run == "words") {
+      refresh();
+    }
     return;
   }
   // Writing a text that was just made is one step with making it.
@@ -173,11 +177,15 @@ bool LockEditor::makeText() {
 }
 
 void LockEditor::setWords(const std::string& words) {
+  const std::string kept = desktop_clock::wordText(words);
   // What is typed first makes the text.
-  if (textAt() < 0 && words.empty()) {
+  if (textAt() < 0 && kept.empty()) {
+    if (!words.empty()) {
+      refresh();
+    }
     return;
   }
-  dressText([&](editor::WidgetSettings& settings) { settings.insert_or_assign("text", words); }, "words");
+  dressText([&](editor::WidgetSettings& settings) { settings.insert_or_assign("text", kept); }, "words");
 }
 
 void LockEditor::addText() {
