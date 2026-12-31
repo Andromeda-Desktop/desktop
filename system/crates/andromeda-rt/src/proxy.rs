@@ -1,5 +1,5 @@
 //! The proxy relay (andromeda-proxy) of a person, for the downloads made for them. Its address is a file in their
-//! runtime folder.
+//! runtime folder, beside the addresses it has had there.
 
 use std::ffi::OsString;
 use std::fs::File;
@@ -22,6 +22,12 @@ const DIRECT_VARS: [&str; 2] = ["NO_PROXY", "no_proxy"];
 const OWN: &str = "localhost,127.0.0.1,::1";
 /// Longer than any address the relay writes.
 const LIMIT: u64 = 64;
+/// The file of the addresses that the session's relay has had, one a line.
+pub const PORTS: &str = "ports";
+/// How many of them the relay keeps: the newest.
+pub const PORTS_KEPT: usize = 32;
+/// Longer than a list of that many.
+const PORTS_LIMIT: u64 = 1024;
 /// How long a connection to the relay may stay without an owner the kernel can name.
 #[cfg(feature = "peer")]
 const ACCEPT_WAIT: Duration = Duration::from_secs(5);
@@ -42,7 +48,8 @@ impl Relay {
         Self::of(nix::unistd::getuid().as_raw())
     }
 
-    /// The relay of the person `uid`. `None` without one, and when this process's environment names another proxy.
+    /// The relay of the person `uid`. `None` without one, and when this process's environment names another proxy: an
+    /// address that the relay has had is not one, as a process that started then still holds it.
     #[must_use]
     pub fn of(uid: u32) -> Option<Self> {
         Self::find(Path::new(RUN), uid, |name| std::env::var_os(name))
@@ -50,7 +57,7 @@ impl Relay {
 
     /// `of` with the runtime folders under `run` and the environment `env`.
     pub fn find(run: &Path, uid: u32, env: impl Fn(&str) -> Option<OsString>) -> Option<Self> {
-        let port = match read(run, uid) {
+        let port = match read(run, uid, "address", LIMIT, port_of) {
             Ok(port) => port?,
             Err(e) => {
                 log::warn!("the proxy relay's address of user {uid}: {e}");
@@ -62,13 +69,25 @@ impl Relay {
         let direct = direct.map(|list| list.map(|list| list.to_string_lossy().into_owned()));
         let relay = Self { port, uid, direct };
         let url = relay.url();
-        let another = PROXY_VARS.iter().any(|name| set(name).is_some_and(|value| *value != *url));
-        (!another).then_some(relay)
+        let mut others = PROXY_VARS.iter().filter_map(|name| set(name)).filter(|value| *value != *url).peekable();
+        if others.peek().is_some() {
+            let had = match read(run, uid, PORTS, PORTS_LIMIT, ports) {
+                Ok(had) => had.unwrap_or_default(),
+                Err(e) => {
+                    log::warn!("the proxy relay's former addresses of user {uid}: {e}");
+                    Vec::new()
+                }
+            };
+            if !others.all(|value| had.iter().any(|&port| *value == *address(port))) {
+                return None;
+            }
+        }
+        Some(relay)
     }
 
     #[must_use]
     pub fn url(&self) -> String {
-        format!("http://127.0.0.1:{}", self.port)
+        address(self.port)
     }
 
     /// What a child process needs to use the relay. A list of direct hosts that is set stays.
@@ -149,10 +168,10 @@ fn through<B>(relay: Option<&Relay>, request: ureq::RequestBuilder<B>) -> Result
     })
 }
 
-/// The port in `<run>/<uid>/andromeda-proxy/address`; `None` without the file. The person can change what is under
-/// their runtime folder, so no step there may be a link, and the file must be theirs.
-fn read(run: &Path, uid: u32) -> io::Result<Option<u16>> {
-    let mut file = match open(run, uid) {
+/// What `parse` finds in `<run>/<uid>/andromeda-proxy/<name>`; `None` without the file. The person can change what is
+/// under their runtime folder, so no step there may be a link, and the file must be theirs.
+fn read<T>(run: &Path, uid: u32, name: &str, limit: u64, parse: fn(&[u8]) -> Option<T>) -> io::Result<Option<T>> {
+    let mut file = match open(run, uid, name) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         opened => opened?,
     };
@@ -164,21 +183,39 @@ fn read(run: &Path, uid: u32) -> io::Result<Option<u16>> {
         return Err(io::Error::other("owned by another user"));
     }
     let mut content = Vec::new();
-    file.by_ref().take(LIMIT).read_to_end(&mut content)?;
-    port(&content).map(Some).ok_or_else(|| io::Error::other("not exactly http://127.0.0.1:<port>"))
+    file.by_ref().take(limit + 1).read_to_end(&mut content)?;
+    let whole = u64::try_from(content.len()).is_ok_and(|length| length <= limit);
+    let found = whole.then(|| parse(&content)).flatten();
+    found.map(Some).ok_or_else(|| io::Error::other("not exactly http://127.0.0.1:<port>"))
 }
 
-fn open(run: &Path, uid: u32) -> io::Result<File> {
+fn open(run: &Path, uid: u32, name: &str) -> io::Result<File> {
     let folder = OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
     let runtime = openat(AT_FDCWD, &run.join(uid.to_string()), folder, Mode::empty())?;
     let ours = openat(&runtime, "andromeda-proxy", folder, Mode::empty())?;
     // Without waiting for a writer, should it be a pipe.
     let flags = OFlag::O_RDONLY | OFlag::O_NOFOLLOW | OFlag::O_NONBLOCK | OFlag::O_CLOEXEC;
-    Ok(File::from(openat(&ours, "address", flags, Mode::empty())?))
+    Ok(File::from(openat(&ours, name, flags, Mode::empty())?))
+}
+
+fn address(port: u16) -> String {
+    format!("http://127.0.0.1:{port}")
+}
+
+/// The content of the `PORTS` file that names `ports`.
+#[must_use]
+pub fn ports_file(ports: &[u16]) -> String {
+    ports.iter().map(|&port| address(port) + "\n").collect()
+}
+
+/// The ports that a `PORTS` file names; `None` when a line is not exactly an address of a relay.
+#[must_use]
+pub fn ports(content: &[u8]) -> Option<Vec<u16>> {
+    content.split_inclusive(|&byte| byte == b'\n').map(port_of).collect()
 }
 
 /// Exactly `http://127.0.0.1:<port>`, with at most an ending newline.
-fn port(content: &[u8]) -> Option<u16> {
+fn port_of(content: &[u8]) -> Option<u16> {
     let line = content.strip_suffix(b"\n").unwrap_or(content);
     let digits = std::str::from_utf8(line.strip_prefix(b"http://127.0.0.1:")?).ok()?;
     let plain = !digits.starts_with('0') && digits.bytes().all(|b| b.is_ascii_digit());
@@ -293,6 +330,49 @@ mod tests {
             assert!(with(name, "http://127.0.0.1:3128").is_some(), "{name}: the relay itself");
             assert!(with(name, "").is_some(), "{name}: empty reads as unset");
         }
+    }
+
+    #[test]
+    fn an_address_the_relay_had_is_not_another_proxy() {
+        let (run, file) = run_folder(me(), b"http://127.0.0.1:3130\n");
+        let had = file.with_file_name(PORTS);
+        fs::write(&had, ports_file(&[3128, 3129, 3130])).unwrap();
+        let with = |set: &'static [(&str, &str)]| {
+            let env = move |asked: &str| set.iter().find(|(name, _)| *name == asked).map(|(_, value)| value.into());
+            Relay::find(run.path(), me(), env)
+        };
+        // The child of a process that started before the relay moved, twice even, gets where it is now.
+        let relay = with(&[("http_proxy", "http://127.0.0.1:3128"), ("all_proxy", "http://127.0.0.1:3129")]).unwrap();
+        assert_eq!(relay.url(), "http://127.0.0.1:3130");
+        assert!(relay.variables().contains(&("http_proxy", "http://127.0.0.1:3130".to_owned())));
+        // A proxy of the person's own on this computer is one, also beside an old address.
+        assert_eq!(with(&[("http_proxy", "http://127.0.0.1:3131")]), None);
+        assert_eq!(with(&[("http_proxy", "http://127.0.0.1:3128"), ("https_proxy", "http://127.0.0.1:3131")]), None);
+        for value in ["http://localhost:3128", "http://127.0.0.1:3128/", "http://me@127.0.0.1:3128"] {
+            let env = |name: &str| (name == "http_proxy").then(|| value.into());
+            assert_eq!(Relay::find(run.path(), me(), env), None, "{value}");
+        }
+    }
+
+    #[test]
+    fn a_list_of_former_addresses_that_cannot_be_read_names_none() {
+        let old = |name: &str| (name == "http_proxy").then(|| "http://127.0.0.1:3128".into());
+        let (run, file) = run_folder(me(), b"http://127.0.0.1:3130\n");
+        let had = file.with_file_name(PORTS);
+        let found = || Relay::find(run.path(), me(), old);
+        assert_eq!(found(), None, "no list");
+        for content in [&b"http://127.0.0.1:3128\nhttp://proxy.example:1\n"[..], &[b'\n'; 2048]] {
+            fs::write(&had, content).unwrap();
+            assert_eq!(found(), None);
+        }
+        let real = run.path().join("real");
+        fs::write(&real, ports_file(&[3128])).unwrap();
+        fs::remove_file(&had).unwrap();
+        symlink(&real, &had).unwrap();
+        assert_eq!(found(), None, "a link");
+        fs::remove_file(&had).unwrap();
+        fs::rename(&real, &had).unwrap();
+        assert!(found().is_some());
     }
 
     #[test]

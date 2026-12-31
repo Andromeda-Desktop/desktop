@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use andromeda_rt::logged::Logged as _;
+use andromeda_rt::proxy;
 use zbus::object_server::InterfaceRef;
 use zbus::{OwnedVariant, Variant, fdo, interface};
 
@@ -30,8 +31,10 @@ pub struct Publication {
     publisher: Publisher,
     hub: Arc<Hub>,
     port: u16,
-    /// The port now and the one before, both the relay's in the environment.
+    /// Those that are the relay's in the environment: the port now, those this session had and the last one before.
     ports: Vec<u16>,
+    /// Those this session had, the newest last: the `ports` file, which tells the readers of the address the same.
+    session: Vec<u16>,
     /// `$XDG_RUNTIME_DIR/andromeda-proxy`.
     runtime: PathBuf,
     told: Mutex<Told>,
@@ -46,11 +49,23 @@ async fn write(dir: PathBuf, name: &'static str, content: String) -> io::Result<
 }
 
 impl Publication {
-    pub fn new(publisher: Publisher, hub: Arc<Hub>, port: u16, previous: Option<u16>, runtime: PathBuf) -> Arc<Self> {
-        let mut ports = vec![port];
-        ports.extend(previous.filter(|&p| p != port));
+    /// `previous`: the port of the relay before this one, in whatever session. `had`: the `ports` file.
+    pub fn new(
+        publisher: Publisher,
+        hub: Arc<Hub>,
+        port: u16,
+        previous: Option<u16>,
+        had: Vec<u16>,
+        runtime: PathBuf,
+    ) -> Arc<Self> {
+        let mut session = had;
+        session.retain(|&p| p != port);
+        session.push(port);
+        session.drain(..session.len().saturating_sub(proxy::PORTS_KEPT));
+        let mut ports = session.clone();
+        ports.extend(previous.filter(|p| !session.contains(p)));
         let told = Mutex::new(Told::No { foreign: Foreign::default() });
-        Arc::new(Self { publisher, hub, port, ports, runtime, told, turn: tokio::sync::Mutex::new(()) })
+        Arc::new(Self { publisher, hub, port, ports, session, runtime, told, turn: tokio::sync::Mutex::new(()) })
     }
 
     fn told(&self) -> Told {
@@ -78,6 +93,8 @@ impl Publication {
 
     async fn tell(&self) {
         write(self.runtime.clone(), "published", String::new()).await.logged("the runtime folder");
+        let had = proxy::ports_file(&self.session);
+        write(self.runtime.clone(), proxy::PORTS, had).await.logged("the list of ports");
         let foreign = self.publisher.publish(self.port, &self.ports).await;
         self.keep_address(&foreign).await;
         self.set(Told::Yes { foreign });

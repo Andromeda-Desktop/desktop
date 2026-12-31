@@ -424,6 +424,32 @@ fn everything_below(dir: &Path, found: &mut String) {
     }
 }
 
+async fn keeps_its_old_addresses_as_it_moves(desktop: &mut Desktop, address: &str) {
+    // Another program holds the port by now.
+    let holder = std::net::TcpListener::bind(address.strip_prefix("http://").unwrap()).unwrap();
+    desktop.start().await;
+    let moved: String = desktop.property("Address").await;
+    assert_ne!(moved, address);
+    assert_eq!(desktop.environment.get("http_proxy").as_deref(), Some(moved.as_str()));
+    assert_eq!(desktop.setting("org.gnome.system.proxy.http.port").as_deref(), moved.rsplit(':').next());
+    let logged = std::fs::read_to_string(desktop.file("log")).unwrap();
+    assert!(logged.contains("is taken; the relay is now on"), "{logged}");
+    let had = std::fs::read_to_string(desktop.file("run/andromeda-proxy/ports")).unwrap();
+    assert_eq!(had, format!("{address}\n{moved}\n"), "its readers know the old address for its own");
+    desktop.stop().await;
+
+    // It moves once more, and the session still names the first address: not another program's, after two moves.
+    let second = std::net::TcpListener::bind(moved.strip_prefix("http://").unwrap()).unwrap();
+    desktop.environment.0.lock().unwrap().push(format!("http_proxy={address}"));
+    desktop.start().await;
+    let third: String = desktop.property("Address").await;
+    assert!(third != address && third != moved, "{third}");
+    assert_eq!(desktop.environment.get("http_proxy").as_deref(), Some(third.as_str()));
+    assert_eq!(desktop.property::<String>("ForeignProxy").await, "");
+    desktop.stop().await;
+    drop((holder, second));
+}
+
 #[tokio::test]
 async fn the_session_is_told_follows_the_network_and_is_left_clean() {
     let proxy = http_proxy("office").await;
@@ -517,17 +543,7 @@ async fn the_session_is_told_follows_the_network_and_is_left_clean() {
     assert_eq!(desktop.environment.get("http_proxy").as_deref(), Some(address.as_str()));
     desktop.stop().await;
 
-    // Another program holds the port by now.
-    let holder = std::net::TcpListener::bind(address.strip_prefix("http://").unwrap()).unwrap();
-    desktop.start().await;
-    let moved: String = desktop.property("Address").await;
-    assert_ne!(moved, address);
-    assert_eq!(desktop.environment.get("http_proxy").as_deref(), Some(moved.as_str()));
-    assert_eq!(desktop.setting("org.gnome.system.proxy.http.port").as_deref(), moved.rsplit(':').next());
-    let logged = std::fs::read_to_string(desktop.file("log")).unwrap();
-    assert!(logged.contains("is taken; the relay is now on"), "{logged}");
-    desktop.stop().await;
-    drop(holder);
+    keeps_its_old_addresses_as_it_moves(&mut desktop, &address).await;
 
     let mut written = told.concat();
     everything_below(desktop.dir.path(), &mut written);
@@ -727,7 +743,7 @@ async fn a_call_that_waits_for_the_keyring_keeps_the_service_from_idling_out() {
     let hub = Hub::new(config, Box::new(keyring.clone()), Vec::new(), None);
     let bus = zbus::connection::Builder::address(desktop.address.as_str()).build().await.unwrap();
     let publisher = Publisher::new(bus.clone(), Box::new(NoSettings), BTreeMap::default());
-    let publication = Publication::new(publisher, hub.clone(), 1, None, desktop.file("run"));
+    let publication = Publication::new(publisher, hub.clone(), 1, None, Vec::new(), desktop.file("run"));
     let service = Service::new(hub, publication);
     let calls = service.calls();
     bus.object_server().at(PATH, service).await.unwrap();

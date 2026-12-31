@@ -16,7 +16,7 @@ use andromeda_rt::proxy::Relay;
 use anyhow::{Context, Result, bail, ensure};
 use sha2::{Digest, Sha256};
 
-use super::{Event, apt_get, apt_run, simulate, through, uris, why};
+use super::{Event, apt_get, apt_get_at, apt_run, missing, simulate, through, uris, why};
 use crate::apps::{Report, Stop, Wanted, reason_of};
 use crate::guard::Journal;
 
@@ -250,7 +250,7 @@ pub fn install(
     // What goes is named, so nothing else can.
     action.extend(plan.removed.iter().map(|name| format!("{name}-")));
     if plan.targets.len() > 1 {
-        fetch(&action, stop, relay, &|percent| report(plan.download / 100 * percent, total))?;
+        fetch("apt-get", &action, stop, relay, &|percent| report(plan.download / 100 * percent, total))?;
     }
     if stopped() {
         return Err(cancelled());
@@ -318,9 +318,12 @@ pub fn install(
     Err(if reason_of(&failure) == "other" { Stop::error("script", format!("{failure:#}")) } else { failure })
 }
 
-/// The download alone, which can end at any moment.
-fn fetch(action: &[String], stop: &AtomicBool, relay: Option<&Relay>, report: &dyn Fn(u64)) -> Result<()> {
-    let mut command = apt_get();
+/// The download alone, which can end at any moment. With a relay, only when a server has something to give.
+fn fetch(apt: &str, action: &[String], stop: &AtomicBool, relay: Option<&Relay>, report: &dyn Fn(u64)) -> Result<()> {
+    if relay.is_some() && !missing(apt, action)?.remote {
+        return Ok(());
+    }
+    let mut command = apt_get_at(apt);
     through(&mut command, relay)?.args(["-y", "-q", "--download-only", "-o", "APT::Status-Fd=1"]).args(action);
     watched(&mut command, stop, &mut |line| {
         if let Some(Event::Progress(_, percent, _)) = super::status(line) {
@@ -510,6 +513,23 @@ fn remove_brought(brought: Vec<String>) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_package_file_with_nothing_to_download_does_not_ask_for_the_relay() {
+        use super::super::tests::{FROM_A_SERVER, FROM_HERE, gone, stand_ins};
+
+        let dir = tempfile::tempdir().unwrap();
+        let (_held, relay, _) = gone(dir.path());
+        let (_, apt) = stand_ins(dir.path(), "");
+        let fetched = |uris: &str| {
+            fs::write(dir.path().join("uris"), uris).unwrap();
+            let action = ["install".to_owned(), "/var/lib/x/app.deb".to_owned()];
+            fetch(&apt, &action, &AtomicBool::new(false), Some(&relay), &|_| {})
+        };
+        fetched(FROM_HERE).unwrap();
+        assert_eq!(reason_of(&fetched(&format!("{FROM_HERE}{FROM_A_SERVER}")).unwrap_err()), "network");
+        assert!(!dir.path().join("calls").exists());
+    }
 
     #[test]
     fn what_came_and_what_went_is_told_by_name() {

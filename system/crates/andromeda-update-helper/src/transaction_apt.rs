@@ -4,7 +4,7 @@
 //! Blocking: runs on its own thread.
 
 use std::io::{BufRead, BufReader};
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
 
 use anyhow::{Context, Result, bail};
 
@@ -57,7 +57,7 @@ pub(super) fn apt_get() -> Command {
 /// another user in between is not seen.
 pub(super) fn through<'a>(command: &'a mut Command, relay: Option<&Relay>) -> Result<&'a mut Command> {
     if let Some(relay) = relay {
-        relay.listening().context("the proxy relay")?;
+        relay.listening().context("the proxy relay").map_err(|e| why(&e))?;
     }
     Ok(command.envs(relay.map(Relay::variables).unwrap_or_default()))
 }
@@ -366,16 +366,22 @@ fn repair_with(dpkg: &str, apt: &str, accepted: &[String], relay: Option<&Relay>
     if !crate::helper::consented(&questions, accepted) {
         return Ok(questions);
     }
-    let fix = through(&mut apt_get_at(apt), relay)?
-        .args(["-y", "-q", "-f", "install"])
-        .args(if removed.is_empty() { &["--no-remove"][..] } else { &[][..] })
-        .args(["-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"])
-        .stdin(Stdio::null())
-        .status()
-        .context("apt-get -f install")?;
-    if !fix.success() {
-        bail!("apt-get -f install: {fix}");
-    }
+    let action = ["-f".to_owned(), "install".to_owned()];
+    in_two_runs(apt, &action, relay, |step, relay| {
+        let mut command = apt_get_at(apt);
+        command
+            .args(["-y", "-q"])
+            .args(if removed.is_empty() { &["--no-remove"][..] } else { &[][..] })
+            .args(step)
+            .args(&action)
+            .args(["-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"])
+            .stdin(Stdio::null());
+        let fix = through(&mut command, relay)?.status().context("apt-get -f install")?;
+        if !fix.success() {
+            bail!("apt-get -f install: {fix}");
+        }
+        Ok(())
+    })?;
     Ok(Vec::new())
 }
 
@@ -386,28 +392,42 @@ pub fn install(
     report: &Report,
     before_commit: &mut dyn FnMut(&[String]) -> Result<Journal>,
 ) -> Result<()> {
-    // Old lists name files that the servers no longer have. Without a connection the files may still be here.
-    match through(&mut apt_get(), relay)?.args(["-qq", "update"]).output() {
+    install_with("apt-get", package, relay, report, before_commit)
+}
+
+fn install_with(
+    apt: &str,
+    package: &str,
+    relay: Option<&Relay>,
+    report: &Report,
+    before_commit: &mut dyn FnMut(&[String]) -> Result<Journal>,
+) -> Result<()> {
+    // Old lists name files that the servers no longer have. Without a connection, or a relay, the files may still be
+    // here.
+    let mut update = apt_get_at(apt);
+    let updated = through(&mut update, relay)
+        .and_then(|command| command.args(["-qq", "update"]).output().context("apt-get update"));
+    match updated {
         Ok(out) if out.status.success() => {}
         Ok(out) => log::warn!("apt-get update: {}", String::from_utf8_lossy(&out.stderr).trim()),
-        Err(e) => log::warn!("apt-get update: {e}"),
+        Err(e) => log::warn!("apt-get update: {e:#}"),
     }
     let action = ["install".to_owned(), package.to_owned()];
-    let (mut targets, removed) = simulate(&action)?;
+    let (mut targets, removed) = simulate_at(apt, &action)?;
     if !removed.is_empty() {
         return Err(Stop::error("conflict", format!("{package} would remove {}", removed.join(", "))));
     }
     if targets.is_empty() {
         return Ok(());
     }
-    let total = uris(&action)?;
+    let total = uris_at(apt, &action)?;
     before_commit(&targets)?.start()?;
     report(0, total);
     // The versions that were planned, and no other.
     targets.retain(|t| t.split_once(' ').is_some_and(|(name, _)| name == package));
     let pinned = targets.first().and_then(|t| t.split_once(' ')).map(|(name, version)| format!("{name}={version}"));
     let action = ["install".to_owned(), pinned.unwrap_or_else(|| package.to_owned())];
-    apt_run(&action, false, relay, &mut |Event::Progress(stage, percent, _)| {
+    apt_run_at(apt, &action, false, relay, &mut |Event::Progress(stage, percent, _)| {
         let part = if stage == "download" { u64::try_from(percent).unwrap_or(0) } else { 100 };
         report(total / 100 * part, total);
     })
@@ -431,7 +451,11 @@ pub fn remove(package: &str, before_commit: &mut dyn FnMut(&[String]) -> Result<
 
 /// What apt would install or upgrade, and what it would remove.
 pub(super) fn simulate(action: &[String]) -> Result<(Vec<String>, Vec<String>)> {
-    let sim = apt_get().arg("-s").args(action).output().context("apt-get -s")?;
+    simulate_at("apt-get", action)
+}
+
+fn simulate_at(apt: &str, action: &[String]) -> Result<(Vec<String>, Vec<String>)> {
+    let sim = apt_get_at(apt).arg("-s").args(action).output().context("apt-get -s")?;
     if !sim.status.success() {
         return Err(why(&anyhow::anyhow!("{}", String::from_utf8_lossy(&sim.stderr).trim().to_owned())));
     }
@@ -440,8 +464,67 @@ pub(super) fn simulate(action: &[String]) -> Result<(Vec<String>, Vec<String>)> 
 
 /// Bytes that apt would download.
 pub(super) fn uris(action: &[String]) -> Result<u64> {
-    let out = apt_get().args(["-qq", "-y", "--print-uris"]).args(action).output().context("apt-get --print-uris")?;
-    Ok(uri_bytes(&String::from_utf8_lossy(&out.stdout)))
+    uris_at("apt-get", action)
+}
+
+fn print_uris(apt: &str, action: &[String]) -> Result<Output> {
+    let mut command = apt_get_at(apt);
+    command.args(["-qq", "-y", "--print-uris"]).args(action).output().context("apt-get --print-uris")
+}
+
+fn uris_at(apt: &str, action: &[String]) -> Result<u64> {
+    Ok(uri_bytes(&String::from_utf8_lossy(&print_uris(apt, action)?.stdout)))
+}
+
+/// What apt has still to get for an action.
+pub(super) struct Missing {
+    /// Something that a server has.
+    pub remote: bool,
+    /// A file of this computer: a package file, or one of a source that is a folder.
+    local: bool,
+}
+
+/// Settings of apt's own, which dpkg's scripts do not get, for a proxy that nothing listens at.
+const NOWHERE: [&str; 4] =
+    ["-o", "Acquire::http::Proxy=http://127.0.0.1:1/", "-o", "Acquire::https::Proxy=http://127.0.0.1:1/"];
+
+impl Missing {
+    /// The words that keep a run of apt from fetching anything from a server. apt cannot take a file of this computer
+    /// with `--no-download` (it loses the file's path), so such a run is held by a proxy that does not answer.
+    fn offline(&self) -> &'static [&'static str] {
+        if self.local { &NOWHERE } else { &["--no-download"] }
+    }
+}
+
+pub(super) fn missing(apt: &str, action: &[String]) -> Result<Missing> {
+    let out = print_uris(apt, action)?;
+    if !out.status.success() {
+        let said: Vec<String> = String::from_utf8_lossy(&out.stderr).lines().map(str::to_owned).collect();
+        bail!("apt-get {} failed ({})\n{}", action[0], out.status, failure_lines(&said).join("\n"));
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let listed = || text.lines().filter(|line| line.starts_with('\''));
+    Ok(Missing {
+        remote: listed().any(|line| !line.starts_with("'file:")),
+        local: listed().any(|line| line.starts_with("'file:")),
+    })
+}
+
+/// `run` with a relay is two runs of apt, so that what dpkg runs as root never sees the relay's variables: the download
+/// with them, when apt has anything to get from a server, then the rest without them and with no server to get it from.
+/// A run that needs none does not ask for the relay.
+fn in_two_runs(
+    apt: &str,
+    action: &[String],
+    relay: Option<&Relay>,
+    mut run: impl FnMut(&[&str], Option<&Relay>) -> Result<()>,
+) -> Result<()> {
+    let Some(relay) = relay else { return run(&[], None) };
+    let missing = missing(apt, action)?;
+    if missing.remote {
+        run(&["--download-only"], Some(relay))?;
+    }
+    run(missing.offline(), None)
 }
 
 /// apt says it in other words since version 3.
@@ -459,7 +542,7 @@ pub(super) fn why(e: &anyhow::Error) -> anyhow::Error {
         "gone"
     } else if has(&["cannot be authenticated", "GPG error", "not signed"]) {
         "signature"
-    } else if has(&["Failed to fetch", "Unable to fetch", "Temporary failure", "Could not connect"]) {
+    } else if has(&["Failed to fetch", "Unable to fetch", "Temporary failure", "Could not connect", "proxy relay"]) {
         "network"
     } else if unmet(&text) {
         "update-first"
@@ -475,14 +558,34 @@ pub(super) fn apt_run(
     relay: Option<&Relay>,
     report: &mut dyn FnMut(Event),
 ) -> Result<()> {
-    // --no-remove: a removal that appears after the plan aborts instead of being taken. `remove`: `action` names the
-    // accepted removals and a simulation of it removed nothing else (`explicit`).
-    let mut child = through(&mut apt_get(), relay)?
-        .args(["-y", "-q"])
-        .args(if remove { &[][..] } else { &["--no-remove"][..] })
-        .args(action)
-        .args(["-o", "APT::Status-Fd=1"])
-        .args(["-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"])
+    apt_run_at("apt-get", action, remove, relay, report)
+}
+
+fn apt_run_at(
+    apt: &str,
+    action: &[String],
+    remove: bool,
+    relay: Option<&Relay>,
+    report: &mut dyn FnMut(Event),
+) -> Result<()> {
+    in_two_runs(apt, action, relay, |step, relay| {
+        // --no-remove: a removal that appears after the plan aborts instead of being taken. `remove`: `action` names
+        // the accepted removals and a simulation of it removed nothing else (`explicit`).
+        let mut command = apt_get_at(apt);
+        command
+            .args(["-y", "-q"])
+            .args(if remove { &[][..] } else { &["--no-remove"][..] })
+            .args(step)
+            .args(action)
+            .args(["-o", "APT::Status-Fd=1"])
+            .args(["-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"]);
+        followed(through(&mut command, relay)?, &action[0], report)
+    })
+}
+
+/// Runs an apt command that reports on its status fd; `what` names it when it fails.
+fn followed(command: &mut Command, what: &str, report: &mut dyn FnMut(Event)) -> Result<()> {
+    let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -517,7 +620,7 @@ pub(super) fn apt_run(
     let code = child.wait().context("apt-get upgrade")?;
     output.extend(stderr.and_then(|thread| thread.join().ok()).unwrap_or_default());
     if !code.success() {
-        bail!("apt-get {} failed ({code})\n{}", action[0], failure_lines(&output).join("\n"));
+        bail!("apt-get {what} failed ({code})\n{}", failure_lines(&output).join("\n"));
     }
     Ok(())
 }
@@ -566,10 +669,15 @@ mod tests {
         assert_eq!(removed, ["oldpkg"]);
     }
 
-    /// Stand-ins for dpkg and apt-get that write down how they are called. The plan of `-s` is `plan`.
-    fn stand_ins(dir: &std::path::Path, plan: &str) -> (String, String) {
+    pub(super) const FROM_A_SERVER: &str = "'http://repo.invalid/lib.deb' lib_2_amd64.deb 7 \n";
+    pub(super) const FROM_HERE: &str = "'file:/var/lib/x/app.deb' app_1_all.deb 7 \n";
+
+    /// Stand-ins for dpkg and apt-get that write down how they are called. The plan of `-s` is `plan`; `--print-uris`
+    /// lists what the file `uris` holds, at first one file that a server has.
+    pub(super) fn stand_ins(dir: &std::path::Path, plan: &str) -> (String, String) {
         let calls = dir.join("calls").display().to_string();
         std::fs::write(dir.join("plan"), plan).unwrap();
+        std::fs::write(dir.join("uris"), FROM_A_SERVER).unwrap();
         let tool = |name: &str, body: &str| {
             let file = dir.join(name);
             let text = dir.join(format!("{name}.sh"));
@@ -580,8 +688,10 @@ mod tests {
             file.display().to_string()
         };
         let apt = format!(
-            "case \" $* \" in *' -s '*) cat {} ;; *) echo \"apt $* via $http_proxy $https_proxy\" >> {calls} ;; esac",
-            dir.join("plan").display()
+            "case \" $* \" in *' -s '*) cat {} ;; *' --print-uris '*) cat {} ;; \
+             *) echo \"apt $* via $http_proxy $https_proxy\" >> {calls} ;; esac",
+            dir.join("plan").display(),
+            dir.join("uris").display()
         );
         (tool("dpkg", &format!("echo \"dpkg $*\" >> {calls}")), tool("apt-get", &apt))
     }
@@ -598,33 +708,117 @@ mod tests {
         assert!(ran());
     }
 
-    #[test]
-    fn what_downloads_is_given_the_relay_only_while_it_listens() {
-        let dir = tempfile::tempdir().unwrap();
+    /// The relay whose address file, under `dir`, names `address`, and that address.
+    fn relay_named(dir: &std::path::Path, address: std::net::SocketAddr) -> (Relay, String) {
         let uid = rustix::process::getuid().as_raw();
-        let folder = dir.path().join(uid.to_string()).join("andromeda-proxy");
+        let folder = dir.join(uid.to_string()).join("andromeda-proxy");
         std::fs::create_dir_all(&folder).unwrap();
-        let relay_at = |address: std::net::SocketAddr| {
-            let url = format!("http://{address}");
-            std::fs::write(folder.join("address"), format!("{url}\n")).unwrap();
-            (Relay::find(dir.path(), uid, |_| None).unwrap(), url)
-        };
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let (relay, url) = relay_at(listener.local_addr().unwrap());
-        let (dpkg, apt) = stand_ins(dir.path(), "Inst lib [1] (2 Ubuntu:26.04 [amd64])\n");
-        assert!(repair_with(&dpkg, &apt, &[], Some(&relay)).unwrap().is_empty());
-        let calls = || std::fs::read_to_string(dir.path().join("calls")).unwrap();
-        let downloaded = calls().lines().find(|call| call.starts_with("apt ")).map(str::to_owned).unwrap();
-        assert!(downloaded.ends_with(&format!(" via {url} {url}")), "{downloaded}");
+        let url = format!("http://{address}");
+        std::fs::write(folder.join("address"), format!("{url}\n")).unwrap();
+        (Relay::find(dir, uid, |_| None).unwrap(), url)
+    }
 
-        // A port held by a socket that does not listen.
-        let held =
-            rustix::net::socket(rustix::net::AddressFamily::INET, rustix::net::SocketType::STREAM, None).unwrap();
-        rustix::net::bind(&held, &std::net::SocketAddr::from(([127, 0, 0, 1], 0))).unwrap();
-        let (relay, url) = relay_at(rustix::net::getsockname(&held).unwrap().try_into().unwrap());
-        let refused = format!("{:#}", repair_with(&dpkg, &apt, &[], Some(&relay)).unwrap_err());
-        assert_eq!(refused, format!("the proxy relay: nothing listens at the proxy relay's address {url}"));
-        assert_eq!(calls().lines().filter(|call| call.starts_with("apt ")).count(), 1, "{}", calls());
+    /// A relay that is gone: its port is held by a socket that does not listen.
+    pub(super) fn gone(dir: &std::path::Path) -> (std::os::fd::OwnedFd, Relay, String) {
+        use rustix::net::{AddressFamily, SocketType, bind, getsockname, socket};
+        let held = socket(AddressFamily::INET, SocketType::STREAM, None).unwrap();
+        bind(&held, &std::net::SocketAddr::from(([127, 0, 0, 1], 0))).unwrap();
+        let (relay, url) = relay_named(dir, getsockname(&held).unwrap().try_into().unwrap());
+        (held, relay, url)
+    }
+
+    /// The runs of apt-get so far that change or download something.
+    fn runs(dir: &std::path::Path) -> Vec<String> {
+        let calls = std::fs::read_to_string(dir.join("calls")).unwrap_or_default();
+        std::fs::write(dir.join("calls"), "").unwrap();
+        calls.lines().filter(|call| call.starts_with("apt ")).map(str::to_owned).collect()
+    }
+
+    fn lists(dir: &std::path::Path, uris: &str) {
+        std::fs::write(dir.join("uris"), uris).unwrap();
+    }
+
+    fn upgrade_run(apt: &str, relay: &Relay) -> Result<()> {
+        apt_run_at(apt, &["dist-upgrade".to_owned()], false, Some(relay), &mut |_| {})
+    }
+
+    const PLAN: &str = "Inst lib [1] (2 Ubuntu:26.04 [amd64])\n";
+
+    #[test]
+    fn what_downloads_gets_the_relay_and_what_installs_does_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let (relay, url) = relay_named(dir.path(), listener.local_addr().unwrap());
+        let (dpkg, apt) = stand_ins(dir.path(), PLAN);
+        let via = format!(" via {url} {url}");
+
+        assert!(repair_with(&dpkg, &apt, &[], Some(&relay)).unwrap().is_empty());
+        let repair = runs(dir.path());
+        upgrade_run(&apt, &relay).unwrap();
+        for [download, install] in [repair, runs(dir.path())].map(|two| <[String; 2]>::try_from(two).unwrap()) {
+            assert!(download.contains(" --no-remove --download-only ") && download.ends_with(&via), "{download}");
+            assert!(install.contains(" --no-remove --no-download ") && !install.contains(&url), "{install}");
+        }
+    }
+
+    #[test]
+    fn a_file_of_this_computer_is_installed_with_no_server_to_reach() {
+        let dir = tempfile::tempdir().unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let (relay, url) = relay_named(dir.path(), listener.local_addr().unwrap());
+        let (_, apt) = stand_ins(dir.path(), PLAN);
+        let nowhere = " -o Acquire::http::Proxy=http://127.0.0.1:1/ -o Acquire::https::Proxy=http://127.0.0.1:1/ ";
+        let installs = |install: &str| {
+            assert!(install.contains(nowhere) && !install.contains("--no-download"), "{install}");
+            assert!(!install.contains(&url), "{install}");
+        };
+
+        lists(dir.path(), &format!("{FROM_HERE}{FROM_A_SERVER}"));
+        upgrade_run(&apt, &relay).unwrap();
+        let [download, install] = <[String; 2]>::try_from(runs(dir.path())).unwrap();
+        assert!(download.contains("--download-only") && download.contains(&url), "{download}");
+        installs(&install);
+
+        lists(dir.path(), FROM_HERE);
+        upgrade_run(&apt, &relay).unwrap();
+        let [install] = <[String; 1]>::try_from(runs(dir.path())).unwrap();
+        installs(&install);
+    }
+
+    #[test]
+    fn a_relay_that_is_gone_stops_only_what_has_to_be_downloaded() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_held, relay, url) = gone(dir.path());
+        let (dpkg, apt) = stand_ins(dir.path(), PLAN);
+
+        lists(dir.path(), "");
+        assert!(repair_with(&dpkg, &apt, &[], Some(&relay)).unwrap().is_empty());
+        upgrade_run(&apt, &relay).unwrap();
+        let installs = runs(dir.path());
+        assert_eq!(installs.len(), 2, "{installs:?}");
+        assert!(installs.iter().all(|run| run.contains("--no-download") && !run.contains(&url)), "{installs:?}");
+
+        lists(dir.path(), FROM_A_SERVER);
+        let why = format!("the proxy relay: nothing listens at the proxy relay's address {url}");
+        for refused in [repair_with(&dpkg, &apt, &[], Some(&relay)).map(drop), upgrade_run(&apt, &relay)] {
+            let refused = refused.unwrap_err();
+            assert_eq!((crate::apps::reason_of(&refused), format!("{refused:#}")), ("network", why.clone()));
+        }
+        assert_eq!(runs(dir.path()), Vec::<String>::new());
+    }
+
+    #[test]
+    fn an_app_whose_files_are_here_installs_while_the_relay_is_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_held, relay, url) = gone(dir.path());
+        let (_, apt) = stand_ins(dir.path(), "Inst app (1 Ubuntu:26.04 [amd64])\n");
+        lists(dir.path(), "");
+        let report: Report = std::rc::Rc::new(|_, _| {});
+        let mut journal = |targets: &[String]| crate::guard::begin(dir.path(), targets);
+        install_with(&apt, "app", Some(&relay), &report, &mut journal).unwrap();
+        // No refresh of the lists, which needs the relay, and the install of what is here.
+        let [install] = <[String; 1]>::try_from(runs(dir.path())).unwrap();
+        assert!(install.contains("--no-download install app=1") && !install.contains(&url), "{install}");
     }
 
     #[test]

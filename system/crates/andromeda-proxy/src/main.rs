@@ -17,7 +17,7 @@ use andromeda_proxy::service::{self, Publication, Service};
 use andromeda_proxy::{list, listener, network, pac};
 use andromeda_rt::Shutdown;
 use andromeda_rt::logged::Logged as _;
-use andromeda_rt::peer;
+use andromeda_rt::{peer, proxy};
 use anyhow::{Context, Result, bail};
 use listenfd::ListenFd;
 use tokio::net::TcpListener;
@@ -147,7 +147,18 @@ async fn serve(shutdown: Shutdown, passed: ListenFd) -> Result<()> {
     tokio::spawn(relay.clone().serve(socket));
 
     let publisher = Publisher::new(session.clone(), Box::new(Gsettings), std::env::vars().collect());
-    let publication = Publication::new(publisher, hub.clone(), port, previous, runtime);
+    let had = match tokio::fs::read(runtime.join(proxy::PORTS)).await {
+        Ok(content) => proxy::ports(&content).unwrap_or_else(|| {
+            log::warn!("the list of the ports this session had is not one");
+            Vec::new()
+        }),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => {
+            log::warn!("the ports this session had: {e}");
+            Vec::new()
+        }
+    };
+    let publication = Publication::new(publisher, hub.clone(), port, previous, had, runtime);
     let interface = Service::new(hub.clone(), publication.clone());
     let calls = interface.calls();
     session.object_server().at(service::PATH, interface).await?;

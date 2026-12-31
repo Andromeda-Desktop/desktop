@@ -146,7 +146,6 @@ fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
 
-/// Blocking work on its own thread; a panic there is an error here.
 /// Work of `blocking` that has not ended.
 static WORKING: AtomicUsize = AtomicUsize::new(0);
 /// Long enough after the last call for its answer to have left.
@@ -160,6 +159,7 @@ impl Drop for Working {
     }
 }
 
+/// Blocking work on its own thread; a panic there is an error here.
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> anyhow::Result<T> + Send + 'static) -> anyhow::Result<T> {
     WORKING.fetch_add(1, Ordering::SeqCst);
     let working = Working;
