@@ -13,6 +13,11 @@ if [[ ${1:-} == --changed ]]; then
   exit
 fi
 
+# GitHub refuses a release job's tag on a commit whose workflow files differ from main's.
+taggable() {
+  [[ -n $(git tag --points-at "$1" --list 'v[0-9]*') ]] || git diff --quiet "$1" "$head" -- .github/workflows
+}
+
 branch=${1:-main}
 head=$(git rev-parse HEAD)
 repo=${GITHUB_REPOSITORY:?}
@@ -97,6 +102,10 @@ for system in arch ubuntu debian; do
       elif git merge-base --is-ancestor "$sha" "$last" || ! changed "$last" "$sha"; then
         continue
       fi
+    fi
+    if [[ ${PUBLISH:-true} == true ]] && ! taggable "$sha"; then
+      waiting=${waiting:+"$waiting; "}"${sha:0:10} other workflow files than $branch"
+      continue
     fi
     if ! jobs_for "$id"; then
       failed=${failed:-"check-packages run $id (could not read jobs)"}

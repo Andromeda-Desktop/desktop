@@ -124,6 +124,19 @@ printf '%s 2026.1.4 2026.1.4\nrecover\n' "$three" > "$work/index-apt-debian"
 expect "a verified recovery can finish the same version" '.[2].run == "8" and .[0].run == "" and .[1].run == ""'
 
 reset_indexes "$released"
+packages 7
+packages 8
+{ checks; run 7 "$two" check-packages completed success; run 8 "$three" check-packages completed success; } | jq -s . > "$work/runs"
+workflow=$(commit 'name: check-arch # changed' .github/workflows/check-arch.yml)
+PUBLISH=true expect "a commit with older workflow files waits, since GitHub refuses its tag" \
+  'all(.[]; .run == "" and .failed == "" and (.waiting | contains("other workflow files")))'
+git tag v2026.1.3 "$three"
+PUBLISH=true expect "a commit that has its tag still ships" 'all(.[]; .run == "8")'
+git tag -d v2026.1.3 > /dev/null
+packages 13
+{ checks; run 8 "$three" check-packages completed success; run 13 "$workflow" check-packages completed success; } | jq -s . > "$work/runs"
+PUBLISH=true expect "the first tested commit with the new workflow files ships" 'all(.[]; .run == "13")'
+git reset -q --hard "$three"
 cat > tools/rerun-unacquired.sh <<'RERUN'
 #!/usr/bin/env bash
 echo "$*" >> "$FIXTURE/reruns"
