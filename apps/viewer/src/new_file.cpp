@@ -31,7 +31,13 @@ namespace viewer {
     umask(mask);
     struct stat old {};
     const bool replaces = ::stat(target->c_str(), &old) == 0;
-    (void)fchmod(fd, replaces ? old.st_mode & 07777 : 0666 & ~mask); // mkostemp makes it for the owner alone
+    const mode_t mode = replaces ? old.st_mode & 07777 : 0666 & ~mask; // mkostemp makes it for the owner alone
+    // As writeFileReplacing: these three say that the file system keeps no modes.
+    if (::fchmod(fd, mode) != 0 && replaces && errno != EPERM && errno != ENOTSUP && errno != ENOSYS) {
+      ::close(fd);
+      ::unlink(temp.c_str());
+      return nullptr;
+    }
     return std::make_shared<NewFile>(fd, std::move(temp), *target);
   }
 
