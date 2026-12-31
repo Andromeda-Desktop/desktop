@@ -33,8 +33,13 @@ jobs:
     outputs:
       systems: ${{ steps.select.outputs.systems }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - id: select
         env:
+          GH_TOKEN: ${{ github.token }}
           COMMIT: ${{ inputs.commit }}
           OPERATION: ${{ inputs.operation }}
           SYSTEM: ${{ inputs.system }}
@@ -42,6 +47,7 @@ jobs:
           [[ $GITHUB_REF == refs/heads/main && $COMMIT =~ ^[a-f0-9]{40}$ ]] ||
             { echo "::error::Dispatch on main with a full commit SHA"; exit 1; }
           if [[ $OPERATION == promote && $SYSTEM == all ]]; then
+            tools/freeze-stable.sh verify all "$COMMIT"
             echo 'systems=["arch","ubuntu","debian"]' >> "$GITHUB_OUTPUT"
           elif [[ $OPERATION == rollback && $SYSTEM =~ ^(arch|ubuntu|debian)$ ]]; then
             echo "systems=$(jq -cn --arg system "$SYSTEM" '[$system]')" >> "$GITHUB_OUTPUT"
