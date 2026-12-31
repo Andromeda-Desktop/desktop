@@ -38,6 +38,8 @@ pub trait Source: Send + Sync {
 
 /// The keyring the apps use.
 pub trait Keyring: Source {
+    /// The items in use at `place` now.
+    fn at<'a>(&'a self, place: &'a Attributes) -> BoxFuture<'a, Result<Vec<Item>, Error>>;
     fn add<'a>(
         &'a self,
         label: &'a str,
@@ -107,6 +109,23 @@ impl Source for Shared {
 }
 
 impl Keyring for Shared {
+    fn at<'a>(&'a self, place: &'a Attributes) -> BoxFuture<'a, Result<Vec<Item>, Error>> {
+        async move {
+            let (service, collection) = (&self.0.service, &self.0.paths[0]);
+            let (mut found, locked) = service.search(&item::search(place)).await?;
+            found.extend(locked);
+            found.retain(|id| id.strip_prefix(collection.as_str()).is_some_and(|rest| rest.starts_with('/')));
+            let mut items = Vec::new();
+            for id in found {
+                let about = service.about(&id).await?;
+                items.push(Item { id, about });
+            }
+            items.retain(|i| i.at(place));
+            Ok(items)
+        }
+        .boxed()
+    }
+
     fn add<'a>(
         &'a self,
         label: &'a str,
@@ -157,11 +176,11 @@ async fn holds(ring: &dyn Keyring, items: impl Iterator<Item = &Item>, value: &V
 pub async fn copy(from: &dyn Source, ring: &dyn Keyring) -> Result<Report, Error> {
     let mut report = Report::default();
     let mut old = from.items().await?;
-    // The first value for a place is the one its app gets. What an app saved by the attributes it searches for here comes
-    // before what it left on KDE, then the newest. The time alone does not say: KWallet gives an entry without one the
-    // time of the whole wallet.
+    // An app gets the first for its place. The time alone misleads: KWallet may give an old entry the whole wallet's.
     old.sort_by_key(|i| (item::from_kde_program(&i.about.attributes), Reverse(i.about.modified)));
-    let mut all = ring.items().await?;
+    let mut asides = ring.items().await?;
+    asides.retain(|i| i.aside().is_some());
+    let mut added = Vec::new();
     for (rank, old) in old.into_iter().enumerate() {
         let Some(place) = item::target(&old.about.attributes) else {
             report.skipped += 1;
@@ -172,24 +191,42 @@ pub async fn copy(from: &dyn Source, ring: &dyn Keyring) -> Result<Report, Error
             report.skipped += 1;
             continue;
         }
-        let attributes = if !all.iter().any(|i| i.at(&place)) {
-            report.added += 1;
-            place.clone()
-        } else if holds(ring, all.iter().filter(|i| i.at(&place)), &value).await? {
-            report.already_there += 1;
-            continue;
-        } else {
-            report.set_aside += 1;
-            if holds(ring, all.iter().filter(|i| i.kept_for(&place)), &value).await? {
-                continue;
-            }
-            Aside { place: place.clone(), question: Question::about(&place), rank }.attributes()
-        };
         let label = item::name(&place, &old.about.label);
-        let id = ring.add(&label, &attributes, &value).await?;
-        all.push(Item { id, about: About { label, attributes, modified: old.about.modified } });
+        let question = Question::about(&place);
+        let aside = Aside { place, question, rank };
+        let used = ring.at(&aside.place).await?;
+        if used.is_empty() {
+            let id = ring.add(&label, &aside.place, &value).await?;
+            give_way(ring, &id, &aside).await?;
+            added.push((id, aside));
+            report.added += 1;
+        } else if holds(ring, used.iter(), &value).await? {
+            report.already_there += 1;
+        } else {
+            if !holds(ring, asides.iter().filter(|i| i.kept_for(&aside.place)), &value).await? {
+                let attributes = aside.attributes();
+                let id = ring.add(&label, &attributes, &value).await?;
+                asides.push(Item { id, about: About { label, attributes, modified: old.about.modified } });
+            }
+            report.set_aside += 1;
+        }
+    }
+    for (id, aside) in &added {
+        give_way(ring, id, aside).await?;
     }
     Ok(report)
+}
+
+/// An app that looked before the item `id` came may save its own value after: that one is in use then.
+async fn give_way(ring: &dyn Keyring, id: &OwnedObjectPath, aside: &Aside) -> Result<(), Error> {
+    let (ours, theirs): (Vec<_>, Vec<_>) = ring.at(&aside.place).await?.into_iter().partition(|i| i.id == *id);
+    if ours.is_empty() || theirs.is_empty() {
+        return Ok(());
+    }
+    if holds(ring, theirs.iter(), &ring.value(id).await?).await? {
+        return ring.delete(id).await;
+    }
+    ring.set_attributes(id, &aside.attributes()).await
 }
 
 /// The items the user still has to choose for, the one to use instead first.

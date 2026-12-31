@@ -32,8 +32,7 @@ fn key_of(attributes: &Attributes) -> Option<&str> {
     (attributes.get(SCHEMA)? == BROWSER_KEY).then(|| attributes.get(APPLICATION).map(String::as_str)).flatten()
 }
 
-/// Where the app looks outside KDE for an item KDE's own programs saved: a browser's key, or the secret a Flatpak app has
-/// from the portal (ksecretd/kwalletportalsecrets.cpp and gnome-keyring's gkd-secret-portal.c).
+/// Where an app looks outside KDE for its browser key or portal secret (kwalletportalsecrets.cpp, gkd-secret-portal.c).
 fn translated(attributes: &Attributes) -> Option<Attributes> {
     if let Some(product) = kde_product(attributes) {
         let app = BROWSERS.iter().find(|(name, _)| *name == product).map_or(product, |(_, app)| app);
@@ -74,6 +73,11 @@ pub fn same_place(a: &Attributes, b: &Attributes) -> bool {
     }
 }
 
+/// What to ask the service for, to get every item at `place`: a schema would hide those without it.
+pub fn search(place: &Attributes) -> HashMap<&str, &str> {
+    place.iter().filter(|(k, _)| *k != SCHEMA).map(|(k, v)| (k.as_str(), v.as_str())).collect()
+}
+
 /// The desktop's own secrets have no answer a person could give.
 fn ours(target: &Attributes) -> bool {
     target.get(SCHEMA).is_some_and(|s| s == "dev.andromeda.Secret" || s == "dev.noctalia.Secret")
@@ -81,7 +85,7 @@ fn ours(target: &Attributes) -> bool {
 
 /// What the user calls it in a question.
 pub fn name(target: &Attributes, label: &str) -> String {
-    match (key_of(target), target.get(APP_ID)) {
+    match (key_of(target), target.get(APP_ID).filter(|_| target.get(SCHEMA).is_some_and(|s| s == PORTAL))) {
         (Some(app), _) => BROWSERS.iter().find(|(_, a)| *a == app).map_or(app, |(name, _)| name).to_owned(),
         (None, Some(app)) => app.clone(),
         (None, None) => label.to_owned(),

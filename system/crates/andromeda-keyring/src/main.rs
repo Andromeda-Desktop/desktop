@@ -149,8 +149,8 @@ async fn bring(bus: &Connection, state: &Path) -> Result<()> {
 
     let collection = match collection {
         Some(collection) => collection,
-        // A login without a password makes none.
-        None => match shared.create_default("Default keyring").await {
+        // A login without a password makes none. The name matters: gnome-keyring's portal looks for "login".
+        None => match shared.create_default("login").await {
             Ok(collection) => collection,
             Err(Error::Dismissed) => return Ok(()),
             Err(e) => return Err(e.into()),

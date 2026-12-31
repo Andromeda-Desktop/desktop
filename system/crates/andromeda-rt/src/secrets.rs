@@ -48,6 +48,8 @@ pub enum Error {
     Dismissed,
     /// The value may be in the service's own error text, so that text is not passed on.
     NotSaved,
+    /// An item lacks this property.
+    Without(&'static str),
     Bus(zbus::Error),
 }
 
@@ -56,6 +58,7 @@ impl fmt::Display for Error {
         match self {
             Self::Dismissed => f.write_str("the keyring: it stayed locked"),
             Self::NotSaved => f.write_str("the keyring: the password was not saved"),
+            Self::Without(name) => write!(f, "the keyring: an item has no {name}"),
             Self::Bus(e) => write!(f, "the keyring: {e}"),
         }
     }
@@ -131,7 +134,7 @@ impl SecretService {
     pub async fn about(&self, item: &OwnedObjectPath) -> Result<About, Error> {
         let reply = self.call(item, PROPERTIES, "GetAll", &(ITEM,)).await?;
         let mut all: HashMap<String, OwnedVariant> = reply.body().deserialize()?;
-        let mut take = |name: &str| all.remove(name).ok_or(zbus::Error::MissingField);
+        let mut take = |name| all.remove(name).ok_or(Error::Without(name));
         Ok(About {
             attributes: take("Attributes")?.try_into()?,
             label: take("Label")?.try_into()?,
