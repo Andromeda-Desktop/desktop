@@ -1,5 +1,6 @@
 #include "shell/auth/person_avatar.h"
 
+#include "dbus/accounts/account_files.h"
 #include "dbus/andromeda/people_service.h"
 #include "render/core/render_styles.h"
 #include "render/core/renderer.h"

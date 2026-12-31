@@ -28,10 +28,6 @@ class Renderer;
 // change.
 class Image;
 
-// The account picture of `login`: AccountsService's copy (GNOME and KDE settings write it, every user may read it),
-// else `home`/.face when `home` is set; empty = none.
-[[nodiscard]] std::string accountPicturePath(const std::string& login, const std::string& home = {});
-
 class AuthColumn final : public GlassClock {
 public:
   // Methods: the unlock glyphs of the ways in that are set up (State::face, State::fingerprint).

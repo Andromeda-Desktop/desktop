@@ -13,6 +13,7 @@
 #include "core/input/key_modifiers.h"
 #include "core/log.h"
 #include "core/ui_phase.h"
+#include "dbus/accounts/account_files.h"
 #include "design_tokens.h"
 #include "i18n/i18n.h"
 #include "lockscreen/lock_wallpaper.h"

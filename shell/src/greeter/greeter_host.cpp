@@ -12,6 +12,7 @@
 #include "protocols/heap.h"
 #include "core/timer_manager.h"
 #include "core/ui_phase.h"
+#include "dbus/accounts/account_files.h"
 #include "dbus/andromeda/people_service.h"
 #include "dbus/network/network_lock_client.h"
 #include "dbus/power/power_profiles_service.h"

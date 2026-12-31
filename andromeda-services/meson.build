@@ -132,6 +132,7 @@ _sources = files(
   'src/dbus/session_bus.cpp',
   'src/dbus/system_bus.cpp',
   'src/dbus/system_interactive_call.cpp',
+  'src/dbus/accounts/account_files.cpp',
   'src/dbus/accounts/accounts_service.cpp',
   'src/dbus/idle/screensaver_service.cpp',
   'src/dbus/locale/locale_service.cpp',

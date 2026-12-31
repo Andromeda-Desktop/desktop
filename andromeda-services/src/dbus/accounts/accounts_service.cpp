@@ -3,6 +3,7 @@
 #include "core/lazy_library.h"
 #include "core/log.h"
 #include "core/sys/secure_wipe.h"
+#include "dbus/accounts/account_files.h"
 #include "dbus/system_bus.h"
 #include "dbus/system_interactive_call.h"
 
@@ -49,18 +50,47 @@ AccountsService::AccountsService(SystemBus& bus) : m_bus(bus) {
   }
 
   m_accountsProxy = sdbus::createProxy(m_bus.connection(), kAccountsBusName, kAccountsObjectPath);
-  // A failed lookup is retried when accounts-daemon starts again.
-  m_ownerWatch = NameOwnerWatch::changes(
+  readFiles();
+  // Only a daemon that something else needed is asked; a change made here starts it (withUser).
+  m_ownerWatch = NameOwnerWatch::name(
       m_bus.connection(), std::string(kAccountsBusName),
       [this](const std::string& /*name*/, const std::string& /*oldOwner*/, const std::string& newOwner) {
-        if (!newOwner.empty()) {
+        if (newOwner.empty()) {
+          m_userProxy.reset();
+        } else if (!m_looking) {
           findSessionUser();
         }
       });
-  findSessionUser();
+}
+
+void AccountsService::readFiles() {
+  const char* home = std::getenv("HOME");
+  const passwd* pw = getpwuid(m_sessionUid);
+  emitChangedIfNeeded(
+      accountPicturePath(pw != nullptr ? pw->pw_name : "", home != nullptr ? home : ""), accountRealName(m_sessionUid)
+  );
+}
+
+void AccountsService::withUser(UserCall call) {
+  if (m_userProxy != nullptr) {
+    call(m_userProxy.get());
+    return;
+  }
+  m_waiting.push_back(std::move(call));
+  if (!m_looking) {
+    findSessionUser();
+  }
+}
+
+void AccountsService::answerWaiting() {
+  m_looking = false;
+  for (const UserCall& call : std::exchange(m_waiting, {})) {
+    call(m_userProxy.get());
+  }
 }
 
 void AccountsService::findSessionUser() {
+  m_looking = true;
   m_userProxy.reset();
   m_pendingUserProxy.reset();
   const std::weak_ptr<int> alive = m_aliveToken;
@@ -73,6 +103,7 @@ void AccountsService::findSessionUser() {
         }
         if (error.has_value()) {
           kLog.info("accounts service disabled: {}", error->getMessage());
+          answerWaiting();
           return;
         }
         bindUser(userPath);
@@ -116,6 +147,7 @@ void AccountsService::bindUser(const std::string& userPath) {
               "accounts service disabled: {}",
               error.has_value() ? error->getMessage() : "user Uid does not match session uid"
           );
+          answerWaiting();
           return;
         }
         m_userProxy = std::move(m_pendingUserProxy);
@@ -141,6 +173,7 @@ void AccountsService::bindUser(const std::string& userPath) {
             });
         kLog.info("session user avatar path: {}", iconFile.empty() ? "<unset>" : iconFile);
         emitChangedIfNeeded(iconFile, realName);
+        answerWaiting();
       });
 }
 
@@ -151,53 +184,52 @@ bool AccountsService::setIconFile(std::string_view filename) {
     kLog.warn("SetIconFile rejected: filename is empty");
     return false;
   }
-  if (m_userProxy == nullptr) {
-    kLog.warn("SetIconFile rejected: user proxy is unavailable");
-    return false;
-  }
-
-  // Async: accounts-daemon copies and checks the image, which can take seconds on a slow home.
-  const std::weak_ptr<int> alive = m_aliveToken;
-  sdbus::IProxy* proxy = m_userProxy.get();
-  const auto current = [this, alive, proxy] { return !alive.expired() && proxy == m_userProxy.get(); };
-  try {
-    proxy->callMethodAsync("SetIconFile")
-        .onInterface(kUserInterface)
-        .withArguments(std::string(filename))
-        .uponReplyInvoke([this, proxy, current](std::optional<sdbus::Error> error) {
-          if (!current()) {
-            return;
-          }
-          if (error.has_value()) {
-            kLog.warn("SetIconFile failed: {}", error->getMessage());
-            return;
-          }
-          proxy->getPropertyAsync("IconFile")
-              .onInterface(kUserInterface)
-              .uponReplyInvoke([this, current](std::optional<sdbus::Error> readError, sdbus::Variant value) {
-                if (!current()) {
-                  return;
-                }
-                std::string iconFile;
-                try {
-                  if (!readError.has_value()) {
-                    iconFile = value.get<std::string>();
+  withUser([this, filename = std::string(filename)](sdbus::IProxy* proxy) {
+    if (proxy == nullptr) {
+      kLog.warn("SetIconFile rejected: accounts-daemon does not answer");
+      return;
+    }
+    // Async: accounts-daemon copies and checks the image, which can take seconds on a slow home.
+    const std::weak_ptr<int> alive = m_aliveToken;
+    const auto current = [this, alive, proxy] { return !alive.expired() && proxy == m_userProxy.get(); };
+    try {
+      proxy->callMethodAsync("SetIconFile")
+          .onInterface(kUserInterface)
+          .withArguments(filename)
+          .uponReplyInvoke([this, proxy, current](std::optional<sdbus::Error> error) {
+            if (!current()) {
+              return;
+            }
+            if (error.has_value()) {
+              kLog.warn("SetIconFile failed: {}", error->getMessage());
+              return;
+            }
+            proxy->getPropertyAsync("IconFile")
+                .onInterface(kUserInterface)
+                .uponReplyInvoke([this, current](std::optional<sdbus::Error> readError, sdbus::Variant value) {
+                  if (!current()) {
+                    return;
                   }
-                } catch (const sdbus::Error&) {
-                }
-                // The same path with new content still changes the avatar.
-                if (iconFile == m_iconFile && m_changeCallback) {
-                  m_changeCallback();
-                } else {
-                  emitChangedIfNeeded(iconFile, m_realName);
-                }
-              });
-        });
-    return true;
-  } catch (const sdbus::Error& e) {
-    kLog.warn("SetIconFile failed: {}", e.what());
-    return false;
-  }
+                  std::string iconFile;
+                  try {
+                    if (!readError.has_value()) {
+                      iconFile = value.get<std::string>();
+                    }
+                  } catch (const sdbus::Error&) {
+                  }
+                  // The same path with new content still changes the avatar.
+                  if (iconFile == m_iconFile && m_changeCallback) {
+                    m_changeCallback();
+                  } else {
+                    emitChangedIfNeeded(iconFile, m_realName);
+                  }
+                });
+          });
+    } catch (const sdbus::Error& e) {
+      kLog.warn("SetIconFile failed: {}", e.what());
+    }
+  });
+  return true;
 }
 
 void AccountsService::emitChangedIfNeeded(std::string_view nextIconFile, std::string_view nextRealName) {
@@ -280,21 +312,23 @@ void AccountsService::createUser(
 }
 
 void AccountsService::setRealName(const std::string& name, std::function<void(std::string)> done) {
-  if (m_userProxy == nullptr) {
-    done("AccountsService is not available");
-    return;
-  }
-  const std::string user = m_userProxy->getObjectPath();
-  callInteractive(
-      m_bus, "org.freedesktop.Accounts", user.c_str(), kUserInterface, "SetRealName",
-      [&name](sd_bus_message* m) { return sd_bus_message_append(m, "s", name.c_str()); },
-      [done = std::move(done)](sd_bus_message* set, std::string error) {
-        if (set == nullptr) {
-          kLog.warn("SetRealName failed: {}", error);
+  withUser([this, name, done = std::move(done)](sdbus::IProxy* proxy) {
+    if (proxy == nullptr) {
+      done("AccountsService is not available");
+      return;
+    }
+    const std::string user = proxy->getObjectPath();
+    callInteractive(
+        m_bus, "org.freedesktop.Accounts", user.c_str(), kUserInterface, "SetRealName",
+        [&name](sd_bus_message* m) { return sd_bus_message_append(m, "s", name.c_str()); },
+        [done](sd_bus_message* set, std::string error) {
+          if (set == nullptr) {
+            kLog.warn("SetRealName failed: {}", error);
+          }
+          done(set == nullptr ? std::move(error) : std::string{});
         }
-        done(set == nullptr ? std::move(error) : std::string{});
-      }
-  );
+    );
+  });
 }
 
 void AccountsService::deleteUser(uid_t uid, std::function<void(std::string)> done) {
