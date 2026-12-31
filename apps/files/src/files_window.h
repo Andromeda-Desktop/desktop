@@ -577,6 +577,7 @@ private:
   std::filesystem::path m_detailsFolder; // of the last selection change
   std::optional<std::filesystem::path> m_detailsCursor; // what the wait below started for
   Timer m_detailsTimer;
+  Timer m_pickerStartTimer; // runs while a worker looks for the picker's start folder
   void measureDetails(float width);
   void followSelection();
   void settleSelection(bool now);
@@ -729,6 +730,7 @@ private:
     std::vector<std::string> tags; // Save: tags to set on the file once the app has written it
   };
   void openPickerStart();
+  void openPickerAt(const std::filesystem::path& folder, bool callers);
   [[nodiscard]] PickerPress pickerPress(bool confirmCopy) const;
   // Answers a press from what was seen of its files.
   void pickerDecide(const PickerPress& press, PickerLooked looked);

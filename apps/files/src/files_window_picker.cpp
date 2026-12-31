@@ -50,6 +50,8 @@ namespace {
 namespace {
   constexpr Logger kLog("picker");
 
+  constexpr auto kPickerStartAnswer = std::chrono::seconds(3);
+
   // The last folder each app saved to or opened from (mockup §6: "the last folder is remembered per app").
   fs::path pickerStatePath() { return fs::path(g_get_user_state_dir()) / "andromeda" / "files" / "picker.json"; }
 
@@ -180,10 +182,12 @@ void FilesWindow::openPickerStart() {
     bool callers = false;
   };
   const auto& request = m_picker->request;
-  const bool openFiles = request.kind == PickerPortal::Request::Kind::Open && !request.directory;
   const fs::path caller = request.currentFolder.is_absolute() ? request.currentFolder : fs::path{};
   const fs::path last = lastFolderFor(request.appId);
   const std::vector<fs::path> paths{caller, last};
+  m_browser->awaitLocation();
+  // A folder that has not answered by then counts as missing, and so does the last one.
+  m_pickerStartTimer.start(kPickerStartAnswer, [this] { openPickerAt({}, false); });
   BlockingPool::instance().run<Start>(
       paths, m_alive,
       [caller, last] {
@@ -192,23 +196,31 @@ void FilesWindow::openPickerStart() {
         }
         return Start{.folder = !last.empty() && isDir(last) ? last : fs::path{}};
       },
-      [this, id = m_picker->id, openFiles](const Start& start) {
-        // A place the user went to in the meantime stays.
-        if (pickerId() != id || !location().empty() || !m_browser->listingId().empty()) {
-          return;
+      [this, id = m_picker->id](const Start& start) {
+        if (pickerId() != id || !m_pickerStartTimer.active()) {
+          return; // the request is gone, or the wait for it ran out
         }
-        // Start: the caller's folder, else where this app was last, else Recents for Open (mockup §6), else home.
-        if (start.callers) {
-          m_browser->jump(start.folder);
-          return;
-        }
-        m_browser->jump(g_get_home_dir());
-        if (!start.folder.empty()) {
-          go(start.folder);
-        } else if (openFiles) {
-          goRecents();
-        }
+        m_pickerStartTimer.stop();
+        openPickerAt(start.folder, start.callers);
       });
+}
+
+// The caller's folder, else where this app was last, else Recents for Open (mockup §6), else home.
+void FilesWindow::openPickerAt(const fs::path& folder, bool callers) {
+  // A place the user went to in the meantime stays.
+  if (!m_picker.has_value() || !location().empty() || !m_browser->listingId().empty()) {
+    return;
+  }
+  if (callers) {
+    m_browser->jump(folder);
+    return;
+  }
+  m_browser->jump(g_get_home_dir());
+  if (!folder.empty()) {
+    go(folder);
+  } else if (m_picker->request.kind == PickerPortal::Request::Kind::Open && !m_picker->request.directory) {
+    goRecents();
+  }
 }
 
 void FilesWindow::rememberPickerFolder() const {

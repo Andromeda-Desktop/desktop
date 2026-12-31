@@ -2431,7 +2431,7 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
   m_pressName.clear();
   m_pressIndex.reset();
   applyViewMix();
-  if (m_location.empty() && !m_listing.has_value()) {
+  if (m_location.empty() && !m_listing.has_value() && !m_awaitsLocation) {
     navigate({.path = g_get_home_dir()}, Motion::None);
   } else {
     if (m_skeletonShown) {
@@ -2631,6 +2631,9 @@ void FileBrowser::showTab(Tab tab) {
 }
 
 void FileBrowser::newTab() {
+  if (m_location.empty() && !m_listing.has_value()) {
+    return; // no folder to open yet
+  }
   m_tabs[m_tab] = tabNow();
   const std::size_t at = m_behavior.newTabAtEnd ? m_tabs.size() : m_tab + 1;
   m_tabs.insert(m_tabs.begin() + static_cast<std::ptrdiff_t>(at), Tab{.entry = current()});
@@ -3192,6 +3195,7 @@ void FileBrowser::navigate(HistoryEntry target, Motion motion, std::vector<std::
     setView(back);
     m_searchViewSwitch = false;
   }
+  m_awaitsLocation = false;
   m_location = std::move(target.path);
   m_listing = std::move(target.listing);
   // The folder's own view is read on a worker; the listing is revealed once it is applied.
@@ -4625,7 +4629,7 @@ void FileBrowser::galleryStep(int delta) {
 }
 
 void FileBrowser::syncColumns() {
-  if (m_options.view != View::Columns || m_listing.has_value()) {
+  if (m_options.view != View::Columns || m_listing.has_value() || m_location.empty()) {
     return;
   }
   const FileInfo* single = nullptr;

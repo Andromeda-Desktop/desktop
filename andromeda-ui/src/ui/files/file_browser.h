@@ -268,6 +268,8 @@ public:
   void go(const std::filesystem::path& dir);
   void jump(const std::filesystem::path& dir);
   void showListing(Listing listing); // a jump
+  // The host's first folder comes later: until a navigation the browser stays empty instead of opening home.
+  void awaitLocation() { m_awaitsLocation = true; }
   void back();
   void forward();
   void up();
@@ -669,6 +671,7 @@ private:
   Motion m_pendingMotion = Motion::None;
   std::uint64_t m_presentGen = 0; // bumps per present(); stale settle callbacks skip
   bool m_waiting = false;    // a navigation waits for its listing
+  bool m_awaitsLocation = false;
   Timer m_skeletonTimer;     // 200 ms after a listing starts
   Timer m_skeletonHoldTimer; // a shown skeleton stays >= 400 ms
   bool m_skeletonShown = false;
