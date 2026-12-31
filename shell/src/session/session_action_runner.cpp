@@ -245,9 +245,13 @@ namespace {
 
   void runShellCommand(
       const std::weak_ptr<void>& guard, SessionActionHooks::AsyncHook hook, std::string command,
-      std::string_view actionName, std::function<void()> failed
+      std::string_view actionName, std::function<void()> launching, std::function<void()> failed
   ) {
-    auto launch = [guard, command = std::move(command), actionName = std::string(actionName), failed = std::move(failed)] {
+    auto launch = [guard, command = std::move(command), actionName = std::string(actionName),
+                   launching = std::move(launching), failed = std::move(failed)] {
+      if (launching) {
+        launching();
+      }
       if (!failed) {
         if (!process::runShell(command)) {
           kLog.warn("{}: command failed", actionName);
@@ -403,17 +407,38 @@ void SessionActionRunner::runCommand(
     return;
   }
   auto hook = hookFor(run.action);
+  if (!hook) {
+    runShellCommand(m_aliveGuard, {}, std::move(command), run.action, {}, std::move(failed));
+    return;
+  }
+  if (!takePowerRun(run.action, failed)) {
+    return;
+  }
+  const auto release = [this] { m_powerRun = PowerRun::Idle; };
   afterWait(
       hook, run,
-      [guard = std::weak_ptr<void>(m_aliveGuard), hook, command = std::move(command), action = run.action, failed] {
-        runShellCommand(guard, hook, command, action, failed);
-      },
-      [failed] {
+      [guard = std::weak_ptr<void>(m_aliveGuard), hook, command = std::move(command), action = run.action, release,
+       failed] { runShellCommand(guard, hook, command, action, release, failed); },
+      [release, failed] {
+        release();
         if (failed) {
           failed();
         }
       }
   );
+}
+
+bool SessionActionRunner::takePowerRun(std::string_view action, const std::function<void()>& failed) const {
+  if (m_powerRun == PowerRun::Running) {
+    kLog.info("{}: another power action runs, ignored", action);
+    // The caller waits on the outcome; a request that never runs has failed (deferred, like a failed run).
+    if (failed) {
+      DeferredCall::callLaterIfAlive(m_aliveGuard, failed);
+    }
+    return false;
+  }
+  m_powerRun = PowerRun::Running;
+  return true;
 }
 
 SessionActionHooks::AsyncHook SessionActionRunner::hookFor(std::string_view action) const {
@@ -473,15 +498,9 @@ void SessionActionRunner::runQueued(
   if (held(action, failed)) {
     return;
   }
-  if (m_powerRun == PowerRun::Running) {
-    kLog.info("{}: another power action runs, ignored", action);
-    // The caller waits on the outcome; a request that never runs has failed (deferred, like a failed run).
-    if (failed) {
-      DeferredCall::callLaterIfAlive(m_aliveGuard, std::move(failed));
-    }
+  if (!takePowerRun(action, failed)) {
     return;
   }
-  m_powerRun = PowerRun::Running;
   const std::weak_ptr<void> guard = m_aliveGuard;
   auto authorize = std::move(power.authorize);
   auto start = [this, guard, power = std::move(power), action = std::string(action), failed] {

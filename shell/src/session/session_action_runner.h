@@ -87,6 +87,8 @@ private:
   void runQueued(
       SessionActionHooks::AsyncHook hook, PowerCall power, std::string_view action, std::function<void()> failed
   ) const;
+  // Takes the one power slot. While another request holds it, this one fails.
+  [[nodiscard]] bool takePowerRun(std::string_view action, const std::function<void()>& failed) const;
   [[nodiscard]] SessionActionHooks::AsyncHook hookFor(std::string_view action) const;
   [[nodiscard]] bool held(std::string_view action, const std::function<void()>& failed) const;
   // Asks onWait before a request that has a hook; `go` or `drop` runs once.
@@ -94,7 +96,7 @@ private:
       const SessionActionHooks::AsyncHook& hook, const SessionAction& run, std::function<void()> go,
       std::function<void()> drop
   ) const;
-  // A shell command in place of the built-in action.
+  // A shell command in place of the built-in action. One with a hook holds the power slot until the command starts.
   void runCommand(const SessionAction& run, std::string command, std::function<void()> failed) const;
 
   CompositorPlatform& m_platform;
