@@ -43,7 +43,7 @@ Description: xdg-desktop-portal backend for Andromeda
 
 Package: andromeda-system
 Architecture: amd64
-Depends: ${shlibs:Depends}, ${lazy:Depends}, ${misc:Depends}, dbus, libglib2.0-bin, gsettings-desktop-schemas, polkitd, pkexec, upower, power-profiles-daemon, flatpak, libespeak-ng1, libraw23t64 | libraw24t64 | libraw24 | libraw25, pipewire-bin
+Depends: ${shlibs:Depends}, ${lazy:Depends}, ${misc:Depends}, dbus, curl, gpg, libglib2.0-bin, gsettings-desktop-schemas, polkitd, pkexec, upower, power-profiles-daemon, flatpak, libespeak-ng1, libraw23t64 | libraw24t64 | libraw24 | libraw25, pipewire-bin
 Suggests: network-manager, network-manager-openvpn, fwupd, snapper
 Description: Andromeda system services
  org.andromeda.System1, Software Update (apt, snaps, Flatpak, firmware), app installs from Flathub, file

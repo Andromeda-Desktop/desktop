@@ -241,7 +241,7 @@ package_andromeda-system-git() {
   # andromeda-proxy writes GNOME's proxy setting with gsettings.
   depends=(
     dbus polkit upower power-profiles-daemon pacman-contrib fakeroot dnsmasq flatpak espeak-ng libraw pipewire-audio # registry
-    glib2 gsettings-desktop-schemas # registry
+    glib2 gsettings-desktop-schemas curl gnupg # registry
   )
   backup=(etc/UPower/UPower.conf.d/50-andromeda.conf)
   optdepends=('networkmanager: network state' 'networkmanager-vpn-plugin-openvpn: OpenVPN files' 'fwupd: firmware updates')

@@ -55,6 +55,16 @@ def fixture(backend, work, early):
     hold = f'if [ -p "{work}/hold" ]; then touch "{work}/held"; read -r go < "{work}/hold"; fi'
     tool("flatpak", "exit 0")
     tool("snap", 'echo "All snaps up to date."')
+    # The bus fixture tests authority, locking and source mutation. The offline
+    # signed-index fixture exercises real GPG separately; no live Stable is required.
+    tool("curl", f'''test -f "{work}/published" || exit 22
+    while [ "$1" != "-o" ]; do shift; done
+    printf 'fixture' > "$2"''')
+    tool("gpg", '''case " $* " in
+      *" --decrypt "*)
+        while [ "$1" != "--output" ]; do shift; done
+        printf 'SHA256:\n %s 7 Packages.gz\n' "$(printf fixture | sha256sum | cut -d' ' -f1)" > "$2";;
+    esac''')
     if backend == "arch":
         (work / "db").mkdir()
         conf = Path("/etc/pacman.conf")
@@ -179,6 +189,10 @@ def exercise(backend, update_bin, helper_bin, work):
             with package_lock(backend, lock):
                 fails(HELPER, "stable", "Failed", "unable to lock database")
                 assert source.read_bytes() == original and prop("Channel") == "early"
+
+        fails(HELPER, "stable", "Failed", "update source unchanged")
+        assert source.read_bytes() == original and prop("Channel") == "early"
+        (work / "published").touch()
 
         gate = work / "hold"
         os.mkfifo(gate)

@@ -10,6 +10,8 @@ deb = "andromeda-system"
 
 [runtime]
 arch = [
+  "curl",
+  "gnupg",
   "dbus",
   "glib2",
   "gsettings-desktop-schemas",
@@ -25,6 +27,8 @@ arch = [
   "pipewire-audio",
 ]
 deb = [
+  "curl",
+  "gpg",
   "dbus",
   "libglib2.0-bin",
   "gsettings-desktop-schemas",

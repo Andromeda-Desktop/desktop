@@ -3,12 +3,37 @@ use std::io::{self, Write};
 use std::os::unix::fs::{MetadataExt, PermissionsExt, fchown};
 use std::path::{Component, Path};
 
+use andromeda_rt::proxy::Relay;
 use andromeda_update::repo::{self, Change, Channel, Source};
 use anyhow::{Context, Result, bail, ensure};
 
-pub fn set(channel: Channel) -> Result<bool> {
+fn check_stable(pacman: bool, target: &str, relay: Option<&Relay>) -> Result<()> {
+    let mut key = tempfile::NamedTempFile::new()?;
+    key.write_all(include_bytes!("../../../../andromeda-release.asc"))?;
+    let mut cmd = std::process::Command::new("/usr/bin/bash");
+    // Like apt-get and pacman, tools come from the service's PATH, never the D-Bus caller's.
+    let path = std::env::var_os("PATH").unwrap_or_else(|| "/usr/bin:/bin".into());
+    cmd.env_clear().env("PATH", path);
+    if let Some(relay) = relay {
+        relay.listening().context("the proxy relay")?;
+        cmd.envs(relay.variables());
+    }
+    let result = cmd
+        .args(["--noprofile", "--norc", "-c", include_str!("../../../../install.sh"), "andromeda-install"])
+        .args(["--check-stable-index", if pacman { "arch" } else { "apt" }, target])
+        .arg(key.path())
+        .stdin(std::process::Stdio::null())
+        .status()
+        .context("start Stable index verification")?;
+    ensure!(result.success(), "Stable package index unavailable or unverified; update source unchanged");
+    Ok(())
+}
+
+pub fn set(channel: Channel, relay: Option<&Relay>) -> Result<bool> {
     let _lock = crate::transaction::package_lock()?;
-    rewrite(Path::new(repo::source_path()), cfg!(feature = "arch"), channel)
+    rewrite(Path::new(repo::source_path()), cfg!(feature = "arch"), channel, |pacman, url| {
+        check_stable(pacman, url, relay)
+    })
 }
 
 fn trusted_file(path: &Path) -> io::Result<fs::Metadata> {
@@ -32,7 +57,12 @@ fn trusted_file(path: &Path) -> io::Result<fs::Metadata> {
     Ok(meta)
 }
 
-fn rewrite(path: &Path, pacman: bool, channel: Channel) -> Result<bool> {
+fn rewrite(
+    path: &Path,
+    pacman: bool,
+    channel: Channel,
+    check: impl FnOnce(bool, &'static str) -> Result<()>,
+) -> Result<bool> {
     let source = Source::read(path, pacman, |path| {
         trusted_file(path)?;
         fs::read(path)
@@ -42,7 +72,10 @@ fn rewrite(path: &Path, pacman: bool, channel: Channel) -> Result<bool> {
         Ok(None) => bail!("the Andromeda update source is not managed"),
         Err(e) => return Err(e).context("read the Andromeda update source"),
     };
-    let Some(Change { path, before, after }) = source.replace(channel) else { return Ok(false) };
+    let Some(Change { target, path, before, after }) = source.replace(channel) else { return Ok(false) };
+    if channel == Channel::Stable {
+        check(pacman, target)?;
+    }
     let meta = trusted_file(&path)?;
     let parent = path.parent().context("source directory")?;
     let dir = File::open(parent)?;
@@ -88,14 +121,37 @@ mod tests {
         fs::write(&include, &included)?;
         fs::set_permissions(&include, fs::Permissions::from_mode(0o444))?;
         let before = fs::metadata(&include)?;
-        assert!(rewrite(&conf, true, Channel::Stable)?);
+        assert!(rewrite(&conf, true, Channel::Stable, |_, _| Ok(()))?);
         let after = fs::metadata(&include)?;
         assert_ne!(before.ino(), after.ino());
         assert_eq!((before.uid(), before.gid(), before.mode()), (after.uid(), after.gid(), after.mode()));
         assert_eq!(fs::read_to_string(&conf)?, original);
         assert_eq!(fs::read_to_string(&include)?, included.replace(EARLY, STABLE));
-        assert!(!rewrite(&conf, true, Channel::Stable)?);
+        assert!(!rewrite(&conf, true, Channel::Stable, |_, _| panic!("already stable"))?);
         assert_eq!(fs::metadata(&include)?.ino(), after.ino());
+        Ok(())
+    }
+
+    #[test]
+    fn missing_stable_never_changes_the_source_and_early_recovery_needs_no_network() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("andromeda.list");
+        let early = "https://github.com/Andromeda-Desktop/desktop/releases/download/debian";
+        let stable = "https://github.com/Andromeda-Desktop/desktop/releases/download/stable-debian";
+        let text = format!("deb [signed-by=/etc/apt/keyrings/andromeda.asc] {early}/ ./ # keep\n");
+        fs::write(&path, &text)?;
+        let ino = fs::metadata(&path)?.ino();
+        let result = rewrite(&path, false, Channel::Stable, |pacman, url| {
+            assert!(!pacman);
+            assert_eq!(url, stable);
+            bail!("index missing")
+        });
+        assert!(result.is_err());
+        assert_eq!(fs::metadata(&path)?.ino(), ino);
+        assert_eq!(fs::read_to_string(&path)?, text);
+        assert!(rewrite(&path, false, Channel::Stable, |_, _| Ok(()))?);
+        assert!(rewrite(&path, false, Channel::Early, |_, _| panic!("no probe for Early"))?);
+        assert_eq!(fs::read_to_string(&path)?, text);
         Ok(())
     }
 
@@ -109,7 +165,7 @@ mod tests {
             format!("[andromeda]\nServer = {EARLY}\nServer = {EARLY}\n"),
         ] {
             fs::write(&conf, &text)?;
-            assert!(rewrite(&conf, true, Channel::Stable).is_err());
+            assert!(rewrite(&conf, true, Channel::Stable, |_, _| panic!("no probe")).is_err());
             assert_eq!(fs::read_to_string(&conf)?, text);
         }
         let apt = dir.path().join("real.list");
@@ -117,10 +173,10 @@ mod tests {
         let text = format!("# source\r\ndeb [signed-by=/key.asc] {EARLY} ./ # keep\r\n");
         fs::write(&apt, &text)?;
         std::os::unix::fs::symlink(&apt, &link)?;
-        assert!(rewrite(&link, false, Channel::Stable).is_err());
+        assert!(rewrite(&link, false, Channel::Stable, |_, _| panic!("no probe")).is_err());
         assert!(fs::symlink_metadata(&link)?.is_symlink());
         assert_eq!(fs::read_to_string(&apt)?, text);
-        assert!(rewrite(&apt, false, Channel::Stable)?);
+        assert!(rewrite(&apt, false, Channel::Stable, |_, _| Ok(()))?);
         assert_eq!(fs::read_to_string(&apt)?, text.replace(EARLY, STABLE));
         Ok(())
     }
