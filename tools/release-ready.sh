@@ -97,7 +97,51 @@ for line in lines[start:end]:
 if not patterns or not any(include for _, include in patterns):
     sys.exit(1)
 paths = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z", before, after])
-for path in paths.decode("utf-8", "surrogateescape").split("\0"):
+changed_paths = paths.decode("utf-8", "surrogateescape").split("\0")
+# Local reusable workflows and action directories are part of a check's definition even when
+# a push filter omits them. Follow literal local uses transitively; never assume unknown uses safe.
+seen = set()
+
+def dependencies(file):
+    if file in seen:
+        return
+    seen.add(file)
+    source = subprocess.check_output(["git", "show", f"{after}:{file}"], text=True)
+    for line in source.splitlines():
+        if line.lstrip().startswith("#"):
+            continue
+        use = re.match(r"^\s*(?:-\s*)?uses:\s*(.*)$", line)
+        if not use:
+            if re.search(r"\buses:\s*[\"']?\./", line):
+                sys.exit(1)  # unsupported inline local dependency
+            continue
+        ref = use.group(1).split(" #", 1)[0].strip()
+        if len(ref) >= 2 and ref[0] == ref[-1] and ref[0] in "\"'":
+            ref = ref[1:-1]
+        if not ref or ref.startswith(("$" + "{", "[", "{", ">", "|", "*")):
+            sys.exit(1)
+        if not ref.startswith("./"):
+            continue
+        path = ref[2:].rstrip("/")
+        if not re.fullmatch(r"[A-Za-z0-9_./-]+", path) or any(p in ("", ".", "..") for p in path.split("/")):
+            sys.exit(1)
+        if any(p == path or p.startswith(path + "/") for p in changed_paths):
+            sys.exit(1)
+        if path.startswith(".github/workflows/") and path.endswith((".yml", ".yaml")):
+            dependencies(path)
+        else:
+            for metadata in ("action.yml", "action.yaml"):
+                entry = path + "/" + metadata
+                exists = subprocess.run(["git", "cat-file", "-e", f"{after}:{entry}"],
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+                if exists:
+                    dependencies(entry)
+                    break
+            else:
+                sys.exit(1)
+
+dependencies(workflow)
+for path in changed_paths:
     matched = False
     for regex, include in patterns:
         if regex.fullmatch(path):
