@@ -421,6 +421,10 @@ static bool render_pass_apply_output_transform(struct fx_gles_render_pass* pass)
   }
   struct fx_texture* texture = fx_get_texture(wlr_texture);
   struct output_shader* shader = &renderer->shaders.output;
+  if (shader->program == 0 && !link_output_program(shader)) {
+    wlr_log(WLR_ERROR, "Could not link output shader");
+    return false;
+  }
   struct wlr_box box = {
       .width = pass->output_buffer->buffer->width,
       .height = pass->output_buffer->buffer->height,
@@ -3777,7 +3781,12 @@ void fx_render_pass_add_perspective_box_shadow(
   }
 
   struct fx_renderer* renderer = pass->buffer->renderer;
-  const struct box_shadow_persp_shader* shader = &renderer->shaders.box_shadow_persp;
+  struct box_shadow_persp_shader* shader = &renderer->shaders.box_shadow_persp;
+  if (shader->program == 0 && !link_box_shadow_persp_program(shader)) {
+    wlr_log(WLR_ERROR, "Could not link perspective box shadow shader");
+    pixman_region32_fini(&clip_region);
+    return;
+  }
   const struct wlr_render_color color = pass_color(pass, &options->color);
   struct shadow_mask mask = {0};
   const bool baked =
@@ -3976,12 +3985,10 @@ void fx_render_pass_add_rect_grad(
   struct fx_renderer* renderer = pass->buffer->renderer;
 
   if (renderer->shaders.quad_grad.max_len <= fx_options->gradient.count) {
+    const int max_len = fx_options->gradient.count < GRADIENT_MIN_COLORS ? GRADIENT_MIN_COLORS : fx_options->gradient.count + 1;
     glDeleteProgram(renderer->shaders.quad_grad.program);
-    if (!link_quad_grad_program(&renderer->shaders.quad_grad, fx_options->gradient.count + 1)) {
-      wlr_log(
-          WLR_ERROR, "Could not link quad shader after updating max_len to %d. Aborting renderer",
-          fx_options->gradient.count + 1
-      );
+    if (!link_quad_grad_program(&renderer->shaders.quad_grad, max_len)) {
+      wlr_log(WLR_ERROR, "Could not link gradient shader for %d colors. Aborting renderer", max_len);
       abort();
     }
   }
@@ -4155,12 +4162,10 @@ void fx_render_pass_add_rounded_rect_grad(
   struct fx_renderer* renderer = pass->buffer->renderer;
 
   if (renderer->shaders.quad_grad_round.max_len <= fx_options->gradient.count) {
+    const int max_len = fx_options->gradient.count < GRADIENT_MIN_COLORS ? GRADIENT_MIN_COLORS : fx_options->gradient.count + 1;
     glDeleteProgram(renderer->shaders.quad_grad_round.program);
-    if (!link_quad_grad_round_program(&renderer->shaders.quad_grad_round, fx_options->gradient.count + 1)) {
-      wlr_log(
-          WLR_ERROR, "Could not link quad shader after updating max_len to %d. Aborting renderer",
-          fx_options->gradient.count + 1
-      );
+    if (!link_quad_grad_round_program(&renderer->shaders.quad_grad_round, max_len)) {
+      wlr_log(WLR_ERROR, "Could not link gradient shader for %d colors. Aborting renderer", max_len);
       abort();
     }
   }

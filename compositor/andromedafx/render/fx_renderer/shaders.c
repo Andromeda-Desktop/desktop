@@ -948,6 +948,24 @@ bool fill_glass_program(struct glass_shader* shader) {
   return true;
 }
 
+bool fill_rare_programs(void) {
+  struct quad_grad_shader grad = {0};
+  struct quad_grad_round_shader grad_round = {0};
+  struct output_shader output = {0};
+  struct box_shadow_persp_shader persp = {0};
+  fill_only = true;
+  link_quad_grad_program(&grad, GRADIENT_MIN_COLORS);
+  link_quad_grad_round_program(&grad_round, GRADIENT_MIN_COLORS);
+  link_output_program(&output);
+  link_box_shadow_persp_program(&persp);
+  fill_only = false;
+  glDeleteProgram(grad.program);
+  glDeleteProgram(grad_round.program);
+  glDeleteProgram(output.program);
+  glDeleteProgram(persp.program);
+  return true;
+}
+
 bool fill_blur2_composite_program(struct blur2_composite_shader* shader) {
   const struct blur2_composite_variant* v = &shader->variant;
   struct blur2_composite_shader scratch = {0};
