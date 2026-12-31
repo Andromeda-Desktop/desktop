@@ -339,7 +339,8 @@ public:
   void mountDrive(const std::string& id);
   [[nodiscard]] std::filesystem::path importSource() const;
   void importPhotos();
-  void importFiles(const std::filesystem::path& dcim, std::vector<std::filesystem::path> files);
+  void importFiles(const std::filesystem::path& dcim, const std::filesystem::path& dest,
+                   std::vector<std::filesystem::path> files);
   [[nodiscard]] std::string formatTarget() const;
   void askFormat();
   void checkFormatDrive(); // closes the Format sheet once its drive is taken out or swapped
@@ -520,6 +521,17 @@ private:
   void refreshCommandBar();
   std::uint32_t m_commandBarKey = 0;
   std::map<std::string, FileOpsClient::Job> m_phoneJobs; // Link transfers this window started, by "link:<id>"
+  std::set<std::pair<std::string, std::vector<std::filesystem::path>>> m_phoneLooks; // sends whose files are looked at
+  // The DCIM folder a worker found under `here`.
+  struct ImportLook {
+    std::filesystem::path here;
+    std::filesystem::path dcim;
+    std::optional<std::filesystem::path> looking; // the folder looked at now
+    bool again = false;                           // it changed since
+    LatestRequest request;
+  };
+  ImportLook m_import;
+  void lookForImport();
   std::set<std::string> m_trashReloaded; // other windows' finished jobs the Trash view reloaded for
   std::map<std::string, std::function<void(const std::string&)>> m_renameDone; // rename job -> its inline field
   struct wl_surface* m_dropSurface = nullptr;

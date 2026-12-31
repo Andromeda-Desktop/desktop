@@ -311,6 +311,18 @@ namespace {
     std::error_code ec;
     return fs::is_directory(path, ec);
   }
+  // The DCIM folder `here` is or is in, or empty.
+  fs::path enclosingDcim(const fs::path& here) {
+    for (fs::path p = here; !p.empty(); p = p.parent_path()) {
+      if (p.filename() == "DCIM") {
+        return p;
+      }
+      if (p == p.root_path()) {
+        break;
+      }
+    }
+    return {};
+  }
 } // namespace
 
 namespace {
@@ -1568,6 +1580,7 @@ void FilesWindow::fillCommandBar(Flex& row, float s) {
 
 void FilesWindow::onBrowserChanged() {
   refreshCommandBar();
+  lookForImport();
   if (isPicker()) {
     syncPickerDirectory();
   }
@@ -4395,17 +4408,8 @@ void FilesWindow::shareTo(const std::string& deviceId) {
 void FilesWindow::sendToPhone(const std::string& deviceId, std::vector<fs::path> paths,
                               std::function<void(bool)> done) {
   LinkShare* link = m_app.linkShare();
-  std::erase_if(paths, [](const fs::path& p) {
-    std::error_code ec;
-    return !fs::is_regular_file(p, ec); // folders do not go to a phone
-  });
   if (link == nullptr) {
     if (done) done(false);
-    return;
-  }
-  if (paths.empty()) {
-    if (done) done(false);
-    showToast(i18n::tr("files.toast.phone-folders"), false);
     return;
   }
   std::string name = deviceId;
@@ -4414,51 +4418,76 @@ void FilesWindow::sendToPhone(const std::string& deviceId, std::vector<fs::path>
       name = d.name;
     }
   }
-  std::uint64_t bytes = 0;
-  for (const fs::path& p : paths) {
-    std::error_code ec;
-    bytes += fs::file_size(p, ec);
+  // A send with no `done` that is pressed again while its files are looked at does nothing.
+  std::pair press{deviceId, paths};
+  const bool pressed = !done;
+  if (pressed && !m_phoneLooks.insert(press).second) {
+    return;
   }
-  link->send(deviceId, paths, [this, link, name, count = paths.size(), bytes, done = std::move(done), alive = std::weak_ptr<bool>(m_alive)](
-                                  const std::string& transferId, const std::string& error) {
-    if (alive.expired() && !done) return;
-    kLog.debug("share result {}", error.empty() ? "sent" : error);
-    if (!alive.expired()) showToast(error.empty() ? i18n::tr("files.toast.sending", "items", noun(count), "name", name)
-                            : i18n::tr("files.toast.send-failed", "name", name, "error", error),
-              false);
-    if (error.empty() && !transferId.empty()) {
-      const std::string key = "link:" + transferId;
-      if (!alive.expired()) {
-        m_phoneJobs[key] = FileOpsClient::Job{.path = key, .kind = "send", .state = "running", .totalFiles = count,
-                                            .totalBytes = bytes, .destination = fs::path(name)};
-        updateJobPill();
-      }
-      // The phone may decline or have no space: the end of the transfer gets its own toast.
-      link->watch(transferId, {.progress = [this, alive, key](std::uint64_t done, std::uint64_t total) {
-                                 if (alive.expired()) {
-                                   return;
-                                 }
-                                 if (auto it = m_phoneJobs.find(key); it != m_phoneJobs.end()) {
-                                   it->second.doneBytes = done;
-                                   it->second.totalBytes = total;
-                                   updateJobPill();
-                                 }
-                               },
-                               .finished = [this, alive, name, count, key, done](const std::string& status,
-                                                                           const std::string&) {
-                                 const std::string why = LinkShare::outcome(status, name);
-                                 if (done) done(why.empty());
-                                 if (alive.expired()) {
-                                   return;
-                                 }
-                                 m_phoneJobs.erase(key);
-                                 updateJobPill();
-                                 kLog.debug("share finished {}", status);
-                                 showToast(why.empty() ? i18n::tr("files.toast.sent", "items", noun(count), "name", name) : why, false);
-                               }});
-    } else if (done) {
-      done(false);
+  // The files can be on a mount that does not answer: a worker looks at them. They go also after this window closed.
+  BlockingPool::instance().run(paths, [this, link, deviceId, name, paths, press, pressed, done = std::move(done),
+                                       alive = std::weak_ptr<bool>(m_alive)]() mutable {
+    std::erase_if(paths, [](const fs::path& p) {
+      std::error_code ec;
+      return !fs::is_regular_file(p, ec); // folders do not go to a phone
+    });
+    std::uint64_t bytes = 0;
+    for (const fs::path& p : paths) {
+      std::error_code ec;
+      bytes += fs::file_size(p, ec);
     }
+    DeferredCall::callLater([this, link, deviceId = std::move(deviceId), name = std::move(name), paths = std::move(paths),
+                             press = std::move(press), pressed, bytes, done = std::move(done), alive = std::move(alive)]() mutable {
+      if (pressed && !alive.expired()) {
+        m_phoneLooks.erase(press);
+      }
+      if (paths.empty()) {
+        if (done) done(false);
+        if (!alive.expired()) showToast(i18n::tr("files.toast.phone-folders"), false);
+        return;
+      }
+      link->send(deviceId, paths, [this, link, name, count = paths.size(), bytes, done = std::move(done), alive](
+                                      const std::string& transferId, const std::string& error) {
+        if (alive.expired() && !done) return;
+        kLog.debug("share result {}", error.empty() ? "sent" : error);
+        if (!alive.expired()) showToast(error.empty() ? i18n::tr("files.toast.sending", "items", noun(count), "name", name)
+                                : i18n::tr("files.toast.send-failed", "name", name, "error", error),
+                  false);
+        if (error.empty() && !transferId.empty()) {
+          const std::string key = "link:" + transferId;
+          if (!alive.expired()) {
+            m_phoneJobs[key] = FileOpsClient::Job{.path = key, .kind = "send", .state = "running", .totalFiles = count,
+                                                .totalBytes = bytes, .destination = fs::path(name)};
+            updateJobPill();
+          }
+          // The phone may decline or have no space: the end of the transfer gets its own toast.
+          link->watch(transferId, {.progress = [this, alive, key](std::uint64_t done, std::uint64_t total) {
+                                     if (alive.expired()) {
+                                       return;
+                                     }
+                                     if (auto it = m_phoneJobs.find(key); it != m_phoneJobs.end()) {
+                                       it->second.doneBytes = done;
+                                       it->second.totalBytes = total;
+                                       updateJobPill();
+                                     }
+                                   },
+                                   .finished = [this, alive, name, count, key, done](const std::string& status,
+                                                                               const std::string&) {
+                                     const std::string why = LinkShare::outcome(status, name);
+                                     if (done) done(why.empty());
+                                     if (alive.expired()) {
+                                       return;
+                                     }
+                                     m_phoneJobs.erase(key);
+                                     updateJobPill();
+                                     kLog.debug("share finished {}", status);
+                                     showToast(why.empty() ? i18n::tr("files.toast.sent", "items", noun(count), "name", name) : why, false);
+                                   }});
+        } else if (done) {
+          done(false);
+        }
+      });
+    });
   });
 }
 
@@ -4695,15 +4724,43 @@ void FilesWindow::mountDrive(const std::string& id) {
 fs::path FilesWindow::importSource() const {
   // The DCIM folder of the drive shown now: at the location, under it, or above it.
   const fs::path here = location();
-  for (fs::path p = here; !p.empty(); p = p.parent_path()) {
-    if (p.filename() == "DCIM") {
-      return p;
-    }
-    if (p == p.root_path()) {
-      break;
-    }
+  if (fs::path around = enclosingDcim(here); !around.empty()) {
+    return around;
   }
-  return PhotoImport::dcim(here);
+  return m_import.here == here ? m_import.dcim : fs::path{};
+}
+
+// A DCIM under the location takes a listing, which can wait on a mount, and the commands ask on every key and click: a
+// worker looks after each change of the browser, and the menu bar follows its answer.
+void FilesWindow::lookForImport() {
+  const fs::path here = location();
+  if (m_picker || here.empty() || !enclosingDcim(here).empty()) {
+    return;
+  }
+  if (m_import.looking == here) {
+    m_import.again = true;
+    return;
+  }
+  m_import.looking = here;
+  m_import.again = false;
+  BlockingPool::instance().run<fs::path>(
+      here, m_alive, [here] { return PhotoImport::dcim(here); },
+      [this, here, ticket = m_import.request.begin()](const fs::path& dcim) {
+        if (!m_import.request.current(ticket)) {
+          return;
+        }
+        m_import.looking.reset();
+        const fs::path before = importSource();
+        m_import.here = here;
+        m_import.dcim = dcim;
+        if (const fs::path now = importSource(); now != before) {
+          kLog.debug("import source {}", Private{now.string()});
+          m_window.syncMenuBar();
+        }
+        if (m_import.again) {
+          lookForImport();
+        }
+      });
 }
 
 void FilesWindow::importPhotos() {
@@ -4711,26 +4768,30 @@ void FilesWindow::importPhotos() {
   if (dcim.empty()) {
     return;
   }
-  // A card of thousands of photos takes a while to walk, and a slow card longer: the scan runs on a worker.
-  BlockingPool::instance().run(dcim, [this, dcim, imports = m_app.imports(), alive = std::weak_ptr<bool>(m_alive)] {
+  const fs::path dest = PhotoImport::destination();
+  // A card of thousands of photos takes a while to walk, a slow card longer, and the pictures folder can be on a
+  // mount: the scan and the new folder run on a worker.
+  const std::vector<fs::path> paths{dcim, dest};
+  BlockingPool::instance().run(paths, [this, dcim, dest, imports = m_app.imports(), alive = std::weak_ptr<bool>(m_alive)] {
     std::vector<fs::path> files = imports.pending(dcim);
-    DeferredCall::callLater([this, dcim, files = std::move(files), alive]() mutable {
+    if (!files.empty()) {
+      std::error_code ec;
+      fs::create_directories(dest, ec);
+    }
+    DeferredCall::callLater([this, dcim, dest, files = std::move(files), alive]() mutable {
       if (!alive.expired()) {
-        importFiles(dcim, std::move(files));
+        importFiles(dcim, dest, std::move(files));
       }
     });
   });
 }
 
-void FilesWindow::importFiles(const fs::path& dcim, std::vector<fs::path> files) {
+void FilesWindow::importFiles(const fs::path& dcim, const fs::path& dest, std::vector<fs::path> files) {
   kLog.debug("import {} new files from {}", files.size(), dcim.string());
   if (files.empty()) {
     showToast(i18n::tr("files.toast.photos-imported"), false);
     return;
   }
-  const fs::path dest = PhotoImport::destination();
-  std::error_code ec;
-  fs::create_directories(dest, ec);
   startJob(
       "import", files.size(), [&](FileOpsClient& ops, auto done) { ops.copy(files, dest, done); },
       {}, {},
