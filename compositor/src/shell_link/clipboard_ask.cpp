@@ -11,7 +11,9 @@ namespace andromeda {
   }
 
   bool ClipboardAsk::refused(const std::string& app, Copy copy) {
-    if (m_quiet.contains(app)) {
+    // The question must not change to another program's while the user reaches for its button.
+    const bool othersWait = m_held && (app.empty() || m_held->app != app);
+    if (othersWait || m_quiet.contains(app)) {
       return false;
     }
     const uint32_t serial = m_serial + 1;
@@ -60,6 +62,10 @@ namespace andromeda {
     }
   }
 
-  void ClipboardAsk::focused(std::string_view app) { m_quiet.erase(std::string(app)); }
+  void ClipboardAsk::focused(std::string_view app) {
+    m_quiet.erase(std::string(app));
+    // Programs without an app have no window of their own to be used again.
+    m_quiet.erase(std::string{});
+  }
 
 } // namespace andromeda

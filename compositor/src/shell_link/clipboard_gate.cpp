@@ -33,24 +33,17 @@ namespace andromeda {
       return false;
     }
     m_source = source;
-    follow(m_sourceDestroy, source);
-    follow(m_deviceDestroy, device);
+    follow(m_sourceDestroy, source, &ClipboardAsk::gone);
+    follow(m_deviceDestroy, device, &ClipboardAsk::drop);
     wl_event_source_timer_update(m_timer, kAnswerMs);
     return true;
   }
 
-  void ClipboardGate::follow(Listener& listener, wl_resource* resource) {
-    listener.connectVia(
-        this,
-        +[](ClipboardGate* self, void* /*data*/) {
-          self->m_ask.gone();
-          self->settle();
-        },
-        [resource](wl_listener* link) {
-          wl_resource_add_destroy_listener(resource, link);
-          return true;
-        }
-    );
+  void ClipboardGate::follow(Listener& listener, wl_resource* resource, void (ClipboardAsk::*then)()) {
+    listener.connectResource(resource, [this, then](void* /*data*/) {
+      (m_ask.*then)();
+      settle();
+    });
   }
 
   void ClipboardGate::answer(uint32_t serial, bool allow) {

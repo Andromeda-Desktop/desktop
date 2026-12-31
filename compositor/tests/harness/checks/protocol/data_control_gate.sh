@@ -347,6 +347,9 @@ expect_quiet "lock and unlock" granted b n
 # --- With a shell, a refused copy waits for the user's answer; the focus is on A ------------------------------------
 cp "$GATE_CLIENT" "$ANDROMEDA_RUNTIME_DIR/andromeda-shell"
 start_reader shell "" "$ANDROMEDA_RUNTIME_DIR/andromeda-shell"
+# Trusted, so it may bind the shell's protocol, but not the session's shell.
+cp "$GATE_CLIENT" "$ANDROMEDA_RUNTIME_DIR/other-shell"
+start_reader other "" "$ANDROMEDA_RUNTIME_DIR/other-shell"
 # await_log NAME LINE: the line reaches the client's log.
 await_log() { await_lines "${READER_LOG[$1]}" "$2\$" 1; }
 
@@ -356,7 +359,8 @@ await_log shell 'blocked 1 app=dev.andromeda.GateB'
 ask granted receive ext sel
 expect "a waiting copy has not reached the clipboard" 'received ext sel len=7 data=after-n'
 
-ask a answer 1 1
+ask other answer 1 1
+refuse "an answer of another program" 'error'
 ask shell answer 9 1
 ask granted receive ext sel
 expect "only the shell's answer to the waiting copy counts" 'received ext sel len=7 data=after-n'
@@ -368,24 +372,26 @@ expect "the allowed app still sees nothing" 'state ext=none/none legacy=none/non
 
 ask b set legacy sel b11 held-2
 await_log shell 'blocked 2 app=dev.andromeda.GateB'
-ask n set ext sel n11 held-3
-await_log shell 'blocked 3 app='
+ask n set ext sel n11 must-not-land
+expect "another program's copy does not take over the question" 'cancelled ext n11'
+ask b set ext sel b16 held-3
+await_log shell 'blocked 3 app=dev.andromeda.GateB'
 await_log b 'cancelled legacy b11'
 ask shell answer 2 1
 ask shell answer 3 0
-await_log n 'cancelled ext n11'
+await_log b 'cancelled ext b16'
 ask granted receive ext sel
 expect "a replaced and a refused copy never land" 'received ext sel len=6 data=held-1'
-ask n set ext sel n12 must-not-land
-expect "after a no, the app is not asked about again" 'cancelled ext n12'
+ask b set ext sel b17 must-not-land
+expect "after a no, the app is not asked about again" 'cancelled ext b17'
 
 ask b set ext pri b12 must-not-land
 expect "a middle-click copy never waits" 'cancelled ext b12'
 
-ask b set legacy sel b13 held-4
-await_log shell 'blocked 4 app=dev.andromeda.GateB'
+ask n set legacy sel n13 held-4
+await_log shell 'blocked 4 app='
 ask shell answer 4 0
-await_log b 'cancelled legacy b13'
+await_log n 'cancelled legacy n13'
 focus_window b
 focus_window a
 ask b set legacy sel b14 held-5

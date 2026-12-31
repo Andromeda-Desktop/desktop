@@ -444,7 +444,7 @@ int main(int argc, char** argv) {
     std::println(stderr, "data-control-gate-client: cannot connect to WAYLAND_DISPLAY");
     return 1;
   }
-  Globals globals{.wantShell = argc > 0 && std::string_view(argv[0]).ends_with("/andromeda-shell")};
+  Globals globals{.wantShell = argc > 0 && std::string_view(argv[0]).ends_with("-shell")};
   wl_registry* registry = wl_display_get_registry(session.display);
   wl_registry_add_listener(registry, &kRegistryListener, &globals);
   wl_display_roundtrip(session.display);

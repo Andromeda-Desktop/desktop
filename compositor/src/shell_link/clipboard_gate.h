@@ -33,7 +33,7 @@ namespace andromeda {
 
   private:
     static int onTimeout(void* data);
-    void follow(Listener& listener, wl_resource* resource);
+    void follow(Listener& listener, wl_resource* resource, void (ClipboardAsk::*then)());
     // After every event that can end the held copy.
     void settle();
 

@@ -689,7 +689,7 @@ void Application::initInputDispatch() {
   m_wayland.setClipboardBlockedCallbacks(
       [this](std::uint32_t serial, const std::string& app) {
         const auto entry = app_identity::findDesktopEntry(app, windowDesktopEntries());
-        m_compositorNotices.askClipboard(serial, entry.has_value() ? entry->name : std::string{}, [this, serial](bool allow) {
+        m_compositorNotices.askClipboard(serial, entry.has_value() ? entry->name : app, [this, serial](bool allow) {
           m_wayland.answerClipboard(serial, allow);
         });
       },

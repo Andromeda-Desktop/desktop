@@ -52,8 +52,10 @@ void CompositorNotices::askClipboard(
        .body = i18n::tr("notifications.internal.clipboard-blocked-body"),
        .target = NoticeTarget::Nothing{},
        .buttons = {{"allow", i18n::tr("notifications.internal.clipboard-blocked-allow"),
-                    [this, serial](std::uint32_t, const std::string&) { answerClipboard(serial, true); }}},
+                    // Only a click brings a token: the program that asks must not allow itself over IPC.
+                    [this, serial](std::uint32_t, const std::string& token) { answerClipboard(serial, !token.empty()); }}},
        .timeout = 0, // the compositor ends the wait
+       .persistInHistory = true, // Do Not Disturb or a fullscreen window may hide it
        .icon = "andromeda-glyph:clipboard"}
   );
   m_clipboard = ClipboardQuestion{.serial = serial, .notice = notice, .answer = std::move(answer)};

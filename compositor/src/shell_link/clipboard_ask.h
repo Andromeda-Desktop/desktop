@@ -26,7 +26,7 @@ namespace andromeda {
     explicit ClipboardAsk(Shell shell) : m_shell(std::move(shell)) {}
 
     // A refused copy of `app` (its app group, empty when unknown). False: not held, the caller cancels it. A newer copy
-    // replaces the held one.
+    // of the same app replaces the held one.
     [[nodiscard]] bool refused(const std::string& app, Copy copy);
     // The user's answer; one for another serial is late and does nothing.
     void answer(uint32_t serial, bool allow);

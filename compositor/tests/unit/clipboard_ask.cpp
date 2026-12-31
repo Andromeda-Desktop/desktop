@@ -65,7 +65,8 @@ namespace {
         const bool taken = ask.refused(
             app, {.set = [end] { end(Fate::Set); }, .cancel = [end] { end(Fate::Cancelled); }}
         );
-        CHECK(taken == (shell && !quiet.contains(app)));
+        const bool othersWait = held && (app.empty() || heldApp != app);
+        CHECK(taken == (shell && !othersWait && !quiet.contains(app)));
         if (taken) {
           ends(Fate::Cancelled);
           held = copy;
@@ -112,6 +113,7 @@ namespace {
       case Event::Focused:
         ask.focused(app);
         quiet.erase(app);
+        quiet.erase("");
         break;
       case Event::ShellLeaves:
         shell = false;
