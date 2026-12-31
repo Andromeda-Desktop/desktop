@@ -10,6 +10,7 @@
 #   tools/repo-publish.sh apt RELEASE DIR       DIR holds *.deb
 #   tools/repo-publish.sh arch|apt RELEASE --status    reads the latest coordinated release with the public key
 #   tools/repo-publish.sh arch|apt RELEASE --record    signs that this Early repository served the tested set
+#   tools/repo-publish.sh apt repo --stable-ready SHA verifies the coherent signed Early set for all systems
 # Env: GH_TOKEN, GITHUB_REPOSITORY, RELEASE_GPG_KEY; PUBLISH=false builds the merged index in ./repo-out only.
 set -euo pipefail
 kind=$1 release=$2
@@ -19,12 +20,12 @@ here=$(dirname "$(realpath "$0")")
 apt_versions=3
 status=false
 mode=$3
-if [[ $mode == --status || $mode == --promote || $mode == --rollback ]]; then
+if [[ $mode == --status || $mode == --promote || $mode == --rollback || $mode == --stable-ready ]]; then
   gpg --batch --import "$here/../andromeda-release.asc" >&2
   key=$(gpg --show-keys --with-colons "$here/../andromeda-release.asc" | awk -F: '/^fpr/ && !found++ {print $10}')
   if [[ $mode == --status ]]; then
     status=true
-  elif [[ ${PUBLISH:-true} == true ]]; then
+  elif [[ $mode != --stable-ready && ${PUBLISH:-true} == true ]]; then
     gpg --batch --import <<< "$RELEASE_GPG_KEY" >&2
   fi
 else
@@ -328,10 +329,14 @@ prune() {
     done
 }
 
-if [[ $mode == --promote || $mode == --rollback || $mode == --record ]]; then
+if [[ $mode == --promote || $mode == --rollback || $mode == --record || $mode == --stable-ready ]]; then
   # shellcheck source=tools/repo-stable.sh
   source "$here/repo-stable.sh"
-  if [[ $mode == --record ]]; then stable_publish_record; else stable_change "$4"; fi
+  case $mode in
+    --record) stable_publish_record ;;
+    --stable-ready) stable_ready "$4" ;;
+    *) stable_change "$4" ;;
+  esac
   exit
 fi
 
