@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.andromeda.Proxy1
+Exec=/usr/lib/andromeda/andromeda-proxy
+SystemdService=andromeda-proxy.service

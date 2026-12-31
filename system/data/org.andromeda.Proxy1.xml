@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- andromeda-proxy on the session bus at /org/andromeda/Proxy1: the list of proxies, and the relay on 127.0.0.1 that
+     apps talk to. Errors: org.freedesktop.DBus.Error.InvalidArgs (with words for the user) and .Failed (the list or
+     the keyring could not be written). No reply and no error holds a password.
+     A proxy's keys: name (s), address (s, as pasted: host:port, http://, https://, socks5://, socks://, a setup file's
+     link ending in .pac or .dat, or pac+ before any link; a name and password in a proxy's address go to the keyring,
+     and a setup file's link that carries them is refused), kind (s: http, https, socks5, setup-file or direct; what a
+     bare host:port is, http when left out), networks (as, NetworkManager connection UUIDs; empty is every network),
+     direct (as: host, *.domain, .domain, address, address/prefix), user (s), on (b, true when left out).
+     A password goes only to the proxies the user gave it to: a fixed proxy's own address, or those of a setup file
+     that asked (see asks and SetPassword), each reached the same way: a proxy trusted over https is another one over
+     http or SOCKS. -->
+<node>
+  <interface name="org.andromeda.Proxy1">
+    <!-- name and address are required; a direct one has no address. Returns the new id. -->
+    <method name="Add">
+      <arg name="entry" type="a{sv}" direction="in" />
+      <arg name="id" type="s" direction="out" />
+    </method>
+    <!-- Only the keys given change. Another host, port, kind or setup link drops the password. -->
+    <method name="Change">
+      <arg name="id" type="s" direction="in" />
+      <arg name="entry" type="a{sv}" direction="in" />
+    </method>
+    <method name="Remove">
+      <arg name="id" type="s" direction="in" />
+    </method>
+    <method name="Switch">
+      <arg name="id" type="s" direction="in" />
+      <arg name="on" type="b" direction="in" />
+    </method>
+    <!-- Keeps the password in the keyring, which may ask the user once to unlock it, and gives it to a fixed proxy's
+         own address, or to the proxy named by asks. With a setup file and nothing in asks it is given to nobody new.
+         An empty one is taken away, with everyone who got it.
+         host is what the user was shown: the address of a fixed proxy, or asks of a setup file (empty while it is
+         empty); empty with an empty password. When it no longer matches, InvalidArgs and nothing changes. -->
+    <method name="SetPassword">
+      <arg name="id" type="s" direction="in" />
+      <arg name="user" type="s" direction="in" />
+      <arg name="password" type="s" direction="in" />
+      <arg name="host" type="s" direction="in" />
+    </method>
+    <!-- Reads which kind an address is and tries it, without adding it. Keys: kind (s), answers (b), reason (s: empty,
+         no-answer, wrong-password, windows-sign-in or setup-file), wants-password (b). -->
+    <method name="Check">
+      <arg name="address" type="s" direction="in" />
+      <arg name="result" type="a{sv}" direction="out" />
+    </method>
+    <!-- The keys above with address as stored, and id (s), state (s: off, waiting, in-use, failing), reason (s: empty
+         unless failing: no-answer, wrong-password, needs-password, windows-sign-in, setup-file), asks (s: a proxy the
+         setup file named that wants the password and has not been given it, as http://host:port, https://host:port or
+         socks5://host:port; only https:// hides the password on the way; empty when none. The first to ask stays until
+         SetPassword, another setup link or another network, whatever the state says meanwhile). -->
+    <property name="Proxies" type="aa{sv}" access="read" />
+    <!-- newer or broken when the list file could not be read and was kept aside, until a list is saved again; else
+         empty. -->
+    <property name="ListProblem" type="s" access="read" />
+    <!-- http://127.0.0.1:port, also in $XDG_RUNTIME_DIR/andromeda-proxy/address; empty while the list is empty and
+         none was added since the session began. -->
+    <property name="Address" type="s" access="read" />
+    <!-- A proxy another program set in the environment or in GNOME's setting, without its sign-in; empty when none.
+         It is left as it is. -->
+    <property name="ForeignProxy" type="s" access="read" />
+  </interface>
+</node>

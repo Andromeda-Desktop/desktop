@@ -1,0 +1,295 @@
+//! `org.andromeda.Proxy1` (`system/data/org.andromeda.Proxy1.xml`), and when the session is told the address.
+
+use std::collections::HashMap;
+use std::io;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use andromeda_rt::logged::Logged as _;
+use zbus::object_server::InterfaceRef;
+use zbus::{OwnedVariant, Variant, fdo, interface};
+
+use crate::hub::{Error, Fields, Hub, Listed};
+use crate::keyring::Secret;
+use crate::list::{self, Kind, Problem};
+use crate::publish::{Publisher, url};
+
+pub const NAME: &str = "org.andromeda.Proxy1";
+pub const PATH: &str = "/org/andromeda/Proxy1";
+
+/// Whether this session was told of the relay. It is never taken back while the session runs: open apps keep it.
+#[derive(Clone, Debug)]
+enum Told {
+    No { foreign: Option<String> },
+    Yes { foreign: Option<String> },
+    Ended,
+}
+
+pub struct Publication {
+    publisher: Publisher,
+    hub: Arc<Hub>,
+    port: u16,
+    /// The port now and the one before, both the relay's in the environment.
+    ports: Vec<u16>,
+    /// `$XDG_RUNTIME_DIR/andromeda-proxy`.
+    runtime: PathBuf,
+    told: Mutex<Told>,
+    /// Held over a change of `told` and what it does to the session.
+    turn: tokio::sync::Mutex<()>,
+}
+
+async fn write(dir: PathBuf, name: &'static str, content: String) -> io::Result<()> {
+    tokio::task::spawn_blocking(move || list::replace(&dir, name, content.as_bytes(), 0o644))
+        .await
+        .map_err(io::Error::other)?
+}
+
+impl Publication {
+    pub fn new(publisher: Publisher, hub: Arc<Hub>, port: u16, previous: Option<u16>, runtime: PathBuf) -> Arc<Self> {
+        let mut ports = vec![port];
+        ports.extend(previous.filter(|&p| p != port));
+        let told = Mutex::new(Told::No { foreign: None });
+        Arc::new(Self { publisher, hub, port, ports, runtime, told, turn: tokio::sync::Mutex::new(()) })
+    }
+
+    fn told(&self) -> Told {
+        self.told.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    fn set(&self, told: Told) {
+        *self.told.lock().unwrap_or_else(PoisonError::into_inner) = told;
+    }
+
+    /// Empty while the list is empty and none was added since the session began.
+    pub fn address(&self) -> String {
+        match self.told() {
+            Told::Yes { .. } => url(self.port),
+            Told::No { .. } | Told::Ended => String::new(),
+        }
+    }
+
+    pub fn foreign(&self) -> String {
+        match self.told() {
+            Told::No { foreign } | Told::Yes { foreign } => foreign.unwrap_or_default(),
+            Told::Ended => String::new(),
+        }
+    }
+
+    async fn tell(&self) {
+        let written = async {
+            write(self.runtime.clone(), "published", String::new()).await?;
+            write(self.runtime.clone(), "address", format!("{}\n", url(self.port))).await
+        };
+        written.await.logged("the address file");
+        let foreign = self.publisher.publish(self.port, &self.ports).await;
+        self.set(Told::Yes { foreign });
+    }
+
+    async fn forget_address(&self) {
+        match tokio::fs::remove_file(self.runtime.join("address")).await {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => log::warn!("the address file: {e}"),
+            Ok(()) | Err(_) => {}
+        }
+    }
+
+    /// At start: name the relay when the list asks for it or this session knows it already, else take back what an
+    /// earlier session left.
+    pub async fn start(&self) {
+        let _turn = self.turn.lock().await;
+        let before = tokio::fs::try_exists(self.runtime.join("published")).await.logged("the runtime folder");
+        if !self.hub.is_empty() || before == Some(true) {
+            self.tell().await;
+        } else {
+            self.publisher.withdraw(&self.ports).await;
+            self.forget_address().await;
+            self.set(Told::No { foreign: self.publisher.foreign(&self.ports).await });
+        }
+    }
+
+    /// After a change of the list.
+    pub async fn sync(&self) {
+        let _turn = self.turn.lock().await;
+        match self.told() {
+            Told::No { .. } if !self.hub.is_empty() => self.tell().await,
+            Told::No { .. } => self.set(Told::No { foreign: self.publisher.foreign(&self.ports).await }),
+            Told::Yes { .. } => self.set(Told::Yes { foreign: self.publisher.foreign(&self.ports).await }),
+            Told::Ended => {}
+        }
+    }
+
+    /// The session ends: nothing may go on naming a relay that is gone.
+    pub async fn end(&self) {
+        let _turn = self.turn.lock().await;
+        if let Told::Yes { .. } = self.told() {
+            self.publisher.withdraw(&self.ports).await;
+            self.forget_address().await;
+        }
+        self.set(Told::Ended);
+    }
+}
+
+pub struct Service {
+    hub: Arc<Hub>,
+    publication: Arc<Publication>,
+    last_call: Arc<Mutex<Instant>>,
+}
+
+fn bus_error(error: &Error) -> fdo::Error {
+    match error {
+        Error::Unknown | Error::Invalid(_) => fdo::Error::InvalidArgs(error.to_string()),
+        Error::Storage(_) | Error::Keyring(_) => fdo::Error::Failed(error.to_string()),
+    }
+}
+
+fn fields(entry: HashMap<String, OwnedVariant>) -> fdo::Result<Fields> {
+    let mut fields = Fields::default();
+    for (key, value) in entry {
+        let wrong = |_| fdo::Error::InvalidArgs(format!("{key} has the wrong type"));
+        match key.as_str() {
+            "name" => fields.name = Some(String::try_from(value).map_err(wrong)?),
+            "address" => fields.address = Some(Secret::new(String::try_from(value).map_err(wrong)?)),
+            "kind" => {
+                let name = String::try_from(value).map_err(wrong)?;
+                let kind = Kind::from_name(&name).ok_or_else(|| fdo::Error::InvalidArgs("no such kind".into()))?;
+                fields.kind = Some(kind);
+            }
+            "networks" => fields.networks = Some(Vec::try_from(value).map_err(wrong)?),
+            "direct" => fields.direct = Some(Vec::try_from(value).map_err(wrong)?),
+            "user" => fields.user = Some(String::try_from(value).map_err(wrong)?),
+            "on" => fields.on = Some(bool::try_from(value).map_err(wrong)?),
+            _ => return Err(fdo::Error::InvalidArgs(format!("no key {key}"))),
+        }
+    }
+    Ok(fields)
+}
+
+fn dictionary<const N: usize>(pairs: [(&str, Variant<'_>); N]) -> HashMap<String, OwnedVariant> {
+    pairs
+        .into_iter()
+        .filter_map(|(key, value)| Some((key.to_owned(), value.try_to_owned().logged("a D-Bus value")?)))
+        .collect()
+}
+
+fn described(Listed { entry, state, asks }: Listed) -> HashMap<String, OwnedVariant> {
+    dictionary([
+        ("asks", asks.unwrap_or_default().into()),
+        ("id", entry.id.into()),
+        ("name", entry.name.into()),
+        ("address", entry.address.into()),
+        ("kind", entry.kind.name().into()),
+        ("networks", entry.networks.into()),
+        ("direct", entry.direct.into()),
+        ("user", entry.user.into()),
+        ("on", entry.on.into()),
+        ("state", state.name().into()),
+        ("reason", state.reason().into()),
+    ])
+}
+
+impl Service {
+    pub fn new(hub: Arc<Hub>, publication: Arc<Publication>) -> Self {
+        Self { hub, publication, last_call: Arc::new(Mutex::new(Instant::now())) }
+    }
+
+    /// When the last method was called.
+    pub fn last_call(&self) -> Arc<Mutex<Instant>> {
+        self.last_call.clone()
+    }
+
+    fn called(&self) {
+        *self.last_call.lock().unwrap_or_else(PoisonError::into_inner) = Instant::now();
+    }
+}
+
+#[interface(name = "org.andromeda.Proxy1")]
+impl Service {
+    async fn add(&self, entry: HashMap<String, OwnedVariant>) -> fdo::Result<String> {
+        self.called();
+        let id = self.hub.add(fields(entry)?).await.map_err(|e| bus_error(&e))?;
+        self.publication.sync().await;
+        Ok(id)
+    }
+
+    async fn change(&self, id: &str, entry: HashMap<String, OwnedVariant>) -> fdo::Result<()> {
+        self.called();
+        self.hub.change(id, fields(entry)?).await.map_err(|e| bus_error(&e))?;
+        self.publication.sync().await;
+        Ok(())
+    }
+
+    async fn remove(&self, id: &str) -> fdo::Result<()> {
+        self.called();
+        self.hub.remove(id).await.map_err(|e| bus_error(&e))?;
+        self.publication.sync().await;
+        Ok(())
+    }
+
+    async fn switch(&self, id: &str, on: bool) -> fdo::Result<()> {
+        self.called();
+        self.hub.switch(id, on).await.map_err(|e| bus_error(&e))
+    }
+
+    async fn set_password(&self, id: &str, user: &str, password: String, host: &str) -> fdo::Result<()> {
+        self.called();
+        self.hub.set_password(id, user, Secret::new(password), host).await.map_err(|e| bus_error(&e))
+    }
+
+    async fn check(&self, address: String) -> fdo::Result<HashMap<String, OwnedVariant>> {
+        self.called();
+        let checked = self.hub.check(&Secret::new(address)).await.map_err(|e| bus_error(&e))?;
+        Ok(dictionary([
+            ("kind", checked.kind.name().into()),
+            ("answers", checked.answers.into()),
+            ("reason", checked.reason.map_or("", |r| r.name()).into()),
+            ("wants-password", checked.wants_password.into()),
+        ]))
+    }
+
+    #[zbus(property)]
+    fn proxies(&self) -> Vec<HashMap<String, OwnedVariant>> {
+        self.hub.proxies().into_iter().map(described).collect()
+    }
+
+    #[zbus(property)]
+    fn list_problem(&self) -> String {
+        self.hub.list_problem().map_or("", Problem::name).to_owned()
+    }
+
+    #[zbus(property)]
+    fn address(&self) -> String {
+        self.publication.address()
+    }
+
+    #[zbus(property)]
+    fn foreign_proxy(&self) -> String {
+        self.publication.foreign()
+    }
+}
+
+/// Signals what changed, and names the relay when a change calls for it.
+pub async fn announce(service: InterfaceRef<Service>, hub: Arc<Hub>, publication: Arc<Publication>) {
+    let mut revisions = hub.subscribe();
+    let (mut address, mut foreign) = (publication.address(), publication.foreign());
+    let mut problem = hub.list_problem();
+    while revisions.changed().await.is_ok() {
+        publication.sync().await;
+        let emitter = service.signal_emitter();
+        let interface = service.get().await;
+        interface.proxies_changed(emitter).await.logged("PropertiesChanged");
+        if hub.list_problem() != problem {
+            problem = hub.list_problem();
+            interface.list_problem_changed(emitter).await.logged("PropertiesChanged");
+        }
+        if publication.address() != address {
+            address = publication.address();
+            interface.address_changed(emitter).await.logged("PropertiesChanged");
+        }
+        if publication.foreign() != foreign {
+            foreign = publication.foreign();
+            interface.foreign_proxy_changed(emitter).await.logged("PropertiesChanged");
+        }
+        // Many connections can report at once; one signal tells them all.
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
