@@ -144,7 +144,15 @@ namespace shell::dock {
 
     const bool fullSurface = instance.pointerInside || (cfg.hide == shell::ChromeHiding::WhenCovered && instance.shown);
     if (fullSurface) {
-      instance.surface->setInputRegion({InputRect{0, 0, surfW, surfH}});
+      if (shell::dock::isVerticalEdge(cfg.position)) {
+        const int y = std::clamp(static_cast<int>(std::floor(panelGeometry.panelY)), 0, surfH);
+        const int h = std::clamp(static_cast<int>(std::ceil(panelGeometry.panelH)), 0, surfH - y);
+        instance.surface->setInputRegion({InputRect{0, y, surfW, h}});
+      } else {
+        const int x = std::clamp(static_cast<int>(std::floor(panelGeometry.panelX)), 0, surfW);
+        const int w = std::clamp(static_cast<int>(std::ceil(panelGeometry.panelW)), 0, surfW - x);
+        instance.surface->setInputRegion({InputRect{x, 0, w, surfH}});
+      }
       return;
     }
     instance.surface->setInputRegion(
@@ -279,7 +287,12 @@ namespace shell::dock {
     const auto h = static_cast<float>(instance.surface->height());
 
     const auto& shadowConfig = shadowSettings(deps.config.config());
-    const auto panelGeometry = shell::dock::computePanelGeometry(cfg, shadowConfig, w, h, instance.barDepth);
+    auto currentContentLength = [&]() {
+      return static_cast<float>(shell::dock::dockContentSize(
+          cfg, instance.items.size() + shell::dock::dockLauncherButtonCount(cfg) + instance.trashCells(),
+          instance.separatorCount(), shell::dock::dockGlyphCells(cfg, instance.trashCells())
+      ));
+    };
     const float cornerRadius = shell::dock::dockCornerRadius(cfg);
     const Radii radii{cornerRadius, cornerRadius, cornerRadius, cornerRadius};
     if (instance.shape != nullptr) {
@@ -377,7 +390,9 @@ namespace shell::dock {
         callbacks.rebuildItems(instance);
       }
 
-      instance.restPanel = panelGeometry;
+      instance.restPanel = shell::dock::computePanelGeometry(
+          cfg, shadowConfig, w, h, instance.barDepth, currentContentLength()
+      );
       if (!shell::chromeReservesEdge(cfg.hide)) {
         instance.shown = dockShouldShow(instance, deps.platform, shadowConfig, false);
         instance.arrivalOpacity = 1.0F;
@@ -410,6 +425,10 @@ namespace shell::dock {
       instance.slideRoot->setSize(w, h);
     }
 
+    const float contentLength = currentContentLength();
+    const auto panelGeometry =
+        shell::dock::computePanelGeometry(cfg, shadowConfig, w, h, instance.barDepth, contentLength);
+
     // Shadow follows the same shape as the background
     if (instance.shadow != nullptr) {
       const auto shadowOff = shadowDirectionOffset(shadowConfig.direction);
@@ -434,10 +453,6 @@ namespace shell::dock {
 
     // The viewport follows the visible pill on its main axis and spans the surface on its cross axis,
     // allowing magnified icons to grow away from the screen edge without escaping past the pill ends.
-    const auto contentLength = static_cast<float>(
-        shell::dock::dockContentSize(cfg, instance.items.size() + shell::dock::dockLauncherButtonCount(cfg) + instance.trashCells(),
-        instance.separatorCount(), shell::dock::dockGlyphCells(cfg, instance.trashCells()))
-    );
     if (vert) {
       instance.viewport->setPosition(0.0F, panelGeometry.panelY);
       instance.viewport->setSize(w, panelGeometry.panelH);
@@ -530,12 +545,13 @@ namespace shell::dock {
       return;
     }
 
-    auto surfaceGeometry = shell::dock::computeSurfaceGeometry(
+    const bool vertical = shell::dock::isVerticalEdge(cfg.position);
+    const std::uint32_t currentMain = vertical ? instance.surface->height() : instance.surface->width();
+    const auto surfaceGeometry = shell::dock::dockBufferedSurfaceGeometry(
         cfg, shadowConfig, instance.items.size() + shell::dock::dockLauncherButtonCount(cfg) + instance.trashCells(),
-        instance.fractionalScale, instance.outputLogicalWidth, instance.outputLogicalHeight,
-        instance.separatorCount(), shell::dock::dockGlyphCells(cfg, instance.trashCells())
+        currentMain, instance.fractionalScale, instance.outputLogicalWidth, instance.outputLogicalHeight,
+        instance.separatorCount(), shell::dock::dockGlyphCells(cfg, instance.trashCells()), instance.barDepth
     );
-    standPastBars(surfaceGeometry, cfg, instance.barDepth);
 
     if (instance.surface->width() != surfaceGeometry.surfaceW
         || instance.surface->height() != surfaceGeometry.surfaceH) {
@@ -751,9 +767,13 @@ namespace shell::dock {
       originY = cfg.position == DockEdge::Bottom ? outH - static_cast<float>(geometry.marginBottom) - surfH
                                                  : static_cast<float>(geometry.marginTop);
     }
+    const auto contentLength = static_cast<float>(shell::dock::dockContentSize(
+        cfg, appCount + shell::dock::dockLauncherButtonCount(cfg) + instance.trashCells(), instance.separatorCount(),
+        shell::dock::dockGlyphCells(cfg, instance.trashCells())
+    ));
     const DockPanelGeometry panel = instance.restPanel.panelW > 0.0F && instance.restPanel.panelH > 0.0F
         ? instance.restPanel
-        : shell::dock::computePanelGeometry(cfg, shadowConfig, surfW, surfH, instance.barDepth);
+        : shell::dock::computePanelGeometry(cfg, shadowConfig, surfW, surfH, instance.barDepth, contentLength);
     return {
         .x = originX + panel.panelX,
         .y = originY + panel.panelY,
