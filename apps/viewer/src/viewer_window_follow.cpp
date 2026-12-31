@@ -174,6 +174,11 @@ namespace viewer {
       const std::size_t page = targetPage();
       place = {page, m_scrollOffset - pageTop(page)};
     }
+    const std::string words = m_searchText;
+    std::optional<std::pair<std::size_t, RectF>> match = m_keepHit;
+    if (const auto hit = m_model.currentHit()) {
+      match = {hit->page, m_model.hits(hit->page)[hit->index]};
+    }
     saveViewState();
     std::unique_ptr<NextVersion> next = std::move(m_next);
     m_loop.removeSource(next->helper.get());
@@ -195,6 +200,9 @@ namespace viewer {
     }
     m_foreign.reset();
     m_told.reset();
+    m_searchText = words;
+    m_keepHit = match;
+    m_searchKeepsView = !words.empty();
     m_keepPlace = place;
     if (refused) {
       util::secureWipe(m_openPassword);

@@ -317,10 +317,11 @@ namespace viewer {
     return {pageAt(top), m_pageCount == 0 ? 0 : rowPages(rowOf(pageAt(bottom))).second};
   }
 
-  void DocumentModel::startSearch(std::string query, std::size_t page, float topPt) {
+  void DocumentModel::startSearch(std::string query, std::size_t page, float topPt, std::optional<RectF> near) {
     clearSearch();
     m_searchPage = page;
     m_searchTop = topPt;
+    m_searchNear = near;
     m_query = std::move(query);
     m_hits.assign(m_pageCount, {});
   }
@@ -334,6 +335,11 @@ namespace viewer {
     const auto page = m_scanned - 1;
     if (page >= m_searchPage) {
       const auto& hits = m_hits[page];
+      if (page == m_searchPage && m_searchNear && !hits.empty()) {
+        const auto away = [this](const RectF& hit) { return std::hypot(hit.x0 - m_searchNear->x0, hit.y0 - m_searchNear->y0); };
+        m_current = HitRef{page, static_cast<std::size_t>(std::ranges::min_element(hits, {}, away) - hits.begin())};
+        return true;
+      }
       for (std::size_t i = 0; i < hits.size(); ++i) {
         if (page > m_searchPage || hits[i].y0 >= m_searchTop) {
           m_current = HitRef{page, i};
@@ -349,6 +355,7 @@ namespace viewer {
     m_hits.clear();
     m_scanned = 0;
     m_hitCount = 0;
+    m_searchNear.reset();
     m_current.reset();
   }
 

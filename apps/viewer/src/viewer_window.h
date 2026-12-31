@@ -805,6 +805,9 @@ namespace viewer {
     std::optional<std::pair<std::size_t, float>> m_keepPlace;
     float m_restoreShift = 0.0F;
     bool m_readAgain = false;
+    // The page and place of the current match, through reading the file again.
+    std::optional<std::pair<std::size_t, RectF>> m_keepHit;
+    bool m_searchKeepsView = false; // a search run again picks its match and leaves the view
     void saveTo(const SaveTo& to, std::function<void()> then);
     void askChanged(const FileId& other, std::function<void()> then);
     // Saves once the save under way is done, or the document has a helper again.

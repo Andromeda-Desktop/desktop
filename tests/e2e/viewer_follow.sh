@@ -6,7 +6,8 @@
 #   - a PDF with unsaved changes is read again, or the question about the other version does not come by itself,
 #   - a picture written over the open one is not shown,
 #   - a new version of a PDF with a password is not opened with the one given, or its prompt does not come when
-#     that one no longer fits, or a password is written anywhere.
+#     that one no longer fits, or a password is written anywhere,
+#   - an open search is not run again on the new version, or loses its current match.
 # Writes viewer-*.log and the picture 1-read-again.png to $OUT (default ./artifacts/viewer-follow).
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/viewer-follow}
@@ -191,10 +192,16 @@ wait_for "the locked PDF did not ask for its password" logged locked "a password
 run wtype "open sesame"
 run wtype -k Return
 wait_for "the password did not open it" logged locked "shown pdf page 1"
+action search "[<'trail'>]"
+wait_for "the search did not find all of them" logged locked "search .* 1 of 15"
+run wtype -k F3 -k F3
+wait_for "the third match is not the current one" logged locked "shown hit page" 3
 locked "$NEW/locked.pdf" "open sesame" "second edition"
 mv "$NEW/locked.pdf" "$LOCKED"
 wait_for "the new version was not opened with the password already given" logged locked "read again, at page"
-echo "PASS a new version of a PDF with a password shows"
+wait_for "the search did not run again with the same match current" logged locked "search .* 3 of 15"
+(($(count locked "shown hit page") == 3)) || fail "the search moved the view after the file was read again"
+echo "PASS a new version of a PDF with a password shows, with its search"
 
 locked "$NEW/locked.pdf" "another word" "third edition"
 mv "$NEW/locked.pdf" "$LOCKED"
@@ -202,5 +209,6 @@ wait_for "a password that no longer fits did not bring the prompt" logged locked
 run wtype "another word"
 run wtype -k Return
 wait_for "the new password did not open it" logged locked "opened pdf" 3
+wait_for "the search did not run again after the new password" logged locked "search .* 3 of 15" 2
 ! grep -rqs -e "open sesame" -e "another word" "$OUT/viewer-locked.log" "$RUNTIME/home" || fail "a password is in the log or on the disk"
 echo "PASS a password that no longer fits is asked for again, and none is written anywhere"
