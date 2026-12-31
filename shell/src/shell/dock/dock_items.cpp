@@ -628,12 +628,18 @@ namespace shell::dock {
         instance.animations.cancel(item.scaleAnimId);
         item.scaleAnimId = 0;
       }
+      if (item.runningAnimId != 0) {
+        instance.animations.cancel(item.runningAnimId);
+        item.runningAnimId = 0;
+      }
     }
 
-    // Clear previous items by recreating the row.
+    // Clear previous items by recreating the row; keep the old subtree until the new icons bind so
+    // shared texture cache entries do not drop to zero refs across the rebuild.
     instance.shelfToggleArea = nullptr;
+    std::unique_ptr<Node> previousRow;
     if (instance.row != nullptr && instance.row->parent() != nullptr) {
-      instance.row->parent()->removeChild(instance.row);
+      previousRow = instance.row->parent()->removeChild(instance.row);
       instance.row = nullptr;
     }
     instance.items.clear();
@@ -1104,25 +1110,33 @@ namespace shell::dock {
           item.runningShown = runningNow;
           if (item.runningAnimId != 0) {
             instance.animations.cancel(item.runningAnimId);
+            item.runningAnimId = 0;
           }
-          // The dot grows from its center on the effects spring.
-          item.runningAnimId = instance.animations.animateSpatial(
-              item.runningScale, runningNow ? 1.0F : 0.0F,
-              Style::spring(Tokens::springFade),
-              [&instance, itemPtr = &item, vert = shell::dock::isVerticalEdge(cfg.position)](float v) {
-                itemPtr->runningScale = v;
-                Node* bar = itemPtr->runningIndicator;
-                bar->setTransformOrigin(bar->width() * 0.5F, bar->height() * 0.5F);
-                if (vert) {
-                  bar->setScale(1.0F, std::max(v, 0.0F));
-                } else {
-                  bar->setScale(std::max(v, 0.0F), 1.0F);
-                }
-                bar->setVisible(v > 0.001F);
-                instance.surface->requestRedraw();
-              },
-              [itemPtr = &item] { itemPtr->runningAnimId = 0; }, item.runningIndicator
-          );
+          const bool vert = shell::dock::isVerticalEdge(cfg.position);
+          const bool hidden = !instance.shown && instance.hideOpacity < 0.02F && !instance.compositorSliding;
+          auto applyRunningScale = [&instance, itemPtr = &item, vert](float v) {
+            itemPtr->runningScale = v;
+            Node* bar = itemPtr->runningIndicator;
+            bar->setTransformOrigin(bar->width() * 0.5F, bar->height() * 0.5F);
+            if (vert) {
+              bar->setScale(1.0F, std::max(v, 0.0F));
+            } else {
+              bar->setScale(std::max(v, 0.0F), 1.0F);
+            }
+            bar->setVisible(v > 0.001F);
+            instance.surface->requestRedraw();
+          };
+          if (hidden || item.enterAnimId != 0) {
+            applyRunningScale(runningNow ? 1.0F : 0.0F);
+          } else {
+            const float barExtent =
+                std::max(item.runningIndicator->width(), item.runningIndicator->height());
+            item.runningAnimId = instance.animations.animateSpring(
+                item.runningScale, runningNow ? 1.0F : 0.0F, Style::spring(Tokens::springFollow),
+                std::move(applyRunningScale), [itemPtr = &item] { itemPtr->runningAnimId = 0; },
+                item.runningIndicator, 0.0F, Threshold::px(barExtent)
+            );
+          }
         }
       }
 
@@ -1716,6 +1730,7 @@ namespace shell::dock {
         instance.launcherHoverMainOffset = 0.0F;
       }
     }
+    const bool dockHidden = !instance.shown && instance.hideOpacity < 0.02F && !instance.compositorSliding;
     for (auto& item : instance.items) {
       if (item.area == nullptr) {
         continue;
@@ -1725,6 +1740,9 @@ namespace shell::dock {
       // A relayout under the pointer keeps the spread, so magnification continues instead of restarting from rest.
       if (!instance.hoverPointerValid) {
         item.hoverMainOffset = 0.0F;
+      }
+      if (dockHidden) {
+        continue;
       }
       const auto from = instance.glideFrom.find(item.idLower);
       if (from == instance.glideFrom.end() && !instance.glideFrom.empty() && !item.isDragGhost) {
