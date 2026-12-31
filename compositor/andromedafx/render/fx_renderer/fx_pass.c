@@ -3626,20 +3626,44 @@ struct shadow_mask {
   float buffer[2];     // texels of the texture
 };
 
+// The buffer size of a mask, in 64 px steps: a new one is an allocation and, on gen9, a CCS clear.
+static void shadow_mask_buffer_size(const struct fx_shadow_key* key, int* width, int* height) {
+  *width = ((int)ceilf(key->width + 2.0f * SHADOW_MASK_REACH) + 63) & ~63;
+  *height = ((int)ceilf(key->height + 2.0f * SHADOW_MASK_REACH) + 63) & ~63;
+}
+
+static bool shadow_mask_fits(const struct fx_framebuffer* buffer, const struct fx_shadow_key* key) {
+  int width, height;
+  shadow_mask_buffer_size(key, &width, &height);
+  return buffer != NULL
+      && buffer->drm_format == key->format
+      && buffer->buffer->width >= width
+      && buffer->buffer->height >= height;
+}
+
 // The slot of `key`, or NULL when every slot is in use, or for the first use of a mask that is not `cheap`. `*fill` is
-// set when the slot must be filled before it is read.
+// set when the slot must be filled before it is read. A new key takes the oldest idle slot whose buffer it fits: a
+// box that changes its size has a new key every frame.
 static struct fx_shadow_cache*
 shadow_cache_acquire(struct fx_offscreen_buffers* fbos, const struct fx_shadow_key* key, bool cheap, bool* fill) {
   *fill = false;
   const uint64_t frame = fbos->frame;
   struct fx_shadow_cache* entry = NULL;
   struct fx_shadow_cache* oldest = NULL;
+  struct fx_shadow_cache* fitting = NULL;
   for (size_t i = 0; i < sizeof(fbos->shadows) / sizeof(fbos->shadows[0]) && entry == NULL; i++) {
     struct fx_shadow_cache* e = &fbos->shadows[i];
     if (e->last_used != 0 && memcmp(&e->key, key, sizeof(*key)) == 0) {
       entry = e;
-    } else if (oldest == NULL || e->last_used < oldest->last_used) {
+      continue;
+    }
+    if (oldest == NULL || e->last_used < oldest->last_used) {
       oldest = e;
+    }
+    if ((e->last_used == 0 || frame - e->last_used > 2)
+        && (fitting == NULL || e->last_used < fitting->last_used)
+        && shadow_mask_fits(e->buffer, key)) {
+      fitting = e;
     }
   }
   const bool repeated = entry != NULL && frame != entry->last_used && frame - entry->last_used <= 2;
@@ -3647,7 +3671,7 @@ shadow_cache_acquire(struct fx_offscreen_buffers* fbos, const struct fx_shadow_k
     if (oldest->last_used != 0 && frame - oldest->last_used <= 2) {
       return NULL;
     }
-    entry = oldest;
+    entry = fitting != NULL ? fitting : oldest;
     entry->key = *key;
     entry->filled = false;
   }
@@ -3660,9 +3684,13 @@ static bool shadow_cache_fill(struct fx_gles_render_pass* pass, struct fx_shadow
   const struct fx_shadow_key* key = &entry->key;
   const float size[2] = {key->width + 2.0f * SHADOW_MASK_REACH, key->height + 2.0f * SHADOW_MASK_REACH};
   const struct wlr_box box = {.width = (int)ceilf(size[0]), .height = (int)ceilf(size[1])};
-  // Sized in 64 px steps, so the slot's next mask seldom needs a new buffer (an allocation and, on gen9, a CCS clear).
-  struct fx_framebuffer* target =
-      ensure_offscreen_buffer_size(pass, &entry->buffer, true, (box.width + 63) & ~63, (box.height + 63) & ~63);
+  int width, height;
+  shadow_mask_buffer_size(key, &width, &height);
+  if (shadow_mask_fits(entry->buffer, key)) {
+    width = entry->buffer->buffer->width;
+    height = entry->buffer->buffer->height;
+  }
+  struct fx_framebuffer* target = ensure_offscreen_buffer_size(pass, &entry->buffer, true, width, height);
   if (target == NULL) {
     return false;
   }
