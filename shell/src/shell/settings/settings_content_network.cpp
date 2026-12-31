@@ -38,7 +38,7 @@ namespace settings {
         auto line = group::row(
             i18n::tr("settings.network.ethernet"),
             group::button(
-                i18n::tr(wiredUp ? "settings.network.disconnect" : "settings.bluetooth.connect"), ButtonVariant::Default,
+                i18n::tr(wiredUp ? "settings.bluetooth.disconnect" : "settings.bluetooth.connect"), ButtonVariant::Default,
                 scale,
                 [net, wiredUp] {
                   if (wiredUp) {
