@@ -49,7 +49,11 @@ namespace {
         )
         .forInterface(user);
     bus->requestName(sdbus::ServiceName{"org.freedesktop.Accounts"});
-    bus->enterEventLoop();
+    try {
+      bus->enterEventLoop();
+    } catch (const sdbus::Error&) {
+      // The private bus ended, and the test with it.
+    }
     return 0;
   }
 
