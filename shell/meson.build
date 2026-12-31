@@ -2682,6 +2682,16 @@ if build_tests
     timeout: 120,
   )
 
+  # Greeter mode's client of greetd is in no test library.
+  greetd_client_test_exe = executable('greetd_client_test',
+    sources: files('tests/greetd_client_test.cpp', 'src/greeter/greetd_client.cpp'),
+    include_directories: _noctalia_inc,
+    dependencies: [desk_ui_dep, desk_system_dep, nlohmann_dep],
+    cpp_args: _noctalia_cpp_args,
+    override_options: ['b_ndebug=false'],
+  )
+  test('greetd_client', greetd_client_test_exe)
+
   fake_nvml = shared_library('nvidia-ml',
     sources: files('tests/system_monitor_sleep/fake_nvml.cpp'),
     soversion: '1',
