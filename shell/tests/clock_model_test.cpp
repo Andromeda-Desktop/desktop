@@ -162,6 +162,22 @@ namespace {
     TEST_CHECK(state == desktop_clock::stateAt(read, at(21, 40), true, true));
     TEST_CHECK(desktop_clock::spokenText(read, at(9, 5), true) == "Stay curious");
 
+    const auto textAt = [](const std::string& text) {
+      return desktop_clock::settingsFrom(kWordsType, {{"text", text}}).text;
+    };
+    const auto prefix = std::string(397, 'a');
+    TEST_CHECK(textAt(prefix + "कि") == prefix);
+    TEST_CHECK(textAt(prefix + "क्षि") == prefix);
+    TEST_CHECK(textAt(std::string(394, 'a') + "कि") == std::string(394, 'a') + "कि");
+    TEST_CHECK(textAt(std::string(399, 'a') + "e\xcc\x81") == std::string(399, 'a'));
+    TEST_CHECK(textAt(std::string(396, 'a') + "👩‍💻") == std::string(396, 'a'));
+    TEST_CHECK(textAt(std::string(396, 'a') + "🇳🇵") == std::string(396, 'a'));
+    TEST_CHECK(textAt(std::string(400, 'a') + "b") == std::string(400, 'a'));
+    TEST_CHECK(textAt(std::string(500, '\x80')).empty());
+    TEST_CHECK(textAt(std::string("abc\0x", 5)) == "abc");
+    TEST_CHECK(textAt(std::string(1000000, 'a')) == std::string(400, 'a'));
+    TEST_CHECK(textAt("नमस्ते Hello") == "नमस्ते Hello");
+
     // Nepali words get a font that writes them, and keep one that does.
     const auto faceFor = [](const char* face, const char* text) {
       return desktop_clock::settingsFrom(kWordsType, {{"text", std::string(text)}, {"face", std::string(face)}}).face;

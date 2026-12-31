@@ -100,6 +100,8 @@ namespace desktop_clock {
   // The saved keys settingsFrom reads that the old editor's controls do not have, for config validation.
   [[nodiscard]] andromeda::config::schema::WidgetSettingSchema settingSchema();
   [[nodiscard]] andromeda::config::schema::WidgetSettingSchema wordSchema();
+  // The saved and drawn text, capped at a whole grapheme within the byte limit.
+  [[nodiscard]] std::string wordText(std::string_view text);
   [[nodiscard]] Settings settingsFrom(const SettingsMap& settings);
   // For a widget of `type`, one that drawn() is true for.
   [[nodiscard]] Settings settingsFrom(std::string_view type, const SettingsMap& settings);

@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <format>
+#include <pango/pango.h>
 #include <vector>
 
 namespace desktop_clock {
@@ -331,21 +332,51 @@ namespace desktop_clock {
     };
   }
 
+  std::string wordText(std::string_view text) {
+    if (text.empty()) {
+      return {};
+    }
+    // Include one whole code point past the cap so Pango sees whether the last grapheme continues.
+    std::size_t sample = std::min(text.size(), kMostText + 4);
+    while (sample > 0 && sample < text.size() && (static_cast<unsigned char>(text[sample]) & 0xC0U) == 0x80U) {
+      --sample;
+    }
+    const char* validEnd = nullptr;
+    if (!g_utf8_validate(text.data(), static_cast<gssize>(sample), &validEnd)) {
+      sample = static_cast<std::size_t>(validEnd - text.data());
+    }
+    if (sample <= kMostText) {
+      return std::string(text.substr(0, sample));
+    }
+    const int count = static_cast<int>(g_utf8_strlen(text.data(), static_cast<gssize>(sample)));
+    std::array<PangoLogAttr, kMostText + 5> attrs{};
+    pango_get_log_attrs(
+        text.data(), static_cast<int>(sample), -1, pango_language_from_string("und"), attrs.data(), count + 1
+    );
+    const char* at = text.data();
+    std::size_t end = 0;
+    for (int i = 0; i <= count; ++i) {
+      const auto pos = static_cast<std::size_t>(at - text.data());
+      if (pos > kMostText) {
+        break;
+      }
+      if (attrs[static_cast<std::size_t>(i)].is_cursor_position) {
+        end = pos;
+      }
+      if (i < count) {
+        at = g_utf8_next_char(at);
+      }
+    }
+    return std::string(text.substr(0, end));
+  }
+
   Settings settingsFrom(std::string_view type, const SettingsMap& settings) {
     Settings out = settingsFrom(settings);
     if (type != kWordsType) {
       return out;
     }
     out.words = true;
-    out.text = setting<std::string>(settings, "text", {});
-    if (out.text.size() > kMostText) {
-      std::size_t end = kMostText;
-      // Not within a letter.
-      while (end > 0 && (static_cast<unsigned char>(out.text[end]) & 0xC0U) == 0x80U) {
-        --end;
-      }
-      out.text.resize(end);
-    }
+    out.text = wordText(setting<std::string>(settings, "text", {}));
     out.face = wordFace(setting<std::string>(settings, "face", {}), out.text).id;
     out.size = std::clamp(
         setting<float>(settings, "size", Tokens::componentDesktopClockWords), Tokens::componentDesktopClockWordsMin,

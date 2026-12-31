@@ -455,15 +455,22 @@ void DesktopTools::chooseColour() {
 // --- The user's own text ------------------------------------------------------------------------------------------------
 
 void DesktopTools::setWords(const std::string& words) {
+  const std::string kept = desktop_clock::wordText(words);
   if (subject(m_host.screen()) == nullptr) {
     // What is typed first makes the text.
-    if (words.empty() || !makeText()) {
+    if (kept.empty()) {
+      if (!words.empty()) {
+        m_host.refresh();
+      }
+      return;
+    }
+    if (!makeText()) {
       return;
     }
   }
   const GridWidgetState* text = subject(m_host.screen());
   dress(
-      [&](Settings& settings) { settings.insert_or_assign("text", words); }, "words",
+      [&](Settings& settings) { settings.insert_or_assign("text", kept); }, "words",
       text != nullptr && text->id == m_fresh
   );
 }
