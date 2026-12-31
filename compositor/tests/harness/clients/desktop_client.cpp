@@ -29,21 +29,24 @@
 //                                            earlier request. DESKTOP_CLIENT_SHELL_VERSION=2 binds version 2. With
 //                                            version 7: "freeze SERIAL" (prints "frozen SERIAL"), "thaw SERIAL". With
 //                                            version 13: "peek WINDOW_ID" and "end-peek". Version 14
-//                                            prints "text-input-tapped" and takes "follow-text-input 0|1". Version 16 prints
-//                                            "accessibility features=F latched=L locked=K", "accessibility-toggled
-//                                            feature=F enabled=E" and "hover-click enabled=E action=A sticky=S
-//                                            paused=P" and "zoom-follow sources=S". Version 17: "dictation-state S", "large-text
-//                                            serial=N title=T at=X,Y output=O at=X,Y" and "large-text-end".
-//                                            "dictate-start", "dictate-preedit TEXT", "dictate-commit TEXT",
-//                                            "dictate-end" and "large-text-answer SERIAL SHOWN" send those requests,
-//                                            as does "text-input-taps KINDS". Version 19: "scroller X Y" (on the
-//                                            first output), "scroll NOTCHES" and "scroller-destroy" drive an area
-//                                            scroller, which prints "scroller-gone".
+//                                            prints "text-input-tapped" and takes "follow-text-input 0|1". Version 16
+//                                            prints "accessibility features=F latched=L locked=K",
+//                                            "accessibility-toggled feature=F enabled=E" and "hover-click enabled=E
+//                                            action=A sticky=S paused=P" and "zoom-follow sources=S". Version 17:
+//                                            "dictation-state S", "large-text serial=N title=T at=X,Y output=O at=X,Y"
+//                                            and "large-text-end". "dictate-start", "dictate-preedit TEXT",
+//                                            "dictate-commit TEXT", "dictate-end" and "large-text-answer SERIAL SHOWN"
+//                                            send those requests, as does "text-input-taps KINDS". Version 19:
+//                                            "scroller X Y" (on the first output), "scroll NOTCHES" and
+//                                            "scroller-destroy" drive an area scroller, which prints "scroller-gone".
 //                                            "keyboard-open HEIGHT [X WIDTH] [early]"
 //                                            maps an overlay that high at the bottom edge, reserves it and names it as
 //                                            the on-screen keyboard, with X and WIDTH as its case (else all of it),
 //                                            before its first commit with "early" and after it without (prints
-//                                            "keyboard-open"); "keyboard-close" destroys it.
+//                                            "keyboard-open"); "keyboard-close" destroys it. With version 21
+//                                            "keyboard-room 0|1" asks for room around it, "keyboard-float X Y WIDTH
+//                                            HEIGHT" maps one that reserves nothing at a point of the screen,
+//                                            "keyboard-move X Y" moves it there and "keyboard-rest" names it again.
 //                                            "hover-pick CHOICE" picks on the panel; "hover-panel" maps a
 //                                            40x200 overlay at the middle of the right edge as that panel (prints
 //                                            "hover-panel"), "hover-panel-close" destroys it. With version 6:
@@ -432,6 +435,37 @@ namespace {
     return !keyboard.failed && keyboard.buffer != nullptr;
   }
 
+  // `arguments` as keyboard-float takes them.
+  bool floatKeyboard(wl_display* display, const State& state, KeyboardSurface& keyboard, const char* arguments) {
+    int x = 0;
+    int y = 0;
+    int width = 0;
+    int height = 0;
+    if (state.compositor == nullptr
+        || state.shm == nullptr
+        || state.layerShell == nullptr
+        || std::sscanf(arguments, "%d %d %d %d", &x, &y, &width, &height) != 4) {
+      return false;
+    }
+    keyboard.shm = state.shm;
+    keyboard.surface = wl_compositor_create_surface(state.compositor);
+    keyboard.layer = zwlr_layer_shell_v1_get_layer_surface(
+        state.layerShell, keyboard.surface, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "test-keyboard"
+    );
+    zwlr_layer_surface_v1_add_listener(keyboard.layer, &kKeyboardListener, &keyboard);
+    zwlr_layer_surface_v1_set_size(keyboard.layer, static_cast<uint32_t>(width), static_cast<uint32_t>(height));
+    zwlr_layer_surface_v1_set_anchor(
+        keyboard.layer, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT
+    );
+    zwlr_layer_surface_v1_set_margin(keyboard.layer, y, 0, 0, x);
+    zwlr_layer_surface_v1_set_exclusive_zone(keyboard.layer, -1);
+    dsk_shell_v1_set_on_screen_keyboard(state.shell, keyboard.surface, 0, 0, width, height);
+    wl_surface_commit(keyboard.surface);
+    wl_display_roundtrip(display);
+    wl_display_roundtrip(display);
+    return !keyboard.failed && keyboard.buffer != nullptr;
+  }
+
   void closeKeyboard(wl_display* display, KeyboardSurface& keyboard) {
     zwlr_layer_surface_v1_destroy(keyboard.layer);
     wl_surface_destroy(keyboard.surface);
@@ -694,6 +728,23 @@ int main(int argc, char** argv) {
           printLine("keyboard-open");
         } else if (text == "keyboard-close" && keyboard.surface != nullptr) {
           closeKeyboard(display, keyboard);
+        } else if (text.starts_with("keyboard-room ")) {
+          dsk_shell_v1_set_on_screen_keyboard_room(state.shell, text.ends_with('1') ? 1 : 0);
+        } else if (text.starts_with("keyboard-float ") && keyboard.surface == nullptr) {
+          if (!floatKeyboard(display, state, keyboard, line.c_str() + 15)) {
+            std::println(stderr, "desktop-client: cannot map the keyboard");
+            return 1;
+          }
+          printLine("keyboard-open");
+        } else if (text.starts_with("keyboard-move ") && keyboard.surface != nullptr) {
+          int x = 0;
+          int y = 0;
+          if (std::sscanf(line.c_str() + 14, "%d %d", &x, &y) == 2) {
+            zwlr_layer_surface_v1_set_margin(keyboard.layer, y, 0, 0, x);
+            wl_surface_commit(keyboard.surface);
+          }
+        } else if (text == "keyboard-rest" && keyboard.surface != nullptr) {
+          dsk_shell_v1_set_on_screen_keyboard(state.shell, keyboard.surface, 0, 0, keyboard.width, keyboard.height);
         } else if (text == "shortcuts-bind" && shortcuts != nullptr) {
           dsk_global_shortcuts_session_v1_bind(shortcuts);
         } else if (text == "shortcuts-close" && shortcuts != nullptr) {

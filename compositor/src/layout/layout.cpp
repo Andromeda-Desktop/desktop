@@ -62,6 +62,8 @@ namespace andromeda {
     };
   }
 
+  KeyboardRoom Layout::contentKeyboard() const { return m_keyboard.grown(m_config != nullptr ? m_config->edgePad : 0); }
+
   int Layout::fractionalWidth(int viewportPrimary, double fraction) const {
     const int gap = m_config != nullptr ? m_config->totalGap : 0;
     return std::max(1, static_cast<int>(std::lround(fraction * (viewportPrimary + gap) - gap)));

@@ -4,8 +4,8 @@
 #include <string_view>
 #include <vector>
 
-// The on-screen keyboard's shapes. Deck is a full keyboard at the bottom of the screen; Pocket is a small one that
-// moves. Both draw as Soft (rounded keys) or Dots (round keys, on Deck in straight columns).
+// The on-screen keyboard's shapes. Deck is a full keyboard, Pocket a small one; over apps both move by their handle.
+// Both draw as Soft (rounded keys) or Dots (round keys, on Deck in straight columns).
 enum class OskDesign : std::uint8_t { Deck, Pocket };
 enum class OskLook : std::uint8_t { Soft, Dots };
 // Login and Lock take a password: no function or shortcut keys.

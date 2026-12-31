@@ -340,7 +340,14 @@ namespace andromeda {
   void DwindleLayout::arrangeArea(const wlr_box& area) {
     m_targets.clear();
     const tiling::TileBox box{.x = area.x, .y = area.y, .width = area.width, .height = area.height};
-    for (const tiling::Tile& tile : m_tree.arrange(box, m_config->totalGap, m_config->dwindle.preserveSplit)) {
+    tiling::DwindleTree::Fit fit;
+    if (const KeyboardRoom keyboard = contentKeyboard(); !keyboard.empty()) {
+      fit = [keyboard](const tiling::TileBox& tile) {
+        const wlr_box part = keyboard.beside({.x = tile.x, .y = tile.y, .width = tile.width, .height = tile.height});
+        return tiling::TileBox{.x = part.x, .y = part.y, .width = part.width, .height = part.height};
+      };
+    }
+    for (const tiling::Tile& tile : m_tree.arrange(box, m_config->totalGap, m_config->dwindle.preserveSplit, fit)) {
       m_targets.push_back(
           {.view = viewOf(tile.key), .x = tile.box.x, .y = tile.box.y, .width = tile.box.width, .height = tile.box.height}
       );
@@ -367,7 +374,8 @@ namespace andromeda {
     const auto half = [gap = m_config->totalGap](int span) {
       return std::max(1, static_cast<int>(std::lround(0.5 * span)) - gap / 2);
     };
-    if (width >= height) {
+    const bool arranged = target != nullptr && target->whole.width > 0 && target->whole.height > 0;
+    if (arranged ? target->whole.width >= target->whole.height : width >= height) {
       return {.width = half(width), .height = height};
     }
     return {.width = width, .height = half(height)};

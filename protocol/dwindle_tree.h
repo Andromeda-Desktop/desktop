@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <span>
 #include <vector>
@@ -39,7 +40,8 @@ namespace andromeda::tiling {
       double ratio = 0.5;
       TileKey key = 0;
       bool locked = false;
-      TileBox area; // from the last arrange
+      TileBox area;  // from the last arrange
+      TileBox whole; // the same with nothing over it (arrange()'s `fit`)
     };
 
     // One split on the path from a leaf to the root. `first` is true when the leaf is in its left/top child;
@@ -98,7 +100,10 @@ namespace andromeda::tiling {
 
     // Lays the tree out over `area` with `gap` px between tiles and returns the leaf boxes in tree order. Unlocked
     // splits follow the longer edge unless preserveSplit is set; an AutoSplit always resolves on its first arrange.
-    std::vector<Tile> arrange(const TileBox& area, int gap, bool preserveSplit);
+    // `fit` takes the part of a box that something over it leaves free: each column shrinks to its own part, and no
+    // split turns for it.
+    using Fit = std::function<TileBox(const TileBox&)>;
+    std::vector<Tile> arrange(const TileBox& area, int gap, bool preserveSplit, const Fit& fit = {});
 
     [[nodiscard]] std::vector<Split> splits(Node* node, Node::Type type) const;
     [[nodiscard]] static double splitShare(const Split& split);
@@ -113,7 +118,14 @@ namespace andromeda::tiling {
     [[nodiscard]] std::vector<TileKey> peers(const Node* source, const Node* target) const;
 
   private:
-    void arrangeNode(Node* node, const TileBox& area, int gap, bool preserveSplit, std::vector<Tile>& out);
+    // How arrange() lays out; a node's `whole` picks the axis of its split.
+    struct Pass {
+      int gap = 0;
+      bool preserveSplit = false;
+      const Fit* fit = nullptr;
+      std::vector<Tile>* out = nullptr;
+    };
+    static void arrangeNode(Node* node, TileBox area, const TileBox& whole, Pass pass);
 
     std::unique_ptr<Node> m_root;
   };

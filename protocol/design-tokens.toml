@@ -1354,7 +1354,7 @@ dots_deck_padding = 20.0
 dots_pocket_unit = 55.0
 dots_pocket_key = 48.0
 dots_pocket_padding = 18.0
-pocket_head = 28.0  # its handle and its x
+head = 28.0  # the handle, and Pocket's x beside it; not on the lock and login screens' Deck
 letter = 21.0
 label = 14.0        # Esc, Ctrl, F1
 # A digit or sign of the number, phone and PIN pads.

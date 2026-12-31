@@ -478,9 +478,12 @@ namespace andromeda {
     // Continues a running animateTo on `spring` at this speed, px per second.
     void carryPosition(const SpringConfig& spring, double speedX, double speedY);
     void setPosition(int x, int y);
+    // Its box follows the screen: a tile, a maximized window or a snapped one.
+    [[nodiscard]] bool fillsPlace() const;
     // The on-screen keyboard's lift (KeyboardLift): the frame is shown this many pixels higher than its place. It is an
-    // offset of the scene node alone: layoutX() and layoutY(), what is saved and what the client is told keep the place.
-    [[nodiscard]] bool liftable() const;
+    // offset of the scene node alone: layoutX() and layoutY(), what is saved and what the client is told keep the
+    // place. `covered`: the keyboard lies over a window that fills its place.
+    [[nodiscard]] bool liftable(bool covered = false) const;
     void setLift(int pixels);
     [[nodiscard]] int lift() const { return m_liftShift; }
     [[nodiscard]] bool liftSettled() const { return !m_lift.animating(); }
@@ -584,16 +587,18 @@ namespace andromeda {
     [[nodiscard]] wlr_box floatingMarginArea(const wlr_box& usable, const ResolvedLayoutConfig* layout = nullptr) const;
     // Put a maximized float back in the box its settings give it now, after a layout, border, strut, or usable area
     // change. Does nothing unless that box moved, so every arrange can ask.
-    void refitFloatingMaximized();
+    void refitFloatingMaximized(bool animate = false);
     [[nodiscard]] std::optional<SnapSpot> snapSpot() const { return m_placement.snap; }
-    [[nodiscard]] std::optional<wlr_box>
-    floatingSnappedBox(const SnapSpot& spot, const wlr_box& usable, const ResolvedLayoutConfig* layout = nullptr) const;
+    [[nodiscard]] std::optional<wlr_box> floatingSnappedBox(
+        const SnapSpot& spot, const wlr_box& usable, const KeyboardRoom& keyboard,
+        const ResolvedLayoutConfig* layout = nullptr
+    ) const;
     [[nodiscard]] bool canSnap() const;
     // A pointer drop can preserve its normal restore origin without moving the frame away from the release point.
     bool snapTo(const SnapSpot& spot, std::optional<FloatingPoint> restoreOrigin = std::nullopt);
     void unsnap(bool animate = true);
     void clearSnapState();
-    void refitFloatingSnapped();
+    void refitFloatingSnapped(bool animate = false);
     // The usable area an opening window is sized against: the target output's,
     // then its full layout box, then whatever sits under the cursor. A hotplug
     // race can leave an output with no usable area computed yet.
@@ -720,7 +725,11 @@ namespace andromeda {
 
     // Move the frame, and a lent shadow with it.
     void setScenePosition(int x, int y);
+    // The output of its workspace or scratchpad, else null.
+    [[nodiscard]] const Output* homeOutput() const;
     [[nodiscard]] wlr_box homeArea(bool floats) const;
+    // What the on-screen keyboard takes there.
+    [[nodiscard]] KeyboardRoom homeKeyboard() const;
     // Move the frame node by the part of the lift it does not carry yet; applyLift() presents the window there too.
     void moveLift();
     void applyLift();

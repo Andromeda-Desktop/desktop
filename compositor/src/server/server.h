@@ -904,6 +904,7 @@ namespace andromeda {
     [[nodiscard]] std::string_view tearingBlocker() const override;
     void outputPresented(wlr_output* output, const wlr_output_event_present& event) override;
     [[nodiscard]] const wlr_surface* keyboardSurface() const override;
+    [[nodiscard]] std::optional<wlr_box> settleKeyboard(const Output& output) override;
     [[nodiscard]] std::vector<View*> snapGroupMates(const View* view) override;
     void viewUnmapped(const View* view) override;
     void viewHidden(const View* view) override;

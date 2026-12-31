@@ -29,7 +29,7 @@ namespace andromeda {
 
   wlr_box View::maximizedUsableArea() const { return homeArea(false); }
 
-  wlr_box View::homeArea(bool floats) const {
+  const Output* View::homeOutput() const {
     const Output* home = nullptr;
     if (m_workspace != nullptr && m_workspace->group() != nullptr) {
       home = m_workspace->group()->output();
@@ -37,6 +37,16 @@ namespace andromeda {
     if (home == nullptr && m_model.windows.scratchpads() != nullptr) {
       home = m_model.windows.scratchpads()->outputFor(this);
     }
+    return home;
+  }
+
+  KeyboardRoom View::homeKeyboard() const {
+    const Output* home = homeOutput();
+    return home != nullptr ? home->keyboardRoom() : KeyboardRoom();
+  }
+
+  wlr_box View::homeArea(bool floats) const {
+    const Output* home = homeOutput();
     if (home == nullptr) {
       return m_model.screens.usableAreaAt(layoutX(), layoutY(), floats);
     }

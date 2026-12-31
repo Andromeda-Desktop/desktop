@@ -773,4 +773,19 @@ ANDROMEDA_TEST(emptyMasterBoxIsWhereTheFirstWindowLandsInEveryPosition) {
   }
 }
 
+ANDROMEDA_TEST(onlyTheAreaOverTheKeyboardMakesRoom) {
+  Fixture fixture;
+  fixture.addViews(3);
+  fixture.layout.arrange(kUsable);
+  View* master = fixture.layout.columns()[0].views[0];
+  const wlr_box masterBox = fixture.layout.targetBox(master);
+  View* last = fixture.layout.columns()[1].views[1];
+
+  fixture.layout.setKeyboard(andromeda::KeyboardRoom({.x = 800, .y = 500, .width = 480, .height = 220}));
+  fixture.layout.arrange(kUsable);
+  CHECK_EQ(fixture.layout.targetBox(master).height, masterBox.height);
+  const wlr_box lastBox = fixture.layout.targetBox(last);
+  CHECK_EQ(lastBox.y + lastBox.height, 500 - fixture.config.edgePad);
+}
+
 int main() { return RUN_TESTS(); }

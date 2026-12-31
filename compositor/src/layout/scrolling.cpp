@@ -1235,22 +1235,46 @@ namespace andromeda {
 
     const int gap = m_config->totalGap;
     const std::vector<ColumnSpan> spans = columnSpans(viewportPrimary);
+    // A strip that fits on the screen gives the on-screen keyboard room column by column. The columns of a longer one
+    // pass by the keyboard as it scrolls, so they all take the same room, and only across the strip.
+    const KeyboardRoom keyboard = contentKeyboard();
+    const bool fits = maxScroll <= 0.0;
+    m_keyboardSides = fits ? KeyboardRoom::Sides::All
+        : v                ? KeyboardRoom::Sides::LeftRight
+                           : KeyboardRoom::Sides::AboveBelow;
+    const wlr_box strip = keyboard.beside(contentArea(usable), m_keyboardSides);
+    m_columnCross.assign(m_columns.size(), availableCross);
     for (size_t columnIndex = 0; columnIndex < m_columns.size(); ++columnIndex) {
       Column& column = m_columns[columnIndex];
-      const int primarySize = spans[columnIndex].width;
       if (column.views.empty()) {
         continue;
       }
       ensureWeightCount(column);
-      const int primary =
+      const int laneStart =
           (v ? usable.y : usable.x) + edgePad + spans[columnIndex].x - static_cast<int>(std::lround(m_scroll));
+      const int whole = spans[columnIndex].width;
+      wlr_box lane = v ? wlr_box{.x = usable.x + edgePad, .y = laneStart, .width = availableCross, .height = whole}
+                       : wlr_box{.x = laneStart, .y = usable.y + edgePad, .width = whole, .height = availableCross};
+      if (fits) {
+        lane = keyboard.beside(lane);
+      } else if (v) {
+        lane.x = strip.x;
+        lane.width = strip.width;
+      } else {
+        lane.y = strip.y;
+        lane.height = strip.height;
+      }
+      const int primary = v ? lane.y : lane.x;
+      const int primarySize = v ? lane.height : lane.width;
+      const int laneCross = std::max(1, v ? lane.width : lane.height);
+      m_columnCross[columnIndex] = laneCross;
       // Rows stack as units: a window standing alone, or a tab group whose tabs all take the group's one share.
       const int rowCount = static_cast<int>(column.tabs.unitCount(column.views.size()));
       const int gapsTotal = std::max(0, rowCount - 1) * gap;
-      const int stackCross = std::max(rowCount, availableCross - gapsTotal);
+      const int stackCross = std::max(rowCount, laneCross - gapsTotal);
       const double totalWeight = columnTotalWeight(column);
 
-      int cross = (v ? usable.x : usable.y) + edgePad;
+      int cross = v ? lane.x : lane.y;
       const int startGapPx =
           static_cast<int>(std::lround(std::max(0.0, column.topGapWeight) / totalWeight * stackCross));
       cross += startGapPx;
@@ -1624,7 +1648,8 @@ namespace andromeda {
         // Direction itself remains fixed to the value captured at grab start.
         const int edgePad = layout.layoutConfig()->edgePad;
         const int viewportPrimary = std::max(1, (m_vertical ? usable.height : usable.width) - 2 * edgePad);
-        const int availableCross = std::max(1, (m_vertical ? usable.width : usable.height) - 2 * edgePad);
+        const int availableCross =
+            layout.columnCross(m_column, std::max(1, (m_vertical ? usable.width : usable.height) - 2 * edgePad));
         // The wide ceiling, not the viewport, bounds interactive growth (same slot arithmetic as columnWidth). A client
         // minimum floors only within one viewport, as in columnWidth.
         const int gap = layout.layoutConfig()->totalGap;

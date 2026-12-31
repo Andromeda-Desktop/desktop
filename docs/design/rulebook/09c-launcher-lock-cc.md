@@ -242,12 +242,23 @@ with the island's top, clamped to the output; same content.
 
 Two designs, picked in Settings; each in two looks. A new user starts on Deck in Soft.
 
-- **Deck**: a full keyboard along the bottom, 1016 x 296 in Soft and 872 x 332 in Dots. Over apps it is 8 from the
-  bottom edge, keeps its place free of windows and hides the dock.
+- **Deck**: a full keyboard, 1016 x 296 in Soft and 872 x 332 in Dots on the lock and login screens, where it stays at
+  the bottom. Over apps its top is a handle, so it is 1016 x 308 and 872 x 340. It starts 8 from the bottom edge, in the
+  middle, and is dragged anywhere between the bars; within 28 of an edge or of the middle it goes there. It hides the
+  dock only while it lies on the dock's place, and opens where it was left.
 - **Pocket**: small and floating, 572 x 252 in Soft and 579 x 259 in Dots. It covers what is under it, is dragged by its
   handle and hidden by the x beside it. Its symbols page is a row taller, and grows upward.
 - **Soft**: keys of radius 12 with 6 between them, one letter key 60 x 48 on Deck and 49 x 48 on Pocket. **Dots**: round
   letter keys, 52 across on Deck and 48 on Pocket, and pills for the wide ones; on Deck they stand in straight columns.
+
+Handle: a line of 40 x 4, `ink` quiet, in a head of 28. Deck's whole head drags it, Pocket's the 120 around the line. Two
+taps on it send the keyboard back to where it starts.
+
+Windows and Deck: a tiled, maximized or snapped window gives up only what the case covers of it, with 8 between them, and
+keeps the largest part of its place above, below, left or right of the case. It keeps half of its place at least, or 30 %
+beside a keyboard at the edge; else it stays whole under the case, as in the middle of the screen. Windows move once,
+on `move`, when the finger lifts or holds still for 300 ms. They never follow the finger: an app
+that lays out on every frame stutters.
 
 Keys: flat, on one sheet of glass, with no line, light or shadow of their own. Letters and digits have one fill, the
 other keys a quieter one, Enter among them (user, 2026-12-30), and only a key that is on (Shift, Caps Lock, Ctrl, Fn)
@@ -266,10 +277,10 @@ typed when the finger lifts, and in the hub or off every accent it stays plain.
 
 A number, phone or PIN field gets a pad of four by four in place of the letters, its digits 26: it is as high as the
 letters it takes the place of, 522 wide in Soft and 332 in Dots on Deck, 358 and 249 on Pocket, where it keeps the
-bottom edge. A window that floats or fills the screen moves up while the case would cover the line being typed in, and
-back when the keyboard goes.
+bottom edge. A window that floats, fills the screen or stayed whole under the case moves up while the case would cover the
+line being typed in, or down where there is no place above, and back when the keyboard goes.
 
-Motion: the case opens on `open` and closes on `close`, both from the bottom edge. A key answers a finger in the same
+Motion: the case opens on `open` and closes on `close`, both from below its place. A key answers a finger in the same
 frame and does not animate: typing is faster than any spring.
 
 **Passwords.** A typing key never lights up, grows or shows its letter anywhere else while the field holds a password, on

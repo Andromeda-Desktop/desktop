@@ -122,6 +122,7 @@ public:
   // What shown bars reserve at the upper, lower and right ends of this output.
   [[nodiscard]] float topReserved(wl_output* output) const { return reservedAt(output, "top"); }
   [[nodiscard]] float bottomReserved(wl_output* output) const { return reservedAt(output, "bottom"); }
+  [[nodiscard]] float leftReserved(wl_output* output) const { return reservedAt(output, "left"); }
   [[nodiscard]] float rightReserved(wl_output* output) const { return reservedAt(output, "right"); }
   // IPC: the live places of the first bar that has any, one per line, or "none".
   [[nodiscard]] std::string describeLivePlaces() const;

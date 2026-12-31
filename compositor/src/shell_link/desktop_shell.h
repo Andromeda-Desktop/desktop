@@ -145,6 +145,7 @@ namespace andromeda {
         wl_client* client, wl_resource* resource, wl_resource* surface, int32_t x, int32_t y, int32_t width,
         int32_t height
     );
+    static void handleSetOnScreenKeyboardRoom(wl_client* client, wl_resource* resource, uint32_t around);
     static void handleGetAreaScroller(
         wl_client* client, wl_resource* resource, uint32_t id, wl_resource* output, int32_t x, int32_t y
     );
@@ -212,6 +213,8 @@ namespace andromeda {
     wl_resource* m_tapOwner = nullptr;
     // The shell that named its on-screen keyboard's surface.
     wl_resource* m_keyboardOwner = nullptr;
+    // The shell whose windows make room around it.
+    wl_resource* m_keyboardRoomOwner = nullptr;
     // The shell that named the hover to click panel.
     wl_resource* m_hoverPanelOwner = nullptr;
     struct TextInputState {

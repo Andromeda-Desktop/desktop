@@ -22,7 +22,7 @@ namespace {
     float keyH = 0.0F;
     float keyRadius = 0.0F;
     float padding = 0.0F;
-    // Above the first row: Pocket's handle, or Deck's padding.
+    // Above the first row: the handle, or the padding of a Deck that stays where it is.
     float head = 0.0F;
     float radius = 0.0F;
     // A row of letters, in units.
@@ -32,7 +32,7 @@ namespace {
     [[nodiscard]] float height(float rows) const { return head + rows * (keyH + gap) - gap + padding; }
   };
 
-  Measures measures(OskDesign design, OskLook look) {
+  Measures measures(OskDesign design, OskLook look, OskPlace place = OskPlace::App) {
     const bool deck = design == OskDesign::Deck;
     Measures out;
     switch (look) {
@@ -63,7 +63,7 @@ namespace {
       break;
     }
     }
-    out.head = deck ? out.padding : Tokens::componentOskPocketHead;
+    out.head = deck && place != OskPlace::App ? out.padding : Tokens::componentOskHead;
     return out;
   }
 
@@ -136,17 +136,25 @@ namespace {
     }
   }
 
-  // Pocket's top: the handle that moves the keyboard, and the x that hides it.
-  void pocketHead(OskBoard& board, const Measures& m) {
-    constexpr float kHandle = 120.0F;
-    constexpr float kMark = 36.0F;
+  // The handle that moves the keyboard: the top of the case, `width` of it in the middle.
+  void handle(OskBoard& board, const Measures& m, float width) {
     board.keys.push_back({
-        .x = (board.w - kHandle) * 0.5F,
-        .w = kHandle,
+        .x = (board.w - width) * 0.5F,
+        .w = width,
         .h = m.head,
         .kind = OskKeyKind::Modifier,
         .action = OskAction::Move,
     });
+  }
+
+  // Deck's: all of its top drags it, but for the corners.
+  void deckHead(OskBoard& board, const Measures& m) { handle(board, m, board.w - 2.0F * m.radius); }
+
+  // Pocket's top: the handle, and the x that hides it.
+  void pocketHead(OskBoard& board, const Measures& m) {
+    constexpr float kHandle = 120.0F;
+    constexpr float kMark = 36.0F;
+    handle(board, m, kHandle);
     board.keys.push_back({
         .x = board.w - m.padding - kMark,
         .w = kMark,
@@ -177,7 +185,7 @@ namespace {
   }
 
   OskBoard deck(const OskBoardInput& in) {
-    const Measures m = measures(OskDesign::Deck, in.look);
+    const Measures m = measures(OskDesign::Deck, in.look, in.place);
     const bool app = in.place == OskPlace::App;
     const bool dots = in.look == OskLook::Dots;
     OskBoard board{
@@ -189,6 +197,9 @@ namespace {
         .keys = {},
     };
     board.keys.reserve(72);
+    if (app) {
+      deckHead(board, m);
+    }
     Rows rows(board, m);
     std::vector<Cell> cells = digits(in, dots ? 1.0F : 2.0F);
     rows.row(cells);
@@ -359,7 +370,9 @@ namespace {
         .keys = {},
     };
     board.keys.reserve(20);
-    if (!deckSize) {
+    if (deckSize) {
+      deckHead(board, m);
+    } else {
       pocketHead(board, m);
     }
 

@@ -83,6 +83,9 @@ public:
   // with its case in surface coordinates, nullptr once it closed. Both are sent again to a newly bound shell object.
   void setTextInputTaps(std::uint32_t kinds);
   void setOnScreenKeyboard(wl_surface* surface, int x, int y, int width, int height);
+  // dsk_shell_v1 version 21: windows make room around that case, wherever it was when it was last sent.
+  [[nodiscard]] bool hasOnScreenKeyboardRoom() const;
+  void setOnScreenKeyboardRoom(bool around);
   void setRelockCallback(std::function<void()> callback);
   void setRecoveredCallback(std::function<void()> callback);
   void setRestartedCallback(std::function<void()> callback);
@@ -288,6 +291,7 @@ private:
   void bindVirtualKeyboardService();
   void sendTextInputTaps();
   void sendOnScreenKeyboard();
+  void sendOnScreenKeyboardRoom();
 
   // What the compositor was told of the on-screen keyboard.
   struct OnScreenKeyboard {
@@ -298,6 +302,7 @@ private:
     int height = 0;
   };
   OnScreenKeyboard m_onScreenKeyboard;
+  bool m_onScreenKeyboardRoom = false;
   std::optional<std::uint32_t> m_textInputTaps;
 
   ext_session_lock_manager_v1* m_sessionLockManager = nullptr;

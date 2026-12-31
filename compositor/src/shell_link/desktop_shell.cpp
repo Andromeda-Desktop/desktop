@@ -48,7 +48,7 @@ namespace andromeda {
   namespace {
 
     constexpr Logger kLog("desktop-shell");
-    constexpr uint32_t kVersion = 20;
+    constexpr uint32_t kVersion = 21;
     constexpr size_t kMaxAppActivity = 256;
     constexpr size_t kMaxDictationBytes = 4000;
 
@@ -217,6 +217,9 @@ namespace andromeda {
       }
       if (self->m_keyboardOwner == resource) {
         handleSetOnScreenKeyboard(nullptr, resource, nullptr, 0, 0, 0, 0);
+      }
+      if (self->m_keyboardRoomOwner == resource) {
+        handleSetOnScreenKeyboardRoom(nullptr, resource, 0);
       }
       if (std::erase_if(self->m_appActivity, [resource](const auto& entry) { return entry.second.owner == resource; })
           != 0) {
@@ -812,6 +815,7 @@ namespace andromeda {
       .capture_still = DesktopShell::handleCaptureStill,
       .get_area_scroller = DesktopShell::handleGetAreaScroller,
       .clipboard_answer = DesktopShell::handleClipboardAnswer,
+      .set_on_screen_keyboard_room = DesktopShell::handleSetOnScreenKeyboardRoom,
   };
 
   void DesktopShell::handleGetAreaScroller(
@@ -906,6 +910,17 @@ namespace andromeda {
           surface != nullptr ? wlr_surface_from_resource(surface) : nullptr,
           wlr_box{.x = x, .y = y, .width = width, .height = height}
       );
+    }
+  }
+
+  void DesktopShell::handleSetOnScreenKeyboardRoom(wl_client* /*client*/, wl_resource* resource, uint32_t around) {
+    DesktopShell* self = shellFrom(resource);
+    if (self == nullptr || (around == 0 && self->m_keyboardRoomOwner != resource)) {
+      return;
+    }
+    self->m_keyboardRoomOwner = around != 0 ? resource : nullptr;
+    if (KeyboardLift* lift = self->m_context.parts.keyboardLift.get()) {
+      lift->setRoom(around != 0);
     }
   }
 

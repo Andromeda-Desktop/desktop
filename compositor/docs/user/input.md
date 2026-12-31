@@ -330,9 +330,9 @@ SUBSYSTEM=="input", KERNEL=="event*", ATTRS{idVendor}=="1234", ATTRS{idProduct}=
 
 ### On-screen keyboard
 
-While the on-screen keyboard reserves room, tiled and maximized windows shrink to stay above it. Floating windows keep their size and place; one that opens meanwhile starts above the keyboard where it fits.
+Tiled, maximized and snapped windows make room for the on-screen keyboard wherever it stands. Each one gives up only what the keyboard covers of it and keeps the largest part of its place above, below, left or right of the keyboard. It moves once the keyboard rests, not while it is dragged. A window that would keep less than half of its place, as with the keyboard in the middle of the screen, stays as it is under the keyboard; at an edge of the screen 30 % is enough. Floating windows keep their size and place; one that opens meanwhile starts beside the keyboard where it fits.
 
-When the keyboard would cover the text cursor of the focused floating or fullscreen window, that window is shown higher, even if its title bar leaves the screen. It comes back when the keyboard closes, the window loses focus, or the overview opens. Its saved place does not change. X11 windows report no text cursor, so they do not move.
+When the keyboard would cover the text cursor of the focused window, that window is shown higher, even if its title bar leaves the screen, or lower under a keyboard at the top. It comes back when the keyboard closes, the window loses focus, or the overview opens. Its saved place does not change. X11 windows report no text cursor, so they do not move.
 
 ### Cursor
 

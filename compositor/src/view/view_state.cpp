@@ -221,7 +221,7 @@ namespace andromeda {
     }
   }
 
-  void View::refitFloatingMaximized() {
+  void View::refitFloatingMaximized(bool animate) {
     // A scratchpad window has no workspace: its manager refits it with the box this view computes.
     if (tiled() || !mapped() || !floatingMaximized() || m_workspace == nullptr || scheduledFullscreen()) {
       return;
@@ -231,7 +231,7 @@ namespace andromeda {
     }
     const wlr_box box = floatingMaximizedBox(maximizedUsableArea());
     if (!m_floatReturn.maximizedAt(box)) {
-      placeFloatingMaximized(box, false);
+      placeFloatingMaximized(box, animate);
       syncFloatingSurfaceClip();
     }
   }
