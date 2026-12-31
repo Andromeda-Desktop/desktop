@@ -151,6 +151,8 @@ private:
   void closePicker(std::uint64_t id);
   void openChooser(std::uint64_t id, const AppChooserPortal::ChooseRequest& request);
   void openAccess(std::uint64_t id, const AppChooserPortal::AccessRequest& request);
+  // Says which of `paths` are folders, then: a path can be on a mount that does not answer, so a worker looks.
+  void askFolders(std::vector<std::filesystem::path> paths, std::function<void(const std::vector<bool>&)> then);
   void openPortalSheet(std::uint64_t id, const SystemPortals::Request& request);
   void openPrint(std::uint64_t id, const PrintPortal::PrintRequest& request);
   void openPrintSavePicker(AppWindow& parent, std::string currentName);

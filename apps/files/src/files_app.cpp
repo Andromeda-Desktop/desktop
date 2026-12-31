@@ -974,11 +974,11 @@ void FilesApp::open(const std::vector<std::string>& uris, const std::string& act
   if (m_picker) {
     return;
   }
+  std::vector<fs::path> targets; // an empty one is Recents
+  std::vector<fs::path> paths;
   for (const std::string& uri : uris) {
     if (uri == "recent:///") {
-      auto& recent = openWindow({});
-      recent.goRecents();
-      if (auto* window = windows().back().get(); window->isOpen()) window->activate(activationToken);
+      targets.emplace_back();
       continue;
     }
     fs::path path = pathFromUri(uri);
@@ -986,30 +986,67 @@ void FilesApp::open(const std::vector<std::string>& uris, const std::string& act
       kLog.warn("cannot open {}", uri);
       continue;
     }
-    std::error_code ec;
-    const bool folder = fs::is_directory(path, ec);
-    const fs::path dir = folder ? path : path.parent_path();
-    // A window that already shows the folder comes to the front instead of a second one.
-    const auto shown = std::ranges::find_if(m_windows, [&dir](const auto& entry) {
-      return entry.first->acceptsLaunch() && !entry.second->isPicker() && !entry.second->isPhotos()
-          && entry.second->location() == dir;
-    });
-    AppWindow* window = shown != m_windows.end() ? shown->first : nullptr;
-    FilesWindow& w = window != nullptr ? *shown->second : openWindow(dir);
-    if (window == nullptr) {
-      window = windows().back().get();
-    }
-    if (!folder) {
-      // A file opens its folder; selecting it there is the reveal behaviour.
-      w.selectNames({path.filename().string()});
-    }
-    if (window->isOpen()) {
-      window->activate(activationToken);
-    }
+    targets.push_back(path);
+    paths.push_back(std::move(path));
   }
-  if (windows().empty()) {
-    activate(activationToken);
+  askFolders(std::move(paths), [this, targets = std::move(targets), activationToken](const std::vector<bool>& folders) {
+    std::size_t looked = 0;
+    for (const fs::path& path : targets) {
+      if (path.empty()) {
+        auto& recent = openWindow({});
+        recent.goRecents();
+        if (auto* window = windows().back().get(); window->isOpen()) window->activate(activationToken);
+        continue;
+      }
+      const bool folder = folders[looked++];
+      const fs::path dir = folder ? path : path.parent_path();
+      // A window that already shows the folder comes to the front instead of a second one.
+      const auto shown = std::ranges::find_if(m_windows, [&dir](const auto& entry) {
+        return entry.first->acceptsLaunch() && !entry.second->isPicker() && !entry.second->isPhotos()
+            && entry.second->location() == dir;
+      });
+      AppWindow* window = shown != m_windows.end() ? shown->first : nullptr;
+      FilesWindow& w = window != nullptr ? *shown->second : openWindow(dir);
+      if (window == nullptr) {
+        window = windows().back().get();
+      }
+      if (!folder) {
+        // A file opens its folder; selecting it there is the reveal behaviour.
+        w.selectNames({path.filename().string()});
+      }
+      if (window->isOpen()) {
+        window->activate(activationToken);
+      }
+    }
+    if (windows().empty()) {
+      activate(activationToken);
+    }
+  });
+}
+
+void FilesApp::askFolders(std::vector<fs::path> paths, std::function<void(const std::vector<bool>&)> then) {
+  if (paths.empty()) {
+    then({});
+    return;
   }
+  // The lease keeps the app for the window that comes with the answer.
+  BlockingPool::instance().run<std::vector<bool>>(
+      paths, m_alive,
+      [paths] {
+        std::vector<bool> folders;
+        folders.reserve(paths.size());
+        for (const fs::path& path : paths) {
+          std::error_code ec;
+          folders.push_back(fs::is_directory(path, ec));
+        }
+        return folders;
+      },
+      [this, then = std::move(then), hold = std::make_shared<Lease>(lease())](const std::vector<bool>& folders) {
+        if (!quitting()) {
+          then(folders);
+        }
+      }
+  );
 }
 
 void FilesApp::action(const std::string& name, const std::vector<std::string>& parameter, const std::string& activationToken) {
@@ -1032,24 +1069,29 @@ void FilesApp::action(const std::string& name, const std::vector<std::string>& p
     return;
   }
   if (name == "gallery") { // Photos (dev.andromeda.Photos.desktop): a photo in the Gallery, else Pictures as a Gallery
-    fs::path photo = parameter.empty() ? fs::path() : pathFromUri(parameter.front());
-    std::error_code ec;
-    m_nextPhotos = true;
-    if (photo.empty()) {
-      // Photos opened on its own: the whole photo library, not the few files at the top of Pictures.
-      const char* pictures = g_get_user_special_dir(G_USER_DIRECTORY_PICTURES);
-      FilesWindow& w = openWindow(pictures != nullptr ? fs::path(pictures) : fs::path(g_get_home_dir()) / "Pictures");
-      w.showPhotos();
-    } else if (fs::is_directory(photo, ec)) {
-      FilesWindow& w = openWindow(photo);
-      w.setView(FileBrowser::View::Gallery);
-    } else {
-      FilesWindow& w = openWindow(photo.parent_path());
-      w.showInGallery(photo.filename().string());
+    const fs::path photo = parameter.empty() ? fs::path() : pathFromUri(parameter.front());
+    std::vector<fs::path> asked;
+    if (!photo.empty()) {
+      asked.push_back(photo);
     }
-    if (!windows().empty() && windows().back()->isOpen()) {
-      windows().back()->activate(activationToken);
-    }
+    askFolders(std::move(asked), [this, photo, activationToken](const std::vector<bool>& folder) {
+      m_nextPhotos = true;
+      if (photo.empty()) {
+        // Photos opened on its own: the whole photo library, not the few files at the top of Pictures.
+        const char* pictures = g_get_user_special_dir(G_USER_DIRECTORY_PICTURES);
+        FilesWindow& w = openWindow(pictures != nullptr ? fs::path(pictures) : fs::path(g_get_home_dir()) / "Pictures");
+        w.showPhotos();
+      } else if (folder.front()) {
+        FilesWindow& w = openWindow(photo);
+        w.setView(FileBrowser::View::Gallery);
+      } else {
+        FilesWindow& w = openWindow(photo.parent_path());
+        w.showInGallery(photo.filename().string());
+      }
+      if (!windows().empty() && windows().back()->isOpen()) {
+        windows().back()->activate(activationToken);
+      }
+    });
     return;
   }
   FilesWindow* window = activeFilesWindow();
