@@ -101,7 +101,6 @@ void AlarmService::initialize(Hooks hooks) {
   m_sleepsThrough = m_config.stateString(kOwner, kSleepsThrough) == "yes";
   if (!m_alarms.empty()) {
     m_checked = m_hooks.clock();
-    m_hasChecked = true;
     if (m_checked.wall < m_alarms.savedAt()) {
       m_waitForClock = m_checked.boot + kClockIsSet;
     }
@@ -156,10 +155,6 @@ void AlarmService::check() {
       return;
     }
     m_waitForClock.reset();
-  }
-  if (!m_hasChecked) {
-    m_checked = at;
-    m_hasChecked = true;
   }
   const Clock before = std::exchange(m_checked, at);
   const bool slept = (at.boot - at.awake) - (before.boot - before.awake) > 1s;
@@ -266,9 +261,8 @@ void AlarmService::setSleepsThrough(bool sleepsThrough) {
 
 std::optional<std::uint32_t> AlarmService::add(alarms::Settings settings) {
   const Clock at = m_hooks.clock();
-  if (!m_hasChecked) {
+  if (m_alarms.empty()) {
     m_checked = at;
-    m_hasChecked = true;
   }
   const auto id = m_alarms.add(std::move(settings), {.wall = at.wall, .zone = at.zone});
   if (id.has_value()) {
