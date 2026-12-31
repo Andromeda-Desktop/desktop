@@ -140,9 +140,10 @@ if get_option('devel') and not meson.is_subproject()
     variables: {'assetsdir': '${prefix}' / _assets_dir},
   )
   meson.add_install_script('tools/install-headers.sh', _inc_dir, _dev_src, '--protocols', _dev_protocols,
-    '--generated', _ui_sp_dev.get_variable('_protocol_headers'),
+    '--generated', _ui_sp_dev.get_variable('desk_ui_generated_include_root'), _ui_sp_dev.get_variable('_protocol_headers'),
     install_tag: 'devel',
   )
+  test('sdk_generated_headers', find_program('bash'), args: [files('tests/install_headers.sh'), files('tools/install-headers.sh')] + cpp.cmd_array())
   install_subdir(_ui_sp_dev.get_variable('desk_ui_assets_dir'), install_dir: _assets_dir, strip_directory: true,
     exclude_files: ['andromeda-wallpaper.png'], exclude_directories: ['live'], install_tag: 'devel')
 endif

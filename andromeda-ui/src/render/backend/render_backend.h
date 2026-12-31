@@ -305,6 +305,15 @@ public:
   ) = 0;
 
   [[nodiscard]] virtual TextureManager& textureManager() = 0;
+
+  // Retrying an approximation invalidates old target pixels once, without discarding their GPU resources.
+  [[nodiscard]] std::uint64_t contentRecoveryVersion() const noexcept { return m_contentRecoveryVersion; }
+
+protected:
+  void invalidateApproximatePixels() noexcept { ++m_contentRecoveryVersion; }
+
+private:
+  std::uint64_t m_contentRecoveryVersion = 0;
 };
 
 [[nodiscard]] std::unique_ptr<RenderBackend> createDefaultRenderBackend();

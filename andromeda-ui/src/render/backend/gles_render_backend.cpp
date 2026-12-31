@@ -899,7 +899,9 @@ void GlesRenderBackend::renewContext(GlSharedContext& shared) {
   }
   // What belongs to this context alone goes with it.
   m_clipMask.destroy();
-  m_clipMaskFailed = false;
+  if (std::exchange(m_clipMaskFailed, false)) {
+    invalidateApproximatePixels();
+  }
   m_layer.reset();
   m_galaxyProgram.destroy();
   m_liveSceneProgram.destroy();
@@ -955,7 +957,9 @@ void GlesRenderBackend::releaseLayer() {
       ShaderProgram::setClips({});
     }
     m_clipMask.releaseImages();
-    m_clipMaskFailed = false;
+    if (m_clipMask.retryable() && std::exchange(m_clipMaskFailed, false)) {
+      invalidateApproximatePixels();
+    }
     if (m_clipScratch.capacity() > ShaderProgram::kMaxClips) {
       std::vector<ShaderClip>{}.swap(m_clipScratch);
     }
@@ -1737,7 +1741,9 @@ void GlesRenderBackend::ensureFullscreenTintProgram() {
 void GlesRenderBackend::destroyGpuObjects() {
   m_batches.clear();
   m_clipMask.destroy();
-  m_clipMaskFailed = false;
+  if (std::exchange(m_clipMaskFailed, false)) {
+    invalidateApproximatePixels();
+  }
   m_roundedClips.clear();
   ShaderProgram::setClips({});
   m_layerReturn.reset();
@@ -1776,7 +1782,9 @@ void GlesRenderBackend::destroyGpuObjects() {
 void GlesRenderBackend::abandonGpuObjects() noexcept {
   m_batches.clear();
   m_clipMask.abandon();
-  m_clipMaskFailed = false;
+  if (std::exchange(m_clipMaskFailed, false)) {
+    invalidateApproximatePixels();
+  }
   m_roundedClips.clear();
   ShaderProgram::setClips({});
   m_layerReturn.reset();
