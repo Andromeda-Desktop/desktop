@@ -955,6 +955,7 @@ struct wlr_renderer* fx_renderer_create_egl(struct wlr_egl* egl) {
   if (!link_shaders(renderer)) {
     goto error;
   }
+  release_shader_compiler();
 
   pop_fx_debug(renderer);
 

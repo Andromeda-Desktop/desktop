@@ -119,23 +119,9 @@ static struct {
 } batch;
 
 static bool link_probe_program(struct probe_shader* shader) {
-  GLuint vert = compile_shader(GL_VERTEX_SHADER, probe_vert_src);
-  GLuint frag = vert != 0 ? compile_shader(GL_FRAGMENT_SHADER, shader->cell ? probe_cell_frag_src : probe_frag_src) : 0;
-  if (frag == 0) {
-    glDeleteShader(vert);
-    return false;
-  }
-  GLuint program = glCreateProgram();
-  glAttachShader(program, vert);
-  glAttachShader(program, frag);
-  glLinkProgram(program);
-  glDeleteShader(vert);
-  glDeleteShader(frag);
-  GLint ok = GL_FALSE;
-  glGetProgramiv(program, GL_LINK_STATUS, &ok);
-  if (ok == GL_FALSE) {
+  const GLuint program = link_program_with_vert(probe_vert_src, shader->cell ? probe_cell_frag_src : probe_frag_src);
+  if (program == 0) {
     wlr_log(WLR_ERROR, "backdrop probe: shader link failed");
-    glDeleteProgram(program);
     return false;
   }
   shader->program = program;
