@@ -17,6 +17,7 @@
 #include "tag_manager_sheet.h"
 #include "terminal_pane.h"
 #include "ui/controls/input.h"
+#include "ui/files/file_format.h"
 #include "select_pattern_sheet.h"
 #include "settings_window.h"
 #include "view_store.h"
@@ -739,6 +740,74 @@ void FilesApp::refreshPlaces() {
   }
   if (!m_picker) {
     foldersChanged(); // a vault was locked, a drive is gone
+  }
+}
+
+void FilesApp::readPlaceFacts() {
+  readVolumes();
+  readPins();
+}
+
+void FilesApp::readVolumes() {
+  if (std::exchange(m_volumeRead.busy, true)) {
+    m_volumeRead.again = true;
+    return;
+  }
+  BlockingPool::instance().run<std::vector<Volume>>(
+      m_alive, [] { return listVolumes(); },
+      [this](const std::vector<Volume>& volumes) {
+        m_volumeRead.busy = false;
+        // Only what shows counts: free bytes move all the time on a busy drive.
+        const bool changed = !std::ranges::equal(m_volumes, volumes, [](const Volume& a, const Volume& b) {
+          return a.mountPoint == b.mountPoint && a.name == b.name && a.removable == b.removable &&
+                 formatFileSize(a.totalBytes) == formatFileSize(b.totalBytes) &&
+                 formatFileSize(a.freeBytes) == formatFileSize(b.freeBytes);
+        });
+        m_volumes = volumes;
+        if (changed) {
+          placeFactsChanged();
+        }
+        if (std::exchange(m_volumeRead.again, false)) {
+          readVolumes();
+        }
+      }
+  );
+}
+
+void FilesApp::readPins() {
+  if (std::exchange(m_pinRead.busy, true)) {
+    m_pinRead.again = true;
+    return;
+  }
+  const std::vector<fs::path> pins = m_pins.paths();
+  BlockingPool::instance().run<std::set<fs::path>>(
+      pins, m_alive,
+      [pins] {
+        std::set<fs::path> gone;
+        for (const fs::path& pin : pins) {
+          std::error_code ec;
+          if (!fs::is_directory(pin, ec)) {
+            gone.insert(pin);
+          }
+        }
+        return gone;
+      },
+      [this](const std::set<fs::path>& gone) {
+        m_pinRead.busy = false;
+        if (gone != m_gonePins) {
+          m_gonePins = gone;
+          placeFactsChanged();
+        }
+        if (std::exchange(m_pinRead.again, false)) {
+          readPins();
+        }
+      }
+  );
+}
+
+void FilesApp::placeFactsChanged() {
+  for (auto& [window, files] : m_windows) {
+    files->placeFactsChanged();
   }
 }
 

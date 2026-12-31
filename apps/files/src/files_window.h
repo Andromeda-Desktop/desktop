@@ -86,6 +86,7 @@ public:
   }
   [[nodiscard]] std::vector<std::filesystem::path> folders() const; // of every tab of both panes, the shown one first
   void openFoldersChanged() { buildPlaces(); }
+  void placeFactsChanged(); // the drives or the gone pins that FilesApp keeps
   void searchAnswered(const std::filesystem::path& folder, const std::string& text,
                       const std::vector<std::shared_ptr<const FileInfo>>& rows);
   void tagsChanged();
@@ -391,7 +392,8 @@ public:
 private:
   // Reads the Trash on a worker, then updates the Trash listing and the sidebar and runs `then`.
   void loadTrash(std::function<void()> then = {});
-  void buildPlaces();
+  void buildPlaces(bool reread = true); // reread: have FilesApp look at the drives and pins again
+  [[nodiscard]] FileBrowser::Listing thisPcListing();
   void placeUsed(); // for the group "Open now" of Open and Save windows
   void presentEmptyTrashSheet();
   void rebuild();

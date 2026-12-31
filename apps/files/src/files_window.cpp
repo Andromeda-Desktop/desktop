@@ -2438,7 +2438,20 @@ std::vector<fs::path> FilesWindow::folders() const {
   return out;
 }
 
-void FilesWindow::buildPlaces() {
+void FilesWindow::placeFactsChanged() {
+  if (m_picker.has_value()) {
+    return; // a picker lists no drives and no pins
+  }
+  buildPlaces(false);
+  for (FileBrowser* pane : browsers()) {
+    if (pane->listingId() == "this-pc") {
+      pane->showListing(thisPcListing());
+    }
+  }
+  m_window.syncMenuBar(); // Format follows the drives
+}
+
+void FilesWindow::buildPlaces(bool reread) {
   if (m_picker.has_value()) {
     // A picker returns files: no Trash, tags or phones. It offers the folders the user has in front of them in Files.
     std::vector<FileBrowser::Place> open;
@@ -2469,10 +2482,12 @@ void FilesWindow::buildPlaces() {
                                           .group = FileBrowser::Place::Group::Favourites},
                                          {.label = i18n::tr("files.listing.this-pc"), .glyph = "device-desktop", .path = {}, .caption = {},
                                           .onClick = [this] { goThisPc(); }, .id = "this-pc", .art = "computer"}};
+  if (reread) {
+    m_app.readPlaceFacts();
+  }
   // Folders the user added to the sidebar (Add to Sidebar), after Recents and Starred; gone ones stay hidden.
   for (const fs::path& pin : m_app.pins().paths()) {
-    std::error_code ec;
-    if (fs::is_directory(pin, ec)) {
+    if (!m_app.pinGone(pin)) {
       places.push_back({.label = pin.filename().string(), .glyph = "folder", .path = pin, .id = "pin:" + pin.string(),
                         .art = "folder", .group = FileBrowser::Place::Group::Favourites,
                         .onReorder = [this, pin](const FileBrowser::Place& target, bool after) {
@@ -2482,7 +2497,7 @@ void FilesWindow::buildPlaces() {
     }
   }
   // Sidebar Locations (mockup §1): the root drive's usage on This PC, then each removable drive with eject.
-  for (const Volume& v : listVolumes()) {
+  for (const Volume& v : m_app.volumes()) {
     const float used = v.totalBytes > 0
                            ? static_cast<float>(v.totalBytes - v.freeBytes) / static_cast<float>(v.totalBytes)
                            : 0.0F;
@@ -4811,7 +4826,7 @@ std::string FilesWindow::formatTarget() const {
   // The drive whose mount point holds the location: whole path components only (/run/media/u/USB never matches
   // /run/media/u/USB1), and the deepest mount wins (a drive mounted inside another).
   const std::string here = location().lexically_normal().string();
-  const std::vector<Volume> volumes = listVolumes(); // `best` points into it
+  const std::vector<Volume>& volumes = m_app.volumes();
   const Volume* best = nullptr;
   for (const Volume& v : volumes) {
     const std::string mount = v.mountPoint.lexically_normal().string();
@@ -5070,7 +5085,12 @@ void FilesWindow::compressSelection() {
 }
 
 void FilesWindow::goThisPc() {
-  ThisPcOptions options;
+  m_app.readPlaceFacts(); // free space moves
+  m_browser->showListing(thisPcListing());
+}
+
+FileBrowser::Listing FilesWindow::thisPcListing() {
+  ThisPcOptions options{.folders = {}, .volumes = m_app.volumes(), .extra = {}, .open = {}};
   for (const auto& [dir, label] : {std::pair{G_USER_DIRECTORY_DESKTOP, "files.places.desktop"}, {G_USER_DIRECTORY_DOCUMENTS, "files.places.documents"},
                                    {G_USER_DIRECTORY_DOWNLOAD, "files.places.downloads"}, {G_USER_DIRECTORY_PICTURES, "files.places.pictures"},
                                    {G_USER_DIRECTORY_MUSIC, "files.places.music"}, {G_USER_DIRECTORY_VIDEOS, "files.places.videos"}}) {
@@ -5101,8 +5121,8 @@ void FilesWindow::goThisPc() {
       }
     });
   };
-  m_browser->showListing({.id = "this-pc", .title = i18n::tr("files.listing.this-pc"), .rows = {}, .activatable = false,
-                          .page = [options = std::move(options)](float scale) { return buildThisPc(scale, options); }});
+  return {.id = "this-pc", .title = i18n::tr("files.listing.this-pc"), .rows = {}, .activatable = false,
+          .page = [options = std::move(options)](float scale) { return buildThisPc(scale, options); }};
 }
 
 void FilesWindow::goNetwork() {
