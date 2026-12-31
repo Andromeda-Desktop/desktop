@@ -397,6 +397,32 @@ refuse() {
   fi
 }
 
+# All-system workflow preflight uses signed Early records, not just the shared SHA/version tag.
+# The Arch signed fixture is enough for this metadata gate even on a host without repo-add.
+# It does not stand in for the separate Arch package/index test below.
+refuse "arch: Early never published $two on this system" stable verify all "$two"
+coherent=$work/releases/v2026.1.2
+record_of ubuntu 2026.1.2 > "$work/ubuntu-coherent"
+{ head -n1 "$work/ubuntu-coherent"; sed -n '2p' "$work/ubuntu-coherent" | jq -c '.repository = "arch/repo"'; } |
+  gpg --batch --yes --sign -u release -o "$coherent/set-arch.gpg"
+cp "$coherent/set-ubuntu.gpg" "$work/ubuntu-coherent.gpg"
+cp "$coherent/set-debian.gpg" "$work/debian-coherent.gpg"
+cp "$work/events" "$work/coherence-before"
+( unset RELEASE_GPG_KEY; stable verify all "$two" )
+# An Ubuntu run B for the same commit and version must not mix with Arch and Debian's run A.
+{ head -n1 "$work/ubuntu-coherent"; sed -n '2p' "$work/ubuntu-coherent" | jq -c '.run = "22"'; } |
+  gpg --batch --yes --sign -u release -o "$coherent/set-ubuntu.gpg"
+refuse 'incoherent Early set' stable verify all "$two"
+rm "$coherent/set-debian.gpg"
+cp "$work/ubuntu-coherent.gpg" "$coherent/set-ubuntu.gpg"
+refuse "debian: Early never published $two on this system" stable verify all "$two"
+cp "$work/debian-coherent.gpg" "$coherent/set-debian.gpg"
+( unset RELEASE_GPG_KEY; stable verify all "$two" )
+cmp "$work/events" "$work/coherence-before"
+[[ ! -e $work/releases/stable && ! -e $work/releases/stable-debian ]]
+echo 'pass all-system preflight rejects missing and mixed package runs, and accepts a coherent catch-up without publishing'
+rm "$coherent/set-arch.gpg"
+
 five=$(run_for 5 2026.1.5)
 test_file="$work/runs/5/apt-26.04-1/andromeda_2026.1.5_all.deb"
 cp "$test_file" "$work/good-deb"
