@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <functional>
 #include <limits>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -78,6 +79,7 @@ private:
   // Copies them where every picker finds them. One picture becomes the wallpaper, more are shown.
   void addPictures(std::vector<std::filesystem::path> files);
   void picturesAdded(const wallpaper_library::Added& added);
+  void showNotAdded(const std::filesystem::path& file);
   void removeAdded(const std::string& path);
   // An added picture that is not in use.
   [[nodiscard]] bool canRemove(const std::string& path) const;
@@ -181,6 +183,7 @@ private:
   std::vector<std::filesystem::path> m_looking; // what a worker looks at now
   LatestRequest m_look;
   LatestRequest m_dropped;
+  std::map<std::uint64_t, Timer> m_dropLooks; // single dropped items a worker still looks at, by ticket
 
   std::string m_filterQuery;
   std::string m_pendingFilterQuery;

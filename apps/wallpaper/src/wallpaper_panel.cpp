@@ -67,6 +67,7 @@ namespace {
   constexpr float kPreviewWidth = 192.0F;  // 16:10, on the 4 grid
   constexpr float kPreviewHeight = 120.0F;
   constexpr auto kLoadingDelay = std::chrono::milliseconds(200); // rulebook 9.13: no spinner for fast scans
+  constexpr auto kDropAnswer = std::chrono::seconds(3); // a dropped item not looked at by then is not added
   constexpr float kTileAspect = 0.78F; // height / width, leaves room for label under widescreen thumb
 
   [[nodiscard]] WallpaperTile::Badge favoriteBadge(const wallpaper_model::Favorite* favorite) {
@@ -1538,6 +1539,20 @@ void WallpaperPanel::addPictures(std::vector<std::filesystem::path> files) {
   );
 }
 
+void WallpaperPanel::showNotAdded(const std::filesystem::path& file) {
+  if (m_rootLayout == nullptr) {
+    return;
+  }
+  const std::function<void()> close = [this] { m_window.dismissSheet(); };
+  m_window.presentAlert(
+      {.title = i18n::tr("wallpaper.panel.not-added.title"),
+       .body = i18n::tr("wallpaper.panel.not-added.body", "name", file.filename().string()),
+       .buttons = {{i18n::tr("wallpaper.panel.not-added.ok"), ButtonVariant::Primary, close}},
+       .scale = m_scale},
+      close
+  );
+}
+
 void WallpaperPanel::picturesAdded(const wallpaper_library::Added& added) {
   if (added.files.size() == 1) {
     m_client->apply(target(), added.files.front().string(), true);
@@ -1555,14 +1570,7 @@ void WallpaperPanel::picturesAdded(const wallpaper_library::Added& added) {
     refresh();
   }
   if (!added.failed.empty()) {
-    const std::function<void()> close = [this] { m_window.dismissSheet(); };
-    m_window.presentAlert(
-        {.title = i18n::tr("wallpaper.panel.not-added.title"),
-         .body = i18n::tr("wallpaper.panel.not-added.body", "name", added.failed.front().filename().string()),
-         .buttons = {{i18n::tr("wallpaper.panel.not-added.ok"), ButtonVariant::Primary, close}},
-         .scale = m_scale},
-        close
-    );
+    showNotAdded(added.failed.front());
   }
 }
 
@@ -1622,13 +1630,21 @@ void WallpaperPanel::acceptDrops() {
             }
             // It can be on a mount that does not answer: a worker says whether it is a folder.
             const std::filesystem::path dropped = files.front();
+            const LatestRequest::Ticket ticket = m_dropped.begin();
+            m_dropLooks[ticket.id].start(kDropAnswer, [this, id = ticket.id, dropped] {
+              m_dropLooks.erase(id); // an answer that comes later finds nothing waiting
+              showNotAdded(dropped);
+            });
             BlockingPool::instance().run<bool>(
                 dropped, m_alive,
                 [dropped] {
                   std::error_code ec;
                   return std::filesystem::is_directory(dropped, ec);
                 },
-                [this, files = std::move(files), chosen = target(), ticket = m_dropped.begin()](bool folder) mutable {
+                [this, files = std::move(files), chosen = target(), ticket](bool folder) mutable {
+                  if (m_dropLooks.erase(ticket.id) == 0) {
+                    return;
+                  }
                   if (!folder) {
                     addPictures(std::move(files));
                   } else if (m_dropped.current(ticket) && chosen == target() && canPickLockScreen()) {
