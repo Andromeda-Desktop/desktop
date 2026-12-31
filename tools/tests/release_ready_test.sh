@@ -10,7 +10,17 @@ cat > "$work/bin/gh" <<'GH'
 #!/usr/bin/env bash
 set -euo pipefail
 case "$1 $2" in
-  'run list') cat "$FIXTURE/runs" ;;
+  'run list')
+    workflow=
+    while (($#)); do
+      if [[ $1 == --workflow ]]; then workflow=$2; break; fi
+      shift
+    done
+    if [[ -n $workflow && -f $FIXTURE/runs-$workflow ]]; then
+      cat "$FIXTURE/runs-$workflow"
+    else
+      cat "$FIXTURE/runs"
+    fi ;;
   'api --paginate')
     id=${!#}
     id=${id#*/runs/}
@@ -28,7 +38,7 @@ cat "$FIXTURE/index-$1-$2"
 INDEX
 chmod +x tools/repo-publish.sh
 for name in check-packages check-arch check-ubuntu check-tla check-changes; do
-  echo "name: $name" > ".github/workflows/$name.yml"
+  printf 'name: %s\non:\n  push:\n    branches: [main]\n    paths:\n      - "inputs/%s/**"\n      - ".github/workflows/%s.yml"\n' "$name" "$name" "$name" > ".github/workflows/$name.yml"
 done
 git init -q -b main .
 commit() { echo "$1" > "$2"; git add -A; git commit -qm "$1"; git rev-parse HEAD; }
@@ -74,6 +84,7 @@ checks() {
   run 2 "$one" check-arch completed success
   run 3 "$one" check-ubuntu completed success
   run 4 "$released" check-tla completed "${1:-success}"
+  run 20 "$released" check-changes completed success
 }
 expect() {
   local what=$1 result
@@ -106,8 +117,40 @@ expect "check-arch failure holds only Arch" '.[] | select(.system == "arch") | .
 { checks; run 6 "$one" check-ubuntu in_progress ""; } | jq -s . > "$work/runs"
 expect "running check is a wait" '.[] | select(.system == "ubuntu") | .run == "" and .failed == "" and (.waiting | contains("check-ubuntu"))'
 
+# Missing evidence is a blocker even when packages and every observed other check passed.
+checks | jq -s 'map(select(.workflowName != "check-tla"))' > "$work/runs"
+expect "an absent required check blocks all three" \
+  'all(.[]; .run == "" and (.waiting | contains("check-tla (no check evidence)")))'
+# Its sparse historical run may not appear in a global list, but a failed one may not be ignored.
+run 4 "$released" check-tla completed failure | jq -s . > "$work/runs-check-tla.yml"
+expect "a sparse failed check is found by its own workflow history" \
+  'all(.[]; .run == "" and (.failed | contains("check-tla / Model check")))'
+run 4 "$released" check-tla completed success | jq -s . > "$work/runs-check-tla.yml"
+expect "a sparse passed check is inherited when its inputs did not change" \
+  'all(.[]; .run == "1")'
+rm "$work/runs-check-tla.yml"
+
+# An inherited green run cannot prove input changes after its commit.
+git reset -q --hard "$one"
+mkdir -p inputs/check-tla
+changed_input=$(commit changed inputs/check-tla/model.tla)
+reset_indexes "$one"
+packages 15
+{ checks; run 15 "$changed_input" check-packages completed success; } | jq -s . > "$work/runs"
+expect "a changed input needs a new check, not the old green run" \
+  'all(.[]; .run == "" and (.waiting | contains("check-tla (no check for changed inputs)")))'
+{ checks; run 15 "$changed_input" check-packages completed success; run 16 "$changed_input" check-tla completed success; } | jq -s . > "$work/runs"
+expect "a check at the changed-input commit makes it eligible" 'all(.[]; .run == "15")'
+git reset -q --hard "$three"
+reset_indexes "$released"
 checks | jq -s . > "$work/runs"
 expect "all pass with one tested run" 'all(.[]; .run == "1" and .receipt == "1")'
+# A later failure is not evidence against an earlier eligible commit with its own valid checks.
+packages 8
+{ checks; run 8 "$three" check-packages completed success; run 21 "$three" check-tla completed failure; } | jq -s . > "$work/runs"
+job "Model check" failure > "$work/jobs-21"
+expect "an unrelated later check failure does not erase older evidence" 'all(.[]; .run == "1")'
+checks | jq -s . > "$work/runs"
 printf '%s 2026.1.2 2026.1.2\n' "$one" > "$work/index-arch-repo"
 expect "a late system catches up and Arch stays put" '.[0].run == "" and .[1].run == "1" and .[2].run == "1"'
 reset_indexes "$one"
@@ -127,14 +170,17 @@ reset_indexes "$released"
 packages 7
 packages 8
 { checks; run 7 "$two" check-packages completed success; run 8 "$three" check-packages completed success; } | jq -s . > "$work/runs"
-workflow=$(commit 'name: check-arch # changed' .github/workflows/check-arch.yml)
+printf '\n# changed\n' >> .github/workflows/check-arch.yml
+git add .github/workflows/check-arch.yml
+git commit -qm 'changed check-arch workflow'
+workflow=$(git rev-parse HEAD)
 PUBLISH=true expect "a commit with older workflow files waits, since GitHub refuses its tag" \
   'all(.[]; .run == "" and .failed == "" and (.waiting | contains("other workflow files")))'
 git tag v2026.1.3 "$three"
 PUBLISH=true expect "a commit that has its tag still ships" 'all(.[]; .run == "8")'
 git tag -d v2026.1.3 > /dev/null
 packages 13
-{ checks; run 8 "$three" check-packages completed success; run 13 "$workflow" check-packages completed success; } | jq -s . > "$work/runs"
+{ checks; run 8 "$three" check-packages completed success; run 13 "$workflow" check-packages completed success; run 14 "$workflow" check-arch completed success; } | jq -s . > "$work/runs"
 PUBLISH=true expect "the first tested commit with the new workflow files ships" 'all(.[]; .run == "13")'
 git reset -q --hard "$three"
 cat > tools/rerun-unacquired.sh <<'RERUN'
