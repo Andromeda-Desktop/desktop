@@ -2689,31 +2689,124 @@ void FileBrowser::restoreTabs(const std::vector<SavedTab>& tabs, std::size_t cur
     }
     return out;
   };
-  std::error_code ec;
+  // Where the window opened (the last place): a first tab that is a listing (Recents) or is gone keeps it.
+  const HistoryEntry opened = this->current();
+  std::vector<Tab> restored;
+  std::vector<TabFolder> folders;
+  std::vector<fs::path> paths;
   std::size_t shown = 0;
   for (std::size_t i = 0; i < tabs.size(); ++i) {
-    const bool folder = !tabs[i].folder.empty() && fs::is_directory(tabs[i].folder, ec);
-    // The first tab exists already (opened on the last place, which is the current tab's folder); a missing folder
-    // or a listing (Recents) keeps where the window opened.
-    if (i > 0) {
-      if (!folder) {
-        continue;
-      }
-      newTab();
-      jump(tabs[i].folder);
-    } else if (folder && tabs[0].folder != location()) {
-      jump(tabs[0].folder);
+    const bool folder = !tabs[i].folder.empty();
+    if (i > 0 && !folder) {
+      continue;
     }
-    // History folders are not checked here (a network mount can stall); Back to a gone folder shows its error.
-    m_back = entries(tabs[i].back);
-    m_forward = entries(tabs[i].forward);
+    // History folders are not checked: Back to a gone folder shows its error.
+    Tab tab{.entry = folder ? HistoryEntry{.path = tabs[i].folder} : opened,
+            .back = entries(tabs[i].back),
+            .forward = entries(tabs[i].forward)};
+    if (i == 0) {
+      tab.id = m_tabs[m_tab].id;
+    }
+    if (folder) {
+      folders.emplace_back(tab.id, tabs[i].folder);
+      paths.push_back(tabs[i].folder);
+    }
     if (i <= current) {
-      shown = m_tab;
+      shown = restored.size();
+    }
+    restored.push_back(std::move(tab));
+  }
+  if (restored.empty()) {
+    return;
+  }
+  const std::uint64_t first = restored.front().id;
+  m_tabs = std::move(restored);
+  m_tab = shown;
+  m_fallback.reset(); // the look below covers the shown folder
+  kLog.debug("tabs restored {} of {}", m_tab + 1, m_tabs.size());
+  Tab& tab = m_tabs[m_tab];
+  if (tab.entry.path != m_location || tab.entry.listing.has_value() != m_listing.has_value()) {
+    showTab(std::move(tab));
+  } else {
+    m_back = std::move(tab.back);
+    m_forward = std::move(tab.forward);
+    refreshTabs();
+    notifyChanged();
+  }
+  // A folder can be on a mount that does not answer: the tabs show at once, and a worker says which are gone.
+  BlockingPool::instance().run<std::vector<TabFolder>>(
+      paths, m_alive,
+      [folders = std::move(folders)]() mutable {
+        std::erase_if(folders, [](const TabFolder& asked) {
+          std::error_code ec;
+          return fs::is_directory(asked.second, ec);
+        });
+        return folders;
+      },
+      [this, first, opened](const std::vector<TabFolder>& gone) { dropGoneTabs(gone, first, opened); }
+  );
+}
+
+void FileBrowser::dropGoneTabs(
+    const std::vector<TabFolder>& gone, std::uint64_t first, const HistoryEntry& opened
+) {
+  bool changed = false;
+  for (const auto& [id, folder] : gone) {
+    const auto it = std::ranges::find(m_tabs, id, &Tab::id);
+    if (it == m_tabs.end()) {
+      continue;
+    }
+    const auto index = static_cast<std::size_t>(it - m_tabs.begin());
+    const HistoryEntry entry = index == m_tab ? current() : it->entry;
+    if (entry.listing.has_value() || entry.path != folder) {
+      continue; // the user took this tab elsewhere
+    }
+    changed = true;
+    if (id == first || m_tabs.size() == 1) {
+      const HistoryEntry to = opened.listing.has_value() || opened.path != folder
+          ? opened
+          : HistoryEntry{.path = g_get_home_dir()};
+      if (index == m_tab) {
+        navigate(to, Motion::None);
+      } else {
+        it->entry = to;
+      }
+      continue;
+    }
+    m_tabs.erase(it);
+    if (index == m_tab) {
+      m_tab = index > 0 ? index - 1 : 0;
+      showTab(std::move(m_tabs[m_tab]));
+    } else if (index < m_tab) {
+      --m_tab;
     }
   }
-  if (m_tabs.size() > 1) {
-    selectTab(std::min(shown, m_tabs.size() - 1));
+  if (changed) {
+    refreshTabs();
+    notifyChanged();
   }
+}
+
+void FileBrowser::fallBackTo(fs::path dir) {
+  m_fallback = std::move(dir);
+  (void)fallBack();
+}
+
+bool FileBrowser::fallBack() {
+  if (!m_fallback.has_value() || m_model == nullptr || m_model->status() == FileModel::Status::Loading) {
+    return false;
+  }
+  if (m_model->status() != FileModel::Status::Missing && m_model->status() != FileModel::Status::Error) {
+    m_fallback.reset();
+    return false;
+  }
+  // Later: navigate() destroys the model that may be the caller.
+  DeferredCall::callLaterIfAlive(m_alive, [this] {
+    if (m_fallback.has_value()) {
+      navigate({.path = *m_fallback}, Motion::None);
+    }
+  });
+  return true;
 }
 
 void FileBrowser::openInNewTab(std::size_t index) {
@@ -3196,6 +3289,7 @@ void FileBrowser::navigate(HistoryEntry target, Motion motion, std::vector<std::
     m_searchViewSwitch = false;
   }
   m_awaitsLocation = false;
+  m_fallback.reset();
   m_location = std::move(target.path);
   m_listing = std::move(target.listing);
   // The folder's own view is read on a worker; the listing is revealed once it is applied.
@@ -3353,6 +3447,9 @@ void FileBrowser::onModelChanged() {
   }
   if (m_waiting && m_model->relisting()) {
     return; // the pending reveal waits for the new listing, not for a change to the old one
+  }
+  if (fallBack()) {
+    return;
   }
   if (m_folderView.has_value()) {
     if (!m_folderView->arrived || m_applyingView) {

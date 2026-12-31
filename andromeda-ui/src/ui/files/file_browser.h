@@ -24,6 +24,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 class Flex;
@@ -301,9 +302,11 @@ public:
   using SavedTab = FileBrowserSavedTab; // at most kSavedHistory folders each way; listings are left out
   static constexpr std::size_t kSavedHistory = 30;
   [[nodiscard]] std::vector<SavedTab> savedTabs() const;
-  // Tab 0 is the open one; one tab per later entry follows it (missing folders are skipped). Each gets its saved
-  // history, then tab `current` shows.
+  // Tab 0 is the open one; one tab per later folder follows it. Each gets its saved history, then tab `current` shows.
+  // A folder a worker finds gone loses its tab; the first tab goes back to where the window opened.
   void restoreTabs(const std::vector<SavedTab>& tabs, std::size_t current);
+  // The folder just navigated to gives way to `dir`, without history, if it turns out not to be there.
+  void fallBackTo(std::filesystem::path dir);
   // Icons view icon size in logical px, 48-128 on the 16 grid (path bar zoom slider); 0 = component.grid.icon.
   void setIconSize(float size);
   [[nodiscard]] float iconSize() const noexcept;
@@ -649,6 +652,10 @@ private:
   bool m_tabsAlways = false;
   [[nodiscard]] Tab tabNow() const;         // the shown tab with its history and selection
   void showTab(Tab tab);                    // m_tab's place and history become the shown ones
+  using TabFolder = std::pair<std::uint64_t, std::filesystem::path>; // a tab's id and the folder it was restored on
+  void dropGoneTabs(const std::vector<TabFolder>& gone, std::uint64_t first, const HistoryEntry& opened);
+  bool fallBack(); // true: the shown folder is not there, and m_fallback follows
+  std::optional<std::filesystem::path> m_fallback;
   void rememberClosed(Tab tab, std::size_t index);
   [[nodiscard]] SavedTab savedTab(std::size_t index) const;
   void tabsChanged(); // the strip changed around the shown tab

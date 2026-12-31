@@ -1669,6 +1669,7 @@ void FilesWindow::restoreTabs(const nlohmann::json& saved) {
   // Before the first frame: the window is built with both panes in place.
   makePane(1);
   m_panes[1]->jump(m_browser->location());
+  m_panes[1]->fallBackTo(g_get_home_dir()); // the window's folder may still be unchecked
   restoreTabs(*m_panes[1], *split);
   buildPlaces();
   m_splitAway = 0.0F;
@@ -1721,6 +1722,8 @@ void FilesWindow::reopenPlace(const std::string& place) {
     goThisPc();
   }
 }
+
+void FilesWindow::fallBackTo(const fs::path& dir) { m_browser->fallBackTo(dir); }
 
 // What a content area this wide leaves the files beside the pane.
 void FilesWindow::measureDetails(float width) {

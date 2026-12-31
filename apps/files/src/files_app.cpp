@@ -797,15 +797,17 @@ AppWindow& FilesApp::createWindow() {
   const bool reopen = plainLaunch && (photos || settings().start == FilesSettings::Start::Last);
   std::string last = plainLaunch && !photos && settings().start == FilesSettings::Start::Folder ? settings().startFolder
       : reopen ? state().get<std::string>("/files/last_place", "") : "";
-  std::error_code ec;
-  const bool lastFolder = last.starts_with('/') && fs::is_directory(last, ec);
+  // The folder is not looked at here (its mount may not answer): the browser gives way to home if it is not there.
+  const bool lastFolder = last.starts_with('/');
   fs::path location = !m_nextLocation.empty() ? m_nextLocation : lastFolder ? fs::path(last) : fs::path(g_get_home_dir());
   m_nextLocation.clear();
   // Read before the window exists: its first navigation saves its single tab over the saved ones.
   const nlohmann::json savedTabs = reopen && settings().restoreTabs ? state().get<nlohmann::json>("/files/tabs", nlohmann::json{}) : nlohmann::json{};
   auto& files = m_windows[&window] = std::make_unique<FilesWindow>(
       *this, window, std::move(location), photos ? FilesWindow::Mode::Photos : FilesWindow::Mode::Files);
-  if (!lastFolder && !last.empty()) {
+  if (lastFolder) {
+    files->fallBackTo(g_get_home_dir());
+  } else if (!last.empty()) {
     files->reopenPlace(last);
   }
   if (plainLaunch) {

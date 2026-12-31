@@ -113,6 +113,7 @@ public:
   void applySettings(const FilesSettings& before); // another process or a hand edit changed files.toml
   void goStarred();
   void reopenPlace(const std::string& place); // a listing id saved by rememberPlace
+  void fallBackTo(const std::filesystem::path& dir); // for the folder the window opens on, should it be gone
   void toggleStar(); // Ctrl+D on the selection
   [[nodiscard]] bool selectionStarred() const;
   void openTerminalHere(); // the selected folder, else the current one
