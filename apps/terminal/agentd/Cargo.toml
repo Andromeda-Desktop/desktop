@@ -7,7 +7,7 @@ description = "Agent sessions for Andromeda Terminal: an ACP agent that runs Cla
 
 [dependencies]
 agent-client-protocol = "=2.2.0"
-base64 = "0.22"
+base64 = "0.23"
 chrono = { version = "0.4", features = ["serde"] }
 dirs = "6"
 serde = { version = "1", features = ["derive"] }
