@@ -79,7 +79,8 @@ def fixture(backend, work, early):
         return source, [work / "db/db.lck"]
 
     source = Path("/etc/apt/sources.list.d/andromeda.list")
-    source.parent.mkdir(parents=True)
+    # Distribution images normally already provide /etc/apt/sources.list.d.
+    source.parent.mkdir(parents=True, exist_ok=True)
     source.write_bytes(f"# source\r\ndeb [signed-by=/etc/keyrings/andromeda.asc] {early} ./\r\n".encode())
     for directory in ("dpkg", "lists", "archives"):
         (work / directory).mkdir()
