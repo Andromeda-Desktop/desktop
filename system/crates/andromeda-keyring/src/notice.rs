@@ -11,7 +11,7 @@ use zbus::{Connection, MatchRule, MessageStream};
 use crate::bus::owned;
 
 const APP: &str = "Passwords";
-const ICON: &str = "dialog-password";
+const ICON: &str = "andromeda-glyph:key";
 
 async fn show(bus: &Connection, summary: &str, body: &str, actions: &[&str]) -> zbus::Result<u32> {
     let hints = HashMap::from([("category", "system".into())]);

@@ -127,7 +127,7 @@ async fn bring(bus: &Connection, state: &Path) -> Result<()> {
         let pressed = notice::ask(
             bus,
             "Bring your passwords from KDE?",
-            "Apps stay signed in when their saved passwords come along. KDE keeps its own copy.",
+            "Keeps your apps signed in. KDE may ask for its wallet password.",
             &["bring", "Bring them over", "never", "Don't ask again"],
         );
         match pressed.await?.as_deref() {
@@ -178,10 +178,8 @@ async fn settle(bus: &Connection) -> Result<()> {
     names.sort();
     names.dedup();
     let names = names.join(", ");
-    let body = format!(
-        "KDE had a different sign-in for: {names}. If these apps are signed in now, keep the current ones. \
-         The others are kept too."
-    );
+    // A notice shows two lines until it is opened, so the advice comes before the names.
+    let body = format!("Keep current if these work now. KDE's differ for: {names}. Neither is deleted.");
     let pressed = notice::ask(
         bus,
         "Which saved sign-ins should apps use?",
