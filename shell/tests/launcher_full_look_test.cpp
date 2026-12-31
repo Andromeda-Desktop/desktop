@@ -56,9 +56,10 @@ TEST_MAIN(launcher_full_look) {
   using Access = LauncherPanelTestAccess::FullLook;
   const auto home = std::filesystem::temp_directory_path() / ("launcher-full-look-" + std::to_string(::getpid()));
   std::filesystem::create_directories(home);
-  for (const char* name : {"ANDROMEDA_CONFIG_HOME", "ANDROMEDA_STATE_HOME", "HOME"}) {
-    ::setenv(name, home.c_str(), 1);
-  }
+  ::setenv("HOME", home.c_str(), 1);
+  // Two folders: in one, a save still on its way to the disk is read back as the user's own config file.
+  ::setenv("ANDROMEDA_CONFIG_HOME", (home / "config").c_str(), 1);
+  ::setenv("ANDROMEDA_STATE_HOME", (home / "state").c_str(), 1);
   {
     PanelManager manager;
     ConfigService config;
