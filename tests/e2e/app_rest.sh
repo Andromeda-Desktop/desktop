@@ -105,7 +105,9 @@ measure() { # PHASE
   run grim "$OUT/seen.png"
   run "$ANDROMEDA" msg workspace-switch:2 > /dev/null
   measure hidden
-  # Its own memory: a share of the libraries would change with what else runs.
-  awk '/^(Private_Dirty|SwapPss):/ { kib += $2 } END { printf "memory_mib %d\n", kib / 1024 }' "/proc/$pid/smaps_rollup"
+  # Its own memory: a share of the libraries would change with what else runs. Without a GPU the pictures are in it.
+  memory=memory_mib
+  ! grep -q 'renderer="llvmpipe' "$OUT/app.log" || memory=memory_no_gpu_mib
+  awk -v name=$memory '/^(Private_Dirty|SwapPss):/ { kib += $2 } END { printf "%s %d\n", name, kib / 1024 }' "/proc/$pid/smaps_rollup"
 } > "$OUT/measured"
 mv "$OUT/measured" "$OUT/values"

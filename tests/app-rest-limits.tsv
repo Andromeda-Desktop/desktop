@@ -6,6 +6,7 @@ files	hidden_wakes	15
 files	hidden_ms	40
 files	hidden_frames	0
 files	memory_mib	27
+files	memory_no_gpu_mib	47
 viewer	seen_wakes	30
 viewer	seen_ms	40
 viewer	seen_frames	0
@@ -13,6 +14,7 @@ viewer	hidden_wakes	15
 viewer	hidden_ms	40
 viewer	hidden_frames	0
 viewer	memory_mib	56
+viewer	memory_no_gpu_mib	123
 player	seen_wakes	30
 player	seen_ms	40
 player	seen_frames	0
@@ -20,6 +22,7 @@ player	hidden_wakes	15
 player	hidden_ms	40
 player	hidden_frames	0
 player	memory_mib	30
+player	memory_no_gpu_mib	42
 calculator	seen_wakes	30
 calculator	seen_ms	40
 calculator	seen_frames	0
@@ -27,6 +30,7 @@ calculator	hidden_wakes	15
 calculator	hidden_ms	40
 calculator	hidden_frames	0
 calculator	memory_mib	20
+calculator	memory_no_gpu_mib	37
 editor	seen_wakes	30
 editor	seen_ms	40
 editor	seen_frames	0
@@ -34,6 +38,7 @@ editor	hidden_wakes	15
 editor	hidden_ms	40
 editor	hidden_frames	0
 editor	memory_mib	55
+editor	memory_no_gpu_mib	78
 time	seen_wakes	80	the clock moves to the next minute
 time	seen_ms	60	the clock moves to the next minute
 time	seen_frames	20	the clock moves to the next minute
@@ -41,6 +46,7 @@ time	hidden_wakes	15
 time	hidden_ms	40
 time	hidden_frames	0
 time	memory_mib	25
+time	memory_no_gpu_mib	43
 store	seen_wakes	30
 store	seen_ms	40
 store	seen_frames	0
@@ -48,6 +54,7 @@ store	hidden_wakes	15
 store	hidden_ms	40
 store	hidden_frames	0
 store	memory_mib	24
+store	memory_no_gpu_mib	42
 notes	seen_wakes	30
 notes	seen_ms	40
 notes	seen_frames	0
@@ -55,6 +62,7 @@ notes	hidden_wakes	15
 notes	hidden_ms	40
 notes	hidden_frames	0
 notes	memory_mib	19
+notes	memory_no_gpu_mib	37
 markup	seen_wakes	30
 markup	seen_ms	40
 markup	seen_frames	0
@@ -62,6 +70,7 @@ markup	hidden_wakes	15
 markup	hidden_ms	40
 markup	hidden_frames	0
 markup	memory_mib	75
+markup	memory_no_gpu_mib	96
 wallpaper	seen_wakes	30
 wallpaper	seen_ms	40
 wallpaper	seen_frames	0
@@ -69,6 +78,7 @@ wallpaper	hidden_wakes	15
 wallpaper	hidden_ms	40
 wallpaper	hidden_frames	0
 wallpaper	memory_mib	19
+wallpaper	memory_no_gpu_mib	35
 terminal	seen_wakes	30
 terminal	seen_ms	40
 terminal	seen_frames	0
@@ -76,3 +86,4 @@ terminal	hidden_wakes	15
 terminal	hidden_ms	40
 terminal	hidden_frames	0
 terminal	memory_mib	24
+terminal	memory_no_gpu_mib	45
