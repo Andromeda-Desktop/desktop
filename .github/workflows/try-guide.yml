@@ -5,7 +5,48 @@ on:
     branches: [docs/guide-try]
 permissions:
   contents: read
+  actions: read
 jobs:
+  quick:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults: { run: { shell: "docker exec box bash -eo pipefail {0}" } }
+    steps:
+      - name: A clean Ubuntu
+        shell: bash
+        run: |
+          sudo modprobe udmabuf 2> /dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" > /dev/null && sudo modprobe udmabuf; }
+          sudo chmod 666 /dev/udmabuf; mkdir -p /tmp/out; chmod 777 /tmp/out
+          docker run -d --name box --init --device /dev/udmabuf --security-opt seccomp=unconfined -e DEBIAN_FRONTEND=noninteractive -e LC_ALL=C.UTF-8 -e CI=1 -v "$RUNNER_TEMP:$RUNNER_TEMP" -v /tmp/out:/tmp/out ubuntu:26.04 sleep infinity
+      - name: Get the tools
+        run: |
+          apt-get update -q; apt-get install -yq git just jq sudo ca-certificates > /dev/null
+          sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/*.sources; nproc; free -g | sed -n 2p
+      - name: Clone
+        run: cd /root && git clone --recursive https://github.com/Andromeda-Desktop/desktop.git 2>&1 | tail -3; cd desktop; git fetch -q origin fix/dev-nested; git checkout -q FETCH_HEAD
+      - uses: actions/download-artifact@v4
+        with: { name: built, path: /tmp/out, run-id: 53195287368, github-token: "${{ github.token }}" }
+      - name: What it needs to run
+        run: cd /root/desktop; tar xzf /tmp/out/built.tgz; rm /tmp/out/built.tgz; apt-get build-dep -yq ./ > /dev/null 2>&1
+      - name: Get a screen
+        run: |
+          apt-get install -yq weston grim imagemagick libgl1-mesa-dri libegl-mesa0 libgles2 dbus foot fonts-inter pipewire > /dev/null; mkdir -p /tmp/out
+          cat > /root/nest.sh <<'X'
+          #!/bin/bash
+          # nest.sh NAME: just dev-nested in a window of a headless desktop, and pictures of it
+          export XDG_RUNTIME_DIR=${RT:-/tmp/run} LIBGL_ALWAYS_SOFTWARE=1 WLR_RENDERER_FORCE_SOFTWARE=1; mkdir -p -m 700 $XDG_RUNTIME_DIR; O=${O:-/tmp/out}
+          weston --backend=headless --renderer=gl --width=1600 --height=1000 --socket=parent > $O/weston.log 2>&1 & W=$!; sleep 4
+          cd ${R:-/root/desktop}; export WAYLAND_DISPLAY=parent; setsid ${RUN:-just dev-nested} > $O/$1.log 2>&1 & sleep 45
+          d=$(ls -dt /tmp/dsk-nested.* | head -1); cp $d/*.log $O/
+          nx() { env -u DBUS_SESSION_BUS_ADDRESS XDG_RUNTIME_DIR=$d WAYLAND_DISPLAY=wayland-0 "$@"; }
+          nx grim $O/$1.png; nx $d/bin/andromeda-shell msg panel-open calendar; sleep 4; nx grim $O/$1-clock.png
+          ls -la $O; pkill -f tests/dev-nested.sh; sleep 3; kill $W; true
+          X
+          cat > /root/show.sh <<'X'
+          for f in "$@"; do convert $f.png -quality 88 $f.webp; echo "PICTURE $(basename $f)"; base64 -w 3000 $f.webp; echo "END"; done
+          X
+      - name: Run it in a window
+        run: bash /root/nest.sh before; tail -3 /tmp/out/before.log; grep ERR /tmp/out/andromeda.log | head; bash /root/show.sh /tmp/out/before /tmp/out/before-clock
   source:
     runs-on: ubuntu-24.04
     timeout-minutes: 150
@@ -29,37 +70,29 @@ jobs:
         run: |
           cd /root/desktop; time just build compositor; time just build shell
           ls -la compositor/build-debug/andromeda build/subprojects/shell/andromeda-shell; du -sh build compositor/build-debug
-          tar czf /tmp/out/built.tgz compositor/build-debug/andromeda $(find build -name "andromeda-shell*" -type f -size +100k; find build compositor/build-debug -name "*.so*" -type f -size +10k)
-      - uses: actions/upload-artifact@v4
-        with: { name: built, path: /tmp/out/built.tgz, retention-days: 1 }
       - name: Get a screen
-        if: always()
         run: |
-          apt-get install -yq weston grim libgl1-mesa-dri libegl-mesa0 libgles2 dbus foot fonts-inter pipewire > /dev/null; mkdir -p /tmp/out
+          apt-get install -yq weston grim imagemagick libgl1-mesa-dri libegl-mesa0 libgles2 dbus foot fonts-inter pipewire > /dev/null; mkdir -p /tmp/out
           cat > /root/nest.sh <<'X'
           #!/bin/bash
           # nest.sh NAME: just dev-nested in a window of a headless desktop, and pictures of it
-          export XDG_RUNTIME_DIR=/tmp/run LIBGL_ALWAYS_SOFTWARE=1 WLR_RENDERER_ALLOW_SOFTWARE=1; mkdir -p -m 700 $XDG_RUNTIME_DIR
-          weston --backend=headless --renderer=gl --width=1600 --height=1000 --socket=parent > /tmp/out/weston.log 2>&1 & W=$!; sleep 4
-          cd /root/desktop; export WAYLAND_DISPLAY=parent; setsid just dev-nested > /tmp/out/$1.log 2>&1 & N=$!; sleep 40
-          d=$(ls -dt /tmp/dsk-nested.* | head -1); ls $d; export XDG_RUNTIME_DIR=$d WAYLAND_DISPLAY=$(basename $(ls -d $d/wayland-[0-9] | head -1))
-          S=build/subprojects/shell/andromeda-shell; rm -f /tmp/out/built.tgz; grim /tmp/out/$1.png; $S msg panel-close; $S msg panel-open calendar; sleep 3; grim /tmp/out/$1-clock.png
-          cp $d/*.log /tmp/out/; tail -5 /tmp/out/$1.log; kill -- -$N; sleep 3; kill $W; true
+          export XDG_RUNTIME_DIR=${RT:-/tmp/run} LIBGL_ALWAYS_SOFTWARE=1 WLR_RENDERER_FORCE_SOFTWARE=1; mkdir -p -m 700 $XDG_RUNTIME_DIR; O=${O:-/tmp/out}
+          weston --backend=headless --renderer=gl --width=1600 --height=1000 --socket=parent > $O/weston.log 2>&1 & W=$!; sleep 4
+          cd ${R:-/root/desktop}; export WAYLAND_DISPLAY=parent; setsid ${RUN:-just dev-nested} > $O/$1.log 2>&1 & sleep 45
+          d=$(ls -dt /tmp/dsk-nested.* | head -1); cp $d/*.log $O/
+          nx() { env -u DBUS_SESSION_BUS_ADDRESS XDG_RUNTIME_DIR=$d WAYLAND_DISPLAY=wayland-0 "$@"; }
+          nx grim $O/$1.png; nx $d/bin/andromeda-shell msg panel-open calendar; sleep 4; nx grim $O/$1-clock.png
+          ls -la $O; pkill -f tests/dev-nested.sh; sleep 3; kill $W; true
           X
-          chmod +x /root/nest.sh
+          cat > /root/show.sh <<'X'
+          for f in "$@"; do convert $f.png -quality 88 $f.webp; echo "PICTURE $(basename $f)"; base64 -w 3000 $f.webp; echo "END"; done
+          X
       - name: Run it in a window
-        run: /root/nest.sh before
+        run: bash /root/nest.sh before; grep ERR /tmp/out/andromeda.log | head; bash /root/show.sh /tmp/out/before /tmp/out/before-clock
       - name: Change the bar
         run: |
           cd /root/desktop
           sed -i 's/({5min, 10min, 15min, 25min})/({5min, 10min, 15min, 45min})/' shell/src/shell/timer_card.cpp; git diff --stat
-          time just build shell; /root/nest.sh after; time just test shell timer || true
-      - name: The first app in a new folder
-        if: always()
-        run: |
-          cd /root/desktop; git fetch -q origin fix/first-app; git checkout FETCH_HEAD -- shell/tests/desktop_entry_watch_test.cpp
-          echo "== the test without the fix"; just test shell desktop_entry_watch || true
-          git checkout FETCH_HEAD -- shell/src/app_catalog/desktop_entry.cpp; echo "== with it"; just test shell desktop_entry
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: nested, path: /tmp/out }
+          time just build shell; bash /root/nest.sh after; bash /root/show.sh /tmp/out/after /tmp/out/after-clock
+      - name: Test it
+        run: cd /root/desktop; time just test shell timer_card; python3 tools/module-check.py; tools/where.sh timer | head -3
