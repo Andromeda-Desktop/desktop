@@ -156,7 +156,8 @@ if ((!units_only)); then
   if [[ -n ${UBUNTU_E2E_SHARD:-} ]]; then
     mapfile -t scripts < <(printf '%s\n' "${scripts[@]}" | awk -v s="$UBUNTU_E2E_SHARD" '{ split(s, p, "/"); if (NR % p[2] == p[1] % p[2]) print }')
   fi
-  case ${UBUNTU_E2E_SHARD:-1/1} in 1/*) selected_units=(compositor shell) ;; esac
+  # UBUNTU_E2E_UNITS=0 (CI): only the scripts.
+  [[ ${UBUNTU_E2E_UNITS:-1} == 0 ]] || case ${UBUNTU_E2E_SHARD:-1/1} in 1/*) selected_units=(compositor shell) ;; esac
 else
   need_ghostty=0
 fi

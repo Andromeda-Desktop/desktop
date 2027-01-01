@@ -1,0 +1,76 @@
+# The limits of docs/design/rulebook/16-performance.md that do not depend on the machine: the shell's work at rest and per
+# scene, and every app's at rest and hidden. A new app is in it by its folder, and fails until it has limits.
+name: check-limits
+
+on:
+  # No path filter: a required check that does not run would hold the pull request for ever.
+  pull_request:
+  push:
+    branches: [main]
+    paths:
+      - "**"
+      - "!**.md"
+      - "!docs/**"
+      - "docs/modules.toml"
+      - "!.github/workflows/**"
+      - ".github/workflows/check-limits.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: check-limits-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.run_attempt > 1 && github.run_id || '' }}
+  # On main a run that started ends: a release waits for it (tools/release-ready.sh).
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  limits:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      CI_REGISTRY: ghcr.io/andromeda-desktop/desktop-ci
+      GH_TOKEN: ${{ github.token }}
+      CACHE: .cache/andromeda-ubuntu/e2e-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+      # Without a login the run builds everything itself.
+      - name: Log in to ghcr.io
+        continue-on-error: true
+        run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Image
+        run: UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
+      - name: Build cache
+        id: cache
+        continue-on-error: true
+        run: |
+          tools/ci-cache.sh pull e2e-root-26.04 "$HOME/$CACHE/cache"
+          if [[ -d $HOME/$CACHE/cache/link-target/debug ]]; then
+            echo 'link-target=true' >> "$GITHUB_OUTPUT"
+          fi
+          [[ ! -d $HOME/$CACHE/cache/helpers/debug ]] || echo 'helpers=true' >> "$GITHUB_OUTPUT"
+      # No render node here: the compositor's software buffers come from /dev/udmabuf (tools/ubuntu-e2e.sh passes it).
+      - name: udmabuf
+        run: |
+          # The runner's Azure kernel ships udmabuf only in its extra modules.
+          sudo modprobe udmabuf 2> /dev/null || { sudo apt-get -o Acquire::Retries=5 update -qq && sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" > /dev/null && sudo modprobe udmabuf; }
+          sudo chmod 666 /dev/udmabuf
+      # Ubuntu lets an unconfined program make a user namespace but not use it; the picture loaders' sandbox needs one.
+      - name: User namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Limits
+        env:
+          UBUNTU_E2E_UNITS: "0"
+          UBUNTU_BUILD_LINKER: mold
+          UBUNTU_BUILD_DEBUG_INFO: "0"
+        run: UBUNTU_BUILD_CPUS=$(nproc) tools/ubuntu-e2e.sh 26.04 shell_counts app_rest
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: limits-logs
+          path: |
+            ~/.cache/andromeda-ubuntu/e2e-26.04/src/*.log
+            ~/.cache/andromeda-ubuntu/e2e-26.04/src/e2e-logs/
