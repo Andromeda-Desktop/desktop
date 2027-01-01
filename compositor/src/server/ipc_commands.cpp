@@ -25,6 +25,7 @@
 #include "seat/focus.h"
 #include "seat/global_shortcut_service.h"
 #include "seat/keybinds.h"
+#include "seat/keyboard_layout.h"
 #include "seat/keyboards.h"
 #include "server/app_menu.h"
 #include "server/server.h"
@@ -1674,7 +1675,13 @@ namespace andromeda {
     if (!state.has_value()) {
       return nlohmann::json{{"err", "no keyboard"}};
     }
-    return nlohmann::json{{"ok", {{"names", state->names}, {"current_index", state->currentIndex}}}};
+    // password_index: the layout for a password, which is another one only while the current one types no Latin letters.
+    return nlohmann::json{
+        {"ok",
+         {{"names", state->names},
+          {"current_index", state->currentIndex},
+          {"password_index", passwordLayoutGroup(state->keymap, state->currentIndex)}}},
+    };
   }
 
   nlohmann::json IpcCommands::msg(Server& server, std::string_view arg) {
