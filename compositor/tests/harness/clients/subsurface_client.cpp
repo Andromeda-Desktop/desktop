@@ -17,7 +17,8 @@
 // popup-mapped, child-moved, popup-child-mapped, child-destroyed, child-committed, child-white or grew once applied.
 // RESIZE_ORDER=parent|child splits each later resize into two commits, as Firefox does: the named surface takes the new
 // size at once (the parent with the window geometry) and prints "half-resized WxH", the other on the command `r`
-// (prints resized).
+// (prints resized). RESIZE_ORDER=stale is child first, as Firefox does it: the child's new buffer still holds the old
+// picture in its top-left corner and is transparent beside it, and a second `r` draws it in full (prints redrawn).
 // SECURE=child|parent makes that surface secure (dsk_surface_v1.set_secure) from its first commit.
 // DSK_DENSITY gives the parent a dsk_surface_v1 (version 16) and prints each density event as "dsk-density <value>".
 // DSK_FRAME=1 watches the inset card frame, DSK_FRAME=0 the plain window.
@@ -49,11 +50,12 @@ namespace {
   };
 
   // Which surface commits a new size first; the other waits for the `r` command.
-  enum class ResizeOrder : uint8_t { Together, ParentFirst, ChildFirst };
+  enum class ResizeOrder : uint8_t { Together, ParentFirst, ChildFirst, ChildStale };
 
   struct State {
     ResizeOrder resizeOrder = ResizeOrder::Together;
     bool halfOwed = false;
+    bool redrawOwed = false;
     wl_display* display = nullptr;
     wl_compositor* compositor = nullptr;
     wl_subcompositor* subcompositor = nullptr;
@@ -191,7 +193,14 @@ namespace {
     }
 
     const bool split = state.mapped && state.resizeOrder != ResizeOrder::Together;
-    const bool childNow = !split || state.resizeOrder == ResizeOrder::ChildFirst;
+    if (split && state.resizeOrder == ResizeOrder::ChildStale) {
+      auto* pixels = static_cast<uint32_t*>(child.pixels);
+      for (int y = 0; y < state.height; ++y) {
+        const int drawn = y < state.presentedHeight ? std::min(state.presentedWidth, state.width) : 0;
+        std::fill(pixels + y * state.width + drawn, pixels + (y + 1) * state.width, 0x00000000);
+      }
+    }
+    const bool childNow = !split || state.resizeOrder != ResizeOrder::ParentFirst;
     const bool parentNow = !split || state.resizeOrder == ResizeOrder::ParentFirst;
     if (!state.childHidden && childNow) {
       wl_surface_attach(state.child, child.resource, 0, 0);
@@ -257,6 +266,24 @@ namespace {
       wl_surface_commit(state.surface);
     }
     state.halfOwed = false;
+    state.redrawOwed = state.resizeOrder == ResizeOrder::ChildStale;
+  }
+
+  // The child of a ChildStale resize, drawn in full.
+  bool redrawChild(State& state) {
+    const char* color = std::getenv("CHILD_COLOR");
+    const uint32_t fill = color != nullptr ? static_cast<uint32_t>(std::strtoul(color, nullptr, 0)) : 0xFF0000FF;
+    Buffer child = createBuffer(state, state.width, state.height, fill);
+    if (child.resource == nullptr) {
+      return false;
+    }
+    wl_surface_attach(state.child, child.resource, 0, 0);
+    wl_surface_damage_buffer(state.child, 0, 0, state.width, state.height);
+    wl_surface_commit(state.child);
+    destroyBuffer(state.childBuffer);
+    state.childBuffer = child;
+    state.redrawOwed = false;
+    return true;
   }
 
   void xdgSurfaceConfigure(void* data, xdg_surface* xdgSurface, uint32_t serial) {
@@ -443,7 +470,9 @@ int main(int argc, char** argv) {
   state.childBelow = std::getenv("CHILD_BELOW") != nullptr;
   state.staleGeometry = std::getenv("STALE_GEOMETRY") != nullptr;
   if (const char* order = std::getenv("RESIZE_ORDER")) {
-    state.resizeOrder = std::strcmp(order, "parent") == 0 ? ResizeOrder::ParentFirst : ResizeOrder::ChildFirst;
+    state.resizeOrder = std::strcmp(order, "parent") == 0 ? ResizeOrder::ParentFirst
+        : std::strcmp(order, "stale") == 0                ? ResizeOrder::ChildStale
+                                                          : ResizeOrder::ChildFirst;
   }
   if (const char* offset = std::getenv("OFFSET_GEOMETRY")) {
     state.offset = std::max(0, std::atoi(offset));
@@ -627,6 +656,11 @@ int main(int argc, char** argv) {
     } else if (command == 'r' && state.halfOwed) {
       finishResize(state);
       reply = "resized";
+    } else if (command == 'r' && state.redrawOwed) {
+      if (!redrawChild(state)) {
+        break;
+      }
+      reply = "redrawn";
     } else if (command == 'g') {
       state.width += 200;
       state.height += 150;
