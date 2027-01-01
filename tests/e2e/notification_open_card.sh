@@ -33,7 +33,7 @@ run_layout() (
     if [[ $LAYOUT == andromeda ]]; then
       open_card calendar
       settle_shell
-      notify-send -t 4000 -a Messages "Bravo arrived" "beside the calendar"
+      notify-send -t 4000 -a Messages -c im.received"Bravo arrived" "beside the calendar"
       poll_for 3 says bravo || fail "the notification waits for a card that is not in its corner"
       grim "$OUT/$LAYOUT-beside.png"
       msg panel-close > /dev/null
@@ -42,7 +42,7 @@ run_layout() (
     fi
     open_card "$PANEL"
     settle_shell
-    notify-send -t 4000 -a Messages "Alpha arrived" "while a card is open"
+    notify-send -t 4000 -a Messages -c im.received"Alpha arrived" "while a card is open"
     sleep 1.5 # real time: a banner needs 0.4 s to show
     says alpha && fail "the notification lies on the open card"
     grim "$OUT/$LAYOUT-waits.png"

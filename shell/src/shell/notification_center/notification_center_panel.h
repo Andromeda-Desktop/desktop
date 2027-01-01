@@ -10,6 +10,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -79,6 +80,8 @@ private:
     Flex* node = nullptr;
     Label* title = nullptr;
     Label* body = nullptr;
+    std::string chat;     // a message's whole text: a folded card shows its newest lines
+    bool older = false;   // lines were left out
     bool expanded = false;
     std::shared_ptr<CardMarks> marks;
     HoverFade* hover = nullptr;
@@ -116,6 +119,8 @@ private:
   void requestRebuild();
   void addGroup(Flex& list, const notification_center::Group& group);
   void addHeading(Flex& list, std::string text);
+  // The row that folds and unfolds the quiet section: its apps and how many notifications it holds.
+  void addQuietRow(Flex& list, std::span<const notification_center::Group> groups, bool open);
   // What the running Focus kept from showing, with the way to end it; nothing while it held none.
   void addFocusCard(Flex& list);
   // Takes notifications off the list at once; they are removed for good after a time, on the next clear or on close.
@@ -162,6 +167,7 @@ private:
   std::vector<Picture> m_pictures;
   std::vector<Progress> m_progress;
   std::set<std::string> m_openGroups;
+  bool m_quietOpen = false;
   // Cards showing their whole title and body; the rest keep one title line and two body lines.
   std::set<std::uint32_t> m_expanded;
   // Cleared, but still there to take back.

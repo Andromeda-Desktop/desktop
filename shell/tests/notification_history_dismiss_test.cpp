@@ -182,6 +182,32 @@ TEST_MAIN(notification_history_dismiss) {
   NotificationManager clearManager;
   int clearCloses = 0;
   clearManager.setCloseCallback([&clearCloses](uint32_t, CloseReason, const std::string&) { ++clearCloses; });
+  // A chat's next message after its banner timed out takes the old card's place, with and without buttons.
+  for (const bool buttons : {false, true}) {
+    NotificationManager chats;
+    const auto post = [&](uint32_t replaces, std::string body, std::string owner) {
+      return chats.addOrReplace(
+          NotificationRequest{
+              .replacesId = replaces,
+              .appName = "chat",
+              .summary = "Amay",
+              .body = std::move(body),
+              .owner = {.kind = NotificationOwner::Kind::App, .id = std::move(owner)},
+              .actions = buttons ? std::vector<std::string>{"phone:1", "Mark as read"} : std::vector<std::string>{},
+          }
+      );
+    };
+    const uint32_t old = post(0, "one", "link");
+    TEST_CHECK(chats.close(old, CloseReason::Expired));
+    const uint32_t other = post(old, "two", "stranger");
+    TEST_CHECK(chats.history().size() == 2);
+    const uint32_t next = post(old, "one\ntwo", "link");
+    TEST_CHECK(next != old && next != other);
+    TEST_CHECK(chats.history().size() == 2);
+    TEST_CHECK(findEntry(chats, old) == nullptr);
+    TEST_CHECK(chats.history().back().notification.body == "one\ntwo" && !chats.history().back().seen);
+  }
+
   for (const CloseReason reason : {CloseReason::Expired, CloseReason::Dismissed, CloseReason::ClosedByCall}) {
     const uint32_t oneId = addExternal(clearManager, "one by one");
     clearManager.removeHistoryEntry(oneId);

@@ -23,7 +23,7 @@ with_noctalia '
 
   # Its banner.
   grim "$OUT/0-before.png"
-  notify-send -t 0 -a Mailer -h string:desktop-entry:mailer "New mail" "from Sita"
+  notify-send -t 0 -a Mailer -c im.received -h string:desktop-entry:mailer "New mail" "from Sita"
   bannered() { grim "$OUT/now.png"; ! cmp -s "$OUT/0-before.png" "$OUT/now.png"; }
   poll_for 5 bannered || fail "the banner did not show"
   stable_grim "$OUT/1-banner.png"

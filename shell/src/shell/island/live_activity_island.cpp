@@ -22,6 +22,7 @@
 #include "calendar/calendar_service.h"
 #include "clipboard/clipboard_service.h"
 #include "dbus/mpris/mpris_art.h"
+#include "shell/notifications/newest_lines.h"
 #include "shell/notifications/notification_icon.h"
 #include "shell/notifications/notification_reply_field.h"
 #include "shell/osd/toast_overlay.h"
@@ -34,6 +35,7 @@
 #include "notification/notification_display_name.h"
 #include "notification/notification_manager.h"
 #include "notification/notification.h"
+#include "notification/notification_kind.h"
 #include "notification/notification_link.h"
 #include "notification/verification_code.h"
 #include "pipewire/pipewire_spectrum.h"
@@ -143,6 +145,20 @@ namespace {
     };
   }
   Button::ButtonPalette destructivePalette(const Node* node) { return filledPalette(node, ColorRole::Danger); }
+  // How long a banner shows; 0: until the user acts. Only what is going on now and cannot wait stays; the rest is in the
+  // notification center, whatever timeout its app asked for.
+  std::int32_t bannerTimeout(const Notification& n) {
+    if (n.timeout > 0) {
+      return n.timeout;
+    }
+    const std::string_view category = n.category.has_value() ? std::string_view(*n.category) : std::string_view{};
+    const bool stays = isShellAlarm(n) || category == "call" || category == "call.incoming"
+        || (n.urgency == Urgency::Critical && category.starts_with("os.battery"));
+    if (stays && !n.resident) {
+      return 0;
+    }
+    return n.urgency == Urgency::Critical ? 2 * kDefaultNotificationTimeout : kDefaultNotificationTimeout;
+  }
   // Width left for text: 440 - 2 x 8 padding - 40 icon - 150 bar - 40 button - 3 x 12 gaps.
   constexpr float kTitleMaxWidth = 158.0F;
   // The compositor clip uses the same preset (syncDsk), so the fill and the clip stay together.
@@ -536,11 +552,13 @@ bool LiveActivityIsland::showBanner(const Notification& n, NotificationEvent eve
         .desktopEntry = n.desktopEntry.value_or(std::string{}),
         .imageData = n.hideContent ? NotificationImage{} : n.imageData,
         .actions = std::move(actions),
-        // A resident notice lives on as an island activity, so its banner leaves like a normal one.
-        .timeoutMs = n.resident ? kDefaultNotificationTimeout : n.timeout,
+        .timeoutMs = bannerTimeout(n),
         .critical = n.urgency == Urgency::Critical || isShellAlarm(n),
         .danger = n.urgency == Urgency::Critical,
         .respectsDnd = n.dndPolicy == NotificationDndPolicy::Respect,
+        .thread = notificationKind(n) == NotificationKind::Message
+            ? AppMutes::identity(n.desktopEntry.value_or(""), n.appName) + "\n" + n.summary
+            : std::string{},
     };
   };
   if (event == NotificationEvent::Closed) {
@@ -1484,6 +1502,12 @@ void LiveActivityIsland::updateFace(Instance& inst) {
   const Face face = desiredFace(inst);
   if (face != Face::Rest && !m_underEditor) {
     inst.surface->setLayer(LayerShellLayer::Overlay);
+  }
+  if (inst.slide == Instance::Slide::Out) {
+    if (face == Face::Rest) {
+      return;
+    }
+    slideBanner(inst, true); // it turns round where it is
   }
   if (face == inst.morph.shown()) {
     return;
@@ -2786,7 +2810,7 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
               return;
             }
             const bool fromBanner = instPtr->morph.shown() == Face::Banner;
-            if (fromBanner && m_banner.has_value() && m_banner->id != instPtr->pressedBanner) {
+            if (fromBanner && m_banner.has_value() && m_banner->card != instPtr->pressedBanner) {
               return; // another banner took the card since the press
             }
             const auto source = sheetSource(*instPtr, Face::Rest);
@@ -2814,8 +2838,8 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
               case Tap::App: {
                 const BannerItem ended = *m_banner;
                 endBanner();
-                if (m_openApp && !m_openApp(ended.desktopEntry)) {
-                  (void)m_openApp(ended.sentName);
+                if (m_openSender) {
+                  m_openSender(ended.desktopEntry, ended.sentName);
                 }
                 return;
               }
@@ -2935,7 +2959,7 @@ void LiveActivityIsland::syncAppearance(Instance& inst) {
 }
 
 bool LiveActivityIsland::drawsBanner(const Instance& inst) const {
-  return m_banner.has_value() && inst.bannerSwap.drawn() == m_banner->id;
+  return m_banner.has_value() && inst.bannerSwap.drawn() == m_banner->card;
 }
 
 bool LiveActivityIsland::syncBannerSwap(Instance& inst) {
@@ -2943,14 +2967,14 @@ bool LiveActivityIsland::syncBannerSwap(Instance& inst) {
     return false;
   }
   const bool seen = MotionService::instance().enabled() && inst.presence[static_cast<std::size_t>(Face::Banner)] > 0.0F;
-  const auto step = inst.bannerSwap.show(m_banner->id, seen);
+  const auto step = inst.bannerSwap.show(m_banner->card, seen);
   if (step.start) {
     auto* instPtr = &inst;
     inst.animations.cancel(inst.bannerSwapId);
     inst.bannerSwapId = inst.animations.animateSpring(
         0.0F, 1.0F, revealSpring(true),
         [this, instPtr](float t) {
-          if (instPtr->bannerSwap.travel(t, m_banner.has_value() ? m_banner->id : 0)) {
+          if (instPtr->bannerSwap.travel(t, m_banner.has_value() ? m_banner->card : 0)) {
             instPtr->surface->requestLayout();
           }
           applyReveal(*instPtr, instPtr->reveal);
@@ -3346,7 +3370,11 @@ void LiveActivityIsland::applyContent(Instance& inst) {
     inst.bannerBody->setVisible(!m_banner->body.empty());
     inst.bannerProgressRow->setVisible(m_banner->progress.has_value());
     inst.bannerProgress->setProgress(m_banner->progress.value_or(0.0F));
-    inst.bannerApp->setText(m_banner->appName);
+    inst.bannerApp->setText(
+        m_banner->count > 1
+            ? i18n::tr("notifications.app-messages", "app", m_banner->appName, "count", std::to_string(m_banner->count))
+            : m_banner->appName
+    );
     // In the row the banner takes the clock's place, and a few in a line keep it for a while: the time stays in sight.
     inst.bannerTime->setText(inLane(inst) ? m_banner->time : clockTime());
     inst.bannerTime->setColor(inLane(inst) ? liveLabel2() : liveLabel());
@@ -3389,26 +3417,8 @@ void LiveActivityIsland::applyContent(Instance& inst) {
   if (fillBanner || (!m_banner.has_value() && !inst.cornerRest)) {
     const float fixed = 2.0F * kBannerPad + kBannerGlyph + kHoverGap;
     if (m_banner.has_value() && inst.bannerBody->visible()) {
-      // Pango caps maxLines per '\n' paragraph: keep the newest lines (chat bodies append) that fit two lines.
-      const std::string_view body = m_banner->body;
-      const float maxH = 2.0F * Tokens::typeFootnote.line + 0.5F;
       inst.bannerBody->setMaxWidth(std::max(0.0F, inst.liveWidth - fixed));
-      std::size_t fit = std::string_view::npos;
-      for (std::size_t cut = body.size(); cut > 0;) {
-        const std::size_t nl = body.rfind('\n', cut - 1);
-        const std::size_t start = nl == std::string_view::npos ? 0 : nl + 1;
-        inst.bannerBody->setText(body.substr(start));
-        inst.bannerBody->layout(renderer);
-        if (fit != std::string_view::npos && inst.bannerBody->height() > maxH) {
-          break;
-        }
-        fit = start;
-        if (nl == std::string_view::npos) {
-          break;
-        }
-        cut = nl;
-      }
-      inst.bannerBody->setText(body.substr(fit == std::string_view::npos ? 0 : fit));
+      (void)showNewestLines(*inst.bannerBody, m_banner->body, renderer);
     }
     for (Label* label : {inst.bannerTitle, inst.bannerBody}) {
       label->setMaxWidth(std::max(0.0F, inst.liveWidth - fixed));
@@ -3447,12 +3457,20 @@ void LiveActivityIsland::applyContent(Instance& inst) {
     inst.from = inst.to;
   }
   // The text just gave a new banner its size: it opens from 0.92 of that, not of the last one's.
-  const bool opens = std::exchange(inst.cornerStart, false) && inst.reveal == 0.0F && !inst.morph.settled();
+  const bool starts = std::exchange(inst.cornerStart, false);
+  const bool opens = starts && inst.reveal == 0.0F && !inst.morph.settled();
   if (opens) {
     inst.from = inst.cur = faceRect(inst, Face::Rest);
     inst.cardOpen = false;
   }
-  syncDsk(inst, true, !inst.morph.settled() && !opens);
+  // A card that slides in has its size before it is in sight.
+  syncDsk(inst, !starts || opens, !inst.morph.settled() && !opens);
+  if (starts && inst.slide == Instance::Slide::In) {
+    // Its width is known only now. A pixel stays on the output: a surface out of sight gets no frames.
+    applyBannerOffset(inst, bannerLimit(inst));
+    springSlide(inst, 0.0);
+    inst.slideStarts = true;
+  }
   rowsChanged();
 }
 
@@ -3842,6 +3860,10 @@ void LiveActivityIsland::animateReveal(Instance& inst, Face face, float velocity
     inst.cornerStart = inst.cornerRest && face == Face::Banner && atRest(inst);
   }
   const bool fromNothing = inst.cornerRest && (face == Face::Rest || inst.morph.shown() == Face::Rest);
+  if (fromNothing && mirrored(inst) && !MotionService::instance().reduced()) {
+    slideBanner(inst, face != Face::Rest);
+    return;
+  }
   inst.presence.begin();
   inst.restMixFrom = inst.restMix;
   inst.from = inst.cur;
@@ -4129,8 +4151,9 @@ void LiveActivityIsland::bannerDragStart(Instance& inst, float x, float y) {
     return;
   }
   inst.dragSpring.reset();
+  inst.slide = Instance::Slide::None;
   inst.scrollEnd.stop();
-  inst.dragBannerId = m_banner->id;
+  inst.dragBannerId = m_banner->card;
   inst.dragging = true;
   // A card caught on its way starts from where it is, along the axis it moves on, and the catch is no click.
   const bool caught = inst.dragAxis != BannerSwipeAxis::Undecided && std::abs(inst.dragOffset) >= 0.5F;
@@ -4291,7 +4314,7 @@ void LiveActivityIsland::applyBannerOffset(Instance& inst, float offset) {
 }
 
 bool LiveActivityIsland::bannerDragStale(const Instance& inst) const {
-  return inst.morph.shown() != Face::Banner || !m_banner.has_value() || m_banner->id != inst.dragBannerId;
+  return inst.morph.shown() != Face::Banner || !m_banner.has_value() || m_banner->card != inst.dragBannerId;
 }
 
 void LiveActivityIsland::bannerDragMove(Instance& inst, float x, float y) {
@@ -4705,12 +4728,64 @@ void LiveActivityIsland::startBannerSpring(Instance& inst, bool dismiss, float s
   inst.surface->requestFrameTick();
 }
 
+// The whole surface moves, so the card keeps its size, glass and text on the way. Coming in starts out of sight, or
+// where the card is when it was still leaving.
+void LiveActivityIsland::slideBanner(Instance& inst, bool in) {
+  const bool turns = inst.slide != Instance::Slide::None || inst.dragSpring.has_value();
+  const double speed = inst.dragSpring ? inst.dragSpring->velocity() : 0.0;
+  inst.dragging = false;
+  inst.scrollEnd.stop();
+  if (in && inst.morph.shown() == Face::Rest) {
+    inst.animations.cancel(inst.morph.apply(Morph::Snap{Face::Banner}).cancel);
+    inst.reveal = 1.0F;
+    inst.from = inst.to = inst.cur = faceRect(inst, Face::Banner);
+    inst.cornerStart = true;
+    inst.dskTarget.reset();
+  }
+  if (inst.dragAxis != BannerSwipeAxis::Horizontal) {
+    if (inst.dragOffset != 0.0F) {
+      applyBannerOffset(inst, 0.0F);
+    }
+    inst.dragAxis = BannerSwipeAxis::Horizontal;
+  }
+  if (in && !turns) {
+    applyBannerOffset(inst, bannerLimit(inst));
+  }
+  if (in && inst.cornerStart) {
+    syncDsk(inst, false, false);
+    applyReveal(inst, 1.0F);
+  }
+  inst.slide = in ? Instance::Slide::In : Instance::Slide::Out;
+  inst.dragDismiss = false;
+  springSlide(inst, speed);
+  inst.slideStarts = !turns;
+}
+
+void LiveActivityIsland::springSlide(Instance& inst, double speed) {
+  const bool in = inst.slide == Instance::Slide::In;
+  inst.dragSpring.emplace(
+      inst.dragOffset, in ? 0.0F : bannerLimit(inst), Style::spring(in ? Tokens::springPage : Tokens::springClose), speed
+  );
+  inst.dragSpring->setThreshold(desk::motion::kSpringEndPx);
+  inst.surface->requestFrameTick();
+}
+
+void LiveActivityIsland::finishSlide(Instance& inst) {
+  if (std::exchange(inst.slide, Instance::Slide::None) == Instance::Slide::Out) {
+    snapToRest(inst);
+    inst.bannerSwap.forget();
+  }
+  applyBannerOffset(inst, 0.0F);
+  finishReveal(inst);
+}
+
 void LiveActivityIsland::stepBannerSpring(Instance& inst, float deltaMs) {
   if (!inst.dragSpring) {
     return;
   }
   if (inst.dsk == nullptr) {
     inst.dragSpring.reset();
+    inst.slide = Instance::Slide::None;
     return;
   }
   if (inst.dragDismiss && bannerDragStale(inst)) {
@@ -4718,21 +4793,29 @@ void LiveActivityIsland::stepBannerSpring(Instance& inst, float deltaMs) {
     inst.dragSpring.emplace(inst.dragSpring->value(), 0.0, Style::spring(Tokens::springMorph), inst.dragSpring->velocity());
     inst.dragSpring->setThreshold(desk::motion::kSpringEndPx);
   }
+  if (std::exchange(inst.slideStarts, false)) {
+    deltaMs = 0.0F;
+  }
   applyBannerOffset(
       inst, static_cast<float>(inst.dragSpring->step(deltaMs * MotionService::instance().speed() / 1000.0))
   );
-  const bool gone = inst.dragDismiss && std::abs(inst.dragOffset) >= std::abs(bannerLimit(inst)) - 1.0F;
+  const bool gone = (inst.dragDismiss || inst.slide == Instance::Slide::Out)
+      && std::abs(inst.dragOffset) >= std::abs(bannerLimit(inst)) - 1.0F;
   if (!gone && !inst.dragSpring->settled()) {
     inst.surface->requestFrameTick();
     return;
   }
   inst.dragSpring.reset();
+  if (inst.slide != Instance::Slide::None) {
+    finishSlide(inst);
+    return;
+  }
   finishBannerDrag(inst, inst.dragDismiss);
 }
 
 void LiveActivityIsland::finishBannerDrag(Instance& inst, bool dismiss) {
   auto* instPtr = &inst;
-  if (dismiss && m_banner.has_value() && m_banner->id == inst.dragBannerId) {
+  if (dismiss && m_banner.has_value() && m_banner->card == inst.dragBannerId) {
     // Off the output nothing has to fade: a banner that comes next must not bring the swiped one's text back.
     inst.bannerSwap.forget();
     if (inst.space.end) {

@@ -1038,16 +1038,24 @@ readable on its first frame and on both halves of a split backdrop. The values l
 <td>clock</td>
 <td>the digits of a glass clock (desktop, lock, greeter)</td>
 <td>none: the glass itself is read</td>
-<td>dark glass .02 to .31</td>
-<td>light glass .60 to .98</td>
-<td>4</td>
+<td>dark glass .02 to .48</td>
+<td>light glass .35 to 1</td>
+<td>1.4</td>
 </tr>
 </tbody>
 </table>
-<p>A glass clock is made of the wallpaper it stands on (user, 2026-12-23): the digits are cut out of the role's glass, with its bent
-edge and edge light, and keep the hue behind them. No ink, shadow or tint of their own lies under them. The glass is light over a
-backdrop darker than .45 and dark over one brighter than .51, so it stands out by at least 2.8:1 from any even backdrop.
-The date beside it takes the glass's tone: white by light glass, the light scheme's label_1 without a shadow by dark glass.</p>
+<p>A glass clock is made of the wallpaper it stands on (user, 2026-12-23): the digits are cut out of the role's glass, with
+its bent edge and edge light, and keep the hue behind them. No ink, shadow or tint of their own lies under them. It is
+clear, not milky (user, 2026-12-30): the picture shows through nearly sharp and in full colour, and the face is no lighter
+or darker than reading needs. It is light over a backdrop darker than about .48 and dark over a brighter one, whichever
+stands out more. The face alone stands out by 2.2:1 or more from an even backdrop; its bright rim and the dark line round
+it bring every edge to 3:1. Each clock has its own Frost, 0 (clear, the default) to 100 (frosted, only the picture's
+colours); Increase Contrast and Reduce Transparency still win over clear. Light glass has a body: its bevel is lit from
+above and shaded below. Clear glass is fullest at the top and along its edges and lets more of the picture through toward
+the foot and in the middle of a stroke, so that it reads as glass over an even sky as well. A faint hue behind the letters grows until it can be named, and a picture without colour gives
+none. What stands in front of a clock keeps its own soft edge, down to single hairs, and casts a soft shadow on the glass
+and on nothing else. The date beside it takes the glass's tone: white by light glass, the light scheme's label_1 without a
+shadow by dark glass.</p>
 <p>The ink of bar and dock turns black when four fifths of the surface is over something brighter than .74, and white again below .62.</p>
 <p>Menus, panels and notices choose once, as they open, and keep it until they close (user, 2026-12-23). They are dark glass with
 white ink. In the light scheme they are light glass with dark ink only when four fifths of what lies behind is brighter than .74.
@@ -1064,11 +1072,15 @@ than 50 ms is dropped. Secondary text on glass is white at 88 % or ink at
 bar 3.6:1, module 3.2:1, dock 2.9:1 (dots and badges only).</p>
 <p>Settings: Tint moves every range toward a frosted end, so it never makes text harder to read; Blur, Lens and Edge light follow
 their sliders; Edge light rests at half of its brightest. Reduce transparency makes every role one flat tone.</p>
-<p>Bare text: a bar with no surface (macOS preset) puts its ink on the wallpaper. White ink has a scrim, 56 px from the
-screen edge: black 32 % -&gt; 12 % at half -&gt; 0; label_1 ink, on a bright wallpaper, has none. The compositor samples the
-backdrop under the bar, and its brightness alone picks the ink: dark past <code>bar_scrim.ink_flip</code>, white below, on every
-workspace alike (user, 2026-12-28). A change waits until it lasts 0.15 s, within 0.04 of the flip 1 s, and never comes in a
-workspace slide. No per-item shadow.
+<p>Full-width bar: a body dense enough to carry its text keeps the scheme, as the Windows taskbar does. That is a tint of .62 or
+more, where label_1 holds 4.5:1 over a black and a white wallpaper in both schemes, and Reduce transparency. The ink of a bar
+the wallpaper shows through follows that wallpaper, white over dark and dark over bright, in both schemes (user,
+2026-12-29). The compositor samples the backdrop under the bar, and its brightness alone picks the ink: dark past
+<code>bar_scrim.ink_flip</code>, white below, on every workspace alike (user, 2026-12-28). A change waits until it lasts 0.15 s, within
+0.04 of the flip 1 s, and never comes in a workspace slide. Its body takes the tone of the ink: dark glass under white ink,
+light glass under dark ink.</p>
+<p>Bare text: a bar with no surface (macOS preset) puts that ink on the wallpaper itself. White ink has a scrim, 56 px from the
+screen edge: black 32 % -&gt; 12 % at half -&gt; 0; label_1 ink, on a bright wallpaper, has none. No per-item shadow.
 Ink meets 4.5:1 over an even backdrop.</p>
 <h3 id="ch-5-5-4-elevation">5.4 Elevation</h3>
 <p>Two shadows per level: a key shadow (y offset = 3/8 of blur) and a contact shadow. Shadow colour: light
@@ -1543,13 +1555,13 @@ focused control as the source; global shortcuts use the island that owns the sur
 <td>P8</td>
 <td>Banner stack</td>
 <td>a banner arrives</td>
-<td>the first Grows at its corner (the screen's end, the bar's side): scale 0.92 -&gt; 1 on open, opacity along it; a second one: the old banner moves 8 away from the bar and scales to 0.96, the new one takes its card; three visible, older ones stack behind</td>
+<td>the first Slides in over the screen's end to its corner (the bar's side) on page, at its full size and opacity; the next message of the same chat changes the text in place, the card does not move; other banners wait behind the shown one, 8 away from the bar and at 0.96, and take the card one after the other when it ends; three visible</td>
 </tr>
 <tr>
 <td>P9</td>
 <td>Banner dismiss</td>
 <td>swipe up / right, timeout</td>
-<td>swipe: follows the finger, release on page with velocity, then fade_out; timeout: Return to its corner on close, scale 1 -&gt; 0.92 with the opacity (§7.5: it has no source on the screen); after a swipe the next one Grows as the first did</td>
+<td>swipe: follows the finger, release on page with velocity; timeout: Slides out over the screen's end on close, the way it came; a banner that arrives while the card leaves turns it round; after a swipe the next one Slides in as the first did</td>
 </tr>
 <tr>
 <td>P10</td>
@@ -2619,16 +2631,28 @@ matches the primary action. Values (fields, pop-ups) are rounded rectangles r 8.
 <td>the trailing corner on the bar's side, in every layout (user, 2026-12-28): the upper one, or the lower one over a bottom bar; beside a side bar the upper one. 8 from the bar and from the screen's end, measured from the bar at rest, so a bar that hides changes nothing. It opens past what reaches into the corner (8 from it): a dock, one that hides included, the screenshot preview, a recording's trim card; the preview opens past a banner that was there first. What is on the screen never moves aside. The clock and what opens under it stay where they are, and a level shows beside a banner; with a full-width bar all of them share the corner, and a level or a call covers the banner for as long as it shows</td>
 </tr>
 <tr>
+<td>which notifications get a banner</td>
+<td>people and what is about now: messages, calls, alarms, events, sign-in codes, warnings the user must act on, answers of the desktop to what the user just did. The rest (promotions, shared reels, mail, sync and update notices, tips, what the phone posts silently) goes to the notification center with no banner and no sound; "Always Show Pop-ups" in an app's bell menu lets one through. The desktop posts nothing about normal work, as a program that uses the CPU or keeps the computer awake</td>
+</tr>
+<tr>
 <td>banner</td>
-<td>§9.2; timeout 5 s, hover pauses, calls stay until answered; a newer banner covers the shown one, which comes back with its own 5 s after it; up to 2 wait, their edges 8 lower each as the back cards of a stack (0.96 per step), and a further one leaves the oldest to the notification center; a reply draft with text holds the banner (no timeout, newer banners wait behind it); Enter sends, Esc returns to the actions; after "Sent" the banner closes and the notification with it</td>
+<td>§9.2; timeout 5 s, a critical one 10 s, hover pauses; only a call, a ringing alarm and a nearly empty battery stay until acted on. One banner at a time: the next message of the same chat takes its place on the card, whose first line then counts them ("WhatsApp · 3 messages"); other apps wait, first in first out, and no banner comes back; a critical one takes the card at once. Up to 2 wait, their edges 8 lower each as the back cards of a stack (0.96 per step), and a further one leaves the one that waits longest to the notification center; a reply draft with text holds the banner (no timeout, newer banners wait behind it); Enter sends, Esc returns to the actions; after "Sent" the banner closes and the notification with it</td>
 </tr>
 <tr>
 <td>notification center</td>
 <td>sheet from the center island: w 360, r 28, p 12; cards r 16 (R7), p 12, fill_1; same anatomy as a banner; app groups collapse to 2 peeking cards 8 lower each; "Clear" plain button small per group</td>
 </tr>
 <tr>
-<td>notification center: days, Focus and keys</td>
-<td>groups last heard from before today stand under "Yesterday" and "Earlier" (footnote, label_2), today's under none; while a Focus holds notifications a card on top names it, how many and from which apps, with "Turn Off"; a clear goes at once and "Undo" stays 8 s in the head (Ctrl+Z too), the next clear or closing makes it final; Up and Down choose a card (accent ring 2), Enter opens, Delete clears, Right and Left open and close its stack or text</td>
+<td>notification center: sections</td>
+<td>"Messages", then "Reminders and Alerts" (headings: footnote semibold, label_2), then the quiet ones folded into one row: h 40, r 16, glass_card, "Quiet" headline, its apps footnote label_2, the count with a chevron; a click unfolds them under it, with "Clear" in the row. An app's messages and its quiet notifications are two groups. A folded message shows its newest two lines</td>
+</tr>
+<tr>
+<td>card under the pointer</td>
+<td>the marks (bell, expand, clear: circles 24, g 4) take the place of the age, 4 from the top and 8 from the end, so they end above the title; the age keeps their width free, and nothing on the card moves</td>
+</tr>
+<tr>
+<td>notification center: Focus and keys</td>
+<td>while a Focus holds notifications a card on top names it, how many and from which apps, with "Turn Off"; a clear goes at once and "Undo" stays 8 s in the head (Ctrl+Z too), the next clear or closing makes it final; Up and Down choose a card (accent ring 2), Enter opens, Delete clears, Right and Left open and close its stack or text</td>
 </tr>
 <tr>
 <td>pictures and running tasks</td>
@@ -2640,7 +2664,7 @@ matches the primary action. Values (fields, pop-ups) are rounded rectangles r 8.
 </tr>
 <tr>
 <td>a click opens the app</td>
-<td>a banner or card with a "default" action sends it; without one, or when the app has quit since, the click brings the app's window forward or starts the app; when no app matches, a banner opens the notification center and a card shows its whole text</td>
+<td>a banner or card with a "default" action sends it; without one, or when the app has quit since, the click brings the app's window forward or starts the app; a phone's app that this computer does not have opens the phone's page; when nothing matches, a banner ends and a card shows its whole text</td>
 </tr>
 <tr>
 <td>quiet one app</td>
@@ -2841,7 +2865,7 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 <tbody>
 <tr>
 <td>backdrop</td>
-<td>at rest the lock wallpaper is sharp, in every layout; while the user unlocks it is blurred (same recipe; Blur 0-100, 0 = stays sharp). Glance: the blur fades with the auth column. Layouts that always show the column: it fades in with the first character typed or a click on the field, and out when the field is empty and 10 s passed without input, or on Escape. Reduced motion: at once. Always dimmed (Dim 0-60 %, default 20 % black)</td>
+<td>Picture: the wallpaper stays sharp, also while the user unlocks; at rest it has half the Dim, and more only where a text needs it; while the field shows, a shade of black 45 %, more where its texts need it for 4.5:1, comes up behind it at the foot of the screen, and the rest of the picture stays as it is. The other layouts: at rest the lock wallpaper is sharp; while the user unlocks it is blurred (same recipe; Blur 0-100, 0 = stays sharp). Glance: the blur fades with the auth column. Layouts that always show the column: it fades in with the first character typed or a click on the field, and out when the field is empty and 10 s passed without input, or on Escape. Reduced motion: at once. Always dimmed (Dim 0-60 %, default 20 % black)</td>
 </tr>
 <tr>
 <td>legibility clamp</td>
@@ -2857,11 +2881,11 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 </tr>
 <tr>
 <td>clock</td>
-<td>hero role, tabular figures; sizes S 64 / M 80 (default) / L 96 / XL 120, line height = size; clock styles are presets of font, weight, layout and effect and may use any weight of their font</td>
+<td>Picture: glass in the Flex style, as large as the picture allows (see Picture). The other layouts: hero role, tabular figures; sizes S 64 / M 80 (default) / L 96 / XL 120, line height = size; clock styles are presets of font, weight, layout and effect and may use any weight of their font</td>
 </tr>
 <tr>
 <td>date</td>
-<td>title-3 (15 / 20, 600), 8 above the clock (Minimal: 8 below, label_2)</td>
+<td>title-3 (15 / 20, 600), 8 above the clock (Minimal: 8 below, label_2). Picture: title-2, 12 from the digits, where along them the picture is calm and nothing stands in front; dark ink over a bright part (grey above 0.7), a soft dark halo of up to 50 % over a busy one</td>
 </tr>
 <tr>
 <td>materials</td>
@@ -2899,6 +2923,10 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 <td>idle: one unlock glyph per way in that is set up (face symbol when a face is enrolled, fingerprint symbol when a finger is), 16 label_2 in a 24 slot; the last takes the end slot, face 4 to its left; a machine with only a reader shows the fingerprint alone. Typing: go button 24 circle, accent, white arrow 12</td>
 </tr>
 <tr>
+<td>show password</td>
+<td>while something is typed, an eye 16 label_2 in a 24 slot, 4 before the go button. Held by a mouse button, a finger, Enter or Space it shows the password in body label_1, its symbol struck through; the end of a long one shows. It hides on letting go, 8 s after the last key or press, when the password goes to be checked, before sleep and when the screen turns off, and no unlock ends before a frame without it is drawn. Tab from the password goes to it first</td>
+</tr>
+<tr>
 <td>unlock glyphs</td>
 <td>face scanning: label_1, an accent_text line 1.5 tall sweeps down and back over the glyph (2 x 1.2 s, loops); finger on the sensor: label_1, an accent_text copy of the glyph is revealed from the bottom up (0.9 s, loops); fingerprint glyph appears: one reveal, then the copy fades (1.2 s); match: success; miss: danger_text (face: face-id-error) and 2 swings of 3 px on snap, back to rest after 1.5 s; reduced motion: colours only. The face glyph is a button that starts face unlock</td>
 </tr>
@@ -2916,7 +2944,7 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 </tr>
 <tr>
 <td>after crashes</td>
-<td>the second crash within 10 minutes opens the plain lock screen until an unlock and "Use mine again": Centered, the compositor's blur of the desktop behind it (<code>#1e1e22</code> without one), the clock, the password and the session button; it loads no pictures, widgets, cards, face or finger; the reason card with a lock symbol, "Simple lock screen" and "Yours kept closing. Same password."</td>
+<td>the second crash within 10 minutes opens the plain lock screen until an unlock and "Use mine again": Centered with the Classic clock, the compositor's blur of the desktop behind it (<code>#1e1e22</code> without one), the clock, the password and the session button; it loads no pictures, widgets, cards, face or finger; the reason card with a lock symbol, "Simple lock screen" and "Yours kept closing. Same password."</td>
 </tr>
 </tbody>
 </table>
@@ -3037,7 +3065,11 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 </thead>
 <tbody>
 <tr>
-<td>Centered (default)</td>
+<td>Picture (default)</td>
+<td>at rest only the picture, the time and the date (with a song, a notification or a greeting: its card where the field comes). The time stands behind what is in front in the picture, see "The time in the picture". Any key, click, touch or pointer move brings the field, and the key counts: capsule w 312, h 48, centred, its middle at 0.815 of the height, fill_3 with a 1 px edge of <code>zone_edge</code>, avatar 32 and go button 32 in it, 8 from its ends; the name 12 above, the hint 12 below, the owner message under that (the field moves up 56 for it). It grows from 80 % on the open spring while the card fades out, and goes after 10 s idle with an empty field or on Escape. A refused password, a stopped reader or a reason card keeps it on the screen. The row along the foot (see Chrome) comes and goes with the field</td>
+</tr>
+<tr>
+<td>Centered</td>
 <td>clock top at 1/4, date 8 above it, centred; media card w 360 20 below the clock; chips row 8 below the card; auth column centred with the capsule centre at 3/4; status island and session button</td>
 </tr>
 <tr>
@@ -3051,6 +3083,45 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 <tr>
 <td>Minimal</td>
 <td>clock (size L) centred, top at 2/5; date below it; capsule only (no avatar, no name), centred, 96 from the bottom; island and session button hide until the pointer moves</td>
+</tr>
+</tbody>
+</table>
+<p><strong>The time in the picture</strong> (<code>shell/auth/clock_spot.h</code>; worked out once for a picture, a screen and a clock look, off the UI thread, and the same at every minute)</p>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>Spec</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>sizes</td>
+<td>digits 42, 37, 32, 27, 22 or 18 % of the short side high (two rows 1.4 times that), at most 86 % of the width; Flex comes in three widths, from narrow and tall to wide and low, unless the user set its axes; a size the user picked is kept</td>
+</tr>
+<tr>
+<td>band</td>
+<td>from 10 % of the height to 24 above the name, at most 70 %; higher with a reason card</td>
+</tr>
+<tr>
+<td>behind</td>
+<td>the picture may cover 4.5 to 24 % of the digits, at most 42 % of any digit that can stand in a place, 25 % of the colon, and cut two digits at most; best is 15 %. Every time of the day counts, not the one shown. A level edge that the picture does not show, like the line where a table or water comes in front, counts against a place: a digit that ends there looks cut off. The best places are drawn with the picture's real front, and one where a digit falls apart or the front is a haze gives way to the next</td>
+</tr>
+<tr>
+<td>open</td>
+<td>nothing stands in front of the digits</td>
+</tr>
+<tr>
+<td>over</td>
+<td>something stands everywhere: small, over the calmest part, whole</td>
+</tr>
+<tr>
+<td>choice</td>
+<td>large before small, calm before busy, near the middle, a third down; behind before open where both suit</td>
+</tr>
+<tr>
+<td>wait</td>
+<td>the clock shows once its place and what is in front of it are known, and fades in. While the lock screen comes in over the desktop (0.8 s) glass digits come when three fifths of the desktop is gone, so they never stand on it. The last eight places are kept, so the next lock with the same picture has the time at once</td>
 </tr>
 </tbody>
 </table>
@@ -3082,6 +3153,18 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 <tr>
 <td>people list</td>
 <td>opens over the pill: thick glass, r 20, p 4, w 280, 8 above it, left-aligned with it; rows h 44, r 16, avatar 28, g 12, name headline, "Logged in" footnote label_2 at the end; logged-in people first, then the most recent; five rows, then it scrolls. The power menu shows the same person and list in its own materials</td>
+</tr>
+<tr>
+<td>the row</td>
+<td>Picture has one row along the foot in place of the island, the session button and the pill: its middle 38 above the bottom, every control 40 high, no glass (the shade at the foot is behind it), fill_3 under the pointer. It comes and goes with the field. At the start, 12 in: up to three faces of 24, 19 apart, then the person's name or, with more people, "Other people", which opens the list of all of them; then the session where there is more than one. At the end: the keyboard layout by name (a press takes the next one), the on-screen keyboard, the network, the battery, and power on a 40 circle of fill_2. At rest a low battery is a chip with the other chips</td>
+</tr>
+<tr>
+<td>keys</td>
+<td>in every layout Tab and Shift+Tab walk the controls and end at the password; a 2 px ring in label_1 stands 2 outside the focused one. Arrows move along the row, or in the open menu; Enter and Space press; Escape closes the menu, then goes back to the password. A letter is always the password's. Every control has a name for a screen reader</td>
+</tr>
+<tr>
+<td>login screen</td>
+<td>in Picture the same screen as the lock: the picture sharp and at half the dim, the time in its place behind the same front, the field and the row on any input. The row has the session where more than one is installed, and says the keyboard layout without a press. What stands in front comes with the synced picture, as one small picture with a mask (<code>shell/auth/still_front.h</code>): the login screen makes no mask and reads nothing of the user's</td>
 </tr>
 <tr>
 <td>avatar without a picture</td>
@@ -3189,7 +3272,7 @@ is written as the A draws itself. A typed key, click, touch or unlock ends it (2
 </tr>
 <tr>
 <td>typing, checking</td>
-<td>comes up under the password field and shuts its eyes tight (two flat lines) after 240 ms. It knows only that something is typed: no key and no length changes it</td>
+<td>comes up under the password field and shuts its eyes tight (two flat lines) after 240 ms. It knows only that something is typed: no key and no length changes it. While the password is shown it opens its eyes</td>
 </tr>
 <tr>
 <td>wrong password</td>
@@ -4286,7 +4369,12 @@ that asks for more input ("Rename..."). Numbers as digits; percent without a spa
 <li>2026-12-25 Settings speech rows (screens 5 and 11): the Read Aloud row shows the voice's name only after a speech page asked for the list, so opening Accessibility starts no speech service. The Languages footnote says nothing about which computers a language needs: the service's list carries no such fact.</li>
 <li>2026-12-26 desktop widget gallery fold button and pill: the mockup has no fold control; the gallery head carries a 32 x 32 round icon button (<code>chevron-down</code>, <code>component.desktop_edit.button_height</code>, <code>size.symbol</code>, <code>fill_1</code> / <code>fill_2</code> hover) at its trailing end, and folding turns the gallery into a 48 px tall <code>Notice</code> glass pill at bottom middle (<code>component.desktop_edit.panel_height</code>, min width <code>component.desktop_edit.button</code>, <code>space.p16</code> padding, <code>chevron-up</code>, <code>space.p8</code> gap, "Widgets" in <code>type.body</code> SemiBold, <code>fill_1</code> hover).</li>
 <li>2026-12-28 desktop widget settings panel: the approved widgets mockup has no panel for a widget's settings. It is a popover (§9 popover: r 20, p 12, menu glass) of <code>component.desktop_edit.style_width</code> beside the widget, on the side with room and never over it unless the screen is too small, with rows of <code>component.desktop_edit.style_row</code> that are those of the widget inspector. It opens from a gear after the S, M and L of the size popover and takes that popover's place.</li>
+<li>2026-12-30 desktop To-do, Nepali calendar, Countdown, Phone and Recent files cards: the approved widgets mockup has none of them. They use the cards' own type, inks and grid. The field of a To-do card is a pill of white at 0.14 on the card's glass, not <code>Input</code>'s frame, which has no form on module glass. Saturdays of a Nepali month are a light red (255, 168, 158) that holds 4.5:1 on the darkened glass, as the days off of a printed Nepali calendar are red.</li>
 <li>2026-12-28 desktop Notes card: no mockup; it follows the "Your day" card (title 16 from the top, body lines, <code>white</code> inks). Checks are 16 white rings, filled when ticked, with a 24 target on M and L; the S card is one button, so nothing on it is ticked. Amber marks only a line whose day or time has come.</li>
+<li>2026-12-29 full-width bar with a thin body: the rulebook gives it no edge and no least contrast against the wallpaper. Its body and capsules are a tint of 10 to 16 % in the tone of the text, so over a dark or a bright wallpaper only the text and symbols show, as before in dark mode. It keeps this look: no border, no fill step.</li>
+<li>2026-12-29 desktop widgets in place: the approved widgets mockup changes widgets only in the editor. A widget now also moves by a drag on the desktop (threshold and dashed place frame of the editor, <code>component.desktop_edit</code>), and a right-click on it opens a context menu (§9 menu) with its sizes, "Settings…", "Edit Widgets" and "Remove Widget".</li>
+<li>2026-12-29 desktop widget editor and the chrome: the editor covers the bar, the dock and windows until it closes; the mockup draws it under both. Its gallery is lower than in the mockup (<code>gallery_height</code> 228) with previews of <code>preview_height</code>, and a category lists sizes and looks as tiles of their own.</li>
+<li>2026-12-29 System, Month, World clock, Volume, Button and Text cards: no mockup. They follow the approved cards: Module glass, 16 inset, card inks, amber only for what needs a look (a meter from 90 %, today).</li>
 </ul>
 </section>
 </main>

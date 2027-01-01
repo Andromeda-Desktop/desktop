@@ -2294,6 +2294,20 @@ namespace control_center {
         addRow(*apps, row);
       }
     }
+    if (const std::vector<AppMute> allowed = m_notifications->popupApps(); !allowed.empty()) {
+      Flex* apps = addGroup(tr("notifications.quiet.pop-ups-apps"));
+      for (const AppMute& app : allowed) {
+        DetailRow row;
+        row.glyph = "bell";
+        row.title = app.name;
+        row.action = tr("notifications.quiet.pop-ups-stop");
+        row.onAction = [this, app] {
+          m_notifications->setPopupsAllowed(app, false);
+          requestRebuild();
+        };
+        addRow(*apps, row);
+      }
+    }
   }
 
   std::vector<DetailPage::FooterButton> FocusDetailPage::footerButtons() {

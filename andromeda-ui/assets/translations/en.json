@@ -798,15 +798,17 @@
         "clear": "Clear",
         "clear-all": "Clear All",
         "days": "{count} d",
-        "earlier": "Earlier",
+        "alerts": "Reminders and Alerts",
         "empty": "No notifications",
         "end-focus": "Turn Off",
         "focus-on": "{focus} is on",
         "held": "{count} held: {apps}",
         "held-plural": "{count} held: {apps}",
         "hours": "{count} h",
+        "messages": "Messages",
         "minutes": "{count} min",
         "now": "now",
+        "quiet": "Quiet",
         "title": "Notifications",
         "undo": "Undo"
       },
@@ -2846,6 +2848,7 @@
       "fallback": "Action",
       "show-in-folder": "Show in folder"
     },
+    "app-messages": "{app} · {count} messages",
     "copy-code": {
       "button": "Copy {code}",
       "copied": "Copied"
@@ -2856,6 +2859,9 @@
       "apps": "Quiet apps",
       "hour": "For 1 Hour",
       "on": "quiet",
+      "pop-ups": "Always Show Pop-ups",
+      "pop-ups-apps": "Apps that always show pop-ups",
+      "pop-ups-stop": "Stop",
       "title": "Quiet {app}",
       "tomorrow": "Until Tomorrow",
       "unmute": "Show Its Pop-ups Again",

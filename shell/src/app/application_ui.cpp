@@ -121,6 +121,7 @@
 #include "shell/session/session_ipc.h"
 #include "shell/settings/settings_provider.h"
 #include "shell/tooltip/tooltip_manager.h"
+#include "shell/notifications/open_sender.h"
 #include "system/app_open.h"
 #include "system/brightness_service.h"
 #include "system/crash_report.h"
@@ -1137,7 +1138,9 @@ void Application::initNotificationAndOsd() {
       );
     }
   });
-  m_liveActivity.setOpenApp([this](const std::string& app) { return app_open::open(&m_compositorPlatform, app); });
+  m_liveActivity.setOpenSender([this](const std::string& desktopEntry, const std::string& name) {
+    (void)notification_sender::open(&m_compositorPlatform, desktopEntry, name);
+  });
   m_liveActivity.setHoverGate([this] { return !m_panelManager.isOpen(); });
   m_liveActivity.setExtraSources(&m_httpClient, [this] { return m_pipewireSpectrum.get(); }, &calendarService());
   m_liveActivity.setPrivacyActions({

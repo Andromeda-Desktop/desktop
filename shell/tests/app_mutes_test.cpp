@@ -56,7 +56,9 @@ TEST_MAIN(app_mutes) {
   manager.addEventCallback([&shown](const Notification&, NotificationEvent event) { shown += event == NotificationEvent::Added; });
   int posted = 0; // each with its own words: the manager drops a repeat within moments
   const auto post = [&manager, &posted](Urgency urgency) {
-    return manager.addOrReplace(NotificationRequest{.appName = "Chat", .summary = "hi " + std::to_string(++posted), .urgency = urgency, .timeout = 0});
+    return manager.addOrReplace(NotificationRequest{
+        .appName = "Chat", .summary = "hi " + std::to_string(++posted), .urgency = urgency, .timeout = 0, .category = "im.received"
+    });
   };
   manager.muteApp({.app = "chat", .name = "Chat", .untilEpochSec = {}});
   const std::uint32_t quiet = post(Urgency::Normal);
@@ -66,5 +68,23 @@ TEST_MAIN(app_mutes) {
   manager.unmuteApp("chat");
   (void)post(Urgency::Normal);
   TEST_CHECK(shown == 2);
+
+  // Nobody wrote it and it asks nothing: the list only, until the user lets its app show pop-ups. A restart keeps that.
+  const auto promote = [&manager, &posted] {
+    return manager.addOrReplace(NotificationRequest{
+        .appName = "Shop", .summary = "Sale " + std::to_string(++posted), .timeout = 0, .transient = true, .category = "promo"
+    });
+  };
+  const std::uint32_t sale = promote();
+  TEST_CHECK(shown == 2 && manager.findHistoryEntry(sale) != nullptr);
+  manager.setPopupsAllowed({.app = "shop", .name = "Shop", .untilEpochSec = {}}, true);
+  (void)promote();
+  TEST_CHECK(shown == 3);
+  NotificationManager restarted;
+  restarted.restorePopupApps(manager.storePopupApps());
+  TEST_CHECK(restarted.popupsAllowed("shop") && restarted.popupApps().size() == 1);
+  manager.setPopupsAllowed({.app = "shop", .name = "Shop", .untilEpochSec = {}}, false);
+  (void)promote();
+  TEST_CHECK(shown == 3);
   return 0;
 }

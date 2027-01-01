@@ -29,7 +29,7 @@ with_noctalia '
   # A pointer that stays: the shell binds one after it appears, so a click from a client of its own can come first and be lost.
   "$POINTER" 1280 720 pause 300000 > /dev/null 2>&1 &
   poll_for 5 grep -q "pointer: bound" "$OUT/noctalia.log" || fail "the shell did not bind the held pointer"
-  notify-send -t 0 -a Calendar "Design review" "Join at https://meet.example.com/abc-def"
+  notify-send -t 0 -a Calendar -c event"Design review" "Join at https://meet.example.com/abc-def"
   poll_for 5 shown || { cp "$OUT/ocr.png" "$OUT/no-button.png"; fail "no button names the site"; }
   sleep 0.4
   shown || fail "the button left"

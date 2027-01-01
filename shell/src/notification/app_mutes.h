@@ -1,6 +1,7 @@
 #pragma once
 
 #include "notification/focus.h"
+#include "notification/notification.h"
 
 #include <algorithm>
 #include <charconv>
@@ -27,7 +28,10 @@ class AppMutes {
 public:
   // The Focus identity (desktop id, else app name) in lower case, so "Slack" and "slack.desktop" are one app.
   [[nodiscard]] static std::string identity(std::string_view desktopEntry, std::string_view appName) {
-    std::string id = focus::identity(desktopEntry, "", "", appName);
+    // Link speaks for every app of a phone: each is one of its own.
+    std::string id = desktopEntry == kLinkDesktopEntry && appName != "Link"
+        ? "link:" + std::string(appName)
+        : focus::identity(desktopEntry, "", "", appName);
     std::ranges::transform(id, id.begin(), [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; });
     return id;
   }
