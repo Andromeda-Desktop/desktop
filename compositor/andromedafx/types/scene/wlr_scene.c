@@ -6181,7 +6181,11 @@ static bool node_belongs_to(struct wlr_scene_node* node, struct wlr_scene_node* 
 }
 
 static struct scene_animation*
-outer_animation(struct wlr_scene_node* node, struct wlr_scene_node* stop, struct fx_renderer* renderer) {
+outer_animation(struct wlr_scene_node* node, struct wlr_scene_node* stop, const struct render_data* data) {
+  if (data->effects != NULL && wl_list_empty(&data->effects->animations)) {
+    return NULL;
+  }
+  const struct fx_renderer* renderer = fx_get_render_pass(data->render_pass)->buffer->renderer;
   struct scene_animation* outer = NULL;
   for (; node != NULL && node != stop; node = node->parent != NULL ? &node->parent->node : NULL) {
     struct scene_animation* animation = scene_animation_get(node);
@@ -6472,13 +6476,16 @@ static bool blur_entry_shareable(
       || (data->hide_excluded && wlr_scene_node_capture_excluded(entry->node))
       || excluded_from_backdrop(entry->node, data->backdrop_group)
       || excluded_from_backdrop(entry->node, data->workspace_group)
-      || outer_animation(entry->node, stop, fx_get_render_pass(data->render_pass)->buffer->renderer) != NULL) {
+      || outer_animation(entry->node, stop, data) != NULL) {
     return false;
   }
   const struct wlr_scene_blur* blur = wlr_scene_blur_from_node(entry->node);
-  struct blur_data applied =
+  if (blur_samples_cache(blur)) {
+    return false;
+  }
+  const struct blur_data applied =
       blur_data_apply_strength(&data->blur_data, blur_node_strength(blur, &data->blur_data, data->scale));
-  return !blur_samples_cache(blur) && is_scene_blur_enabled(&applied);
+  return is_scene_blur_enabled(&applied);
 }
 
 // Initializes `flat` to the face of a role-glass entry that reads its backdrop straight behind it (fx_glass_flat, buffer
@@ -6607,7 +6614,7 @@ static bool glass_joins_window(
       || excluded_from_backdrop(entries[i - 1].node, data->backdrop_group)
       || excluded_from_backdrop(entries[i - 1].node, data->workspace_group)
       || (data->hide_excluded && wlr_scene_node_capture_excluded(entries[i - 1].node))
-      || outer_animation(entries[i - 1].node, stop, fx_get_render_pass(data->render_pass)->buffer->renderer) != NULL) {
+      || outer_animation(entries[i - 1].node, stop, data) != NULL) {
     return false;
   }
   pixman_region32_t region;
@@ -6641,7 +6648,7 @@ static void prepare_corner_tiles(struct render_data* data, bool plain) {
   pixman_region32_t region;
   pixman_region32_init(&region);
   if (at >= 0 && !window->has_content_region && !window->has_perspective
-      && outer_animation(data->entries[at].node, NULL, fx_get_render_pass(data->render_pass)->buffer->renderer) == NULL) {
+      && outer_animation(data->entries[at].node, NULL, data) == NULL) {
     pixman_region32_copy(&region, &window->node.visible);
     pixman_region32_translate(&region, -data->logical.x, -data->logical.y);
     logical_to_buffer_coords(&region, data, false);
@@ -6728,7 +6735,7 @@ static void render_animated_range(
       i--;
       continue;
     }
-    struct scene_animation* animation = outer_animation(entries[i].node, stop, pass->buffer->renderer);
+    struct scene_animation* animation = outer_animation(entries[i].node, stop, data);
     if (animation == NULL) {
       if (shared_end < 0) {
         shared_end = begin_shared_blur_run(entries, i, low, stop, data);
@@ -7164,7 +7171,7 @@ static bool prepare_output_fade(struct render_data* data) {
   struct wlr_scene_buffer* held = wlr_scene_buffer_from_node(top->node);
   if (pass->color_transform != NULL || !data->output->scene->calculate_visibility
       || held->wait_timeline != NULL || held->texture == NULL
-      || outer_animation(top->node, NULL, pass->buffer->renderer) != NULL
+      || outer_animation(top->node, NULL, data) != NULL
       || fx_get_texture(held->texture)->target != GL_TEXTURE_2D) {
     return false;
   }
@@ -7175,7 +7182,7 @@ static bool prepare_output_fade(struct render_data* data) {
   for (int i = 1; i < data->entry_count && pixman_region32_not_empty(&data->fade_region); i++) {
     struct render_list_entry* entry = &top[i];
     struct wlr_scene_node* node = entry->node;
-    if (outer_animation(node, NULL, pass->buffer->renderer) != NULL || node->type == WLR_SCENE_NODE_OPTIMIZED_BLUR) {
+    if (outer_animation(node, NULL, data) != NULL || node->type == WLR_SCENE_NODE_OPTIMIZED_BLUR) {
       break;
     }
     entry_render_region(entry, data, &region);
@@ -9481,6 +9488,34 @@ static bool scene_buffer_finished(const struct wlr_scene_buffer* buffer) {
       || (wlr_drm_syncobj_timeline_check(buffer->wait_timeline, buffer->wait_point, 0, &signalled) && signalled);
 }
 
+static bool plane_rejected_matches(
+    const struct wlr_scene_output* scene_output, const struct wlr_scene_buffer* buffer,
+    const struct wlr_dmabuf_attributes* dmabuf
+) {
+  return scene_output->plane_rejected.window == &buffer->node
+      && scene_output->plane_rejected.format == dmabuf->format
+      && scene_output->plane_rejected.modifier == dmabuf->modifier
+      && scene_output->plane_rejected.width == dmabuf->width
+      && scene_output->plane_rejected.height == dmabuf->height;
+}
+
+// Each attempt costs several atomic test commits and a new plane search for the frame after it, and a format that the
+// planes lack stays refused: 1 s until the next attempt, doubled up to 64 s.
+static void scene_output_plane_rejected(
+    struct wlr_scene_output* scene_output, const struct wlr_scene_buffer* buffer,
+    const struct wlr_dmabuf_attributes* dmabuf, int64_t now_ms
+) {
+  const uint8_t times =
+      plane_rejected_matches(scene_output, buffer, dmabuf) ? scene_output->plane_rejected.times : 0;
+  scene_output->plane_rejected.window = &buffer->node;
+  scene_output->plane_rejected.format = dmabuf->format;
+  scene_output->plane_rejected.modifier = dmabuf->modifier;
+  scene_output->plane_rejected.width = dmabuf->width;
+  scene_output->plane_rejected.height = dmabuf->height;
+  scene_output->plane_rejected.times = times < 6 ? times + 1 : 6;
+  scene_output->plane_rejected.until_ms = now_ms + ((int64_t)1000 << times);
+}
+
 static bool scene_output_try_planes(
     struct wlr_scene_output* scene_output, struct wlr_output_state* state, const struct render_data* data,
     struct render_list_entry* list, int len, struct plane_frame* planes
@@ -9554,6 +9589,18 @@ static bool scene_output_try_planes(
   }
   const struct render_list_entry* window = &list[index];
   struct wlr_scene_buffer* window_buffer = wlr_scene_buffer_from_node(window->node);
+  struct wlr_dmabuf_attributes window_dmabuf;
+  struct wlr_buffer* window_source = window_buffer->buffer != NULL ? scene_buffer_scanout_buffer(window_buffer) : NULL;
+  if (window_source == NULL || !wlr_buffer_get_dmabuf(window_source, &window_dmabuf)) {
+    scene_output->overlay_refusal = "no dmabuf";
+    return false;
+  }
+  if (video < 0
+      && now_ms < scene_output->plane_rejected.until_ms
+      && plane_rejected_matches(scene_output, window_buffer, &window_dmabuf)) {
+    scene_output->overlay_refusal = "test failed";
+    return false;
+  }
   planes->window = window;
   planes->primary = video >= 0 ? &list[primary] : window;
   struct wlr_scene_plane_test test = {.window = window->node};
@@ -9607,7 +9654,7 @@ static bool scene_output_try_planes(
     scene_output->overlay_refusal = over_refused ? "test failed" : "translucent or covered";
     if (over_refused) {
       scene_output->plane_over_refused = NULL;
-      scene_output->overlay_backoff = 60;
+      scene_output_plane_rejected(scene_output, window_buffer, &window_dmabuf, now_ms);
     }
     return false;
   }
@@ -9706,8 +9753,7 @@ static bool scene_output_try_planes(
         scene_output->plane_over_refused = window->node;
         scene_output->plane_over_refused_until_ms = now_ms + PLANE_REFUSAL_MS;
       } else {
-        // A rejected test costs an atomic test commit: retry about once a second.
-        scene_output->overlay_backoff = 60;
+        scene_output_plane_rejected(scene_output, window_buffer, &window_dmabuf, now_ms);
       }
     }
     static const char* const reasons[] = {
@@ -9733,6 +9779,7 @@ static bool scene_output_try_planes(
     };
     wl_signal_emit_mutable(&window_buffer->events.output_sample, &sample_event);
   }
+  scene_output->plane_rejected.times = 0;
   scene_output->plane_picture_reused = reuse;
   if (reuse) {
     pixman_region32_clear(&scene_output->plane_content);
