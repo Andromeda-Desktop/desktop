@@ -17,7 +17,7 @@ if [[ " $platforms " == *" linux "* ]]; then
 **Linux.** Add the Andromeda repository once with the installer in the [README](https://github.com/${GITHUB_REPOSITORY:-Andromeda-Desktop/desktop}#install), then install or update the app:
 
 - Arch: \`sudo pacman -Syu $arch\`
-- Ubuntu, Debian, Kali: \`sudo apt update && sudo apt install $deb\`
+- Ubuntu, Debian: \`sudo apt update && sudo apt install $deb\`
 EOF
 fi
 if [[ " $platforms " == *" macos-arm64 "* ]]; then
