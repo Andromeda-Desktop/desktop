@@ -24,6 +24,7 @@
 #include "core/files/directory_watcher.h"
 #include "core/files/file_watcher.h"
 #include "alerts/battery_settings.h"
+#include "capture/screenshot_settings.h"
 #include "config/accessibility_settings.h"
 #include "auth/sign_in_settings.h"
 #include "config/config_service.h"
@@ -38,6 +39,7 @@
 #include "core/input/keybind_matcher.h"
 #include "core/log.h"
 #include "core/timer_manager.h"
+#include "dbus/andromeda/lock_calendar_client.h"
 #include "dbus/andromeda/lock_notice_client.h"
 #include "dbus/andromeda/session_activity_watch.h"
 #include "dbus/andromeda/lock_service.h"
@@ -59,6 +61,8 @@
 #include "ipc/pixel_stream_service.h"
 #include "lockscreen/lockscreen_settings.h"
 #include "net/http_client.h"
+#include "notes/notes_service.h"
+#include "notes/store.h"
 #include "render/core/shared_texture_cache.h"
 #include "render/gl_shared_context.h"
 #include "render/render_context.h"
@@ -332,6 +336,11 @@ namespace {
         } catch (const std::exception& e) {
           kLog.warn("lock notices: {}", e.what());
         }
+        try {
+          m_calendar = std::make_unique<LockCalendarClient>(*m_sessionBus);
+        } catch (const std::exception& e) {
+          kLog.warn("lock calendar: {}", e.what());
+        }
       }
       if (m_sessionBus != nullptr) {
         try {
@@ -354,6 +363,8 @@ namespace {
           .renderContext = &m_renderContext,
           .runtime =
               {
+                  .lock = true,
+                  .lockCalendar = m_calendar.get(),
                   .weather = &m_weather,
                   .mpris = m_mpris.get(),
                   .httpClient = &m_http,
@@ -361,6 +372,8 @@ namespace {
                   .upower = m_upower.get(),
                   .link = m_link.get(),
                   .dirWatcher = &m_dirWatcher,
+                  .notes = &m_notes,
+                  .screenshotFolder = [this] { return screenshotSettings(m_config.config()).directory; },
                   .scriptDeps = {.scriptApi = &m_scriptApi, .configService = &m_config},
               },
           .textureCache = &m_textures,
@@ -746,7 +759,10 @@ namespace {
     std::unique_ptr<LinkLockClient> m_link;
     std::unique_ptr<LockNoticeClient> m_notices;
     std::unique_ptr<NetworkLockClient> m_network;
-    std::unique_ptr<SystemMonitorService> m_sysmon; // the widgets hold it, so it outlives their host
+    // The widgets hold these three, so they outlive their host. Events and notes are read only while a widget may show them.
+    std::unique_ptr<LockCalendarClient> m_calendar;
+    std::unique_ptr<SystemMonitorService> m_sysmon;
+    NotesService m_notes{desk::notes::defaultNotesFolder()};
 
     LockScreen m_lock;
     SessionActionRunner m_sessionActions{m_platform, sessionLockOf(m_lock)};

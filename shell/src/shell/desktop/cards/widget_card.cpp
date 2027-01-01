@@ -115,13 +115,13 @@ namespace desktop_cards {
   }
 
   void WidgetCard::Button::setEnabled(bool enabled) {
-    m_area->setEnabled(enabled);
+    m_area->setEnabled(enabled && m_allowed);
     m_node->setOpacity(Style::enabledOpacity(enabled));
   }
 
   void WidgetCard::Button::setVisible(bool visible) {
-    m_node->setVisible(visible);
-    m_area->setEnabled(visible);
+    m_node->setVisible(visible && m_allowed);
+    m_area->setEnabled(visible && m_allowed);
   }
 
   void WidgetCard::Button::setFill(float alpha) {
@@ -266,7 +266,8 @@ namespace desktop_cards {
     m_dim->setFill(Color{0.0F, 0.0F, 0.0F, alpha});
   }
 
-  std::unique_ptr<WidgetCard::Button> WidgetCard::makeButton(Node& parent, std::function<void()> onClick) {
+  std::unique_ptr<WidgetCard::Button>
+  WidgetCard::makeButton(Node& parent, std::function<void()> onClick, LockedPress locked) {
     auto button = std::make_unique<Button>();
     auto node = ui::node({});
     button->m_fill = static_cast<Box*>(node->addChild(ui::box({})));
@@ -287,12 +288,19 @@ namespace desktop_cards {
     button->m_area = static_cast<InputArea*>(node->addChild(std::move(area)));
     button->m_node = parent.addChild(std::move(node));
     button->setOnClick(std::move(onClick));
+    button->m_allowed = !m_onLock || locked == LockedPress::Works;
+    if (!button->m_allowed) {
+      button->setVisible(false);
+    }
     return button;
   }
 
   void WidgetCard::setCardAction(
       std::string name, std::function<void()> onClick, std::function<void(float)> onScroll
   ) {
+    if (m_onLock) {
+      return;
+    }
     m_cardButton->setVisible(onClick != nullptr || onScroll != nullptr);
     m_cardButton->setOnClick(std::move(onClick));
     m_cardButton->setName(std::move(name));
@@ -369,7 +377,11 @@ namespace desktop_cards {
     glyph.setGlyph(GlyphRegistry::contains(outline) ? std::string_view(outline) : name);
   }
 
-  void WidgetCard::showNotice(Renderer& renderer, const CardNotice& notice, std::function<void()> onClick) {
+  void WidgetCard::showNotice(Renderer& renderer, const CardNotice& said, std::function<void()> onClick) {
+    CardNotice notice = said;
+    if (m_onLock) {
+      notice.button.clear();
+    }
     if (notice.title.empty()) {
       if (m_notice != nullptr) {
         m_notice->node->setVisible(false);

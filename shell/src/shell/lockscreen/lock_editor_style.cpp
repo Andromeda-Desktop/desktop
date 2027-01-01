@@ -24,7 +24,7 @@ void LockEditor::layoutStyle(Renderer& renderer) {
   if (item != nullptr && (!m_styleSpecs || m_styleSpecs->item != *item)) {
     m_styleSpecs = StyleSpecs{
         .item = *item,
-        .specs = desktop_edit::styleSpecs(item->saved(m_connector, m_width, m_height, m_scale), m_config->config()),
+        .specs = desktop_edit::lockStyleSpecs(item->saved(m_connector, m_width, m_height, m_scale), m_config->config()),
     };
   }
   const bool wanted = item != nullptr && !m_styleSpecs->specs.empty();

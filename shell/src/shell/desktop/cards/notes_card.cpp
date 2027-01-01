@@ -106,7 +106,7 @@ namespace desktop_cards {
       row.words = addText(*m_note);
       row.when = addText(*m_note);
     }
-    if (tasks) {
+    if (tasks && !onLock()) {
       m_fieldBack = static_cast<Box*>(m_note->addChild(ui::box({})));
       m_fieldBack->setHitTestVisible(false);
       m_note->addChild(ui::input({

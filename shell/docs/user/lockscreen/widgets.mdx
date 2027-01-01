@@ -30,6 +30,35 @@ When enabled, widgets render on each lock surface, over the same blurred and tin
 
 Text widgets (clock, weather, media player, label, sysmon) support a per-widget `font_family` setting just like desktop widgets - empty inherits the shell font. See [Desktop widgets - Common settings](/noctalia/desktop/widgets/#common-settings).
 
+A press on a lock screen widget never opens an app, a panel or a dialog, and never ticks off a task. Only the music buttons work there.
+
+---
+
+## Private widgets
+
+Anyone near the computer can read a locked screen. A `calendar`, `notes`, `phone`, `recent_files` or `todo` widget therefore shows only its name and "Unlock to see" there, until you turn on **Show on the locked screen** in its settings. Each widget has its own switch:
+
+```toml
+[lockscreen_widgets.widget.tasks]
+type   = "todo"
+output = "DP-1"
+x      = 0.2
+y      = 0.75
+width  = 336.0
+height = 160.0
+
+[lockscreen_widgets.widget.tasks.settings]
+show_locked = true
+```
+
+| Widget         | What it shows when the switch is on                                        |
+| -------------- | -------------------------------------------------------------------------- |
+| `calendar`     | The next events, as on the desktop                                         |
+| `notes`        | The note                                                                   |
+| `todo`         | The tasks, without the field that adds one                                 |
+| `recent_files` | The names of the files, without their pictures                             |
+| `phone`        | The battery and how many notifications there are, never what they say      |
+
 ---
 
 ## Edit mode

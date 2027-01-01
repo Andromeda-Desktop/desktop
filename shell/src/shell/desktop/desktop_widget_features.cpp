@@ -1,6 +1,7 @@
 #include "shell/desktop/desktop_widget_features.h"
 
 #include "shell/desktop/desktop_widget_settings_registry.h"
+#include "shell/desktop/widget_catalogue.h"
 #include "widgets/login_box_type.h"
 #include "widgets/placed_widgets.h"
 
@@ -17,6 +18,17 @@ namespace desktop_settings {
       return type == lockscreen_login_box::kWidgetType || isDesktopWidgetType(type);
     }
 
+    andromeda::config::schema::WidgetSettingSchema
+    lockscreenSettingSchema(std::string_view type, scripting::PluginRegistry* pluginRegistry) {
+      auto schema = desktopWidgetSettingSchema(type, pluginRegistry);
+      if (desktop_edit::hiddenOnLock(type, {})) {
+        schema.push_back(
+            {.key = std::string(desktop_edit::kShowLocked), .type = andromeda::config::schema::WidgetSettingType::Bool}
+        );
+      }
+      return schema;
+    }
+
     constexpr widgets::PlacedKind kDesktop{
         .section = "desktop_widgets",
         .name = "desktop",
@@ -28,7 +40,7 @@ namespace desktop_settings {
         .section = "lockscreen_widgets",
         .name = "lockscreen",
         .isBuiltInType = isLockscreenWidgetType,
-        .schemaOf = desktopWidgetSettingSchema,
+        .schemaOf = lockscreenSettingSchema,
         .knowsWidgetPaths = false,
     };
 

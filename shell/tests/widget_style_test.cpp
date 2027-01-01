@@ -141,10 +141,34 @@ namespace {
     TEST_CHECK(find(styleSpecs("fancy_audio_visualizer", {}, kConfig), "visualization_mode") != nullptr);
   }
 
+  void testAPrivateWidgetIsHiddenUntilItsSwitchIsOn() {
+    std::set<std::string_view> hidden;
+    for (const desktop_edit::CatalogueEntry& entry : desktop_edit::catalogue()) {
+      GridWidgetState widget;
+      widget.type = std::string(entry.type);
+      const auto specs = desktop_edit::lockStyleSpecs(widget, kConfig);
+      const WidgetSettingSpec* shown = find(specs, desktop_edit::kShowLocked);
+      const bool isHidden = desktop_edit::hiddenOnLock(entry.type, widget.settings);
+      TEST_CHECK(isHidden == (shown != nullptr));
+      if (!isHidden) {
+        continue;
+      }
+      hidden.insert(entry.type);
+      TEST_CHECK(shown == &specs.front() && shown->schema.defaultValue == WidgetSettingValue{false});
+      const std::string key(desktop_edit::kShowLocked);
+      TEST_CHECK(desktop_edit::hiddenOnLock(entry.type, {{key, false}}));
+      TEST_CHECK(desktop_edit::hiddenOnLock(entry.type, {{key, std::string("true")}}));
+      TEST_CHECK(!desktop_edit::hiddenOnLock(entry.type, {{key, true}}));
+      TEST_CHECK(find(styleSpecs(widget, kConfig), key) == nullptr);
+    }
+    TEST_CHECK(hidden == (std::set<std::string_view>{"calendar", "notes", "phone", "recent_files", "todo"}));
+  }
+
 } // namespace
 
 TEST_MAIN(widget_style) {
   i18n::Service::instance().init("en");
+  testAPrivateWidgetIsHiddenUntilItsSwitchIsOn();
   testEveryRowHasAName();
   testClockHasEverythingItsModelReads();
   testANewFaceShowsAsItWasDrawn();

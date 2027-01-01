@@ -40,6 +40,14 @@ WidgetGallery::WidgetGallery(Host host) : m_host(std::move(host)) {}
 
 WidgetGallery::~WidgetGallery() { close(); }
 
+// A preview shows made-up facts, so a private widget can look as it does once it is allowed.
+desktop_edit::WidgetSettings WidgetGallery::previewOf(desktop_edit::WidgetSettings settings) const {
+  if (m_side == editor::Side::LockScreen) {
+    settings.insert_or_assign(std::string(desktop_edit::kShowLocked), true);
+  }
+  return settings;
+}
+
 void WidgetGallery::open(editor::Side side) {
   m_side = side;
   m_filter = desktop_edit::GalleryFilter::ForYou;
@@ -76,10 +84,11 @@ void WidgetGallery::reload() {
     const bool known = std::ranges::contains(
         desktop_settings::desktopWidgetTypeSpecs(), entry.type, &desktop_settings::DesktopWidgetTypeSpec::type
     );
-    const bool here = m_side == editor::Side::Desktop || entry.lock == desktop_edit::OnLock::Yes;
+    const bool here = m_side == editor::Side::Desktop || entry.lock != desktop_edit::OnLock::No;
+    const auto settings = previewOf(entry.previewSettings);
     if (factory != nullptr && known && here
-        && (factory->createCard(type, entry.previewSettings, 1.0F, entry.defaultSize) != nullptr
-            || factory->create(type, entry.previewSettings, 1.0F) != nullptr)) {
+        && (factory->createCard(type, settings, 1.0F, entry.defaultSize) != nullptr
+            || factory->create(type, settings, 1.0F) != nullptr)) {
       m_available.push_back(type);
     }
   }
@@ -181,7 +190,7 @@ WidgetGallery::make(const desktop_edit::Offer& offer, float width, float content
   Still& still = drawn->still;
   still.width = width;
   still.height = Tokens::componentDesktopEditPreviewHeight * scale;
-  auto settings = offer.previewSettings();
+  auto settings = previewOf(offer.previewSettings());
   if (offer.type == "photo") {
     // With no picture every shape would show the same empty frame.
     settings.insert_or_assign("path", paths::assetPath("andromeda-wallpaper.png").string());

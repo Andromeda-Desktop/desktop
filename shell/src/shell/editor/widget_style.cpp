@@ -224,6 +224,17 @@ namespace desktop_edit {
     return specs;
   }
 
+  std::vector<WidgetSettingSpec> lockStyleSpecs(const GridWidgetState& widget, const Config& config) {
+    std::vector<WidgetSettingSpec> specs = styleSpecs(widget, config);
+    if (const CatalogueEntry* entry = entryOf(widget.type); entry != nullptr && entry->lock == OnLock::Private) {
+      WidgetSettingSpec shown =
+          makeSpec(kShowLocked, "desktop-widgets.style.show-locked", WidgetControlKind::Bool, false);
+      shown.note = i18n::tr("desktop-widgets.style.show-locked-note");
+      specs.insert(specs.begin(), std::move(shown));
+    }
+    return specs;
+  }
+
   WidgetSettings
   withSetting(std::string_view type, WidgetSettings settings, const std::string& key, WidgetSettingValue value) {
     if ((type == "clock" || type == "words") && key == "face") {

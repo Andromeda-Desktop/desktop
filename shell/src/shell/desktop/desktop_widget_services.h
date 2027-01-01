@@ -15,6 +15,7 @@ class FileWatcher;
 class FocusTimer;
 class HttpClient;
 class LinkPhoneState;
+class LockCalendarClient;
 class LinkService;
 class LocationService;
 class MprisService;
@@ -55,7 +56,12 @@ struct DesktopWidgetScriptDeps {
 
 
 struct DesktopWidgetRuntimeServices {
+  // The widgets stand on a lock screen: a private one shows nothing until the user allows it (desktop_edit::hiddenOnLock),
+  // and a press opens nothing (WidgetCard::useOnLock).
+  bool lock = false;
   CalendarService* calendar = nullptr;
+  // The events for a process without `calendar`.
+  LockCalendarClient* lockCalendar = nullptr;
   CompositorPlatform* platform = nullptr;
   PipeWireService* pipewire = nullptr;
   PipeWireSpectrum* pipewireSpectrum = nullptr;
@@ -71,10 +77,9 @@ struct DesktopWidgetRuntimeServices {
   // What the quick buttons act on; only the desktop sets it, so no lock screen can switch anything.
   const ShortcutServices* shortcuts = nullptr;
   DirectoryWatcher* dirWatcher = nullptr;
-  // Only the desktop sets it, so no lock screen shows a note.
   NotesService* notes = nullptr;
-  // Only the desktop sets these three: a lock screen has the phone and its notifications in rows of its own, and shows
-  // no file.
+  // Only the desktop sets these three. Without them the phone card has its battery and how many notifications it holds
+  // (`link`), and files have the icon of their kind.
   LinkService* phone = nullptr;
   NotificationManager* notifications = nullptr;
   ThumbnailService* thumbnails = nullptr;

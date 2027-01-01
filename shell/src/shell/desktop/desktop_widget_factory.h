@@ -40,7 +40,9 @@ public:
   ) const;
 
 private:
+  bool m_lock = false;
   CalendarService* m_calendar = nullptr;
+  LockCalendarClient* m_lockCalendar = nullptr;
   CompositorPlatform* m_platform = nullptr;
   PipeWireService* m_pipewire = nullptr;
   PipeWireSpectrum* m_pipewireSpectrum = nullptr;

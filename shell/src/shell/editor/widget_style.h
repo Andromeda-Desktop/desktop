@@ -24,6 +24,10 @@ namespace desktop_edit {
   // Of a widget that is there: its shape decides too.
   [[nodiscard]] std::vector<settings::WidgetSettingSpec> styleSpecs(const GridWidgetState& widget, const Config& config);
 
+  // Of a widget on the lock screen: a private one is asked first whether a locked screen may show it.
+  [[nodiscard]] std::vector<settings::WidgetSettingSpec>
+  lockStyleSpecs(const GridWidgetState& widget, const Config& config);
+
   // `settings` with `key` set to `value`, and with what that makes void taken out.
   [[nodiscard]] WidgetSettings
   withSetting(std::string_view type, WidgetSettings settings, const std::string& key, WidgetSettingValue value);

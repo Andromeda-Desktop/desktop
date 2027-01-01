@@ -16,6 +16,7 @@
 #include "shell/desktop/cards/phone_card.h"
 #include "shell/desktop/cards/photo_card.h"
 #include "shell/desktop/cards/photo_card_model.h"
+#include "shell/desktop/cards/private_card.h"
 #include "shell/desktop/cards/quick_card.h"
 #include "shell/desktop/cards/recent_card.h"
 #include "shell/desktop/cards/system_card.h"
@@ -24,6 +25,7 @@
 #include "shell/desktop/cards/weather_card.h"
 #include "shell/desktop/cards/world_clock_card.h"
 #include "shell/desktop/desktop_widget_looks.h"
+#include "shell/desktop/widget_catalogue.h"
 #include "shell/desktop/glass_clock_widget.h"
 #include "shell/desktop/widgets/desktop_audio_visualizer_widget.h"
 #include "shell/desktop/widgets/desktop_button_widget.h"
@@ -208,7 +210,8 @@ namespace {
 } // namespace
 
 DesktopWidgetFactory::DesktopWidgetFactory(DesktopWidgetRuntimeServices services)
-    : m_calendar(services.calendar), m_platform(services.platform), m_pipewire(services.pipewire),
+    : m_lock(services.lock), m_calendar(services.calendar), m_lockCalendar(services.lockCalendar),
+      m_platform(services.platform), m_pipewire(services.pipewire),
       m_pipewireSpectrum(services.pipewireSpectrum), m_weather(services.weather), m_location(services.location),
       m_mpris(services.mpris), m_httpClient(services.httpClient), m_sysmon(services.sysmon), m_upower(services.upower),
       m_link(services.link), m_focusTimer(services.focusTimer), m_shortcuts(services.shortcuts),
@@ -223,13 +226,15 @@ std::unique_ptr<DesktopWidget> DesktopWidgetFactory::createCard(
   // The cards have no mini design: one draws its small card into a mini box.
   const auto drawn = size == desktop_widgets::WidgetSize::Mini ? desktop_widgets::WidgetSize::Small : size;
   std::unique_ptr<DesktopWidget> widget;
-  // The clock has no card and no named size: its box is its own footprint.
-  if (desktop_clock::drawn(type, settings)) {
+  if (m_lock && desktop_edit::hiddenOnLock(type, settings)) {
+    widget = std::make_unique<desktop_cards::PrivateCard>(drawn, desktop_edit::widgetName(type));
+  } else if (desktop_clock::drawn(type, settings)) {
+    // The clock has no card and no named size: its box is its own footprint.
     widget = std::make_unique<DesktopGlassClock>(desktop_clock::settingsFrom(type, settings), m_scriptDeps.configService);
   } else if (type == "weather" && m_weather != nullptr) {
     widget = std::make_unique<desktop_cards::WeatherCard>(drawn, *m_weather, m_location, m_scriptDeps.configService);
   } else if (type == "calendar") {
-    widget = std::make_unique<desktop_cards::DayCard>(drawn, m_calendar, m_scriptDeps.configService);
+    widget = std::make_unique<desktop_cards::DayCard>(drawn, m_calendar, m_lockCalendar, m_scriptDeps.configService);
   } else if (type == "battery") {
     widget = std::make_unique<desktop_cards::BatteryCard>(
         drawn,
@@ -276,13 +281,13 @@ std::unique_ptr<DesktopWidget> DesktopWidgetFactory::createCard(
     widget = std::make_unique<desktop_cards::NotesCard>(
         drawn, *m_notes, desktop_cards::taskSettingsFrom(settings), m_scriptDeps.configService
     );
-  } else if (type == "phone" && m_phone != nullptr && m_notifications != nullptr) {
-    widget = std::make_unique<desktop_cards::PhoneCard>(drawn, *m_phone, *m_notifications);
-  } else if (type == "recent_files" && m_thumbnails != nullptr) {
+  } else if (type == "phone" && m_link != nullptr) {
+    widget = std::make_unique<desktop_cards::PhoneCard>(drawn, *m_link, m_phone, m_notifications);
+  } else if (type == "recent_files") {
     widget = std::make_unique<desktop_cards::RecentCard>(
         drawn,
         desktop_cards::RecentCard::Services{
-            .thumbnails = *m_thumbnails, .dirs = m_dirWatcher, .screenshotFolder = m_screenshotFolder
+            .thumbnails = m_thumbnails, .dirs = m_dirWatcher, .screenshotFolder = m_screenshotFolder
         }
     );
   } else if (type == "world_clock") {
@@ -324,6 +329,9 @@ std::unique_ptr<DesktopWidget> DesktopWidgetFactory::createCard(
   }
   if (widget != nullptr) {
     widget->setContentScale(contentScale);
+  }
+  if (auto* card = m_lock ? dynamic_cast<desktop_cards::WidgetCard*>(widget.get()) : nullptr; card != nullptr) {
+    card->useOnLock();
   }
   return widget;
 }

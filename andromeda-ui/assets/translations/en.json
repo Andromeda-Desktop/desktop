@@ -1649,6 +1649,10 @@
         "on": "{label}, on",
         "unavailable": "{label}, not available: {reason}"
       },
+      "private": {
+        "unlock": "Unlock to see",
+        "unlock-name": "{name}: unlock to see"
+      },
       "recent": {
         "none-line": "What you open or download shows here",
         "none-title": "No recent files",
@@ -2076,6 +2080,8 @@
       "open": "Settings",
       "photo-file": "Photo",
       "photo-folder": "Folder",
+      "show-locked": "Show on the locked screen",
+      "show-locked-note": "Anyone near the computer can read it.",
       "size": "Size",
       "stacked": "Stacked",
       "weight": "Weight",

@@ -69,7 +69,7 @@ namespace desktop_cards {
       m_nextBy = addText(content);
     }
     const auto control = [&](Control& slot, std::function<void()> onClick) {
-      slot.button = makeButton(content, std::move(onClick));
+      slot.button = makeButton(content, std::move(onClick), LockedPress::Works);
       slot.symbol = static_cast<Image*>(slot.button->node()->addChild(std::make_unique<Image>()));
       slot.symbol->setFit(ImageFit::Stretch);
     };
@@ -81,7 +81,7 @@ namespace desktop_cards {
     control(m_play, [this] { playOrPause(); });
     if (!small) {
       control(m_next, [this] { (void)m_services.mpris.next(m_busName); });
-      m_replay = makeButton(content, [this] { playOrPause(); });
+      m_replay = makeButton(content, [this] { playOrPause(); }, LockedPress::Works);
       m_replayText = addText(*m_replay->node());
     }
   }
@@ -144,6 +144,9 @@ namespace desktop_cards {
   }
 
   void MusicCard::openPlayer() {
+    if (onLock()) {
+      return;
+    }
     const std::string bus = !m_busName.empty() ? m_busName : lastTrack().busName;
     std::string entry = lastTrack().desktopEntry;
     if (const auto it = m_services.mpris.players().find(bus); it != m_services.mpris.players().end()) {

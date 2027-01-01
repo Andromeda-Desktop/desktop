@@ -354,6 +354,16 @@ namespace desktop_edit {
     return entry != nullptr ? i18n::tr(entry->nameKey) : desktop_settings::desktopWidgetTypeLabel(type);
   }
 
+  bool hiddenOnLock(std::string_view type, const std::unordered_map<std::string, WidgetSettingValue>& settings) {
+    const CatalogueEntry* entry = entryOf(type);
+    if (entry == nullptr || entry->lock != OnLock::Private) {
+      return false;
+    }
+    const auto it = settings.find(std::string(kShowLocked));
+    const bool* shown = it != settings.end() ? std::get_if<bool>(&it->second) : nullptr;
+    return shown == nullptr || !*shown;
+  }
+
   namespace {
     WidgetSize shapeFor(const CatalogueEntry* entry, const WidgetExtent& room) {
       static constexpr std::array kAll{WidgetSize::Small, WidgetSize::Medium, WidgetSize::Large};

@@ -12,6 +12,7 @@
 
 class Box;
 class Glyph;
+class LinkPhoneState;
 class LinkService;
 class NotificationManager;
 
@@ -61,10 +62,13 @@ namespace desktop_cards {
   [[nodiscard]] PhoneCardData phoneCard(const PhoneInput& input, desktop_widgets::WidgetSize size);
 
   // The phone's battery and how it is connected, and on the medium card its latest notifications. A press opens the
-  // phone's panel, one on a notification opens that.
+  // phone's panel, one on a notification opens that. Without `app` and `notifications`, as in the lock process, it says
+  // how many notifications there are and nothing of them.
   class PhoneCard final : public WidgetCard {
   public:
-    PhoneCard(desktop_widgets::WidgetSize size, LinkService& link, NotificationManager& notifications);
+    PhoneCard(
+        desktop_widgets::WidgetSize size, const LinkPhoneState& link, LinkService* app, NotificationManager* notifications
+    );
     ~PhoneCard() override;
 
   protected:
@@ -83,8 +87,9 @@ namespace desktop_cards {
     [[nodiscard]] PhoneInput input() const;
     void openAlert(std::size_t index);
 
-    LinkService& m_link;
-    NotificationManager& m_notifications;
+    const LinkPhoneState& m_link;
+    LinkService* m_app;
+    NotificationManager* m_notifications;
     PhoneCardData m_card;
     bool m_synced = false;
     std::optional<int> m_events;

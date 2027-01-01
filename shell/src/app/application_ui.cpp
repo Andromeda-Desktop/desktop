@@ -1578,22 +1578,24 @@ void Application::initDockAndWidgetControllers() {
       .link = m_linkService.get(),
       .focusTimer = &m_focusModule->timer(),
       .dirWatcher = &m_dirWatcher,
+      .notes = &m_notesModule->service(),
+      .screenshotFolder = [this] { return screenshotSettings(m_configService.config()).directory; },
       .scriptDeps = desktopWidgetScriptDeps,
   };
+  DesktopWidgetRuntimeServices lockRuntime = desktopWidgetRuntime;
+  lockRuntime.lock = true;
   const DesktopWidgetServices lockscreenWidgetServices{
       .wayland = m_wayland,
       .config = &m_configService,
       .renderContext = &m_renderContext,
-      .runtime = desktopWidgetRuntime,
+      .runtime = lockRuntime,
       .textureCache = &m_sharedTextureCache,
   };
   DesktopWidgetRuntimeServices desktopRuntime = desktopWidgetRuntime;
   desktopRuntime.shortcuts = m_shellServices.find<ShortcutServices>();
-  desktopRuntime.notes = &m_notesModule->service();
   desktopRuntime.phone = m_linkService.get();
   desktopRuntime.notifications = &m_notificationManager;
   desktopRuntime.thumbnails = &m_thumbnailService;
-  desktopRuntime.screenshotFolder = [this] { return screenshotSettings(m_configService.config()).directory; };
   const DesktopWidgetServices desktopWidgetServices{
       .wayland = m_wayland,
       .config = &m_configService,

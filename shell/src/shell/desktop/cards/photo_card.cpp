@@ -401,8 +401,8 @@ namespace desktop_cards {
         top + 36.0F, units.width - 32.0F
     );
     textCentred(
-        *m_emptyLine, renderer, CardText::Footnote, i18n::tr("desktop-widgets.cards.photo.choose-line"), centre,
-        top + 56.0F, units.width - 32.0F, kInkSecondary
+        *m_emptyLine, renderer, CardText::Footnote,
+        onLock() ? std::string() : i18n::tr("desktop-widgets.cards.photo.choose-line"), centre, top + 56.0F, units.width - 32.0F, kInkSecondary
     );
   }
 

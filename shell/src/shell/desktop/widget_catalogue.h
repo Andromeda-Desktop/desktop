@@ -56,6 +56,11 @@ namespace desktop_edit {
   [[nodiscard]] const CatalogueEntry* entryOf(std::string_view type);
   // As the user reads it, also for a type without an entry.
   [[nodiscard]] std::string widgetName(std::string_view type);
+  // The setting with which the user lets a private widget show what it knows on a locked screen; off without it.
+  inline constexpr std::string_view kShowLocked = "show_locked";
+  // Whether a lock screen shows only the name of a widget with these settings.
+  [[nodiscard]] bool
+  hiddenOnLock(std::string_view type, const std::unordered_map<std::string, WidgetSettingValue>& settings);
   // The design that fills the saved box of `widget` best, of those its type has.
   [[nodiscard]] desktop_widgets::WidgetSize shapeOf(const GridWidgetState& widget);
   // A larger box shows larger content: the scale at which the design of its shape fills the saved box of `widget`, and

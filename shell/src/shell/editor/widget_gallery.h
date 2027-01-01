@@ -3,6 +3,7 @@
 #include "render/core/texture_handle.h"
 #include "shell/desktop/widget_offers.h"
 #include "shell/editor/editor_chrome.h"
+#include "shell/editor/widget_style.h"
 
 #include <cstdint>
 #include <functional>
@@ -77,6 +78,7 @@ private:
   struct Drawn;
 
   void update();
+  [[nodiscard]] desktop_edit::WidgetSettings previewOf(desktop_edit::WidgetSettings settings) const;
   void renderStills();
   std::unique_ptr<Drawn> make(const desktop_edit::Offer& offer, float width, float contentScale);
   void render(Drawn& drawn);

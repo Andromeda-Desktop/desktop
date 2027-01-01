@@ -3,6 +3,7 @@
 #include "calendar/calendar_settings.h"
 #include "config/config_service.h"
 #include "config/locale_settings.h"
+#include "dbus/andromeda/lock_calendar_client.h"
 #include "i18n/i18n.h"
 #include "shell/desktop/cards/card_color.h"
 #include "shell/desktop/cards/card_samples.h"
@@ -61,10 +62,15 @@ namespace desktop_cards {
 
   } // namespace
 
-  DayCard::DayCard(WidgetSize size, CalendarService* calendar, const ConfigService* config)
-      : WidgetCard(size), m_calendar(calendar), m_config(config) {}
+  DayCard::DayCard(
+      WidgetSize size, CalendarService* calendar, LockCalendarClient* lockCalendar, const ConfigService* config
+  )
+      : WidgetCard(size), m_calendar(calendar), m_lockCalendar(lockCalendar), m_config(config) {}
 
   DayCard::~DayCard() {
+    if (m_lockCallback.has_value()) {
+      m_lockCalendar->removeChangeCallback(*m_lockCallback);
+    }
     if (m_calendar != nullptr && m_callback.has_value()) {
       m_calendar->removeChangeCallback(*m_callback);
     }
@@ -73,6 +79,8 @@ namespace desktop_cards {
   void DayCard::build(Node& content) {
     if (!sampled() && m_calendar != nullptr) {
       m_callback = m_calendar->addChangeCallback([this] { requestUpdate(); });
+    } else if (!sampled() && m_lockCalendar != nullptr) {
+      m_lockCallback = m_lockCalendar->addChangeCallback([this] { requestUpdate(); });
     }
     setGlassInks({{.ink = white(kInkDimmed)}, {.ink = kAmber}});
     setCardAction(i18n::tr("desktop-widgets.cards.day.open"), [] { openCalendar({}); });
@@ -136,11 +144,25 @@ namespace desktop_cards {
       input.events = sample::events();
       return input;
     }
-    if (m_calendar == nullptr || m_config == nullptr) {
+    if (m_config == nullptr || (m_calendar == nullptr && m_lockCalendar == nullptr)) {
       return input;
     }
     const std::string& format = localeSettings(m_config->config()).timeFormat;
     input.hour24 = format.empty() || formatIs24Hour(format);
+    if (m_calendar == nullptr) {
+      const CalendarConfig& settings = calendarSettings(m_config->config());
+      const CalendarSnapshot& known = m_lockCalendar->snapshot(input.now);
+      input.enabled = settings.enabled;
+      input.loaded = known.valid;
+      input.events = known.events;
+      // The shell syncs, and says nothing here of an account that fails.
+      if (!settings.accounts.empty()) {
+        input.accounts.push_back(
+            {.failed = false, .lastSynced = known.valid ? std::optional(input.now) : std::nullopt, .reason = {}}
+        );
+      }
+      return input;
+    }
     input.enabled = m_calendar->enabled();
     for (const CalendarConfig::Account& account : calendarSettings(m_config->config()).accounts) {
       const CalendarService::AccountStatus status = m_calendar->accountStatus(account);
