@@ -59,7 +59,7 @@ by Adam Evans ([CC BY 2.0](https://creativecommons.org/licenses/by/2.0/), rebuil
 
 ## Install
 
-Andromeda runs on Arch Linux, Ubuntu 26.04, Linux Mint 27, Pop!_OS 26.04, Debian testing/sid and Kali (x86_64). Debian 13 (trixie) is not supported,
+Andromeda runs on Arch Linux, Ubuntu 26.04, Linux Mint 27, Pop!_OS 26.04 and Debian testing/sid (x86_64). Debian 13 (trixie) is not supported,
 because it lacks libglycin-2.
 
 This command detects your system, adds the signed Andromeda repository and installs the desktop:
@@ -72,13 +72,13 @@ To read the script before you run it, download it with `curl -fsSLO` and run `ba
 
 Then log out, choose **Andromeda** on the login screen, and log in. The first-run setup opens.
 
-To update, run `sudo pacman -Syu` on Arch or `sudo apt update && sudo apt upgrade` on Ubuntu, Debian and Kali.
+To update, run `sudo pacman -Syu` on Arch or `sudo apt update && sudo apt upgrade` on Ubuntu and Debian.
 
 ### Go back to another desktop
 
 Your other desktop stays installed. Log out and choose it on the login screen.
 
-To remove Andromeda, log in to the other desktop first. On Ubuntu, Linux Mint, Pop!_OS, Debian and Kali:
+To remove Andromeda, log in to the other desktop first. On Ubuntu, Linux Mint, Pop!_OS and Debian:
 
 ```sh
 sudo apt remove andromeda
@@ -111,7 +111,7 @@ Link also works on other Linux desktops. Packages for Arch, Debian, Ubuntu and F
 
 ### Extra power saving for laptops
 
-`andromeda-power-git` (Arch) or `andromeda-power` (Ubuntu, Debian, Kali) turns on PCIe ASPM and USB autosuspend. It
+`andromeda-power-git` (Arch) or `andromeda-power` (Ubuntu, Debian) turns on PCIe ASPM and USB autosuspend. It
 changes kernel defaults and can upset some USB devices, so it is not installed by default.
 
 ## Apps on macOS
