@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs Andromeda on Arch Linux, Ubuntu 26.04, Debian testing/sid or Kali:
+# Installs Andromeda on Arch Linux, Ubuntu 26.04 or Debian testing/sid:
 #   curl -fsSL https://github.com/Andromeda-Desktop/desktop/releases/latest/download/install.sh | bash
 set -euo pipefail
 EARLY_REPO=https://github.com/Andromeda-Desktop/desktop/releases/latest/download
@@ -72,9 +72,15 @@ configure_repository() {
       || { echo "Andromeda needs Ubuntu 26.04, or a Linux Mint or Pop!_OS built on it (this is ${PRETTY_NAME:-$ID $VERSION_ID})." >&2; exit 1; }
     apt_repository "$repo"
     ;;
-  debian | kali)
+  kali)
+    # Before anything changes: apt would only fail after the source is added. The packages, built on Debian testing,
+    # need libsdbus-c++2 2.4, and Kali's was older on January 1, 2027.
+    echo "Andromeda can't be installed on Kali yet: its libsdbus-c++2 is too old. Nothing was changed." >&2
+    exit 1
+    ;;
+  debian)
     # Debian testing and sid have no VERSION_ID; Debian 13 lacks libglycin-2.
-    [[ $ID == kali || -z ${VERSION_ID:-} ]] || { echo "Andromeda needs Debian testing or sid (this is Debian $VERSION_ID)." >&2; exit 1; }
+    [[ -z ${VERSION_ID:-} ]] || { echo "Andromeda needs Debian testing or sid (this is Debian $VERSION_ID)." >&2; exit 1; }
     # scrcpy is in Debian's contrib component, which a default Debian install does not enable.
     apt_refresh
     if ! apt-cache policy scrcpy | grep 'Candidate: [0-9]' > /dev/null; then
@@ -87,7 +93,7 @@ configure_repository() {
     apt_repository "$debian_repo"
     ;;
   *)
-    echo "Andromeda supports Arch Linux, Ubuntu 26.04, Linux Mint 27, Pop!_OS 26.04, Debian testing/sid and Kali (this is ${PRETTY_NAME:-$ID})." >&2
+    echo "Andromeda supports Arch Linux, Ubuntu 26.04, Linux Mint 27, Pop!_OS 26.04, and Debian testing/sid (this is ${PRETTY_NAME:-$ID})." >&2
     exit 1
     ;;
   esac
