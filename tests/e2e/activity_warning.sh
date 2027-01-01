@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# The background warning fires once for the trigger case and its Stop action reaches systemd. mock_systemd1.py
-# serves opencode.service (enabled from ~/.config, started 3 h ago) whose ControlGroup points into a fake cgroup
-# tree (ANDROMEDA_CGROUP_ROOT) holding 480 MB; pipewire and the other mock units have no cgroup files and stay quiet.
+# The background warning fires once for a program that does what the shell already does, and its Stop action reaches
+# systemd: copyq.service, a clipboard manager enabled from ~/.config. opencode.service, which the user set up too and
+# which holds 2 GB in the fake cgroup tree (ANDROMEDA_CGROUP_ROOT), does its own work and gets no warning.
 # `msg activity-check` must post exactly one finding, a second check none (state survives in
 # ~/.local/state/.../activity.json), and the notification's "stop" action must call StopUnit. Writes artifacts to $OUT
 # (default ./artifacts/activity-warning), with settings.png: the Settings search for the Background Activity row.
@@ -14,16 +14,23 @@ CG=$RUNTIME/cgroup
 export OC=$CG/user.slice/user-1000.slice/user@1000.service/app.slice/opencode.service
 mkdir -p "$OC"
 printf 'usage_usec 10000000\nuser_usec 1\nsystem_usec 1\n' > "$OC/cpu.stat"
-printf 'anon %d\n' $((480 * 1024 * 1024)) > "$OC/memory.stat"
+printf 'anon %d\n' $((2048 * 1024 * 1024)) > "$OC/memory.stat"
 printf 'some avg10=4.00 avg60=0.00 avg300=0.00 total=1\n' > "$OC/memory.pressure"
 mkdir -p "$RUNTIME/home/.config/systemd/user"
 : > "$RUNTIME/home/.config/systemd/user/opencode.service"
+: > "$RUNTIME/home/.config/systemd/user/copyq.service"
+COPYQ=${OC%/*}/copyq.service
+mkdir -p "$COPYQ"
+cp "$OC/cpu.stat" "$OC/memory.pressure" "$COPYQ/"
+printf 'anon %d\n' $((20 * 1024 * 1024)) > "$COPYQ/memory.stat"
 
 MOCK="$(cd "$(dirname "$0")" && pwd)/mock_systemd1.py"
 export E2E="$(cd "$(dirname "$0")" && pwd)" POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 export ANDROMEDA_CGROUP_ROOT=$CG
 BEFORE_NOCTALIA='python3 '"$MOCK"' "$OUT/calls.txt" > "$OUT/mock.log" 2>&1 &
-  poll_for 5 grep -q ready "$OUT/mock.log" || true'
+  poll_for 5 grep -q ready "$OUT/mock.log" || true
+  dbus-send --session --print-reply --dest=org.freedesktop.systemd1 /org/freedesktop/systemd1 \
+    org.andromeda.MockSystemd.Start string:copyq.service string:app.slice > /dev/null'
 : > "$OUT/calls.txt"
 with_noctalia '
   findings() { grep -c "background finding:" "$OUT/noctalia.log" || true; }
@@ -51,16 +58,16 @@ with_noctalia '
   [[ -s $HOME/.local/state/andromeda/shell/activity.json || -n $(find "$HOME/.local/state" -name activity.json 2>/dev/null) ]] \
     && echo "state=saved" >> "$OUT/result.txt"
   echo "action=$("$NOCTALIA" msg notification-action-latest stop)" >> "$OUT/result.txt"
-  poll_for 5 grep -q "^StopUnit opencode.service replace$" "$OUT/calls.txt" || true
+  poll_for 5 grep -q "^StopUnit copyq.service replace$" "$OUT/calls.txt" || true
 '
 cat "$OUT/result.txt"
 grep "background finding:" "$OUT/noctalia.log" || true
 grep -qx "findings=1" "$OUT/result.txt" || { echo "FAIL: want exactly one finding over two checks" >&2; exit 1; }
-grep -q "background finding: opencode.service (uses resources" "$OUT/noctalia.log" || { echo "FAIL: opencode not flagged" >&2; exit 1; }
+grep -q "background finding: copyq.service (duplicate" "$OUT/noctalia.log" || { echo "FAIL: copyq not flagged" >&2; exit 1; }
 grep -qx "state=saved" "$OUT/result.txt" || { echo "FAIL: notified state not saved" >&2; exit 1; }
 grep -qx "action=ok" "$OUT/result.txt" || { echo "FAIL: no stop action on the warning" >&2; exit 1; }
-grep -qx "StopUnit opencode.service replace" "$OUT/calls.txt" || { echo "FAIL: Stop did not reach systemd" >&2; exit 1; }
+grep -qx "StopUnit copyq.service replace" "$OUT/calls.txt" || { echo "FAIL: Stop did not reach systemd" >&2; exit 1; }
 grep -q "^SetUnitProperties opencode.service True CPUQuotaPerSecUSec=$(( $(getconf _NPROCESSORS_ONLN) * 100000 )) MemoryHigh=18446744073709551615$" "$OUT/calls.txt" \
   || { echo "FAIL: clicking CPU 10 % did not set CPUQuota: $(grep SetUnit "$OUT/calls.txt" || true)" >&2; exit 1; }
 grep -qx "FreezeUnit opencode.service" "$OUT/calls.txt" || { echo "FAIL: clicking Pause did not freeze opencode" >&2; exit 1; }
-echo "PASS: one warning for opencode, none repeated, Stop reached systemd; the Limit and Pause clicks reached systemd; artifacts: $OUT"
+echo "PASS: one warning, for copyq and not for opencode, none repeated, Stop reached systemd; the Limit and Pause clicks reached systemd; artifacts: $OUT"
