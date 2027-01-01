@@ -37,6 +37,7 @@ struct BluetoothAgent::Impl {
   BluetoothAgent::RequestCallback requestCallback;
 
   std::uint64_t lastId = 0;
+  bool registered = false; // with the BlueZ that runs now
   bool pageHolds = false;
   BluetoothPairingRequest pending;
   std::optional<sdbus::Result<std::string>> pendingString;
@@ -201,6 +202,7 @@ struct BluetoothAgent::Impl {
             kLog.warn("BlueZ agent registration failed: {}", error->getMessage());
             return;
           }
+          registered = true;
           agentManager->callMethodAsync("RequestDefaultAgent")
               .onInterface(kAgentManagerInterface)
               .withArguments(kAgentObjectPath)
@@ -219,6 +221,7 @@ struct BluetoothAgent::Impl {
     if (!oldOwner.empty() && hasPending()) {
       cancelPending();
     }
+    registered = false;
     if (newOwner.empty()) {
       return;
     }
@@ -296,6 +299,10 @@ BluetoothAgent::~BluetoothAgent() {
   }
   m_impl->requestCallback = {};
   m_impl->cancelPending();
+  // Without a Bluetooth adapter systemd skips bluetoothd, and D-Bus lets a call to it wait for 25 s: log out hung.
+  if (!m_impl->registered) {
+    return;
+  }
   try {
     auto agentManager = sdbus::createProxy(m_impl->bus.connection(), kBluezBusName, kBluezRoot);
     agentManager->callMethod("UnregisterAgent").onInterface(kAgentManagerInterface).withArguments(kAgentObjectPath);
