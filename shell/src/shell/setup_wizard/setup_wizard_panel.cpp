@@ -31,6 +31,7 @@
 #include "system/default_app_candidates.h"
 #include "app_catalog/desktop_entry.h"
 #include "system/display_manager.h"
+#include "system/distro_info.h"
 #include "system/index_client.h"
 #include "system/xkb_layout_catalog.h"
 #include "ui/builders.h"
@@ -320,6 +321,7 @@ void SetupWizardPanel::create() {
     });
   }
   m_import->opened();
+  m_live = isLiveSystem();
 
   auto root = ui::column({.out = &m_root, .align = FlexAlign::Stretch});
 
@@ -1267,6 +1269,10 @@ void SetupWizardPanel::onSetupStepsChanged() {
 }
 
 bool SetupWizardPanel::pageShown(int page) const {
+  // Someone who only tries it picks how it looks and types; the rest is for a computer that keeps it.
+  if (m_live && (page == kBring || (page > kTimezone && page < kDone))) {
+    return false;
+  }
   // An imported setup brought its own look, layout and keyboard.
   if ((page == kAppearance || page == kLayout || page == kKeyboard) && m_import != nullptr && m_import->imported()) {
     return false;
