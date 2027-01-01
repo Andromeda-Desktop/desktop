@@ -55,6 +55,8 @@ OUT=$OUT/$app
 # shellcheck source=tests/e2e/lib.sh
 source "$ROOT/tests/e2e/lib.sh"
 fail() { echo "$*" >&2; exit 1; }
+set -E
+trap 'echo "line $LINENO failed: $BASH_COMMAND" >&2' ERR
 id=$(sed -n 's/^id = "\(.*\)"$/\1/p' "$ROOT/apps/$app/app.toml")
 name=$(sed -n 's/^Exec=\([^ ]*\).*/\1/p' "$ROOT/apps/$app/data/$id.desktop" | head -n 1)
 program=$(find "$ROOT/build/subprojects" -maxdepth 2 -type f -executable -name "$name" | head -n 1)
@@ -150,7 +152,11 @@ for process in $(pgrep -u "$UID" -f "^$program"); do
 done
 [[ -n $pid ]] || fail "it has a window but no process"
 
-threads() { awk '/^Pid:/ { t = $2 } /^voluntary_ctxt_switches/ { print t, $2 }' /proc/"$pid"/task/*/status 2> /dev/null | sort; }
+# A thread can end between the listing and the reading.
+threads() {
+  { cat /proc/"$pid"/task/*/status 2> /dev/null || true; } \
+    | awk '/^Pid:/ { t = $2 } /^voluntary_ctxt_switches/ { print t, $2 }' | sort
+}
 cpu_ms() { sed 's/.*) //' "/proc/$pid/stat" | awk -v hz="$(getconf CLK_TCK)" '{ print ($12 + $13) * 1000 / hz }'; }
 frames() { cat "$ANDROMEDA_FRAME_LOG" 2> /dev/null | wc -l; }
 # Its own memory: a share of the libraries would change with what else runs. Without a GPU the pictures are in it.
