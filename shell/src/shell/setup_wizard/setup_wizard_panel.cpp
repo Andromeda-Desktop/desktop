@@ -111,7 +111,7 @@ namespace {
 
   constexpr auto kLayoutKey = "input.keyboard.layout";
   constexpr float kChoiceWidth = 260.0F;
-  constexpr float kLanguageWidth = 200.0F;
+  constexpr float kLanguageWidth = kHeroTextWidth * 0.5F; // it shares the column with the button beside it
   // The default apps a first login asks about; Settings › Default Apps has the rest.
   constexpr default_apps::Category kWizardApps[] = {
       default_apps::Category::WebBrowser, default_apps::Category::FileManager, default_apps::Category::Mail};
