@@ -5,7 +5,7 @@ name: check-compositor
 on:
   push:
     branches: [main]
-    paths:
+    paths: &paths
       - "compositor/**"
       - "protocol/**"
       - "examples/effects/**"
@@ -14,6 +14,9 @@ on:
       - "tools/scope.sh"
       - ".github/workflows/check-compositor.yml"
       - "!**.md"
+  # Not a required check: with a path filter, one that does not run would hold the pull request for ever.
+  pull_request:
+    paths: *paths
   workflow_dispatch:
     inputs:
       names:
