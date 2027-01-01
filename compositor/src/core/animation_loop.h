@@ -68,8 +68,7 @@ namespace andromeda {
 #endif
 
   private:
-    // No owner has moved since the last pass found all of them at rest: whoever starts an animation asks for a frame,
-    // which wakes the loop. Saves the walk over every owner on each frame.
+    // No pass is due. Asks every owner, so an animation that starts without wake() still runs.
     [[nodiscard]] bool resting() const;
 
     std::vector<Animatable*> m_owners;
