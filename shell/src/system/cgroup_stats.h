@@ -38,13 +38,3 @@ void parseIoStat(std::string_view ioStat, std::uint64_t& readBytes, std::uint64_
 
 // True when a process in the cgroup (or a child cgroup) has a controlling terminal: a shell the user attends.
 [[nodiscard]] bool cgroupHasTerminal(const std::string& cgroupRoot, const std::string& controlGroup);
-
-struct ProcessGroup {
-  std::string command; // /proc/<pid>/comm
-  int count = 0;
-  std::uint64_t residentBytes = 0;
-};
-
-// Processes in the unit's cgroup and its child cgroups, grouped by command, largest memory first.
-// Reads /proc per PID: call it for one unit on demand, never per sample for every unit.
-[[nodiscard]] std::vector<ProcessGroup> readProcessGroups(const std::string& cgroupRoot, const std::string& controlGroup);

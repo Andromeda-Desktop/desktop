@@ -1,13 +1,10 @@
 #include "system/cgroup_stats.h"
 
-#include <algorithm>
 #include <charconv>
 #include <filesystem>
 #include <format>
 #include <fstream>
-#include <map>
 #include <sstream>
-#include <unistd.h>
 
 namespace fs = std::filesystem;
 
@@ -171,48 +168,6 @@ CgroupSample readCgroupSample(const std::string& cgroupRoot, const std::string& 
 }
 
 std::string unitForPid(int pid) { return unitFromProcCgroup(readFile(std::format("/proc/{}/cgroup", pid))); }
-
-std::vector<ProcessGroup> readProcessGroups(const std::string& cgroupRoot, const std::string& controlGroup) {
-  std::map<std::string, ProcessGroup> byCommand;
-  const long pageSize = ::sysconf(_SC_PAGESIZE);
-  const fs::path dir = fs::path(cgroupRoot) / controlGroup.substr(!controlGroup.empty() && controlGroup.front() == '/' ? 1 : 0);
-  std::vector<fs::path> cgroups{dir};
-  std::error_code ec;
-  for (auto it = fs::recursive_directory_iterator(dir, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
-    if (it->is_directory(ec)) {
-      cgroups.push_back(it->path());
-    }
-  }
-  for (const auto& cgroup : cgroups) {
-    forEachLine(readFile(cgroup / "cgroup.procs"), [&](std::string_view line) {
-      if (line.empty()) {
-        return;
-      }
-      const std::string proc = std::format("/proc/{}", line);
-      std::string command = readFile(proc + "/comm");
-      if (command.empty()) {
-        return; // exited between the two reads
-      }
-      if (command.back() == '\n') {
-        command.pop_back();
-      }
-      // statm: size resident shared ...; resident is in pages.
-      const std::string statm = readFile(proc + "/statm");
-      const std::size_t space = statm.find(' ');
-      const std::uint64_t residentPages = space == std::string::npos ? 0 : toU64(std::string_view(statm).substr(space + 1));
-      auto& group = byCommand[command];
-      group.command = command;
-      ++group.count;
-      group.residentBytes += residentPages * static_cast<std::uint64_t>(pageSize);
-    });
-  }
-  std::vector<ProcessGroup> groups;
-  for (auto& [command, group] : byCommand) {
-    groups.push_back(std::move(group));
-  }
-  std::ranges::sort(groups, std::greater{}, &ProcessGroup::residentBytes);
-  return groups;
-}
 
 bool cgroupHasTerminal(const std::string& cgroupRoot, const std::string& controlGroup) {
   if (controlGroup.empty()) {
