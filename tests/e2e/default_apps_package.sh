@@ -28,6 +28,8 @@ install -Dm644 "$ROOT/session/applications/andromeda-mimeapps.list" "$APPS/andro
 # A distro-wide plain list names another folder app (Exec must resolve to a file: xdg-mime drops builtins): Andromeda's list must win over it only in an Andromeda session.
 printf '[Desktop Entry]\nType=Application\nName=Other\nExec=env\nMimeType=inode/directory;\n' > "$APPS/other-files.desktop"
 printf '[Default Applications]\ninode/directory=other-files.desktop\n' > "$APPS/mimeapps.list"
+# A browser nobody chose as the default yet, last by name.
+printf '[Desktop Entry]\nType=Application\nName=Browser\nExec=env\nMimeType=text/html;\n' > "$APPS/zz-browser.desktop"
 mkdir -p "$STAGE/home"
 
 # xdg-mime skips a default whose Exec binary is not on PATH.
@@ -51,6 +53,8 @@ for mime in "${!want[@]}"; do
   got=$(query andromeda "$mime")
   [[ $got == "${want[$mime]}" ]] || fail "$mime opens with '$got', not ${want[$mime]}"
 done
+got=$(query andromeda text/html)
+[[ $got == zz-browser.desktop ]] || fail "a page opens with '$got', not the browser"
 echo "PASS Andromeda defaults for ${#want[@]} types"
 
 # Every default in the list names an installed app that declares that type.
