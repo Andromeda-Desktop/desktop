@@ -23,7 +23,7 @@ jobs:
         run: cd /root/desktop && time apt-get build-dep -yq ./ 2>&1 | tail -3
       - name: Build everything
         run: |
-          export PATH=/usr/lib/rust-1.97/bin:$PATH; cd /root/desktop; (time just build) > /tmp/build.log 2>&1 || { tail -60 /tmp/build.log; exit 1; }
+          cd /root/desktop; (time just build) > /tmp/build.log 2>&1 || { tail -60 /tmp/build.log; exit 1; }
           tail -5 /tmp/build.log; ls -la compositor/build-debug/andromeda build/subprojects/shell/andromeda-shell; du -sh build compositor/build-debug
       - name: Get a screen
         if: always()
@@ -44,13 +44,13 @@ jobs:
         run: /root/nest.sh before
       - name: Change the bar
         run: |
-          export PATH=/usr/lib/rust-1.97/bin:$PATH; cd /root/desktop
+          cd /root/desktop
           sed -i 's/({5min, 10min, 15min, 25min})/({5min, 10min, 15min, 45min})/' shell/src/shell/timer_card.cpp; git diff --stat
           time just build shell; /root/nest.sh after; time just test shell timer || true
       - name: The first app in a new folder
         if: always()
         run: |
-          export PATH=/usr/lib/rust-1.97/bin:$PATH; cd /root/desktop; git fetch -q origin fix/first-app; git checkout FETCH_HEAD -- shell/tests/desktop_entry_watch_test.cpp
+          cd /root/desktop; git fetch -q origin fix/first-app; git checkout FETCH_HEAD -- shell/tests/desktop_entry_watch_test.cpp
           echo "== the test without the fix"; just test shell desktop_entry_watch || true
           git checkout FETCH_HEAD -- shell/src/app_catalog/desktop_entry.cpp; echo "== with it"; just test shell desktop_entry
       - uses: actions/upload-artifact@v4
