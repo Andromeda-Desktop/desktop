@@ -171,7 +171,8 @@ def main():
         audit(args.base, before, installed(args.base), package_list(args.base, args.directory, args.clean))
     else:
         candidates = package_list(args.base, args.directory, args.clean)
-        owners = set(candidates) | set(filter(andromeda, installed(args.base)))
+        # droiduin's packaging checks its own libraries; ldd on one of its Java runtime's misses what the runtime loads.
+        owners = (set(candidates) | set(filter(andromeda, installed(args.base)))) - {'droiduin'}
         scan(path for path, _ in owned_files(args.base, owners))
 
 
