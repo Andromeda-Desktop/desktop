@@ -170,12 +170,11 @@ TEST_MAIN(lock_row_render) {
     state.hover = 0;
     lay(state);
     shot("people");
-    TEST_CHECK(chrome.firstPerson() == 0);
     const AuthChrome::KeyAnswer first = press(XKB_KEY_Return);
     TEST_CHECK(first.result == Result::Press && (first.hit == Hit{Target::Person, 0}));
     TEST_CHECK((press(XKB_KEY_End).hit == Hit{Target::Item, 3}));
 
-    // One other person is a button of their own, and a desktop with one session, one layout and no battery shows less.
+    // One other person opens the list too, in both forms of the corner, and a desktop with one session, one layout and no battery shows less.
     AuthChrome::State little = full();
     little.people.resize(1);
     little.sessionLabel.clear();
@@ -184,8 +183,21 @@ TEST_MAIN(lock_row_render) {
     little.batteryText.clear();
     lay(little);
     shot("little");
-    TEST_CHECK((across(chrome, sw, y) == std::vector<Hit>{{Target::Person, 0}, {Target::Keyboard, -1}, {Target::Power, -1}}));
+    TEST_CHECK((across(chrome, sw, y) == std::vector<Hit>{{Target::People, -1}, {Target::Keyboard, -1}, {Target::Power, -1}}));
     TEST_CHECK(accessibleGaps(root).empty());
+    for (const bool row : {true, false}) {
+      little.row = row;
+      little.menu = Menu::None;
+      little.hover = -1;
+      lay(little);
+      TEST_CHECK((chrome.hitTest(48.0F, sh - 44.0F) == Hit{Target::People, -1}));
+      little.menu = Menu::People;
+      little.hover = 0;
+      lay(little);
+      shot(row ? "one-person" : "one-person-corner");
+      TEST_CHECK((chrome.hitTest(60.0F, sh - 100.0F) == Hit{Target::Person, 0}));
+      TEST_CHECK((press(XKB_KEY_Return).hit == Hit{Target::Person, 0}));
+    }
     target.destroy();
   }
   return 0;
