@@ -5407,22 +5407,38 @@ static void scene_entry_render_joined(
         && scene_buffer->luminances.reference == 0.0f
         && scene_buffer->luminance_multiplier == 1.0f
         && !scene_buffer->absolute_luminance) {
-      // TODO: Render blur/rounded corners/etc here:
-
       // Render the buffer as a rect, this is likely to be more efficient
-      wlr_render_pass_add_rect(
-          data->render_pass,
-          &(struct wlr_render_rect_options){
-              .box = dst_box,
-              .color =
-                  {
-                      .r = (float)scene_buffer->single_pixel_buffer_color[0] / (float)UINT32_MAX,
-                      .g = (float)scene_buffer->single_pixel_buffer_color[1] / (float)UINT32_MAX,
-                      .b = (float)scene_buffer->single_pixel_buffer_color[2] / (float)UINT32_MAX,
-                      .a =
-                          (float)scene_buffer->single_pixel_buffer_color[3] / (float)UINT32_MAX * scene_buffer->opacity,
-                  },
-              .clip = &render_region,
+      struct wlr_render_rect_options rect = {
+          .box = dst_box,
+          .color =
+              {
+                  .r = (float)scene_buffer->single_pixel_buffer_color[0] / (float)UINT32_MAX,
+                  .g = (float)scene_buffer->single_pixel_buffer_color[1] / (float)UINT32_MAX,
+                  .b = (float)scene_buffer->single_pixel_buffer_color[2] / (float)UINT32_MAX,
+                  .a = (float)scene_buffer->single_pixel_buffer_color[3] / (float)UINT32_MAX * scene_buffer->opacity,
+              },
+          .clip = &render_region,
+      };
+      if (fx_corner_radii_is_empty(&buffer_corners)) {
+        wlr_render_pass_add_rect(data->render_pass, &rect);
+        break;
+      }
+      // The arcs sit on the corner box; the colour still fills the buffer's own box only.
+      if (!wlr_box_empty(&scene_buffer->corner_box)) {
+        pixman_region32_intersect_rect(
+            &render_region, &render_region, dst_box.x, dst_box.y, dst_box.width, dst_box.height
+        );
+        rect.box = scene_buffer->corner_box;
+        rect.box.x += x;
+        rect.box.y += y;
+        transform_output_box(&rect.box, data);
+      }
+      fx_corner_radii_transform(node_transform, &buffer_corners);
+      fx_render_pass_add_rounded_rect(
+          fx_pass,
+          &(struct fx_render_rounded_rect_options){
+              .base = rect,
+              .corners = fx_corner_radii_scale(buffer_corners, data->scale),
           }
       );
       break;
