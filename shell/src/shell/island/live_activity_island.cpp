@@ -145,16 +145,19 @@ namespace {
     };
   }
   Button::ButtonPalette destructivePalette(const Node* node) { return filledPalette(node, ColorRole::Danger); }
-  // How long a banner shows; 0: until the user acts. Only what is going on now and cannot wait stays; the rest is in the
-  // notification center, whatever timeout its app asked for.
+  // It is going on now and cannot wait: a call, a ringing alarm, a nearly empty battery.
+  bool happensNow(const Notification& n) {
+    const std::string_view category = n.category.has_value() ? std::string_view(*n.category) : std::string_view{};
+    return isShellAlarm(n) || category == "call" || category == "call.incoming"
+        || (n.urgency == Urgency::Critical && category.starts_with("os.battery"));
+  }
+  // How long a banner shows; 0: until the user acts. Only what happens now stays; the rest is in the notification
+  // center, whatever timeout its app asked for.
   std::int32_t bannerTimeout(const Notification& n) {
     if (n.timeout > 0) {
       return n.timeout;
     }
-    const std::string_view category = n.category.has_value() ? std::string_view(*n.category) : std::string_view{};
-    const bool stays = isShellAlarm(n) || category == "call" || category == "call.incoming"
-        || (n.urgency == Urgency::Critical && category.starts_with("os.battery"));
-    if (stays && !n.resident) {
+    if (happensNow(n) && !n.resident) {
       return 0;
     }
     return n.urgency == Urgency::Critical ? 2 * kDefaultNotificationTimeout : kDefaultNotificationTimeout;
@@ -386,6 +389,9 @@ void LiveActivityIsland::setRestSources(
   if (m_notifications != nullptr && m_notificationToken < 0) {
     // The island is the only notification surface; with no island the notification stays in the history.
     m_notificationToken = m_notifications->addEventCallback([this](const Notification& n, NotificationEvent event) {
+      if (event == NotificationEvent::Listed) {
+        return;
+      }
       if (event == NotificationEvent::Added && m_notifications->doNotDisturb()
           && n.dndPolicy == NotificationDndPolicy::Respect) {
         return;
@@ -553,7 +559,7 @@ bool LiveActivityIsland::showBanner(const Notification& n, NotificationEvent eve
         .imageData = n.hideContent ? NotificationImage{} : n.imageData,
         .actions = std::move(actions),
         .timeoutMs = bannerTimeout(n),
-        .critical = n.urgency == Urgency::Critical || isShellAlarm(n),
+        .critical = n.urgency == Urgency::Critical || happensNow(n),
         .danger = n.urgency == Urgency::Critical,
         .respectsDnd = n.dndPolicy == NotificationDndPolicy::Respect,
         .thread = notificationKind(n) == NotificationKind::Message
@@ -581,7 +587,7 @@ bool LiveActivityIsland::showBanner(const Notification& n, NotificationEvent eve
   }
   m_consumed.insert(n.id);
   // No island can show it: it stays in the notification center only, and leaving fullscreen does not replay it.
-  if (everyIslandFullscreen() && n.urgency != Urgency::Critical && !isShellAlarm(n)) {
+  if (everyIslandFullscreen() && n.urgency != Urgency::Critical && !happensNow(n)) {
     return true;
   }
   if (m_notifications != nullptr) {
@@ -4524,6 +4530,7 @@ void LiveActivityIsland::setReplyPhase(ReplyPhase phase, Instance* inst) {
         }
     );
   }
+  m_queue.setDraft(m_reply.phase != ReplyPhase::Off ? std::optional(m_reply.id) : std::nullopt);
   Queue::Step step = holdStep();
   step.changed = true;
   apply(step);

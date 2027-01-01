@@ -53,19 +53,36 @@ namespace {
   constexpr std::array<std::string_view, 8> kSocialApps{
       "instagram", "facebook", "tiktok", "snapchat", "twitter", "reddit", "threads", "linkedin"
   };
-  // What social apps post as a message although nobody wrote one.
-  constexpr std::array<std::string_view, 8> kShared{
-      "sent you a reel", "sent a reel", "sent you a post", "sent a post", "sent you a video", "shared a ", "reacted ", "liked "
+  // How a line starts that a social app posts as a message although nobody wrote one.
+  constexpr std::array<std::string_view, 11> kShared{
+      "sent you a reel", "sent a reel", "sent you a post", "sent a post", "sent you a video", "shared a post",
+      "shared a reel", "shared a story", "reacted ", "liked your ", "liked a message"
   };
 
-  // A chat's body lists its messages, newest last.
-  bool sharesOnly(std::string_view body) {
+  // A chat's body lists its messages, newest last, each after "Sender: " or, in the app's own words, after the sender.
+  bool sharesOnly(std::string_view summary, std::string_view body) {
     while (body.ends_with('\n')) {
       body.remove_suffix(1);
     }
     const std::size_t at = body.rfind('\n');
     const std::string newest = lower(at == std::string_view::npos ? body : body.substr(at + 1));
-    return std::ranges::any_of(kShared, [&newest](std::string_view text) { return newest.contains(text); });
+    const auto shares = [](std::string_view text) {
+      return std::ranges::any_of(kShared, [text](std::string_view start) { return text.starts_with(start); });
+    };
+    const auto afterName = [&shares](std::string_view text, std::string_view name) {
+      return !name.empty() && text.starts_with(name) && text.substr(name.size()).starts_with(' ')
+          && shares(text.substr(name.size() + 1));
+    };
+    const std::string_view line = newest;
+    if (shares(line) || afterName(line, lower(summary))) {
+      return true;
+    }
+    const std::size_t colon = line.find(": ");
+    if (colon == std::string_view::npos) {
+      return false;
+    }
+    const std::string_view text = line.substr(colon + 2);
+    return shares(text) || afterName(text, line.substr(0, colon));
   }
 
   bool takesReply(std::span<const std::string> actions) {
@@ -90,7 +107,7 @@ NotificationKind notificationKind(const NotificationKindFields& f) {
   }
   const bool written = under(f.category, kMessageCategories) || takesReply(f.actions);
   if (hasWord(f.appName, kSocialApps) || hasWord(f.desktopEntry, kSocialApps)) {
-    return written && !sharesOnly(f.body) ? NotificationKind::Message : NotificationKind::Quiet;
+    return written && !sharesOnly(f.summary, f.body) ? NotificationKind::Message : NotificationKind::Quiet;
   }
   if (written || (f.category.empty() && (hasWord(f.appName, kChatApps) || hasWord(f.desktopEntry, kChatApps)))) {
     return NotificationKind::Message;

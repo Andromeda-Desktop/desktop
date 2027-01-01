@@ -81,6 +81,7 @@ namespace {
       std::uint64_t nextArrival = 1;
       // Banners whose urgency changed while the user replied to them: they stay in front, whoever came before them.
       std::set<std::uint32_t> stayed;
+      std::optional<std::uint32_t> draft; // the banner with an open reply field
       for (int step = 0; step < 60; ++step) {
         Queue::Step result;
         bool pushed = false;
@@ -95,7 +96,7 @@ namespace {
         const auto before = std::tuple(
             queue.osd().has_value(), queue.banner().has_value() ? queue.banner()->id : 0U, queue.mode()
         );
-        switch (std::uniform_int_distribution<int>(0, 10)(rng)) {
+        switch (std::uniform_int_distribution<int>(0, 11)(rng)) {
         case 0:
           result = queue.showOsd(Osd{.value = step});
           break;
@@ -120,7 +121,7 @@ namespace {
           Banner banner = randomBanner(rng, nextId++);
           for (const Banner& b : all(queue)) {
             if (!joined.has_value() && !b.thread.empty() && b.thread == banner.thread && b.critical == banner.critical
-                && b.id != queue.held()) {
+                && b.id != queue.held() && b.id != draft) {
               joined = b;
             }
           }
@@ -156,6 +157,10 @@ namespace {
         case 9:
           result = queue.release();
           break;
+        case 10:
+          draft = (rng() & 1U) != 0 ? front : std::nullopt;
+          queue.setDraft(draft);
+          break;
         default: {
           const std::uint32_t id = nextId > 1 ? 1 + (rng() % (nextId - 1)) : 0;
           const Banner banner = randomBanner(rng, id);
@@ -172,7 +177,7 @@ namespace {
           std::optional<Banner> mate;
           for (const Banner& b : all(queue)) {
             if (!mate.has_value() && b.id != id && !b.thread.empty() && b.thread == banner.thread
-                && b.critical == banner.critical && b.id != queue.held()) {
+                && b.critical == banner.critical && b.id != queue.held() && b.id != draft) {
               mate = b;
             }
           }
@@ -218,7 +223,7 @@ namespace {
         // A push releases what it replaces, what it covers, and beyond the limit the one that waits longest.
         std::vector<std::uint64_t> kept;
         for (const Banner& waiting : queue.queued()) {
-          if (!waiting.critical && waiting.id != queue.held()) {
+          if (!waiting.critical && waiting.id != queue.held() && waiting.id != draft) {
             kept.push_back(arrival[waiting.id]);
           }
         }
@@ -230,7 +235,7 @@ namespace {
           TEST_CHECK(it != now.end() && it->card == joined->card && it->count == joined->count + 1);
         } else if (pushed) {
           for (const std::uint32_t id : released) {
-            TEST_CHECK(id != heldBefore);
+            TEST_CHECK(id != heldBefore && id != draft);
             TEST_CHECK(id == front || std::ranges::all_of(kept, [&](std::uint64_t at) { return at > arrival[id]; }));
           }
         }
@@ -242,7 +247,7 @@ namespace {
         // A timed banner that another one took the island from never comes back.
         if (showedBefore && queue.bannerShows() && queue.banner()->id != *front && frontBefore->timeoutMs != 0
             && updated != front) {
-          TEST_CHECK(!inQueue.contains(*front));
+          TEST_CHECK(inQueue.contains(*front) == (front == draft && !ended && !released.contains(*front)));
         }
 
         // The banner timer runs exactly while the banner shows and can expire; a compact timed call shows it.
@@ -445,6 +450,20 @@ namespace {
     TEST_CHECK(!queue.held().has_value() && queue.banner()->id == 3 && ended.banner == TimerCmd::Start);
   }
 
+  void testADraftOutlivesWhatComesAfterIt() {
+    Queue queue;
+    (void)queue.push(Banner{.id = 1, .thread = "ana"});
+    queue.setDraft(1);
+    TEST_CHECK(queue.bannerTimerRunning());
+    TEST_CHECK(queue.push(Banner{.id = 2, .thread = "ana"}).released.empty() && queue.banner()->id == 1);
+    TEST_CHECK(queue.push(Banner{.id = 3, .critical = true}).released.empty() && queue.banner()->id == 3);
+    for (const std::uint32_t id : {4U, 5U, 6U}) {
+      (void)queue.push(Banner{.id = id});
+    }
+    (void)queue.endBanner();
+    TEST_CHECK(queue.banner()->id == 1 && queue.bannerTimerRunning());
+  }
+
   void testRecordingRestsCompactOnlyInALane() {
     // timed, call, lane, status: a recording keeps its card in a bar row, so nothing ticks there.
     TEST_CHECK(!activityRestsCompact(true, false, false, false));
@@ -475,6 +494,7 @@ TEST_MAIN(island_queue) {
   testCompactTimedCallShowsAndExpiresTheBanner();
   testDroppedOsdDrainsTheQueue();
   testHeldBannerKeepsTheIsland();
+  testADraftOutlivesWhatComesAfterIt();
   testRecordingRestsCompactOnlyInALane();
   testStatusRestsCompactInEveryBar();
   return 0;

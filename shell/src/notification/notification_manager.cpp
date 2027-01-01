@@ -633,7 +633,7 @@ uint32_t NotificationManager::storeWithImage(NotificationRequest request, Source
       // Held or muted until now (a battery warning that turns critical): to the banner it is a new notification.
       if (!n.announced && dispatch.showToast && !held) {
         announce(n, dispatch.playSound && !request.suppressSound);
-      } else if (changed && (dispatch.showToast || n.announced)) {
+      } else if (changed) {
         for (auto& [token, cb] : m_eventCallbacks) {
           cb(n, NotificationEvent::Updated);
         }
@@ -722,6 +722,10 @@ uint32_t NotificationManager::storeWithImage(NotificationRequest request, Source
 
   if (dispatch.showToast && !held) {
     announce(n, dispatch.playSound && !request.suppressSound);
+  } else {
+    for (auto& [token, cb] : m_eventCallbacks) {
+      cb(n, NotificationEvent::Listed);
+    }
   }
 
   return n.id;

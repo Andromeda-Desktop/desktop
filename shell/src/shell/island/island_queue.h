@@ -25,9 +25,9 @@
 // their own (setApart), which show beside it; an activity that hides the
 // banner (activityHidesBanner) holds it with its timer paused. Banners are first in, first out: a new one waits until
 // the shown one ends. The next message of a chat (`thread`) takes the place of that chat's banner, shown or waiting,
-// unless the user is replying to it (hold). A critical banner shows before the normal ones and takes the island from a
-// shown one, which is released, so it does not come back; one that has no timer, or that nobody could see, waits
-// instead. At most kNormalBanners normal ones are kept, the shown one included: a further one releases the one that
+// unless the user is replying to it (hold) or has a reply open on it (setDraft). A critical banner shows before the
+// normal ones and takes the island from a shown one, which is released, so it does not come back; one that has no
+// timer, that has a reply open, or that nobody could see, waits instead. At most kNormalBanners normal ones are kept, the shown one included: a further one releases the one that
 // waits longest (it stays in the notification center). A critical one is never released for a newer one.
 // Each banner that leaves the queue is reported once: in Step::ended when it showed and ended, else in Step::released.
 // advance() is the one place that promotes a banner and decides whether the banner timer runs.
@@ -182,6 +182,9 @@ public:
     step.ended = ended;
     return step;
   }
+  // The banner with an open reply field: its chat's next message waits behind it, and a critical one or a long burst only
+  // makes it wait, so what the user typed is not lost. Its timer runs on, unlike a held one's.
+  void setDraft(std::optional<std::uint32_t> id) noexcept { m_draft = id; }
   // Drops every banner, current and queued, that matches; the others stay and the next one shows.
   template <typename Pred> Step dropIf(Pred pred) {
     std::vector<std::uint32_t> released;
@@ -215,9 +218,11 @@ private:
       m_banner.reset();
     }
   }
+  // The user is replying to it, or has a reply half written.
+  [[nodiscard]] bool kept(const BannerT& b) const noexcept { return b.id == m_held || b.id == m_draft; }
   [[nodiscard]] BannerT* sameThread(const BannerT& banner) {
     const auto same = [&](const BannerT& b) {
-      return !banner.thread.empty() && b.thread == banner.thread && b.critical == banner.critical && b.id != m_held;
+      return !banner.thread.empty() && b.thread == banner.thread && b.critical == banner.critical && !kept(b);
     };
     if (m_banner.has_value() && same(*m_banner)) {
       return &*m_banner;
@@ -245,7 +250,7 @@ private:
   // The current banner leaves for a critical one. It waits when the user must still act on it or could not see it.
   Step yield() {
     std::optional<std::uint32_t> covered;
-    if (m_banner->timeoutMs == 0 || !bannerShows()) {
+    if (m_banner->timeoutMs == 0 || !bannerShows() || kept(*m_banner)) {
       m_queue.push_front(std::move(*m_banner));
     } else {
       covered = m_banner->id;
@@ -267,18 +272,19 @@ private:
     }
     return advance(false);
   }
-  // Releases the oldest normal banners over kNormalBanners; a held one keeps its place.
+  // Releases the oldest normal banners over kNormalBanners; a kept one keeps its place.
   std::vector<std::uint32_t> trim() {
     std::vector<std::pair<std::uint64_t, std::uint32_t>> waiting; // arrival, id
+    std::size_t stay = m_banner.has_value() && !m_banner->critical ? 1 : 0;
     for (const BannerT& b : m_queue) {
-      if (!b.critical && b.id != m_held) {
+      if (kept(b)) {
+        ++stay;
+      } else if (!b.critical) {
         waiting.emplace_back(m_order[b.id], b.id);
       }
     }
     std::ranges::sort(waiting, std::greater<>{});
-    const bool shown = m_banner.has_value() && !m_banner->critical;
-    const bool heldWaits = m_held.has_value() && (!m_banner.has_value() || m_banner->id != *m_held);
-    const std::size_t keep = kNormalBanners - (shown ? 1 : 0) - (heldWaits ? 1 : 0);
+    const std::size_t keep = kNormalBanners - std::min(stay, kNormalBanners);
     std::vector<std::uint32_t> released;
     for (std::size_t i = keep; i < waiting.size(); ++i) {
       released.push_back(waiting[i].second);
@@ -321,6 +327,7 @@ private:
   std::unordered_map<std::uint32_t, std::uint64_t> m_order;
   std::uint64_t m_nextOrder = 0;
   std::optional<std::uint32_t> m_held;
+  std::optional<std::uint32_t> m_draft;
   bool m_activity = false;
   bool m_apart = false;
   bool m_bannerTiming = false;

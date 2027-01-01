@@ -4523,7 +4523,7 @@
       "rule-low-power": "Low Power Mode",
       "rule-battery-critical": "Critical battery alert",
       "rule-other": "Automatic change",
-      "rule-drainer": "High energy alert",
+      "rule-drainer": "Slower hidden apps on battery",
       "rule-memory": "Memory relief",
       "rule-thermal": "Cooling",
       "rule-storage": "Low storage alert",

@@ -308,6 +308,14 @@ TEST_MAIN(notification_center_panel) {
     center.click(*center.label("Quiet"));
     TEST_CHECK(center.label("maya") != nullptr && center.label("weekly digest") != nullptr);
     center.shot(light ? "light-9-quiet-open" : "dark-9-quiet-open");
+    center.click(*center.label("Quiet"));
+    TEST_CHECK(center.label("maya") == nullptr);
+    // The keys reach the folded row too: Asha, Standup, then Quiet.
+    TEST_CHECK(center.key(XKB_KEY_Down) && center.key(XKB_KEY_Down) && center.key(XKB_KEY_Down));
+    TEST_CHECK(center.key(XKB_KEY_Return) && center.label("maya") != nullptr);
+    TEST_CHECK(center.key(XKB_KEY_Left) && center.label("maya") == nullptr);
+    TEST_CHECK(center.key(XKB_KEY_Right) && center.label("maya") != nullptr);
+    TEST_CHECK(!center.key(XKB_KEY_Delete) && center.label("maya") != nullptr);
   }
 
   // A picture shows across the card and an avatar stays in the tile; a running task moves its bar in place.

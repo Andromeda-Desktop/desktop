@@ -33,6 +33,15 @@ TEST_MAIN(app_mutes) {
   TEST_CHECK(restored.find("mail", 300)->name == "Mail and more");
   TEST_CHECK(restored.remove("mail") && !restored.remove("mail"));
 
+  // A stored mute of Link as a whole holds every app of the phone, until the user takes it back from one of them.
+  AppMutes phone;
+  phone.restore("org.andromeda.link\t\tWhatsApp\n", 0);
+  const std::string chat = AppMutes::identity("org.andromeda.Link", "WhatsApp");
+  TEST_CHECK(phone.find(chat, 0) != nullptr && phone.find("slack", 0) == nullptr);
+  TEST_CHECK(phone.remove(chat) && phone.find(chat, 0) == nullptr);
+  phone.set({.app = AppMutes::identity("org.andromeda.Link", "Link"), .name = "Link", .untilEpochSec = {}}, 0);
+  TEST_CHECK(phone.find(chat, 0) == nullptr); // Link's own words only
+
   // The next morning is always ahead, and at 8:00.
   const std::time_t now = std::time(nullptr);
   const auto morning = static_cast<std::time_t>(nextMorning(now));
@@ -84,7 +93,18 @@ TEST_MAIN(app_mutes) {
   restarted.restorePopupApps(manager.storePopupApps());
   TEST_CHECK(restarted.popupsAllowed("shop") && restarted.popupApps().size() == 1);
   manager.setPopupsAllowed({.app = "shop", .name = "Shop", .untilEpochSec = {}}, false);
-  (void)promote();
-  TEST_CHECK(shown == 3);
+  int listed = 0;
+  int updated = 0;
+  manager.addEventCallback([&](const Notification&, NotificationEvent event) {
+    listed += event == NotificationEvent::Listed;
+    updated += event == NotificationEvent::Updated;
+  });
+  const std::uint32_t last = promote();
+  TEST_CHECK(shown == 3 && listed == 1);
+  // What shows the list, or a resident task, follows it without a banner too.
+  (void)manager.addOrReplace(NotificationRequest{
+      .appName = "Shop", .replacesId = last, .summary = "Sale over", .timeout = 0, .transient = true, .category = "promo"
+  });
+  TEST_CHECK(shown == 3 && listed == 1 && updated == 1);
   return 0;
 }

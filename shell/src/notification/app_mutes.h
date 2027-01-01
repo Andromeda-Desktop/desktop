@@ -29,8 +29,8 @@ public:
   // The Focus identity (desktop id, else app name) in lower case, so "Slack" and "slack.desktop" are one app.
   [[nodiscard]] static std::string identity(std::string_view desktopEntry, std::string_view appName) {
     // Link speaks for every app of a phone: each is one of its own.
-    std::string id = desktopEntry == kLinkDesktopEntry && appName != "Link"
-        ? "link:" + std::string(appName)
+    std::string id = desktopEntry == kLinkDesktopEntry
+        ? std::string(kPhoneApp) + std::string(appName)
         : focus::identity(desktopEntry, "", "", appName);
     std::ranges::transform(id, id.begin(), [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; });
     return id;
@@ -38,8 +38,12 @@ public:
 
   // The mute that holds `app` at `now`; null when none does.
   [[nodiscard]] const AppMute* find(std::string_view app, std::int64_t now) const {
-    const auto it = std::ranges::find(m_mutes, app, &AppMute::app);
-    return it != m_mutes.end() && !over(*it, now) ? &*it : nullptr;
+    const auto own = [&](std::string_view id) -> const AppMute* {
+      const auto it = std::ranges::find(m_mutes, id, &AppMute::app);
+      return it != m_mutes.end() && !over(*it, now) ? &*it : nullptr;
+    };
+    const AppMute* mute = own(app);
+    return mute == nullptr && app.starts_with(kPhoneApp) ? own(kWholePhone) : mute;
   }
   [[nodiscard]] std::vector<AppMute> active(std::int64_t now) const {
     std::vector<AppMute> out;
@@ -53,8 +57,11 @@ public:
       m_mutes.push_back(std::move(mute));
     }
   }
+  // Takes back all that holds `app`, so for an app of a phone also the mute of the whole phone.
   bool remove(std::string_view app) {
-    return std::erase_if(m_mutes, [app](const AppMute& mute) { return mute.app == app; }) > 0;
+    return std::erase_if(m_mutes, [app](const AppMute& mute) {
+             return mute.app == app || (app.starts_with(kPhoneApp) && mute.app == kWholePhone);
+           }) > 0;
   }
 
   // One line per app: identity, end (empty: none) and name, split by tabs.
@@ -98,6 +105,10 @@ public:
   }
 
 private:
+  static constexpr std::string_view kPhoneApp = "link:";
+  // In a stored list this identity stands for all that Link brings: every app of every phone.
+  static constexpr std::string_view kWholePhone = "org.andromeda.link";
+
   [[nodiscard]] static bool over(const AppMute& mute, std::int64_t now) {
     return mute.untilEpochSec.has_value() && *mute.untilEpochSec <= now;
   }

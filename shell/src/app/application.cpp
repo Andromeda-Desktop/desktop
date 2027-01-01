@@ -512,6 +512,8 @@ Application::Application()
     const char* kind = "updated";
     if (event == NotificationEvent::Added) {
       kind = "added";
+    } else if (event == NotificationEvent::Listed) {
+      kind = "listed";
     } else if (event == NotificationEvent::Closed) {
       kind = "closed";
     }

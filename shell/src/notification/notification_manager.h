@@ -28,6 +28,7 @@ inline constexpr const char* kShellNotificationAppName = "Andromeda";
 
 enum class NotificationEvent {
   Added,
+  Listed, // new, without a banner or a sound: quiet, muted or held
   Updated,
   Closed,
 };

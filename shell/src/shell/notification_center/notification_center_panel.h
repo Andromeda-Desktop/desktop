@@ -86,6 +86,17 @@ private:
     std::shared_ptr<CardMarks> marks;
     HoverFade* hover = nullptr;
   };
+  // What the keys act on, from the top of the list down.
+  struct Stop {
+    enum class Kind : std::uint8_t { None, Card, QuietRow };
+    Kind kind = Kind::None;
+    std::uint32_t id = 0; // the card's
+    bool operator==(const Stop&) const = default;
+  };
+  struct StopNode {
+    Stop stop;
+    Flex* node = nullptr;
+  };
   // A back card of a collapsed stack: `node` clips `card` to the strip it shows under the card in front.
   struct Peek {
     Flex* node = nullptr;
@@ -127,7 +138,10 @@ private:
   void clearItems(std::vector<std::uint32_t> ids);
   void commitClear();
   void undoClear();
-  void select(std::uint32_t id);
+  void select(Stop stop);
+  void setQuietOpen(bool open);
+  bool handleCardKey(std::uint32_t sym, std::uint32_t id);
+  bool handleQuietRowKey(std::uint32_t sym);
   void styleSelected();
   [[nodiscard]] std::unique_ptr<Flex> makeCard(const Notification& n);
   void activate(std::uint32_t id, const std::string& action);
@@ -173,7 +187,8 @@ private:
   // Cleared, but still there to take back.
   std::set<std::uint32_t> m_hidden;
   Timer m_undoTimer;
-  std::uint32_t m_selected = 0; // the card the keys act on; 0 = none
+  std::vector<StopNode> m_stops;
+  Stop m_selected;
   bool m_revealSelected = false;
   std::string m_key;
   std::uint32_t m_replyId = 0;

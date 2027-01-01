@@ -24,6 +24,17 @@ TEST_MAIN(notification_kind) {
       == Kind::Quiet
   );
   TEST_CHECK(kind({.appName = "Instagram", .desktopEntry = link, .body = "New posts for you"}) == Kind::Quiet);
+  const auto direct = [&](std::string_view body) {
+    return kind({.appName = "Instagram", .desktopEntry = link, .summary = "Srijal", .body = body, .actions = reply});
+  };
+  for (const std::string_view written :
+       {"Srijal: I really liked that place", "Srijal: liked that place", "He shared a post about it", "Srijal: nobody reacted to it"}) {
+    TEST_CHECK(direct(written) == Kind::Message);
+  }
+  for (const std::string_view posted :
+       {"Liked your message", "Srijal: Reacted ❤️ to your message", "Srijal sent you a reel", "Srijal: Srijal liked a message"}) {
+    TEST_CHECK(direct(posted) == Kind::Quiet);
+  }
 
   TEST_CHECK(kind({.appName = "Calendar", .desktopEntry = link, .category = "event"}) == Kind::Alert);
   TEST_CHECK(kind({.appName = "Bank", .desktopEntry = link, .body = "Your verification code is 482913"}) == Kind::Alert);

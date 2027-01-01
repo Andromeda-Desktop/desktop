@@ -38,7 +38,7 @@ void LeftBehind::start(DirectoryWatcher& dirs, NotificationManager& notification
   m_dirs = &dirs;
   m_notifications = &notifications;
   m_notificationToken = notifications.addEventCallback([this](const Notification& notification, NotificationEvent event) {
-    if (event != NotificationEvent::Closed) {
+    if (event == NotificationEvent::Added || (event == NotificationEvent::Updated && notification.announced)) {
       arrived(notification);
     }
   });
