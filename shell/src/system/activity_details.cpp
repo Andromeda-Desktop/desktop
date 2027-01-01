@@ -81,17 +81,6 @@ namespace {
     return command;
   }
 
-  // Without mapped files and shared memory: the row counts the first not at all and the second once for all processes.
-  std::uint64_t ownBytes(int pid) {
-    static const auto pageSize = static_cast<std::uint64_t>(::sysconf(_SC_PAGESIZE));
-    std::istringstream statm(readFile(std::format("/proc/{}/statm", pid)));
-    std::uint64_t size = 0;
-    std::uint64_t resident = 0;
-    std::uint64_t shared = 0;
-    statm >> size >> resident >> shared;
-    return resident > shared ? (resident - shared) * pageSize : 0;
-  }
-
   template <typename T> void push(std::deque<T>& ring, T value, std::size_t cap) {
     ring.push_back(value);
     while (ring.size() > cap) {
@@ -100,6 +89,29 @@ namespace {
   }
 
 } // namespace
+
+OwnMemory readOwnMemory(int pid) {
+  OwnMemory own;
+  bool exact = false;
+  forEachLine(readFile(std::format("/proc/{}/smaps_rollup", pid)), [&](std::string_view line) {
+    constexpr std::string_view kField = "Pss_Anon:";
+    if (line.starts_with(kField)) {
+      line.remove_prefix(std::min(line.find_first_not_of(' ', kField.size()), line.size()));
+      own.bytes = toU64(line.substr(0, line.find(' '))) * 1024;
+      exact = true;
+    }
+  });
+  if (exact) {
+    return own;
+  }
+  static const auto pageSize = static_cast<std::uint64_t>(::sysconf(_SC_PAGESIZE));
+  std::istringstream statm(readFile(std::format("/proc/{}/statm", pid)));
+  std::uint64_t size = 0;
+  std::uint64_t resident = 0;
+  std::uint64_t shared = 0;
+  statm >> size >> resident >> shared;
+  return {.bytes = resident > shared ? (resident - shared) * pageSize : 0, .upperBound = true};
+}
 
 std::vector<int>
 cgroupPids(const std::string& cgroupRoot, const std::string& controlGroup, std::vector<std::uint64_t>* ids) {
@@ -132,6 +144,8 @@ cgroupPids(const std::string& cgroupRoot, const std::string& controlGroup, std::
 namespace {
 
   constexpr auto kDrmRescan = std::chrono::seconds(10); // a running process can open the GPU late
+  // The kernel walks every page of a process for its own memory: about 1 ms each, 30 ms for a large one.
+  constexpr auto kOwnMemoryReread = std::chrono::seconds(5);
 
   std::uint64_t startTime(int pid) {
     const std::string stat = readFile(std::format("/proc/{}/stat", pid));
@@ -591,6 +605,18 @@ ActivityDetails::ProbeResult ActivityDetails::probe(
       continue;
     }
     std::map<std::string, ProcessGroupUsage> byCommand;
+    // All processes of a row at once: a page shared after a fork moves from one's part to the other's.
+    const std::set<int> members(pids.begin(), pids.end());
+    auto& own = result.state.ownMemory[row.key];
+    if (const auto before = state.ownMemory.find(row.key); before != state.ownMemory.end()
+        && before->second.members == members && now - before->second.at < kOwnMemoryReread) {
+      own = std::move(before->second);
+    } else {
+      own = {.at = now, .members = members, .byPid = {}};
+      for (const int pid : members) {
+        own.byPid[pid] = readOwnMemory(pid);
+      }
+    }
     for (const int pid : pids) {
       std::string command = comm(pid);
       if (command.empty()) {
@@ -601,7 +627,8 @@ ActivityDetails::ProbeResult ActivityDetails::probe(
       auto& group = byCommand[command];
       group.command = command;
       ++group.count;
-      group.ownBytes += ownBytes(pid);
+      group.own.bytes += own.byPid[pid].bytes;
+      group.own.upperBound |= own.byPid[pid].upperBound;
       if (const auto before = state.pidTicks.find(pid);
           before != state.pidTicks.end() && seconds > 0.0 && ticks >= before->second) {
         group.cpuPercent +=
@@ -612,7 +639,7 @@ ActivityDetails::ProbeResult ActivityDetails::probe(
     for (auto& [command, group] : byCommand) {
       list.push_back(std::move(group));
     }
-    std::ranges::sort(list, std::greater{}, &ProcessGroupUsage::ownBytes);
+    std::ranges::sort(list, std::greater{}, [](const ProcessGroupUsage& group) { return group.own.bytes; });
   }
   if (tcp.has_value()) {
     for (const auto& [cgroup, sockets] : *tcp) {
