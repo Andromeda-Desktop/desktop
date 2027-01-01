@@ -267,7 +267,8 @@ pub fn resolve_modes(rules: &mut Vec<Rule>) -> Vec<(String, String)> {
 /// One rule's entry in the user's settings file.
 #[derive(Debug, PartialEq)]
 pub struct Setting {
-    pub enabled: bool,
+    /// None: the rule's own `starts_on`.
+    pub enabled: Option<bool>,
     pub params: Vec<(String, Value)>,
 }
 
@@ -283,7 +284,7 @@ pub fn parse_settings(text: &str) -> Result<BTreeMap<String, Setting>, String> {
         .iter()
         .filter_map(|(id, value)| {
             let entries = value.as_table()?;
-            let enabled = entries.get("enabled").and_then(toml::Value::as_bool).unwrap_or(true);
+            let enabled = entries.get("enabled").and_then(toml::Value::as_bool);
             let params = entries
                 .iter()
                 .filter(|(k, _)| *k != "enabled")
@@ -293,8 +294,9 @@ pub fn parse_settings(text: &str) -> Result<BTreeMap<String, Setting>, String> {
         })
         .collect();
     for (split, from) in SPLIT_FROM {
-        if let Some(enabled) = settings.get(*from).map(|s| s.enabled).filter(|e| !e) {
-            settings.entry((*split).to_owned()).or_insert(Setting { enabled, params: Vec::new() });
+        if settings.get(*from).is_some_and(|s| s.enabled == Some(false)) {
+            let own = settings.entry((*split).to_owned()).or_insert(Setting { enabled: None, params: Vec::new() });
+            own.enabled.get_or_insert(false);
         }
     }
     Ok(settings)
@@ -495,18 +497,20 @@ holds = [{ knob = "power.profile", value = "power-saver" }]
     fn settings_parse_enabled_and_params() {
         let settings = parse_settings("[\"power.low_power_plan\"]\nenabled = false\nlow_pct = 15\n").unwrap();
         let setting = &settings["power.low_power_plan"];
-        assert!(!setting.enabled);
+        assert_eq!(setting.enabled, Some(false));
         assert_eq!(setting.params, vec![("low_pct".to_owned(), Value::Num(15.0))]);
+        let params_only = parse_settings("[\"apps.drainer\"]\nbusy_pct = 60\n").unwrap();
+        assert_eq!(params_only["apps.drainer"].enabled, None, "params alone do not turn on a rule that ships off");
     }
 
     #[test]
     fn turning_off_user_saver_also_turns_off_the_refresh_cap_split_from_it() {
         let off = parse_settings("[\"power.user_saver\"]\nenabled = false\n").unwrap();
-        assert!(!off["power.saver_refresh_cap"].enabled);
+        assert_eq!(off["power.saver_refresh_cap"].enabled, Some(false));
         let own =
             parse_settings("[\"power.user_saver\"]\nenabled = false\n[\"power.saver_refresh_cap\"]\nenabled = true\n")
                 .unwrap();
-        assert!(own["power.saver_refresh_cap"].enabled, "the rule's own setting wins");
+        assert_eq!(own["power.saver_refresh_cap"].enabled, Some(true), "the rule's own setting wins");
         let on = parse_settings("[\"power.user_saver\"]\nenabled = true\n").unwrap();
         assert!(!on.contains_key("power.saver_refresh_cap"));
     }

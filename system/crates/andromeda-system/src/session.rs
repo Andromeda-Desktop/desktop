@@ -792,7 +792,9 @@ fn load_rules() -> (Engine, HashMap<String, Spec>, Vec<(String, String)>) {
     match rules::parse_settings(&text) {
         Ok(settings) => {
             for (id, setting) in settings {
-                if let Err(e) = engine.configure(&id, setting.enabled, &setting.params, now_ms()) {
+                let starts_on = engine.rules().any(|(rule, _)| rule.id == id && rule.starts_on);
+                let enabled = setting.enabled.unwrap_or(starts_on);
+                if let Err(e) = engine.configure(&id, enabled, &setting.params, now_ms()) {
                     log::warn!("settings: {e}");
                 }
             }
