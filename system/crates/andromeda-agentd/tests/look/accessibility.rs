@@ -217,6 +217,7 @@ async fn start(tree: Tree) -> Fixture {
     let broker = Command::new(env!("CARGO_BIN_EXE_andromeda-agent-broker"))
         .env("DBUS_SESSION_BUS_ADDRESS", &address)
         .env("XDG_RUNTIME_DIR", dir.path())
+        .env("XDG_STATE_HOME", dir.path())
         .env("ANDROMEDA_AGENT_SHELL", std::env::current_exe().unwrap())
         .env("RUST_LOG", "debug")
         .kill_on_drop(true)
