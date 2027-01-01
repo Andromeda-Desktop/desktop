@@ -27,11 +27,19 @@ export function label(key, source = 'desk') {
   return text;
 }
 
-// The systems install.sh accepts, in its own words.
+// The installer accepts these, but their own packages are too old for Andromeda today. Install says why.
+const waiting = ['Kali'];
+
+// The systems install.sh accepts, in its own words, without the waiting ones.
 export function systems() {
   const found = read('install.sh').match(/"Andromeda supports (.+) \(this is /);
   if (!found) throw new Error('install.sh no longer names the systems it supports');
-  return found[1];
+  const names = found[1].split(/, | and /);
+  for (const name of waiting) {
+    if (!names.includes(name)) throw new Error(`install.sh no longer names ${name}: take it out of "waiting" and off the install page`);
+  }
+  const list = names.filter((name) => !waiting.includes(name));
+  return `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`;
 }
 
 const keyNames = {
