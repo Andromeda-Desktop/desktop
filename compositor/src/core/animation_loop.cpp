@@ -21,6 +21,7 @@ namespace andromeda {
       return entry->animationPhase() > phase;
     });
     m_owners.insert(at, &owner);
+    wake();
   }
 
   void AnimationLoop::remove(Animatable& owner) { std::erase(m_owners, &owner); }
@@ -38,7 +39,12 @@ namespace andromeda {
     return true;
   }
 
-  bool AnimationLoop::tick(double nowMsec) {
+  bool AnimationLoop::tick(double nowMsec, uint64_t sceneSerial) {
+    if (sceneSerial == m_sceneSerial && resting()) {
+      return false;
+    }
+    m_woken = false;
+    m_sceneSerial = sceneSerial;
     // Iterate a copy so a registration during the pass cannot invalidate the walk.
     m_pass.assign(m_owners.begin(), m_owners.end());
     bool running = false;
@@ -47,12 +53,16 @@ namespace andromeda {
       running = owner->tickAnimations(nowMsec) || running;
     }
     m_ticking = false;
+    // The pass after the last step sees every owner at rest.
+    m_woken = m_woken || running;
     return running;
   }
 
   bool AnimationLoop::active() const {
     return std::ranges::any_of(m_owners, [](const Animatable* owner) { return owner->hasActiveAnimations(); });
   }
+
+  bool AnimationLoop::resting() const { return !m_woken && !active(); }
 
   bool AnimationLoop::activeFor(const Output* output) const {
     if (output == nullptr) {

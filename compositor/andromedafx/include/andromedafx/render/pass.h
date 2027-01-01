@@ -336,6 +336,22 @@ bool fx_render_pass_init_offscreen_buffers(struct wlr_render_pass* render_pass, 
 struct fx_framebuffer* fx_render_pass_blur_saved_pixels_buffer(struct fx_gles_render_pass* pass);
 
 /**
+ * Copies the boxes of `region` from the pass target into one small texture, kept in *tiles. False, with nothing kept,
+ * when the target is not 8-bit RGB or has a colour transform.
+ */
+bool fx_render_pass_save_tiles(
+    struct fx_gles_render_pass* pass, struct wlr_texture** tiles, const pixman_region32_t* region
+);
+
+/**
+ * Draws tiles saved for `region` back to their place, where `clip` allows.
+ */
+void fx_render_pass_draw_tiles(
+    struct fx_gles_render_pass* pass, struct wlr_texture* tiles, const pixman_region32_t* region,
+    const pixman_region32_t* clip
+);
+
+/**
  * Makes the pass's later GPU commands, and the fence its submit signals, wait for a materialized timeline point.
  */
 bool fx_render_pass_wait_timeline(

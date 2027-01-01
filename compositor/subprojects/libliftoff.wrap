@@ -7,7 +7,9 @@ depth = 1
 # Allocates planes again when a visible layer has no plane and nothing composites it (black after a screen-off wake or at login).
 # Skips the per-frame test commit of a reused allocation when only buffers changed since a successful real commit.
 # The tests search without the 1 ms wall-clock limit, which a paused process exceeds.
-diff_files = libliftoff-skip-unchanged-planes.patch, libliftoff-realloc-without-plane.patch, libliftoff-reuse-without-test.patch, libliftoff-tests-without-deadline.patch
+# Keeps what the kernel said about the latest framebuffers until the library user says one goes
+# (liftoff_device_forget_fb): upstream asked for the two of each frame again, 47k CPU cycles on an HD 520.
+diff_files = libliftoff-skip-unchanged-planes.patch, libliftoff-realloc-without-plane.patch, libliftoff-reuse-without-test.patch, libliftoff-tests-without-deadline.patch, libliftoff-cache-fb-info.patch
 
 [provide]
 dependency_names = libliftoff

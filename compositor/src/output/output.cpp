@@ -1986,7 +1986,7 @@ namespace andromeda {
   // rect_px, then the damage: pixel count, x y width height of its extents; then the last presentation before the
   // build: monotonic ns (0 on a variable refresh rate), vblank sequence, and monotonic ns when its event was handled;
   // then the card bakes rendered for the frame: count and render-target pixels; then the client pixels copied from shm
-  // buffers into staging slots since the frame before.
+  // buffers into staging slots since the frame before; then the draws of corner tiles.
   struct Output::FrameTimers {
     static constexpr std::size_t kDepth = 3;
     std::array<wlr_scene_timer, kDepth> timers{};
@@ -2039,7 +2039,7 @@ namespace andromeda {
           std::snprintf(
               line, sizeof(line),
               "%lld %s %lld %lld %u %llu %u %llu %u %llu %u %lld %lld %u %llu %lld %lld %lld %lld %lld %llu %llu %llu "
-              "%u %llu %llu\n",
+              "%u %llu %llu %u\n",
               static_cast<long long>(startNs[next]), output, static_cast<long long>(timer->pre_render_duration),
               total >= 0 ? static_cast<long long>(total - timer->pre_render_duration) : -1LL, st.blurs,
               static_cast<unsigned long long>(st.blur_px), st.lens, static_cast<unsigned long long>(st.lens_px),
@@ -2050,7 +2050,7 @@ namespace andromeda {
               static_cast<long long>(dmg[4]), static_cast<unsigned long long>(present[next][0]),
               static_cast<unsigned long long>(present[next][1]), static_cast<unsigned long long>(present[next][2]),
               st.card_bakes, static_cast<unsigned long long>(st.card_bake_px),
-              static_cast<unsigned long long>(st.shm_copy_px)
+              static_cast<unsigned long long>(st.shm_copy_px), st.tile_draws
           );
           logLine(line);
         }
@@ -2656,6 +2656,7 @@ namespace andromeda {
   }
 
   void Output::requestTick() {
+    m_model.animation.wake();
     if (m_frameState != FrameState::Idle) {
       m_tickWanted = true;
       return;
@@ -3270,6 +3271,7 @@ namespace andromeda {
   }
 
   void Output::requestFrame() {
+    m_model.animation.wake();
     if (m_output->enabled && outputFrameAllowed(m_model.session.stopping(), m_model.device.session())) {
       wlr_output_schedule_frame(m_output);
     }
@@ -3348,6 +3350,7 @@ namespace andromeda {
 
   void Output::markDirty(Dirty what) {
     m_dirty |= what;
+    m_model.animation.wake();
     wlr_output_schedule_frame(m_output);
   }
 
@@ -3462,6 +3465,8 @@ namespace andromeda {
 #endif
     if (stampEffectTime) {
       m_effectSeconds = effects.clockSeconds();
+      // Views hand the new time to their effects in the pass.
+      m_model.animation.wake();
     }
     if (effectFrame) {
       m_effectAudio = effects.audio();

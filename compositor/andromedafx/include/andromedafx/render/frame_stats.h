@@ -22,6 +22,7 @@ struct fx_frame_stats {
   uint32_t card_bakes;   // offscreen card bakes rendered
   uint64_t card_bake_px; // render-target pixels of those bakes
   uint64_t shm_copy_px;  // client pixels copied from shm buffers into staging slots
+  uint32_t tile_draws;   // frames that drew a window's corners over saved tiles
 };
 
 struct fx_frame_stats fx_frame_stats_take(void);

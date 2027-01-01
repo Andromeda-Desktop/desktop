@@ -211,6 +211,12 @@ struct wlr_scene {
     uint64_t update_serial;
     // Bumped when what lies at a point may have changed; new content alone leaves it (wlr_scene_hit_serial).
     uint64_t hit_serial;
+    // The render list whose blur sources stand: the output, hit_serial and length they were chosen for.
+    struct {
+      const struct wlr_scene_output* output;
+      uint64_t serial;
+      int len;
+    } blur_choice;
     struct wl_list blur_sources; // optimized_blur_source.link
     // Layout area where an optimized blur finished re-rendering. Its node was kept visible there for that; the next
     // frame recomputes it, so an opaque window above culls the blur again.
@@ -680,6 +686,17 @@ struct wlr_scene_output {
     // Identity only: the same for the latest built state.
     const void* built_picture;
     uint64_t built_picture_point;
+    // What lies under the rounded corners of a window whose content changes again and again, kept so that a frame which
+    // changes only that content does not draw everything under it anew.
+    struct {
+      const struct wlr_scene_buffer* window; // identity only
+      int64_t content_ms;
+      uint8_t content_frames; // in a row with nothing else changed there; stops at 2
+      pixman_region32_t region; // buffer px
+      pixman_region32_t changed; // damage since the last frame, without that of the window's own content
+      struct wlr_texture* tiles; // NULL: nothing kept
+      struct wl_listener renderer_destroy; // linked while tiles is set
+    } corners;
   } WLR_PRIVATE;
 
   /** Asks the compositor for a frame event when a surface wants a frame callback but shows nothing new. NULL: such a

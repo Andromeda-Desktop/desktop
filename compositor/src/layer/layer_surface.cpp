@@ -1105,6 +1105,9 @@ namespace andromeda {
     if (sampled && active != nullptr) {
       m_inksSampledOn = active->id();
     }
+    if (m_inksRest && !sampled && !moving && active != nullptr && m_inksSampledOn == active->id()) {
+      return 0;
+    }
     if (active != nullptr && group->slideSettling() && m_inksRecalled != active->id()) {
       m_inksRecalled = active->id();
       m_inksSampledOn.clear();
@@ -1132,8 +1135,10 @@ namespace andromeda {
       }
     }
     int dueMs = 0;
-    m_inks.measure(moving, std::chrono::steady_clock::now(), dueMs);
+    const auto now = std::chrono::steady_clock::now();
+    m_inks.measure(moving, now, dueMs);
     applyInks();
+    m_inksRest = !moving && dueMs == 0 && m_inks.rests(now);
     if (!moving && !m_inks.flipHeld() && active != nullptr && m_inksSampledOn == active->id()) {
       if (m_inks.rememberedWorkspaces() > group->workspaceCount() * 2) {
         std::vector<std::string> known;
@@ -1228,6 +1233,7 @@ namespace andromeda {
   }
 
   void LayerSurface::updateBlur() {
+    m_inksRest = false;
     const wlr_box box{0, 0, m_layerSurface->surface->current.width, m_layerSurface->surface->current.height};
     SurfaceBlurOptions options = blurOptions();
     // A client blur region (ext-background-effect-v1) turns blur on unless a layer rule turns it off; the blur draws

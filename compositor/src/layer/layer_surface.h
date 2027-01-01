@@ -201,6 +201,7 @@ namespace andromeda {
     OpeningLook m_look;
     OpeningLook m_arrival; // behind the place where hidden glass comes back to
     std::string m_inksRecalled; // the workspace whose inks the running slide already took
+    bool m_inksRest = false; // measureInks() has nothing to add until a new sample, updateBlur() or a motion
     std::string m_inksSampledOn; // the workspace active at the last sample, cleared at a slide's first frame
     // Per m_shapeBlurs entry: its shape's opacity, multiplied into the fade alpha.
     std::vector<float> m_shapeBlurOpacity;

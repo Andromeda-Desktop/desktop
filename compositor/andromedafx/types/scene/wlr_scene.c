@@ -663,6 +663,8 @@ static void scene_buffer_set_buffer(struct wlr_scene_buffer* scene_buffer, struc
 static void scene_buffer_set_texture(struct wlr_scene_buffer* scene_buffer, struct wlr_texture* texture);
 static void scene_effect_damage_margins(struct wlr_scene_node* node);
 
+static void scene_output_drop_corner_tiles(struct wlr_scene_output* scene_output);
+
 void wlr_scene_node_destroy(struct wlr_scene_node* node) {
   if (node == NULL) {
     return;
@@ -698,6 +700,10 @@ void wlr_scene_node_destroy(struct wlr_scene_node* node) {
     wl_list_for_each(scanout_output, &scene->outputs, link) {
       if (scanout_output->direct_scanout_buffer == scene_buffer) {
         scanout_output->direct_scanout_buffer = NULL;
+      }
+      if (scanout_output->corners.window == scene_buffer) {
+        scene_output_drop_corner_tiles(scanout_output);
+        scanout_output->corners.window = NULL;
       }
     }
 
@@ -1357,6 +1363,10 @@ struct render_data {
   bool persistent_visible;
   // A window has its own plane this frame; NULL when this pass draws everything.
   const struct plane_frame* planes;
+  // The window over the output's corner tiles this frame, NULL for none. `corners_kept`: the tiles stand in for what
+  // the entries under it draw there; otherwise they are saved when the walk reaches the window.
+  struct render_list_entry* corner_entry;
+  bool corners_kept;
   int animation_render_locks;
 };
 
@@ -1457,10 +1467,48 @@ static float rotation_to_render(float rotation, const struct render_data* data) 
   return (data->transform & WL_OUTPUT_TRANSFORM_FLIPPED) != 0 ? -rotation : rotation;
 }
 
+static void scene_output_drop_corner_tiles(struct wlr_scene_output* scene_output) {
+  if (scene_output->corners.tiles != NULL) {
+    wl_list_remove(&scene_output->corners.renderer_destroy.link);
+    wlr_texture_destroy(scene_output->corners.tiles);
+    scene_output->corners.tiles = NULL;
+  }
+}
+
+static void scene_output_handle_corners_renderer_destroy(struct wl_listener* listener, void* data) {
+  struct wlr_scene_output* scene_output = wl_container_of(listener, scene_output, corners.renderer_destroy);
+  scene_output_drop_corner_tiles(scene_output);
+}
+
+// How long a window that stopped changing keeps its corners from another window.
+#define CORNERS_HOLD_MS 250
+
+// `content`: the buffer whose new content is the whole change, or NULL.
+static void scene_output_note_corners(
+    struct wlr_scene_output* scene_output, const pixman_region32_t* damage, const struct wlr_scene_buffer* content
+) {
+  if (content != NULL && !fx_corner_radii_is_empty(&content->corners)) {
+    const int64_t now = get_current_time_msec();
+    if (content != scene_output->corners.window && now - scene_output->corners.content_ms > CORNERS_HOLD_MS) {
+      scene_output_drop_corner_tiles(scene_output);
+      scene_output->corners.window = content;
+      scene_output->corners.content_frames = 0;
+    }
+    if (content == scene_output->corners.window) {
+      scene_output->corners.content_ms = now;
+      return;
+    }
+  }
+  if (scene_output->corners.window != NULL) {
+    pixman_region32_union(&scene_output->corners.changed, &scene_output->corners.changed, damage);
+  }
+}
+
 // `on_plane`: buffer content damage of a node that is on a plane of its own. `backdrop`: a live blur can read the
-// damaged pixels.
+// damaged pixels. `content`: see scene_output_note_corners.
 static void scene_output_damage_from(
-    struct wlr_scene_output* scene_output, const pixman_region32_t* damage, bool on_plane, bool backdrop
+    struct wlr_scene_output* scene_output, const pixman_region32_t* damage, bool on_plane, bool backdrop,
+    const struct wlr_scene_buffer* content
 ) {
   struct wlr_output* output = scene_output->output;
 
@@ -1470,6 +1518,7 @@ static void scene_output_damage_from(
 
   if (!pixman_region32_empty(&clipped)) {
     wlr_output_schedule_frame(scene_output->output);
+    scene_output_note_corners(scene_output, &clipped, on_plane ? NULL : content);
     if (on_plane) {
       // scene_output_note_planes gives the rings the part the next picture draws.
       pixman_region32_union(&scene_output->plane_content, &scene_output->plane_content, &clipped);
@@ -1497,7 +1546,7 @@ static void scene_output_damage_from(
 }
 
 static void scene_output_damage(struct wlr_scene_output* scene_output, const pixman_region32_t* damage) {
-  scene_output_damage_from(scene_output, damage, false, true);
+  scene_output_damage_from(scene_output, damage, false, true, NULL);
 }
 
 static void scene_output_damage_whole(struct wlr_scene_output* scene_output) {
@@ -1514,7 +1563,7 @@ static void scene_output_program_damage(
 ) {
   (void)output;
   struct wlr_scene_output* scene_output = data;
-  scene_output_damage_from(scene_output, damage, false, false);
+  scene_output_damage_from(scene_output, damage, false, false, NULL);
 }
 
 static void scene_note_layout_change(struct wlr_scene* scene, const pixman_region32_t* region) {
@@ -1543,7 +1592,7 @@ static void scene_damage_outputs_from(struct wlr_scene* scene, const pixman_regi
     pixman_region32_translate(&output_damage, -scene_output->x, -scene_output->y);
     scale_region(&output_damage, scene_output->output->scale, true);
     output_to_buffer_coords(&output_damage, scene_output->output);
-    scene_output_damage_from(scene_output, &output_damage, false, backdrop);
+    scene_output_damage_from(scene_output, &output_damage, false, backdrop, NULL);
     pixman_region32_fini(&output_damage);
   }
 }
@@ -1727,6 +1776,11 @@ static bool blur_samples_cache(const struct wlr_scene_blur* blur) {
 // Glass draws its tint, rim and lens even when its strength leaves no blur pass.
 static bool blur_node_is_glass(const struct wlr_scene_blur* blur) {
   return blur->glass.on || blur->liquid > 0.0f || blur->rim > 0.0f || blur->tint_mix[3] > 0.0f;
+}
+
+// At alpha 0 the node shows nothing; one that samples still needs its draw for the probe.
+static bool blur_node_faded_out(const struct wlr_scene_blur* blur) {
+  return blur->alpha <= 0.0f && !blur->backdrop_sampling;
 }
 
 static bool blur_node_draws(const struct wlr_scene_blur* blur, const struct blur_data* scene_blur_data) {
@@ -2031,7 +2085,8 @@ static bool scene_node_update_iterator(
 
     // A live blur that shows samples what is under its box, plus the kernel reach: opaque nodes above it (a menu's own
     // rows) must not cull that content, or the blur reads the last frame's pixels there and smears them back in.
-    const bool keeps_backdrop = !blur_samples_cache(blur) && pixman_region32_not_empty(&blur->uncovered);
+    const bool keeps_backdrop = !blur_node_faded_out(blur) && !blur_samples_cache(blur)
+        && pixman_region32_not_empty(&blur->uncovered);
     if (keeps_backdrop || blur->keeps_backdrop) {
       const int reach = scene_blur_reach(scene_node_get_root(node));
       pixman_region32_t sampled;
@@ -4221,7 +4276,7 @@ void wlr_scene_buffer_set_buffer_with_options(
     output_to_buffer_coords(&output_damage, scene_output->output);
     const bool on_plane =
         &scene_buffer->node == scene_output->plane_nodes[0] || &scene_buffer->node == scene_output->plane_nodes[1];
-    scene_output_damage_from(scene_output, &output_damage, on_plane, backdrop);
+    scene_output_damage_from(scene_output, &output_damage, on_plane, backdrop, scene_buffer);
     pixman_region32_fini(&output_damage);
   }
 
@@ -4289,6 +4344,7 @@ void wlr_scene_buffer_set_content_region(struct wlr_scene_buffer* scene_buffer, 
   } else {
     pixman_region32_clear(&scene_buffer->content_region);
   }
+  scene_node_get_root(&scene_buffer->node)->hit_serial++;
   // The commit's damage marks what appeared or went; a later move or hide marks the new area.
   struct wlr_scene_node* node = &scene_buffer->node;
   struct wlr_addon* addon = wlr_addon_find(&node->addons, scene_node_get_root(node), &blur_source_leaf_impl);
@@ -5031,6 +5087,10 @@ static void entry_render_region(
       && entry > data->faded_entry && entry < data->entries + data->entry_count
       && node->type != WLR_SCENE_NODE_OPTIMIZED_BLUR) {
     pixman_region32_subtract(render_region, render_region, &data->faded);
+  }
+  if (data->corners_kept && entry > data->corner_entry && entry < data->entries + data->entry_count
+      && !data->optimized_source && !data->shadow_capture && data->backdrop_group == NULL) {
+    pixman_region32_subtract(render_region, render_region, &data->output->corners.region);
   }
   if (node->type == WLR_SCENE_NODE_BUFFER && wlr_scene_buffer_from_node(node)->has_content_region) {
     // The buffer draws nothing outside its content region, so a mostly transparent surface costs only its content.
@@ -6558,6 +6618,103 @@ static bool glass_joins_window(
   return draws;
 }
 
+// Most corner tiles together, in px: four corners of a 64 px radius.
+#define CORNER_TILES_MAX_PX (4 * 64 * 64)
+
+// Finds what this frame does with the corner tiles, once its damage is known.
+static void prepare_corner_tiles(struct render_data* data, bool plain) {
+  // ANDROMEDA_CORNER_TILES=0 draws everything under the corners anew, for A/B runs.
+  static int enabled = -1;
+  if (enabled < 0) {
+    const char* env = getenv("ANDROMEDA_CORNER_TILES");
+    enabled = env == NULL || strcmp(env, "0") != 0;
+  }
+  struct wlr_scene_output* output = data->output;
+  const struct wlr_scene_buffer* window = output->corners.window;
+  if (!enabled || window == NULL) {
+    return;
+  }
+  int at = -1;
+  for (int i = 0; plain && i < data->entry_count && at < 0; i++) {
+    at = data->entries[i].node == &window->node ? i : -1;
+  }
+  pixman_region32_t region;
+  pixman_region32_init(&region);
+  if (at >= 0 && !window->has_content_region && !window->has_perspective
+      && outer_animation(data->entries[at].node, NULL, fx_get_render_pass(data->render_pass)->buffer->renderer) == NULL) {
+    pixman_region32_copy(&region, &window->node.visible);
+    pixman_region32_translate(&region, -data->logical.x, -data->logical.y);
+    logical_to_buffer_coords(&region, data, false);
+    pixman_region32_intersect_rect(
+        &region, &region, 0, 0, output->output->width, output->output->height
+    );
+    pixman_region32_t opaque;
+    pixman_region32_init(&opaque);
+    declared_opaque_region(
+        data->entries[at].node, data->entries[at].x - data->logical.x, data->entries[at].y - data->logical.y, data,
+        &opaque
+    );
+    pixman_region32_subtract(&region, &region, &opaque);
+    pixman_region32_fini(&opaque);
+  }
+  int count = 0;
+  int64_t area = 0;
+  const pixman_box32_t* boxes = pixman_region32_rectangles(&region, &count);
+  for (int i = 0; i < count; i++) {
+    area += (int64_t)(boxes[i].x2 - boxes[i].x1) * (boxes[i].y2 - boxes[i].y1);
+  }
+  const bool fits = area > 0 && area <= CORNER_TILES_MAX_PX && count <= 16;
+
+  pixman_region32_t touched;
+  pixman_region32_init(&touched);
+  pixman_region32_intersect(&touched, &region, &output->corners.changed);
+  const bool same = fits && pixman_region32_empty(&touched) && pixman_region32_equal(&region, &output->corners.region);
+  pixman_region32_clear(&output->corners.changed);
+  pixman_region32_copy(&output->corners.region, &region);
+  if (!same) {
+    scene_output_drop_corner_tiles(output);
+    output->corners.content_frames = 0;
+  } else if (output->corners.content_frames < 2) {
+    output->corners.content_frames++;
+  }
+
+  // Only a frame that draws all of them can save them, and only one that reaches them needs them.
+  pixman_region32_intersect(&touched, &region, &data->damage);
+  const bool whole = pixman_region32_equal(&touched, &region);
+  bool kept = output->corners.tiles != NULL && pixman_region32_not_empty(&touched);
+  for (int i = at + 1; kept && i < data->entry_count; i++) {
+    struct wlr_scene_node* node = data->entries[i].node;
+    if (node->type == WLR_SCENE_NODE_OPTIMIZED_BLUR) {
+      kept = !optimized_blur_needs_render(wlr_scene_optimized_blur_from_node(node));
+    } else if (node->type == WLR_SCENE_NODE_BLUR && !blur_samples_cache(wlr_scene_blur_from_node(node))) {
+      // A live blur that still draws beside the corners reads what lies under them from the picture.
+      pixman_region32_t draws;
+      pixman_region32_init(&draws);
+      entry_render_region(&data->entries[i], data, &draws);
+      pixman_region32_subtract(&draws, &draws, &region);
+      kept = pixman_region32_empty(&draws);
+      pixman_region32_fini(&draws);
+    }
+  }
+  if (kept || (output->corners.tiles == NULL && same && whole && output->corners.content_frames == 2)) {
+    data->corner_entry = &data->entries[at];
+    data->corners_kept = kept;
+  }
+  pixman_region32_fini(&touched);
+  pixman_region32_fini(&region);
+}
+
+// The walk has drawn everything under the window.
+static void render_corner_tiles(const struct render_data* data) {
+  struct wlr_scene_output* output = data->output;
+  struct fx_gles_render_pass* pass = fx_get_render_pass(data->render_pass);
+  if (data->corners_kept) {
+    fx_render_pass_draw_tiles(pass, output->corners.tiles, &output->corners.region, &data->damage);
+  } else if (fx_render_pass_save_tiles(pass, &output->corners.tiles, &output->corners.region)) {
+    wl_signal_add(&output->corners.tiles->renderer->events.destroy, &output->corners.renderer_destroy);
+  }
+}
+
 static void render_animated_range(
     struct render_list_entry* entries, int high, int low, struct wlr_scene_node* stop, const struct render_data* data
 ) {
@@ -6580,6 +6737,10 @@ static void render_animated_range(
         glass = &entries[i];
         i--;
         continue;
+      }
+      if (&entries[i] == data->corner_entry && (data->corners_kept || glass == NULL)
+          && !data->optimized_source && !data->shadow_capture && data->backdrop_group == NULL) {
+        render_corner_tiles(data);
       }
       if (entries[i].node->type != WLR_SCENE_NODE_SHADOW || !render_animation_shadow(&entries[i], data)) {
         scene_entry_render_joined(&entries[i], data, glass, NULL);
@@ -7761,6 +7922,9 @@ struct wlr_scene_output* wlr_scene_output_create(struct wlr_scene* scene, struct
   pixman_region32_init(&scene_output->pending_backdrop_damage);
   pixman_region32_init(&scene_output->late_commit_damage);
   pixman_region32_init(&scene_output->late_backdrop_damage);
+  pixman_region32_init(&scene_output->corners.region);
+  pixman_region32_init(&scene_output->corners.changed);
+  scene_output->corners.renderer_destroy.notify = scene_output_handle_corners_renderer_destroy;
   wl_list_init(&scene_output->damage_highlight_regions);
 
   int prev_output_index = -1;
@@ -7836,6 +8000,10 @@ void wlr_scene_output_destroy(struct wlr_scene_output* scene_output) {
 
   assert(wl_list_empty(&scene_output->events.destroy.listener_list));
 
+  if (scene_output->scene->blur_choice.output == scene_output) {
+    scene_output->scene->blur_choice.output = NULL;
+  }
+
   struct highlight_region *damage, *tmp_damage;
   wl_list_for_each_safe(damage, tmp_damage, &scene_output->damage_highlight_regions, link) {
     highlight_region_destroy(damage);
@@ -7857,6 +8025,9 @@ void wlr_scene_output_destroy(struct wlr_scene_output* scene_output) {
   pixman_region32_fini(&scene_output->pending_backdrop_damage);
   pixman_region32_fini(&scene_output->late_commit_damage);
   pixman_region32_fini(&scene_output->late_backdrop_damage);
+  scene_output_drop_corner_tiles(scene_output);
+  pixman_region32_fini(&scene_output->corners.region);
+  pixman_region32_fini(&scene_output->corners.changed);
   wl_list_remove(&scene_output->link);
   wl_list_remove(&scene_output->output_commit.link);
   wl_list_remove(&scene_output->output_damage.link);
@@ -7927,6 +8098,8 @@ bool wlr_scene_output_planes_active(const struct wlr_scene_output* scene_output)
 void wlr_scene_output_discard_frame(struct wlr_scene_output* scene_output, bool failed) {
   wlr_damage_ring_add_whole(&scene_output->damage_ring);
   wlr_damage_ring_add_whole(&scene_output->backdrop_damage_ring);
+  // The frame may have saved them without drawing them right.
+  scene_output_drop_corner_tiles(scene_output);
   scene_output_set_picture(scene_output, NULL);
   if (failed && scene_output->plane_layout != WLR_SCENE_PLANE_NONE) {
     // The display refused a frame that had passed its test: composite for a while, longer each time in a row.
@@ -8103,6 +8276,8 @@ static bool scene_node_invisible(struct wlr_scene_node* node) {
     struct wlr_scene_shadow* shadow = wlr_scene_shadow_from_node(node);
 
     return shadow->color[3] == 0.f;
+  } else if (node->type == WLR_SCENE_NODE_BLUR) {
+    return blur_node_faded_out(wlr_scene_blur_from_node(node));
   }
 
   return false;
@@ -9212,6 +9387,7 @@ static void scene_output_note_planes(struct wlr_scene_output* scene_output, cons
     pixman_region32_intersect_rect(&changed, &changed, 0, 0, scene_output->output->width, scene_output->output->height);
   }
   wlr_damage_ring_add(&scene_output->damage_ring, &changed);
+  scene_output_note_corners(scene_output, &changed, NULL);
   if (backdrop) {
     wlr_damage_ring_add(&scene_output->backdrop_damage_ring, &changed);
     pixman_region32_union(&scene_output->pending_backdrop_damage, &scene_output->pending_backdrop_damage, &changed);
@@ -9856,6 +10032,7 @@ static void scene_output_damage_box_quiet(struct wlr_scene_output* scene_output,
   pixman_region32_intersect_rect(&damage, &damage, 0, 0, scene_output->output->width, scene_output->output->height);
   wlr_damage_ring_add(&scene_output->damage_ring, &damage);
   wlr_damage_ring_add(&scene_output->backdrop_damage_ring, &damage);
+  scene_output_note_corners(scene_output, &damage, NULL);
   pixman_region32_union(&scene_output->pending_commit_damage, &scene_output->pending_commit_damage, &damage);
   pixman_region32_union(&scene_output->pending_backdrop_damage, &scene_output->pending_backdrop_damage, &damage);
   pixman_region32_fini(&damage);
@@ -10063,8 +10240,19 @@ static void scene_entry_drawn_region(const struct render_list_entry* entry, pixm
 // Each adaptive blur node samples the cached bottom-layer blur when no entry between it and the cache node (top to
 // bottom in `list`) reaches under it, else the live content. A changed choice repaints the node.
 static void scene_output_choose_blur_sources(
-    struct wlr_scene_output* scene_output, const struct render_list_entry* list, int len
+    struct wlr_scene_output* scene_output, const struct render_list_entry* list, int len, bool effects_expand
 ) {
+  // New content alone moves no node. An effect's margin can grow without a node update.
+  struct wlr_scene* scene = scene_output->scene;
+  if (!effects_expand
+      && scene->blur_choice.output == scene_output
+      && scene->blur_choice.serial == scene->hit_serial
+      && scene->blur_choice.len == len) {
+    return;
+  }
+  scene->blur_choice.output = effects_expand ? NULL : scene_output;
+  scene->blur_choice.serial = scene->hit_serial;
+  scene->blur_choice.len = len;
   int cache = -1;
   for (int i = 0; i < len && cache < 0; i++) {
     if (list[i].node->type == WLR_SCENE_NODE_OPTIMIZED_BLUR) {
@@ -10343,7 +10531,7 @@ static bool scene_output_build_state(
   int list_len = list_con.render_list->size / sizeof(*list_data);
   render_data.entries = list_data;
   render_data.entry_count = list_len;
-  scene_output_choose_blur_sources(scene_output, list_data, list_len);
+  scene_output_choose_blur_sources(scene_output, list_data, list_len, list_con.effect_expand > 0);
 
   bool hide_excluded = false;
   for (int i = 0; options->hide_capture_excluded && !hide_excluded && i < list_len; i++) {
@@ -10811,9 +10999,23 @@ static bool scene_output_build_state(
     }
   }
 
+  const struct wlr_scene_buffer* top = list_len > 0 && list_data[0].node->type == WLR_SCENE_NODE_BUFFER
+      ? wlr_scene_buffer_from_node(list_data[0].node)
+      : NULL;
+  prepare_corner_tiles(
+      &render_data,
+      render_data.planes == NULL && !unfiltered_pass && options->still == NULL && options->workspace_from == NULL
+          && !render_data.transient_effects && !render_data.persistent_visible && !fx_pass->has_color_transform
+          && !fx_pass->animation_failed
+          && (top == NULL || top->opacity >= 1.0f)
+  );
+
   pixman_region32_t background;
   pixman_region32_init(&background);
   pixman_region32_copy(&background, &render_data.damage);
+  if (render_data.corners_kept) {
+    pixman_region32_subtract(&background, &background, &scene_output->corners.region);
+  }
 
   // Cull areas of the background that are occluded by opaque regions of
   // scene nodes above. Those scene nodes will just render atop having us
