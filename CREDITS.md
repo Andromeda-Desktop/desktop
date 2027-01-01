@@ -108,6 +108,10 @@ NG](https://github.com/espeak-ng/espeak-ng) (GPL-3.0).
 (BSD-2-Clause), [ddcutil](https://www.ddcutil.com/) (GPL-2.0), [gocryptfs](https://nuetzlich.net/gocryptfs/) (MIT) and
 [scrcpy](https://github.com/Genymobile/scrcpy) (Apache-2.0).
 
+**The USB image to try it:** made with [archiso](https://gitlab.archlinux.org/archlinux/archiso) (GPL-3.0-or-later) from
+the packages of [Arch Linux](https://archlinux.org/), with [Plymouth](https://gitlab.freedesktop.org/plymouth/plymouth)
+(GPL-2.0-or-later) for the picture while it starts. Each image comes with a list of everything inside and its licence.
+
 ## Services
 
 Andromeda asks these for data when you use what needs them: [Open-Meteo](https://open-meteo.com/) (weather and places,

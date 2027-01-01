@@ -1,0 +1,8 @@
+NAME="Andromeda Desktop"
+PRETTY_NAME="Andromeda Desktop, from a USB stick"
+ID=andromeda-live
+ID_LIKE=arch
+VARIANT_ID=live
+LOGO=andromeda
+HOME_URL="https://github.com/Andromeda-Desktop/desktop"
+BUG_REPORT_URL="https://github.com/Andromeda-Desktop/desktop/issues"

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Install Andromeda Desktop
+Comment=How to keep Andromeda Desktop on this computer
+Exec=firefox --new-window file:///usr/share/andromeda-live/install.html
+Icon=andromeda
+Categories=System;
+Keywords=install;setup;keep;
