@@ -1,5 +1,6 @@
 #include "input/chromium_scroll.h"
 
+#include "protocols/file_text.h"
 #include "shell_link/client_trust.h"
 
 #include <algorithm>
@@ -11,7 +12,6 @@
 #include <fcntl.h>
 #include <filesystem>
 #include <format>
-#include <fstream>
 #include <iterator>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -231,11 +231,6 @@ namespace andromeda {
       return 0;
     }
 
-    std::string readWhole(const std::string& path) {
-      std::ifstream stream(path, std::ios::binary);
-      return {std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
-    }
-
     // A base::Pickle string at `offset`: its length, then its bytes, filled up to 4. Moves `offset` behind it.
     std::optional<std::string_view> pickledString(std::string_view memory, std::size_t& offset) {
       const std::optional<std::uint32_t> length = valueAt<std::uint32_t>(memory, offset);
@@ -423,7 +418,7 @@ namespace andromeda {
 
   std::optional<ChromiumFeatureChoice> chromiumFeatureChoice(pid_t pid) {
     // A number on the command line is the user's own wish, so only that the feature is on counts.
-    if (const auto choice = chromiumFeatureInCommandLine(readWhole(std::format("/proc/{}/cmdline", pid)))) {
+    if (const auto choice = chromiumFeatureInCommandLine(file_text::readFile(std::format("/proc/{}/cmdline", pid)))) {
       return ChromiumFeatureChoice{.on = choice->on};
     }
     std::error_code error;

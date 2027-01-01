@@ -228,6 +228,7 @@ unit_tests = [
   ['ipc-commands', ['unit/ipc_commands.cpp'], [andromeda_core_dep]],
   ['ipc-channel', ['unit/ipc_channel.cpp'], []],
   ['json-text', ['unit/json_text.cpp'], []],
+  ['file-text', ['unit/file_text.cpp'], [], ['-I' + meson.project_source_root()]],
   ['config-resolve', ['unit/config_resolve.cpp'], []],
   # Reads docs/user/actions.md from the source tree: the doc's tables are generated from the same spec strings the CLI
   # prints, so the compiled table and the page cannot drift apart unnoticed.

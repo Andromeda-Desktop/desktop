@@ -8,6 +8,7 @@
 // work runs on one short-lived thread.
 
 #include "crash_capture.h"
+#include "file_text.h"
 #include "xdg_dirs.h"
 
 #include <algorithm>
@@ -67,10 +68,7 @@ namespace andromeda::run_record {
 
     namespace fs = std::filesystem;
 
-    inline std::string readFile(const fs::path& path) {
-      std::ifstream in(path, std::ios::binary);
-      return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-    }
+    using file_text::readFile;
 
     inline std::string bootId() {
       std::string id = readFile("/proc/sys/kernel/random/boot_id");

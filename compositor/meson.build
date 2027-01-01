@@ -1090,7 +1090,6 @@ core_sources = files(
   'src/core/bus_caller.cpp',
   'src/core/systemd_units.cpp',
   'src/qos/actuator.cpp',
-  'src/qos/file_text.cpp',
   'src/qos/reclaimer.cpp',
   'src/qos/controller.cpp',
   'src/qos/on_battery_watch.cpp',

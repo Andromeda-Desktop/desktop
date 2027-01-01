@@ -3,9 +3,9 @@
 #include "core/application_scope.h"
 #include "core/log.h"
 #include "core/systemd_units.h"
+#include "protocols/file_text.h"
 #include "qos/actuation.h"
 #include "qos/cpu_topology.h"
-#include "qos/file_text.h"
 #include "qos/holds.h"
 
 #include <fcntl.h>
@@ -27,6 +27,8 @@
 #include <utility>
 
 namespace andromeda::qos {
+
+  using file_text::readFile;
 
   namespace {
 
