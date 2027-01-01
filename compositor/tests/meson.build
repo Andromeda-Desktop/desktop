@@ -158,6 +158,7 @@ unit_tests = [
   ['output-identity', ['unit/output_identity.cpp'], []],
   ['mirror-placement', ['unit/mirror_placement.cpp'], [andromeda_core_dep]],
   ['login-pointer', ['unit/login_pointer.cpp'], [andromeda_core_dep]],
+  ['held-planes', ['unit/held_planes.cpp'], [andromeda_core_dep]],
   ['output-mode-selection', ['unit/output_mode_selection.cpp'], []],
   ['cursor-plane-pace', ['unit/cursor_plane_pace.cpp'], []],
   ['late-latch', ['unit/late_latch.cpp'], []],

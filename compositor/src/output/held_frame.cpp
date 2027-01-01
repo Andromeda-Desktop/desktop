@@ -3,17 +3,18 @@
 #include "core/animation.h"
 #include "core/log.h"
 #include "design_tokens.h"
+#include "output/held_planes.h"
 #include "settings/animation_settings.h"
 #include "wlr.h"
 
 #include <algorithm>
-#include <array>
 #include <cerrno>
 #include <cmath>
 #include <cstddef>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -64,14 +65,64 @@ namespace andromeda {
         .end_data_ptr_access = nullptr,
     };
 
+    struct BufferDrop {
+      void operator()(wlr_buffer* buffer) const noexcept { wlr_buffer_drop(buffer); }
+    };
+    using OwnedBuffer = std::unique_ptr<wlr_buffer, BufferDrop>;
+
+    // The layers, lowest first, drawn into one buffer of this size. Separate scene nodes would not do: in the cross
+    // each would fade by itself, and what it covers would show through.
+    OwnedBuffer flatten(wlr_output* output, std::span<const HeldLayer> layers, int width, int height) {
+      const wlr_drm_format_set* formats = fx_renderer_get_render_formats(output->renderer);
+      const wlr_drm_format* format =
+          formats != nullptr ? wlr_drm_format_set_get(formats, DRM_FORMAT_XRGB8888) : nullptr;
+      if (output->allocator == nullptr || format == nullptr) {
+        return nullptr;
+      }
+      OwnedBuffer picture(wlr_allocator_create_buffer(output->allocator, width, height, format));
+      // The pass comes first: it takes the GL context back from the render thread, which the imports below need.
+      wlr_render_pass* pass =
+          picture != nullptr ? wlr_renderer_begin_buffer_pass(output->renderer, picture.get(), nullptr) : nullptr;
+      if (pass == nullptr) {
+        return nullptr;
+      }
+      // What the display shows where no plane is.
+      wlr_render_rect_options black{};
+      black.box = {.x = 0, .y = 0, .width = width, .height = height};
+      black.color = {.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F};
+      black.blend_mode = WLR_RENDER_BLEND_MODE_NONE;
+      wlr_render_pass_add_rect(pass, &black);
+      std::vector<wlr_texture*> textures;
+      bool ok = true;
+      for (const HeldLayer& layer : layers) {
+        wlr_texture* texture = wlr_texture_from_buffer(output->renderer, layer.buffer);
+        if (texture == nullptr) {
+          ok = false;
+          break;
+        }
+        textures.push_back(texture);
+        wlr_render_texture_options image{};
+        image.texture = texture;
+        image.src_box = layer.src;
+        image.dst_box = layer.box;
+        wlr_render_pass_add_texture(pass, &image);
+      }
+      // Also after a failure: submitting is what frees the pass.
+      ok = wlr_render_pass_submit(pass) && ok;
+      for (wlr_texture* texture : textures) {
+        wlr_texture_destroy(texture);
+      }
+      return ok ? std::move(picture) : nullptr;
+    }
+
 #if ANDROMEDA_HAS_NATIVE_DRM_POLICY
     struct ScanoutPlane {
       uint32_t plane = 0;
       uint32_t fb = 0;
       uint64_t zpos = 0;
-      bool coversMode = false;
       bool cursor = false;
       wlr_box box{};
+      wlr_fbox src{};
       uint32_t fbProperty = 0;
       uint32_t crtcProperty = 0;
     };
@@ -106,8 +157,8 @@ namespace andromeda {
       return {fd, id};
     }
 
-    // Every plane that scans out a framebuffer on `crtcId`, with its stacking order and whether it fills the mode.
-    std::vector<ScanoutPlane> scanoutPlanes(int fd, uint32_t crtcId, const drmModeModeInfo& mode) {
+    // Every plane that scans out a framebuffer on `crtcId`, with its stacking order and its place.
+    std::vector<ScanoutPlane> scanoutPlanes(int fd, uint32_t crtcId) {
       std::vector<ScanoutPlane> planes;
       drmModePlaneRes* resources = drmModeGetPlaneResources(fd);
       if (resources == nullptr) {
@@ -120,10 +171,8 @@ namespace andromeda {
         }
         if (plane->crtc_id == crtcId && plane->fb_id != 0) {
           ScanoutPlane entry{.plane = plane->plane_id, .fb = plane->fb_id};
-          uint64_t x = 1;
-          uint64_t y = 1;
-          uint64_t w = 0;
-          uint64_t h = 0;
+          // 16.16 fixed point, as the kernel has SRC_X, SRC_Y, SRC_W and SRC_H.
+          const auto fixed = [](uint64_t value) { return static_cast<double>(value) / 65536.0; };
           if (drmModeObjectProperties* props = drmModeObjectGetProperties(fd, plane->plane_id, DRM_MODE_OBJECT_PLANE)) {
             for (uint32_t p = 0; p < props->count_props; ++p) {
               drmModePropertyRes* property = drmModeGetProperty(fd, props->props[p]);
@@ -137,13 +186,22 @@ namespace andromeda {
               } else if (name == "type") {
                 entry.cursor = value == DRM_PLANE_TYPE_CURSOR;
               } else if (name == "CRTC_X") {
-                x = value;
+                // CRTC_X and CRTC_Y are signed.
+                entry.box.x = static_cast<int>(static_cast<int64_t>(value));
               } else if (name == "CRTC_Y") {
-                y = value;
+                entry.box.y = static_cast<int>(static_cast<int64_t>(value));
               } else if (name == "CRTC_W") {
-                w = value;
+                entry.box.width = static_cast<int>(value);
               } else if (name == "CRTC_H") {
-                h = value;
+                entry.box.height = static_cast<int>(value);
+              } else if (name == "SRC_X") {
+                entry.src.x = fixed(value);
+              } else if (name == "SRC_Y") {
+                entry.src.y = fixed(value);
+              } else if (name == "SRC_W") {
+                entry.src.width = fixed(value);
+              } else if (name == "SRC_H") {
+                entry.src.height = fixed(value);
               } else if (name == "FB_ID") {
                 entry.fbProperty = property->prop_id;
               } else if (name == "CRTC_ID") {
@@ -153,14 +211,6 @@ namespace andromeda {
             }
             drmModeFreeObjectProperties(props);
           }
-          entry.coversMode = x == 0 && y == 0 && w == mode.hdisplay && h == mode.vdisplay;
-          // CRTC_X and CRTC_Y are signed.
-          entry.box = {
-              .x = static_cast<int>(static_cast<int64_t>(x)),
-              .y = static_cast<int>(static_cast<int64_t>(y)),
-              .width = static_cast<int>(w),
-              .height = static_cast<int>(h),
-          };
           planes.push_back(entry);
         }
         drmModeFreePlane(plane);
@@ -169,24 +219,34 @@ namespace andromeda {
       return planes;
     }
 
+    // GETFB2 makes new GEM handles: they are closed with it. Dmabufs exported from them keep the buffer alive.
+    struct FramebufferClose {
+      int fd = -1;
+      void operator()(drmModeFB2* fb) const noexcept {
+        for (int i = 0; i < 4; ++i) {
+          // Planes of one buffer share a handle.
+          if (fb->handles[i] != 0 && std::find(fb->handles, fb->handles + i, fb->handles[i]) == fb->handles + i) {
+            drmCloseBufferHandle(fd, fb->handles[i]);
+          }
+        }
+        drmModeFreeFB2(fb);
+      }
+    };
+    using Framebuffer = std::unique_ptr<drmModeFB2, FramebufferClose>;
+
+    Framebuffer framebuffer(int fd, uint32_t fbId) {
+      return Framebuffer(drmModeGetFB2(fd, fbId), FramebufferClose{.fd = fd});
+    }
+
     // The buffer behind an fb id, as the inode of its dmabuf export: fb ids are reused, buffers are not. The dmabuf fd
     // stays open in `keep` so the buffer (and its inode) cannot be freed and reused while it is compared.
     ino_t bufferInode(int fd, uint32_t fbId, std::shared_ptr<void>* keep) {
-      drmModeFB2* fb = drmModeGetFB2(fd, fbId);
+      const Framebuffer fb = framebuffer(fd, fbId);
       if (fb == nullptr || fb->handles[0] == 0) {
-        drmModeFreeFB2(fb);
         return 0;
       }
       int dmabuf = -1;
       const bool exported = drmPrimeHandleToFD(fd, fb->handles[0], DRM_CLOEXEC, &dmabuf) == 0;
-      std::array<uint32_t, 4> closed{};
-      for (int i = 0; i < 4 && fb->handles[i] != 0; ++i) {
-        if (std::ranges::find(closed, fb->handles[i]) == closed.end()) {
-          drmCloseBufferHandle(fd, fb->handles[i]);
-          closed[static_cast<std::size_t>(i)] = fb->handles[i];
-        }
-      }
-      drmModeFreeFB2(fb);
       struct stat info{};
       if (!exported || fstat(dmabuf, &info) != 0) {
         if (dmabuf >= 0) {
@@ -202,65 +262,103 @@ namespace andromeda {
       return info.st_ino;
     }
 
-    // GETFB2 on the topmost plane that fills this output's CRTC (with libliftoff the greeter's frame can sit on an
-    // overlay above a stale primary), exported as dmabuf fds. GEM handles are closed again: the fds keep the buffer
-    // alive after the next commit replaces it. `pointer` takes the pointer's plane of the same moment.
-    wlr_buffer* exportCrtcFrame(wlr_output* output, std::optional<LoginPointer>& pointer) {
-      drmModeModeInfo mode{};
-      const auto [fd, crtcId] = outputCrtc(output, &mode);
-      if (crtcId == 0) {
-        return nullptr;
+    // Whether the display reads no alpha from this format. An unknown one counts as having it: then what lies below is
+    // drawn too, which changes nothing under an opaque plane.
+    bool opaqueFormat(uint32_t format) {
+      switch (format) {
+      case DRM_FORMAT_XRGB8888:
+      case DRM_FORMAT_XBGR8888:
+      case DRM_FORMAT_XRGB2101010:
+      case DRM_FORMAT_XBGR2101010:
+      case DRM_FORMAT_XRGB16161616F:
+      case DRM_FORMAT_XBGR16161616F:
+      case DRM_FORMAT_RGB565:
+      case DRM_FORMAT_NV12:
+      case DRM_FORMAT_P010:
+        return true;
+      default:
+        return false;
       }
-      uint32_t fbId = 0;
-      uint64_t top = 0;
-      for (const ScanoutPlane& plane : scanoutPlanes(fd, crtcId, mode)) {
-        if (plane.coversMode && (fbId == 0 || plane.zpos >= top)) {
-          fbId = plane.fb;
-          top = plane.zpos;
-        }
-        if (plane.cursor) {
-          pointer = {.plane = plane.box, .modeWidth = mode.hdisplay, .modeHeight = mode.vdisplay};
-        }
-      }
-      drmModeFB2* fb = fbId != 0 ? drmModeGetFB2(fd, fbId) : nullptr;
-      if (fb == nullptr) {
-        return nullptr;
-      }
+    }
 
+    // A framebuffer as dmabuf fds.
+    OwnedBuffer exportFramebuffer(int fd, uint32_t fbId) {
+      const Framebuffer fb = framebuffer(fd, fbId);
+      if (fb == nullptr || fb->handles[0] == 0) {
+        return nullptr;
+      }
       auto* held = new HeldBuffer{};
       held->dmabuf.width = static_cast<int32_t>(fb->width);
       held->dmabuf.height = static_cast<int32_t>(fb->height);
       held->dmabuf.format = fb->pixel_format;
       held->dmabuf.modifier = (fb->flags & DRM_MODE_FB_MODIFIERS) != 0 ? fb->modifier : DRM_FORMAT_MOD_INVALID;
-      bool ok = fb->handles[0] != 0;
-      for (int i = 0; ok && i < 4 && fb->handles[i] != 0; ++i) {
-        int planeFd = -1;
-        ok = drmPrimeHandleToFD(fd, fb->handles[i], DRM_CLOEXEC, &planeFd) == 0;
-        if (ok) {
-          held->dmabuf.fd[i] = planeFd;
-          held->dmabuf.offset[i] = fb->offsets[i];
-          held->dmabuf.stride[i] = fb->pitches[i];
-          held->dmabuf.n_planes = i + 1;
-        }
-      }
-      std::array<uint32_t, 4> closed{};
       for (int i = 0; i < 4 && fb->handles[i] != 0; ++i) {
-        if (std::ranges::find(closed, fb->handles[i]) == closed.end()) {
-          drmCloseBufferHandle(fd, fb->handles[i]);
-          closed[static_cast<std::size_t>(i)] = fb->handles[i];
+        int planeFd = -1;
+        if (drmPrimeHandleToFD(fd, fb->handles[i], DRM_CLOEXEC, &planeFd) != 0) {
+          wlr_dmabuf_attributes_finish(&held->dmabuf);
+          delete held;
+          return nullptr;
         }
-      }
-      drmModeFreeFB2(fb);
-      if (!ok) {
-        wlr_dmabuf_attributes_finish(&held->dmabuf);
-        delete held;
-        return nullptr;
+        held->dmabuf.fd[i] = planeFd;
+        held->dmabuf.offset[i] = fb->offsets[i];
+        held->dmabuf.stride[i] = fb->pitches[i];
+        held->dmabuf.n_planes = i + 1;
       }
       wlr_buffer_init(&held->base, &kHeldBufferImpl, held->dmabuf.width, held->dmabuf.height);
-      return &held->base;
+      return OwnedBuffer(&held->base);
+    }
+
+    // The picture on this output's CRTC: the framebuffer of its one plane, or a drawing of several. `pointer` takes the
+    // pointer's plane of the same moment.
+    OwnedBuffer exportCrtcFrame(wlr_output* output, std::optional<LoginPointer>& pointer) {
+      drmModeModeInfo mode{};
+      const auto [fd, crtcId] = outputCrtc(output, &mode);
+      if (crtcId == 0) {
+        return nullptr;
+      }
+      std::vector<HeldPlane> planes;
+      for (const ScanoutPlane& plane : scanoutPlanes(fd, crtcId)) {
+        if (plane.cursor) {
+          pointer = {.plane = plane.box, .modeWidth = mode.hdisplay, .modeHeight = mode.vdisplay};
+        }
+        const Framebuffer fb = framebuffer(fd, plane.fb);
+        planes.push_back({
+            .fb = plane.fb,
+            .zpos = plane.zpos,
+            .box = plane.box,
+            .src = plane.src,
+            .opaque = fb != nullptr && opaqueFormat(fb->pixel_format),
+            .cursor = plane.cursor,
+        });
+      }
+      planes = heldPicture(std::move(planes), mode.hdisplay, mode.vdisplay);
+      std::vector<OwnedBuffer> buffers;
+      std::vector<HeldLayer> layers;
+      for (const HeldPlane& plane : planes) {
+        OwnedBuffer buffer = exportFramebuffer(fd, plane.fb);
+        if (buffer == nullptr) {
+          kLog.warn("output '{}': could not read a plane of the previous frame", output->name);
+          return nullptr;
+        }
+        layers.push_back({.buffer = buffer.get(), .src = plane.src, .box = plane.box});
+        buffers.push_back(std::move(buffer));
+      }
+      if (buffers.size() == 1) {
+        return std::move(buffers.front());
+      }
+      if (buffers.empty()) {
+        return nullptr;
+      }
+      OwnedBuffer picture = flatten(output, layers, mode.hdisplay, mode.vdisplay);
+      if (picture == nullptr) {
+        kLog.warn("output '{}': could not join {} planes of the previous frame", output->name, layers.size());
+      } else {
+        kLog.info("output '{}': the previous frame was on {} planes", output->name, layers.size());
+      }
+      return picture;
     }
 #else
-    wlr_buffer* exportCrtcFrame(wlr_output*, std::optional<LoginPointer>&) { return nullptr; }
+    OwnedBuffer exportCrtcFrame(wlr_output*, std::optional<LoginPointer>&) { return nullptr; }
 #endif
 
   } // namespace
@@ -273,7 +371,7 @@ namespace andromeda {
     if (crtcId == 0) {
       return planes;
     }
-    for (const ScanoutPlane& plane : scanoutPlanes(fd, crtcId, mode)) {
+    for (const ScanoutPlane& plane : scanoutPlanes(fd, crtcId)) {
       ForeignPlane entry{.plane = plane.plane, .crtc = crtcId, .fb = plane.fb, .buffer = 0, .keep = nullptr};
       entry.buffer = bufferInode(fd, plane.fb, &entry.keep);
       if (entry.buffer != 0) {
@@ -294,7 +392,7 @@ namespace andromeda {
       return 0;
     }
     int count = 0;
-    for (const ScanoutPlane& plane : scanoutPlanes(fd, crtcId, mode)) {
+    for (const ScanoutPlane& plane : scanoutPlanes(fd, crtcId)) {
       const bool stale = std::ranges::any_of(before, [&](const ForeignPlane& old) {
         return old.plane == plane.plane && old.fb == plane.fb && bufferInode(fd, plane.fb, nullptr) == old.buffer;
       });
@@ -329,18 +427,24 @@ namespace andromeda {
 
   std::unique_ptr<HeldFrame>
   HeldFrame::capture(wlr_output* output, wlr_scene_tree* parent, std::optional<LoginPointer>& pointer) {
-    wlr_buffer* buffer = exportCrtcFrame(output, pointer);
-    if (buffer == nullptr) {
-      return nullptr;
+    const OwnedBuffer buffer = exportCrtcFrame(output, pointer);
+    std::unique_ptr<HeldFrame> frame = buffer != nullptr ? hold(buffer.get(), parent) : nullptr;
+    if (frame != nullptr) {
+      kLog.info("output '{}': holding the previous frame ({}x{})", output->name, buffer->width, buffer->height);
     }
-    wlr_scene_buffer* node = wlr_scene_buffer_create(parent, buffer);
+    return frame;
+  }
+
+  std::unique_ptr<HeldFrame>
+  HeldFrame::join(wlr_output* output, std::span<const HeldLayer> layers, int width, int height, wlr_scene_tree* parent) {
+    const OwnedBuffer buffer = flatten(output, layers, width, height);
+    return buffer != nullptr ? hold(buffer.get(), parent) : nullptr;
+  }
+
+  std::unique_ptr<HeldFrame> HeldFrame::hold(wlr_buffer* buffer, wlr_scene_tree* parent) {
     // The scene node holds its own reference; the frame dies with the node.
-    wlr_buffer_drop(buffer);
-    if (node == nullptr) {
-      return nullptr;
-    }
-    kLog.info("output '{}': holding the previous frame ({}x{})", output->name, buffer->width, buffer->height);
-    return std::unique_ptr<HeldFrame>(new HeldFrame(node, buffer->width, buffer->height));
+    wlr_scene_buffer* node = wlr_scene_buffer_create(parent, buffer);
+    return node != nullptr ? std::unique_ptr<HeldFrame>(new HeldFrame(node, buffer->width, buffer->height)) : nullptr;
   }
 
   std::unique_ptr<HeldFrame>

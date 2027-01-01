@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <vector>
 
 struct wlr_buffer;
@@ -33,12 +34,20 @@ namespace andromeda {
   // not use, so a console or greeter buffer would stay under the compositor's overlay); returns how many.
   int disableForeignPlanes(wlr_output* output, const std::vector<ForeignPlane>& before);
 
+  // A part of a held frame: `src` of the buffer, shown in `box` of the frame.
+  struct HeldLayer {
+    wlr_buffer* buffer = nullptr;
+    wlr_fbox src{};
+    wlr_box box{};
+  };
+
   // The frame a previous DRM master (the greeter) left on this output's CRTC, shown above everything from the first
   // commit until the session shell is ready, then crossed into the desktop (.agent/DESIGN.md "Login transition design").
   class HeldFrame {
   public:
-    // Empty when the output is not DRM, its CRTC holds no frame, or the frame cannot be exported. `pointer` stays empty
-    // when no pointer plane shows there.
+    // Every plane of the frame, drawn into one picture when there are several. Empty when the output is not DRM, its
+    // CRTC holds no frame, or a plane of the frame cannot be exported or drawn. `pointer` stays empty when no pointer
+    // plane shows there.
     static std::unique_ptr<HeldFrame>
     capture(wlr_output* output, wlr_scene_tree* parent, std::optional<LoginPointer>& pointer);
     // True when the greeter started this session moments ago (ANDROMEDA_LOGIN_HANDOFF = its epoch seconds, at most
@@ -46,6 +55,9 @@ namespace andromeda {
     static bool loginHandoff();
     // A copy of `frame` (a committed output buffer) on the renderer; empty when the copy fails.
     static std::unique_ptr<HeldFrame> copy(wlr_output* output, wlr_renderer* renderer, wlr_buffer* frame, wlr_scene_tree* parent);
+    // The layers, lowest first, as one frame of this size; empty when they cannot be drawn.
+    static std::unique_ptr<HeldFrame>
+    join(wlr_output* output, std::span<const HeldLayer> layers, int width, int height, wlr_scene_tree* parent);
     [[nodiscard]] int bufferWidth() const noexcept { return m_bufferWidth; }
     [[nodiscard]] int bufferHeight() const noexcept { return m_bufferHeight; }
     ~HeldFrame();
@@ -62,6 +74,7 @@ namespace andromeda {
 
   private:
     HeldFrame(wlr_scene_buffer* node, int bufferWidth, int bufferHeight);
+    static std::unique_ptr<HeldFrame> hold(wlr_buffer* buffer, wlr_scene_tree* parent);
     void apply();
 
     wlr_scene_buffer* m_node = nullptr;

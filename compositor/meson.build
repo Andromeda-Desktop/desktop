@@ -1173,6 +1173,7 @@ core_sources = files(
   'src/output/screens.cpp',
   'src/output/stall_probe.cpp',
   'src/output/held_frame.cpp',
+  'src/output/held_planes.cpp',
   'src/output/login_pointer.cpp',
   'src/output/screen_freeze.cpp',
   'src/output/hdr_metadata.cpp',

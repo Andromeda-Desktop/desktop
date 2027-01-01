@@ -377,7 +377,9 @@ namespace andromeda {
     void restoreCursorPlane();
 #ifdef ANDROMEDA_TEST_IPC
     // Harness-only: a headless output has no picture of a login screen to hold. False when it could not make one.
-    bool holdLoginPictureForTest(std::optional<LoginPointer> pointer);
+    // `onPlanes` holds one of two planes: a red strip along the top of a picture that is black below it, where the
+    // other plane is green.
+    bool holdLoginPictureForTest(std::optional<LoginPointer> pointer, bool onPlanes);
     void releaseLoginPictureForTest() { advanceHeldFrame(HeldFrameEvent::TimerFired); }
     // Harness-only: synthesize the plane sample a headless backend cannot produce.
     void setSyntheticPlaneCursorForTest(
