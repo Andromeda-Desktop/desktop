@@ -1,0 +1,3 @@
+# The first start of a system applies systemd's own list of services to switch on, among them some that update the boot
+# loader of the computer's disk. What this image needs is switched on when it is made.
+ignore *

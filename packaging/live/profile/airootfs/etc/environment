@@ -1,0 +1,2 @@
+# A graphics card without a working driver is drawn by the processor: slow, but not a black screen.
+WLR_RENDERER_ALLOW_SOFTWARE=1

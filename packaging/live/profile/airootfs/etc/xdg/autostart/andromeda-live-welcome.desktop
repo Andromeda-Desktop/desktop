@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=Andromeda Desktop, trying it
+Exec=/usr/lib/andromeda-live/welcome
+NoDisplay=true

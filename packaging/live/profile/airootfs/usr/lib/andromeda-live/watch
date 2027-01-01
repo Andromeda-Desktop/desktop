@@ -1,0 +1,19 @@
+#!/bin/bash
+# The desktop starts itself again when it fails, so on a computer it cannot draw on the screen would stay black for good.
+# This looks at the first minutes: no graphics at all, or three starts that failed, end in words (`failed`).
+shopt -s nullglob
+up=0
+for ((round = 0; up < 5; round++)); do
+  sleep 2
+  if systemctl --user -M live@ -q is-active andromeda-shell.service 2> /dev/null; then
+    ((++up)) # ten seconds in a row
+    continue
+  fi
+  up=0
+  cards=(/dev/dri/card*) ended=(/home/live/.local/state/andromeda/crashes/*)
+  if ((${#cards[@]} == 0 && round >= 7)) || ((${#ended[@]} >= 3)); then
+    systemctl stop greetd.service
+    loginctl terminate-user live
+    exec systemctl --no-block start andromeda-live-failed.service
+  fi
+done
