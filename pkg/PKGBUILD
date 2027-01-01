@@ -243,7 +243,7 @@ package_andromeda-system-git() {
     dbus polkit upower power-profiles-daemon pacman-contrib fakeroot dnsmasq flatpak espeak-ng libraw pipewire-audio # registry
     glib2 gsettings-desktop-schemas # registry
   )
-  backup=(etc/UPower/UPower.conf.d/50-andromeda.conf)
+  backup=(etc/UPower/UPower.conf.d/50-andromeda.conf etc/geoclue/conf.d/50-andromeda.conf)
   optdepends=('networkmanager: network state' 'networkmanager-vpn-plugin-openvpn: OpenVPN files' 'fwupd: firmware updates')
   install=andromeda-system.install
   install -Dm755 desktop/system/target/release/andromeda-system "$pkgdir/usr/lib/andromeda/andromeda-system"
@@ -379,6 +379,7 @@ package_andromeda-system-git() {
     "$pkgdir/usr/lib/systemd/user/andromeda-session.target.wants/andromeda-system-session.service"
   install -Dm644 -t "$pkgdir/usr/share/andromeda/system/rules" desktop/system/data/rules/*.toml
   install -Dm644 desktop/system/data/upower-50-andromeda.conf "$pkgdir/etc/UPower/UPower.conf.d/50-andromeda.conf"
+  install -Dm644 desktop/system/data/geoclue-50-andromeda.conf "$pkgdir/etc/geoclue/conf.d/50-andromeda.conf"
   _notices crates-system speaker-tuning-to-easyeffects Apache-2.0
   _pin_depends
 }

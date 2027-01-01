@@ -1010,6 +1010,7 @@ _noctalia_source_paths = [
   'src/system/day_night_schedule.cpp',
   'src/system/gamma_service.cpp',
   'src/system/location_service.cpp',
+  'src/system/location_agent.cpp',
   'src/compositors/screencopy_capture.cpp',
   'src/capture/pointer_cursor_capture.cpp',
   'src/compositors/toplevel_thumbnail_capture.cpp',
@@ -3063,6 +3064,17 @@ if build_tests
         depends: _system_test_exe,
       )
     endforeach
+    location_agent_integration_exe = executable('location_agent_integration_test',
+      sources: files('tests/location_agent_integration_test.cpp'),
+      include_directories: include_directories('.'),
+      dependencies: noctalia_core_dep,
+      override_options: ['b_ndebug=false'],
+    )
+    test('location_agent_integration',
+      dbus_run_session,
+      args: ['--', location_agent_integration_exe.full_path()],
+      depends: location_agent_integration_exe,
+    )
     name_owner_watch_integration_exe = executable('name_owner_watch_integration_test',
       sources: files('tests/name_owner_watch_integration_test.cpp'),
       dependencies: noctalia_core_dep,
