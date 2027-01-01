@@ -1,13 +1,16 @@
-#include "qos/file_text.h"
+#pragma once
 
 #include <cerrno>
-
 #include <fcntl.h>
+#include <string>
+#include <sys/types.h>
 #include <unistd.h>
 
-namespace andromeda::qos {
+namespace file_text {
 
-  std::string readFile(const std::string& path) {
+  // The whole text of a small procfs or cgroupfs file; empty when it cannot be opened or read. A /proc file of a
+  // process that exits after the open fails read() with ESRCH: std::istreambuf_iterator throws on that.
+  [[nodiscard]] inline std::string readFile(const std::string& path) {
     const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
     if (fd < 0) {
       return {};
@@ -29,4 +32,4 @@ namespace andromeda::qos {
     return text;
   }
 
-} // namespace andromeda::qos
+} // namespace file_text
