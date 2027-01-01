@@ -17,7 +17,7 @@ namespace {
   struct Banner {
     std::uint32_t id = 0;
     std::int32_t timeoutMs = 5000;
-    bool critical = false;
+    BannerRank rank = BannerRank::Normal;
     std::string thread;
     std::uint32_t card = id;
     std::uint32_t count = 1;
@@ -44,8 +44,10 @@ namespace {
 
   Banner randomBanner(std::mt19937& rng, std::uint32_t id) {
     static constexpr const char* kThreads[] = {"", "", "ana", "ben"};
+    static constexpr BannerRank kRanks[] = {BannerRank::Normal, BannerRank::Normal, BannerRank::Normal, BannerRank::Normal,
+                                            BannerRank::Normal, BannerRank::Call, BannerRank::Urgent};
     return Banner{
-        .id = id, .timeoutMs = (rng() % 4) == 0 ? 0 : 5000, .critical = (rng() % 5) == 0, .thread = kThreads[rng() % 4]
+        .id = id, .timeoutMs = (rng() % 4) == 0 ? 0 : 5000, .rank = kRanks[rng() % 7], .thread = kThreads[rng() % 4]
     };
   }
 
@@ -120,7 +122,7 @@ namespace {
         case 4: {
           Banner banner = randomBanner(rng, nextId++);
           for (const Banner& b : all(queue)) {
-            if (!joined.has_value() && !b.thread.empty() && b.thread == banner.thread && b.critical == banner.critical
+            if (!joined.has_value() && !b.thread.empty() && b.thread == banner.thread && b.rank == banner.rank
                 && b.id != queue.held() && b.id != draft) {
               joined = b;
             }
@@ -164,26 +166,26 @@ namespace {
         default: {
           const std::uint32_t id = nextId > 1 ? 1 + (rng() % (nextId - 1)) : 0;
           const Banner banner = randomBanner(rng, id);
-          std::optional<bool> wasCritical;
+          std::optional<BannerRank> wasRank;
           if (queue.banner().has_value() && queue.banner()->id == id) {
-            wasCritical = queue.banner()->critical;
+            wasRank = queue.banner()->rank;
           }
           for (const Banner& waiting : queue.queued()) {
             if (waiting.id == id) {
-              wasCritical = waiting.critical;
+              wasRank = waiting.rank;
             }
           }
           // A changed urgency is a push: it may join its chat's banner of that urgency.
           std::optional<Banner> mate;
           for (const Banner& b : all(queue)) {
             if (!mate.has_value() && b.id != id && !b.thread.empty() && b.thread == banner.thread
-                && b.critical == banner.critical && b.id != queue.held() && b.id != draft) {
+                && b.rank == banner.rank && b.id != queue.held() && b.id != draft) {
               mate = b;
             }
           }
-          TEST_CHECK(queue.update(banner, result) == wasCritical.has_value());
+          TEST_CHECK(queue.update(banner, result) == wasRank.has_value());
           updated = id;
-          if (wasCritical.has_value() && *wasCritical != banner.critical) {
+          if (wasRank.has_value() && *wasRank != banner.rank) {
             arrival[id] = mate.has_value() ? arrival[mate->id] : nextArrival++;
             if (heldBefore == id || (mate.has_value() && stayed.contains(mate->id))) {
               stayed.insert(id);
@@ -223,7 +225,7 @@ namespace {
         // A push releases what it replaces, what it covers, and beyond the limit the one that waits longest.
         std::vector<std::uint64_t> kept;
         for (const Banner& waiting : queue.queued()) {
-          if (!waiting.critical && waiting.id != queue.held() && waiting.id != draft) {
+          if (waiting.rank == BannerRank::Normal && waiting.id != queue.held() && waiting.id != draft) {
             kept.push_back(arrival[waiting.id]);
           }
         }
@@ -239,15 +241,16 @@ namespace {
             TEST_CHECK(id == front || std::ranges::all_of(kept, [&](std::uint64_t at) { return at > arrival[id]; }));
           }
         }
-        // The shown banner leaves only for its chat's next message, or for a critical one while nobody holds it.
+        // The shown banner leaves only for its chat's next message, or for a higher rank while nobody holds it.
         if (pushed && showedBefore && queue.banner()->id != *front) {
           TEST_CHECK((joined.has_value() && joined->id == *front)
-                     || (!frontBefore->critical && queue.banner()->critical && heldBefore != front));
+                     || (queue.banner()->rank > frontBefore->rank && heldBefore != front));
         }
         // A timed banner that another one took the island from never comes back.
         if (showedBefore && queue.bannerShows() && queue.banner()->id != *front && frontBefore->timeoutMs != 0
             && updated != front) {
-          TEST_CHECK(inQueue.contains(*front) == (front == draft && !ended && !released.contains(*front)));
+          TEST_CHECK(inQueue.contains(*front) == ((front == draft || frontBefore->rank != BannerRank::Normal) && !ended
+                                                     && !released.contains(*front)));
         }
 
         // The banner timer runs exactly while the banner shows and can expire; a compact timed call shows it.
@@ -270,19 +273,18 @@ namespace {
         // A free island never leaves banners waiting in the queue.
         TEST_CHECK(covered || queue.banner().has_value() || queue.queued().empty());
         TEST_CHECK(!covered || !queue.banner().has_value());
-        // First in, first out within each class; a critical banner waits behind a normal one only while that is held.
-        std::uint64_t lastNormal = 0;
-        std::uint64_t lastCritical = 0;
+        // First in, first out within each rank; a higher one waits behind a lower one only while that is held.
+        std::map<BannerRank, std::uint64_t> lastOf;
         for (const Banner& b : all(queue)) {
           if (b.id == queue.held() || stayed.contains(b.id)) {
             continue;
           }
-          std::uint64_t& last = b.critical ? lastCritical : lastNormal;
+          std::uint64_t& last = lastOf[b.rank];
           TEST_CHECK(arrival[b.id] > last);
           last = arrival[b.id];
         }
-        TEST_CHECK(!queue.banner().has_value() || queue.banner()->critical || queue.held() == queue.banner()->id
-                   || std::ranges::none_of(queue.queued(), &Banner::critical));
+        TEST_CHECK(!queue.banner().has_value() || queue.held() == queue.banner()->id
+                   || std::ranges::none_of(queue.queued(), [&](const Banner& b) { return b.rank > queue.banner()->rank; }));
         // A step that reports no change leaves the face as it was.
         const auto after = std::tuple(
             queue.osd().has_value(), queue.banner().has_value() ? queue.banner()->id : 0U, queue.mode()
@@ -316,7 +318,7 @@ namespace {
     TEST_CHECK((queue.push(Banner{.id = 4}).released == std::vector<std::uint32_t>{2}));
     TEST_CHECK(queue.banner()->id == 1);
     // A critical banner takes the island at once; the one it covers does not come back.
-    TEST_CHECK((queue.push(Banner{.id = 5, .critical = true}).released == std::vector<std::uint32_t>{1}));
+    TEST_CHECK((queue.push(Banner{.id = 5, .rank = BannerRank::Urgent}).released == std::vector<std::uint32_t>{1}));
     TEST_CHECK(queue.banner()->id == 5 && queue.waiting() == 2);
     TEST_CHECK(queue.endBanner().released.empty() && queue.banner()->id == 3);
   }
@@ -343,9 +345,9 @@ namespace {
     Queue queue;
     // A normal one without a timer still waits for the user, so it comes back after the critical ones.
     (void)queue.push(Banner{.id = 1, .timeoutMs = 0});
-    (void)queue.push(Banner{.id = 2, .timeoutMs = 0, .critical = true});
+    (void)queue.push(Banner{.id = 2, .timeoutMs = 0, .rank = BannerRank::Urgent});
     (void)queue.push(Banner{.id = 3});
-    (void)queue.push(Banner{.id = 4, .critical = true});
+    (void)queue.push(Banner{.id = 4, .rank = BannerRank::Urgent});
     TEST_CHECK(queue.banner()->id == 2 && !queue.bannerTimerRunning());
     auto step = queue.endBanner();
     TEST_CHECK(step.ended == 2U && step.released.empty());
@@ -355,12 +357,23 @@ namespace {
     TEST_CHECK(queue.endBanner().ended == 3U && queue.mode() == Mode::Rest);
   }
 
+  void testAnAlarmComesBeforeACall() {
+    Queue queue;
+    (void)queue.push(Banner{.id = 1});
+    TEST_CHECK(queue.push(Banner{.id = 2, .rank = BannerRank::Call}).released == std::vector<std::uint32_t>{1});
+    TEST_CHECK(queue.push(Banner{.id = 3, .rank = BannerRank::Urgent}).released.empty() && queue.banner()->id == 3);
+    for (const std::uint32_t id : {4U, 5U, 6U, 7U}) {
+      (void)queue.push(Banner{.id = id});
+    }
+    TEST_CHECK(queue.endBanner().released.empty() && queue.banner()->id == 2);
+  }
+
   void testUrgencyChangeReordersTheBanner() {
     Queue queue;
     (void)queue.push(Banner{.id = 1});
     (void)queue.push(Banner{.id = 2});
     Queue::Step step;
-    TEST_CHECK(queue.update(Banner{.id = 2, .timeoutMs = 0, .critical = true}, step));
+    TEST_CHECK(queue.update(Banner{.id = 2, .timeoutMs = 0, .rank = BannerRank::Urgent}, step));
     TEST_CHECK(step.changed && queue.banner()->id == 2 && step.released == std::vector<std::uint32_t>{1});
     (void)queue.push(Banner{.id = 3});
     // No longer critical: it goes behind the normal one that waits.
@@ -410,7 +423,7 @@ namespace {
     TEST_CHECK(!queue.bannerHidden());
     (void)queue.push(Banner{.id = 1});
     TEST_CHECK(queue.setActivity(true).banner == TimerCmd::Stop && queue.bannerHidden());
-    (void)queue.push(Banner{.id = 2, .critical = true});
+    (void)queue.push(Banner{.id = 2, .rank = BannerRank::Urgent});
     TEST_CHECK(queue.banner()->id == 2);
     TEST_CHECK(queue.setActivity(false).banner == TimerCmd::Start); // the island shows it over the card
     const auto ended = queue.endBanner();
@@ -443,7 +456,7 @@ namespace {
     TEST_CHECK(!pushed.changed && pushed.banner == TimerCmd::Keep);
     TEST_CHECK(queue.banner()->id == 1 && queue.queued().front().id == 2);
     (void)queue.showOsd(Osd{});
-    (void)queue.push(Banner{.id = 3, .critical = true});
+    (void)queue.push(Banner{.id = 3, .rank = BannerRank::Urgent});
     (void)queue.endOsd();
     TEST_CHECK(queue.banner()->id == 1 && queue.queued()[0].id == 2 && queue.queued()[1].id == 3);
     const auto ended = queue.endBanner();
@@ -456,7 +469,7 @@ namespace {
     queue.setDraft(1);
     TEST_CHECK(queue.bannerTimerRunning());
     TEST_CHECK(queue.push(Banner{.id = 2, .thread = "ana"}).released.empty() && queue.banner()->id == 1);
-    TEST_CHECK(queue.push(Banner{.id = 3, .critical = true}).released.empty() && queue.banner()->id == 3);
+    TEST_CHECK(queue.push(Banner{.id = 3, .rank = BannerRank::Urgent}).released.empty() && queue.banner()->id == 3);
     for (const std::uint32_t id : {4U, 5U, 6U}) {
       (void)queue.push(Banner{.id = id});
     }
@@ -486,6 +499,7 @@ TEST_MAIN(island_queue) {
   testLongBurstKeepsTheShownAndTheTwoNewest();
   testAChatKeepsOneCard();
   testCriticalStaysInFront();
+  testAnAlarmComesBeforeACall();
   testUrgencyChangeReordersTheBanner();
   testReplaceRestartsTheShownTimeout();
   testOsdLeavesABannerInItsOwnPlace();

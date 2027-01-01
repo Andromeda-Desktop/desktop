@@ -145,19 +145,21 @@ namespace {
     };
   }
   Button::ButtonPalette destructivePalette(const Node* node) { return filledPalette(node, ColorRole::Danger); }
-  // It is going on now and cannot wait: a call, a ringing alarm, a nearly empty battery.
-  bool happensNow(const Notification& n) {
-    const std::string_view category = n.category.has_value() ? std::string_view(*n.category) : std::string_view{};
-    return isShellAlarm(n) || category == "call" || category == "call.incoming"
-        || (n.urgency == Urgency::Critical && category.starts_with("os.battery"));
+  BannerRank bannerRank(const Notification& n) {
+    if (n.category == "call" || n.category == "call.incoming") {
+      return BannerRank::Call;
+    }
+    return n.urgency == Urgency::Critical || isShellAlarm(n) ? BannerRank::Urgent : BannerRank::Normal;
   }
-  // How long a banner shows; 0: until the user acts. Only what happens now stays; the rest is in the notification
-  // center, whatever timeout its app asked for.
+  // How long a banner shows; 0: until the user acts. Only what is going on now and cannot wait stays: a call, a ringing
+  // alarm, a nearly empty battery. The rest is in the notification center, whatever timeout its app asked for.
   std::int32_t bannerTimeout(const Notification& n) {
     if (n.timeout > 0) {
       return n.timeout;
     }
-    if (happensNow(n) && !n.resident) {
+    const bool stays = bannerRank(n) == BannerRank::Call || isShellAlarm(n)
+        || (n.urgency == Urgency::Critical && n.category.has_value() && n.category->starts_with("os.battery"));
+    if (stays && !n.resident) {
       return 0;
     }
     return n.urgency == Urgency::Critical ? 2 * kDefaultNotificationTimeout : kDefaultNotificationTimeout;
@@ -559,7 +561,7 @@ bool LiveActivityIsland::showBanner(const Notification& n, NotificationEvent eve
         .imageData = n.hideContent ? NotificationImage{} : n.imageData,
         .actions = std::move(actions),
         .timeoutMs = bannerTimeout(n),
-        .critical = n.urgency == Urgency::Critical || happensNow(n),
+        .rank = bannerRank(n),
         .danger = n.urgency == Urgency::Critical,
         .respectsDnd = n.dndPolicy == NotificationDndPolicy::Respect,
         .thread = notificationKind(n) == NotificationKind::Message
@@ -587,7 +589,7 @@ bool LiveActivityIsland::showBanner(const Notification& n, NotificationEvent eve
   }
   m_consumed.insert(n.id);
   // No island can show it: it stays in the notification center only, and leaving fullscreen does not replay it.
-  if (everyIslandFullscreen() && n.urgency != Urgency::Critical && !happensNow(n)) {
+  if (everyIslandFullscreen() && bannerRank(n) == BannerRank::Normal) {
     return true;
   }
   if (m_notifications != nullptr) {
@@ -654,7 +656,7 @@ void LiveActivityIsland::apply(Queue::Step step) {
       inst->surface->requestLayout();
     }
     if (m_queue.bannerShows()) {
-      Announcer::instance().banner(m_banner->id, m_banner->title, m_banner->body, m_banner->critical);
+      Announcer::instance().banner(m_banner->id, m_banner->title, m_banner->body, m_banner->rank != BannerRank::Normal);
     }
     rowsChanged();
   }
@@ -1355,9 +1357,9 @@ void LiveActivityIsland::setFullscreenOutputs(std::vector<wl_output*> outputs) {
     return;
   }
   m_fullscreenOutputs = std::move(outputs);
-  // No island can show them now, and hidden they would hold back a critical banner: they stay in the center only.
+  // No island can show them now, and hidden they would hold back a call or an alarm: they stay in the center only.
   if (everyIslandFullscreen()) {
-    apply(m_queue.dropIf([](const BannerItem& b) { return !b.critical; }));
+    apply(m_queue.dropIf([](const BannerItem& b) { return b.rank == BannerRank::Normal; }));
   }
   updateAllFaces();
   for (auto& inst : m_instances) {
@@ -1399,7 +1401,7 @@ void LiveActivityIsland::applyLayer(Instance& inst) {
 
 LiveActivityIsland::Face LiveActivityIsland::desiredFace(const Instance& inst) const {
   if (inst.corner) {
-    const bool shows = m_banner.has_value() && (fullscreenOn(inst) ? m_banner->critical : !underOpenCard(inst));
+    const bool shows = m_banner.has_value() && (fullscreenOn(inst) ? m_banner->rank != BannerRank::Normal :!underOpenCard(inst));
     return shows ? Face::Banner : Face::Rest;
   }
   if (fullscreenOn(inst)) {
@@ -1410,7 +1412,7 @@ LiveActivityIsland::Face LiveActivityIsland::desiredFace(const Instance& inst) c
     if (m_activity.has_value() && m_activity->overFullscreen) {
       return Face::Live;
     }
-    return m_banner.has_value() && m_banner->critical && showsBanners(inst) ? Face::Banner : Face::Rest;
+    return m_banner.has_value() && m_banner->rank != BannerRank::Normal && showsBanners(inst) ? Face::Banner : Face::Rest;
   }
   if (m_osd.has_value()) {
     return Face::Osd;
@@ -1451,8 +1453,8 @@ bool LiveActivityIsland::bannerCovered() const {
 }
 
 bool LiveActivityIsland::underOpenCard(const Instance& inst) const {
-  // An alarm that rings and a critical message do not wait.
-  if (m_wayland == nullptr || (m_banner.has_value() && m_banner->critical)) {
+  // A call, an alarm that rings and a critical message do not wait.
+  if (m_wayland == nullptr || (m_banner.has_value() && m_banner->rank != BannerRank::Normal)) {
     return false;
   }
   const PanelManager& panels = PanelManager::instance();
@@ -4396,7 +4398,7 @@ bool LiveActivityIsland::bannerScroll(Instance& inst, const InputArea::PointerDa
 
 // The close button shows while the pointer is over the banner, and always on a critical one.
 void LiveActivityIsland::syncBannerClose(Instance& inst, bool animate) {
-  const bool on = m_banner.has_value() && (inst.bannerHover || m_banner->critical);
+  const bool on = m_banner.has_value() && (inst.bannerHover || m_banner->rank != BannerRank::Normal);
   if (inst.bannerClose == nullptr || std::exchange(inst.bannerCloseOn, on) == on) {
     return;
   }
@@ -4563,6 +4565,9 @@ void LiveActivityIsland::onKeyboardFocus(wl_surface* surface, bool entered) {
     return;
   }
   m_reply.focused = entered;
+  if (m_reply.behind) {
+    return;
+  }
   Instance& inst = *m_reply.inst;
   if (entered) {
     m_reply.keyboard = LayerShellKeyboard::OnDemand;
@@ -4597,11 +4602,23 @@ void LiveActivityIsland::syncReply() {
                        || std::ranges::any_of(m_queue.queued(), [id](const BannerItem& b) { return b.id == id; });
   if (!island || !present) {
     setReplyPhase(ReplyPhase::Off);
+    return;
+  }
+  const bool behind = m_banner.has_value() && m_banner->id != id;
+  if (std::exchange(m_reply.behind, behind) == behind) {
+    return;
+  }
+  Instance& inst = *m_reply.inst;
+  const bool types = !behind && m_reply.focused && m_reply.phase == ReplyPhase::Typing;
+  inst.inputDispatcher.setFocus(types ? inst.bannerReplyInput->inputArea() : nullptr);
+  syncKeyboard(inst);
+  if (!behind) {
+    apply(holdStep());
   }
 }
 
 bool LiveActivityIsland::ownsKeyboardSurface(wl_surface* surface) const {
-  return surface != nullptr && (m_reply.phase == ReplyPhase::Typing || m_reply.phase == ReplyPhase::Failed)
+  return surface != nullptr && replyTakesKeys()
          && std::ranges::any_of(m_instances, [this](const auto& own) { return own.get() == m_reply.inst; })
          && m_reply.inst->surface != nullptr && m_reply.inst->surface->wlSurface() == surface;
 }
@@ -4618,7 +4635,7 @@ void LiveActivityIsland::onKeyboardEvent(const KeyboardEvent& event) {
 }
 
 LiveActivityIsland::KeyboardOwner LiveActivityIsland::keyboardOwner(const Instance& inst) const {
-  if (m_reply.inst == &inst && (m_reply.phase == ReplyPhase::Typing || m_reply.phase == ReplyPhase::Failed)) {
+  if (m_reply.inst == &inst && replyTakesKeys()) {
     return KeyboardOwner::ReplyField;
   }
   return inst.shellKeyboard != LayerShellKeyboard::None ? KeyboardOwner::ShellFocus : KeyboardOwner::None;
@@ -5083,7 +5100,7 @@ void LiveActivityIsland::openQuietMenu(Instance& inst, float x, float y) {
       PanelManager::instance().openSettingsWindow("notifications", true);
     } else if (m_notifications->appMute(app.app) != nullptr) {
       // Its banners go now; the notification center keeps the notifications.
-      apply(m_queue.dropIf([&app](const BannerItem& b) { return !b.critical && b.app.app == app.app; }));
+      apply(m_queue.dropIf([&app](const BannerItem& b) { return b.rank != BannerRank::Urgent && b.app.app == app.app; }));
     }
   });
   m_quietMenu->open(ContextMenuPopupRequest{

@@ -32,7 +32,8 @@ TEST_MAIN(notification_kind) {
     TEST_CHECK(direct(written) == Kind::Message);
   }
   for (const std::string_view posted :
-       {"Liked your message", "Srijal: Reacted ❤️ to your message", "Srijal sent you a reel", "Srijal: Srijal liked a message"}) {
+       {"Liked your message", "Srijal: Reacted ❤️ to your message", "Srijal sent you a reel", "Srijal Shah sent you a reel",
+        "Srijal: shared a video", "Srijal: Srijal liked a message"}) {
     TEST_CHECK(direct(posted) == Kind::Quiet);
   }
 

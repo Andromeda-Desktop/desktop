@@ -21,17 +21,20 @@
   return active && (!timed || hovered || restless);
 }
 
+// Who shows first. A call stays for as long as it lasts, so an alarm or a critical warning must come before it.
+enum class BannerRank : std::uint8_t { Normal, Call, Urgent };
+
 // What the island shows, and the two timers that end it. An OSD outranks everything, except banners that have a place of
 // their own (setApart), which show beside it; an activity that hides the
 // banner (activityHidesBanner) holds it with its timer paused. Banners are first in, first out: a new one waits until
 // the shown one ends. The next message of a chat (`thread`) takes the place of that chat's banner, shown or waiting,
-// unless the user is replying to it (hold) or has a reply open on it (setDraft). A critical banner shows before the
-// normal ones and takes the island from a shown one, which is released, so it does not come back; one that has no
-// timer, that has a reply open, or that nobody could see, waits instead. At most kNormalBanners normal ones are kept, the shown one included: a further one releases the one that
-// waits longest (it stays in the notification center). A critical one is never released for a newer one.
+// unless the user is replying to it (hold) or has a reply open on it (setDraft). A banner of a higher rank shows before
+// the others and takes the island from a shown one. That one is released, so it does not come back; a call, or one that
+// has no timer, that has a reply open, or that nobody could see, waits instead. At most kNormalBanners normal ones are kept, the shown one included: a further one releases the one that
+// waits longest (it stays in the notification center). Only a normal one is ever released for a newer one.
 // Each banner that leaves the queue is reported once: in Step::ended when it showed and ended, else in Step::released.
 // advance() is the one place that promotes a banner and decides whether the banner timer runs.
-// BannerT needs `std::uint32_t id`, `std::int32_t timeoutMs` (0 = no timer), `bool critical`, `std::string thread` (empty:
+// BannerT needs `std::uint32_t id`, `std::int32_t timeoutMs` (0 = no timer), `BannerRank rank`, `std::string thread` (empty:
 // no chat), `std::uint32_t card` (starts as the id; the same while one chat keeps the card), `std::uint32_t count` (its
 // messages, starts at 1) and `bool adds(const BannerT& shown) const` (this update of `shown` brings a new message).
 template <typename BannerT, typename OsdT> class IslandQueue {
@@ -114,8 +117,8 @@ public:
   }
   // Banners waiting behind the shown one that will show after it.
   [[nodiscard]] std::size_t waiting() const noexcept { return m_banner.has_value() ? m_queue.size() : 0; }
-  // Replaces the current or queued banner with this id; false when neither holds it. A changed urgency moves it as
-  // a push would, so a critical banner stays in front and a normal one is the last of the normal ones.
+  // Replaces the current or queued banner with this id; false when neither holds it. A changed rank moves it as
+  // a push would: it is the last of its new rank.
   bool update(BannerT banner, Step& step) {
     const auto carry = [&banner](const BannerT& old) {
       banner.card = old.card;
@@ -123,7 +126,7 @@ public:
     };
     if (m_banner.has_value() && m_banner->id == banner.id) {
       carry(*m_banner);
-      if (m_banner->critical != banner.critical) {
+      if (m_banner->rank != banner.rank) {
         m_banner.reset();
         step = push(std::move(banner));
         step.changed = true;
@@ -142,7 +145,7 @@ public:
       return false;
     }
     carry(*queued);
-    if (queued->critical != banner.critical) {
+    if (queued->rank != banner.rank) {
       m_queue.erase(queued);
       step = push(std::move(banner));
       return true;
@@ -159,9 +162,8 @@ public:
   }
   Step release() {
     m_held.reset();
-    // A critical banner that arrived during the hold takes the island from the normal one it waited behind.
-    if (m_banner.has_value() && !m_banner->critical
-        && std::ranges::any_of(m_queue, [](const BannerT& b) { return b.critical; })) {
+    // A banner of a higher rank that arrived during the hold takes the island now.
+    if (m_banner.has_value() && std::ranges::any_of(m_queue, [this](const BannerT& b) { return b.rank > m_banner->rank; })) {
       return yield();
     }
     return advance(false);
@@ -182,7 +184,7 @@ public:
     step.ended = ended;
     return step;
   }
-  // The banner with an open reply field: its chat's next message waits behind it, and a critical one or a long burst only
+  // The banner with an open reply field: its chat's next message waits behind it, and a higher rank or a long burst only
   // makes it wait, so what the user typed is not lost. Its timer runs on, unlike a held one's.
   void setDraft(std::optional<std::uint32_t> id) noexcept { m_draft = id; }
   // Drops every banner, current and queued, that matches; the others stay and the next one shows.
@@ -222,7 +224,7 @@ private:
   [[nodiscard]] bool kept(const BannerT& b) const noexcept { return b.id == m_held || b.id == m_draft; }
   [[nodiscard]] BannerT* sameThread(const BannerT& banner) {
     const auto same = [&](const BannerT& b) {
-      return !banner.thread.empty() && b.thread == banner.thread && b.critical == banner.critical && !kept(b);
+      return !banner.thread.empty() && b.thread == banner.thread && b.rank == banner.rank && !kept(b);
     };
     if (m_banner.has_value() && same(*m_banner)) {
       return &*m_banner;
@@ -247,10 +249,10 @@ private:
     step.released.push_back(old);
     return step;
   }
-  // The current banner leaves for a critical one. It waits when the user must still act on it or could not see it.
+  // The current banner leaves for one of a higher rank. It waits when the user must still act on it or could not see it.
   Step yield() {
     std::optional<std::uint32_t> covered;
-    if (m_banner->timeoutMs == 0 || !bannerShows() || kept(*m_banner)) {
+    if (m_banner->rank != BannerRank::Normal || m_banner->timeoutMs == 0 || !bannerShows() || kept(*m_banner)) {
       m_queue.push_front(std::move(*m_banner));
     } else {
       covered = m_banner->id;
@@ -265,9 +267,9 @@ private:
   }
   Step place(BannerT banner) {
     m_order[banner.id] = ++m_nextOrder;
-    const bool critical = banner.critical;
+    const BannerRank rank = banner.rank;
     m_queue.push_back(std::move(banner));
-    if (critical && m_banner.has_value() && !m_banner->critical && m_held != m_banner->id) {
+    if (m_banner.has_value() && rank > m_banner->rank && m_held != m_banner->id) {
       return yield();
     }
     return advance(false);
@@ -275,11 +277,14 @@ private:
   // Releases the oldest normal banners over kNormalBanners; a kept one keeps its place.
   std::vector<std::uint32_t> trim() {
     std::vector<std::pair<std::uint64_t, std::uint32_t>> waiting; // arrival, id
-    std::size_t stay = m_banner.has_value() && !m_banner->critical ? 1 : 0;
+    std::size_t stay = m_banner.has_value() && m_banner->rank == BannerRank::Normal ? 1 : 0;
     for (const BannerT& b : m_queue) {
+      if (b.rank != BannerRank::Normal) {
+        continue;
+      }
       if (kept(b)) {
         ++stay;
-      } else if (!b.critical) {
+      } else {
         waiting.emplace_back(m_order[b.id], b.id);
       }
     }
@@ -300,11 +305,8 @@ private:
                       ? std::ranges::find_if(m_queue, [this](const BannerT& b) { return b.id == *m_held; })
                       : m_queue.end();
       if (next == m_queue.end()) {
-        // A waiting critical banner comes before the normal ones.
-        next = std::ranges::find_if(m_queue, [](const BannerT& b) { return b.critical; });
-      }
-      if (next == m_queue.end()) {
-        next = m_queue.begin();
+        // The first of the highest rank.
+        next = std::ranges::max_element(m_queue, {}, &BannerT::rank);
       }
       m_banner = std::move(*next);
       m_queue.erase(next);

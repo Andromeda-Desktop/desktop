@@ -53,10 +53,10 @@ namespace {
   constexpr std::array<std::string_view, 8> kSocialApps{
       "instagram", "facebook", "tiktok", "snapchat", "twitter", "reddit", "threads", "linkedin"
   };
-  // How a line starts that a social app posts as a message although nobody wrote one.
-  constexpr std::array<std::string_view, 11> kShared{
+  // How a line starts, or ends after a name of any form, that a social app posts although nobody wrote a message.
+  constexpr std::array<std::string_view, 12> kShared{
       "sent you a reel", "sent a reel", "sent you a post", "sent a post", "sent you a video", "shared a post",
-      "shared a reel", "shared a story", "reacted ", "liked your ", "liked a message"
+      "shared a reel", "shared a story", "shared a video", "reacted ", "liked your ", "liked a message"
   };
 
   // A chat's body lists its messages, newest last, each after "Sender: " or, in the app's own words, after the sender.
@@ -67,7 +67,9 @@ namespace {
     const std::size_t at = body.rfind('\n');
     const std::string newest = lower(at == std::string_view::npos ? body : body.substr(at + 1));
     const auto shares = [](std::string_view text) {
-      return std::ranges::any_of(kShared, [text](std::string_view start) { return text.starts_with(start); });
+      return std::ranges::any_of(kShared, [text](std::string_view start) {
+        return text.starts_with(start) || text.ends_with(start);
+      });
     };
     const auto afterName = [&shares](std::string_view text, std::string_view name) {
       return !name.empty() && text.starts_with(name) && text.substr(name.size()).starts_with(' ')
