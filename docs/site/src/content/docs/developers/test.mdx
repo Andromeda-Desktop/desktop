@@ -9,10 +9,10 @@ Some tests check one part by itself. Others press through a running desktop.
 
 ```sh
 just test shell
-just test shell timer
+just test shell timer_card
 ```
 
-The first runs all tests of the shell, the second only those with "timer" in their name. Each part of the repository has its tests under its own name, such as `compositor`, `files` or `system`. A failed test prints its file and line.
+The first runs all tests of the shell, the second only the one in `shell/tests/timer_card_test.cpp`. Each part of the repository has its tests under its own name, such as `compositor`, `files` or `system`. A failed test prints its file and line.
 
 ## On a desktop
 
