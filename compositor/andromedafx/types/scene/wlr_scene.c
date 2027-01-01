@@ -1729,6 +1729,11 @@ static bool blur_node_is_glass(const struct wlr_scene_blur* blur) {
   return blur->glass.on || blur->liquid > 0.0f || blur->rim > 0.0f || blur->tint_mix[3] > 0.0f;
 }
 
+// At alpha 0 the node shows nothing; one that samples still needs its draw for the probe.
+static bool blur_node_faded_out(const struct wlr_scene_blur* blur) {
+  return blur->alpha <= 0.0f && !blur->backdrop_sampling;
+}
+
 static bool blur_node_draws(const struct wlr_scene_blur* blur, const struct blur_data* scene_blur_data) {
   if (blur->probe_only) {
     return blur->backdrop_sampling;
@@ -2031,7 +2036,8 @@ static bool scene_node_update_iterator(
 
     // A live blur that shows samples what is under its box, plus the kernel reach: opaque nodes above it (a menu's own
     // rows) must not cull that content, or the blur reads the last frame's pixels there and smears them back in.
-    const bool keeps_backdrop = !blur_samples_cache(blur) && pixman_region32_not_empty(&blur->uncovered);
+    const bool keeps_backdrop = !blur_node_faded_out(blur) && !blur_samples_cache(blur)
+        && pixman_region32_not_empty(&blur->uncovered);
     if (keeps_backdrop || blur->keeps_backdrop) {
       const int reach = scene_blur_reach(scene_node_get_root(node));
       pixman_region32_t sampled;
@@ -8108,6 +8114,8 @@ static bool scene_node_invisible(struct wlr_scene_node* node) {
     struct wlr_scene_shadow* shadow = wlr_scene_shadow_from_node(node);
 
     return shadow->color[3] == 0.f;
+  } else if (node->type == WLR_SCENE_NODE_BLUR) {
+    return blur_node_faded_out(wlr_scene_blur_from_node(node));
   }
 
   return false;
