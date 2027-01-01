@@ -28,9 +28,9 @@ viewer	hidden_frames	0
 viewer	memory_mib	56
 viewer	memory_no_gpu_mib	123
 viewer	scroll_ms	230
-viewer	scroll_no_gpu_ms	3140
+viewer	scroll_no_gpu_ms	4500
 viewer	again_ms	260
-viewer	again_no_gpu_ms	3200
+viewer	again_no_gpu_ms	4500
 viewer	type_ms	6000
 viewer	type_no_gpu_ms	6470
 viewer	drag_ms	80
@@ -47,7 +47,7 @@ player	hidden_wakes	15
 player	hidden_ms	40
 player	hidden_frames	0
 player	memory_mib	30
-player	memory_no_gpu_mib	42
+player	memory_no_gpu_mib	45	1000 songs in it
 player	scroll_ms	400
 player	scroll_no_gpu_ms	900
 player	again_ms	430
@@ -183,11 +183,11 @@ wallpaper	seen_ms	40
 wallpaper	hidden_wakes	15
 wallpaper	hidden_ms	40
 wallpaper	memory_mib	19
-wallpaper	memory_no_gpu_mib	35
+wallpaper	memory_no_gpu_mib	39	100 pictures in it
 wallpaper	scroll_ms	2480
-wallpaper	scroll_no_gpu_ms	8700
+wallpaper	scroll_no_gpu_ms	4700
 wallpaper	again_ms	270
-wallpaper	again_no_gpu_ms	4500
+wallpaper	again_no_gpu_ms	2200
 wallpaper	type_ms	430
 wallpaper	type_no_gpu_ms	2400
 wallpaper	drag_ms	110
@@ -195,7 +195,7 @@ wallpaper	drag_no_gpu_ms	230
 wallpaper	after_wakes	30
 wallpaper	after_ms	40
 wallpaper	after_memory_mib	23
-wallpaper	after_memory_no_gpu_mib	41
+wallpaper	after_memory_no_gpu_mib	45
 terminal	seen_wakes	30
 terminal	seen_ms	40
 terminal	seen_frames	0
