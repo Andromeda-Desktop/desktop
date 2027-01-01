@@ -296,9 +296,9 @@ namespace setup {
 
     // What each lock screen widget among these changes is told by; two of one kind are numbered.
     std::map<std::string_view, std::string>
-    lockWidgetLabels(const Plan& plan, std::span<const DesktopWidgetState> placed) {
+    lockWidgetLabels(const Plan& plan, std::span<const GridWidgetState> placed) {
       std::map<std::string_view, std::string_view> types;
-      for (const DesktopWidgetState& widget : placed) {
+      for (const GridWidgetState& widget : placed) {
         types[widget.id] = widget.type;
       }
       std::vector<std::string_view> ids;
@@ -542,7 +542,7 @@ namespace setup {
 
   std::vector<ChangeRow> changeRows(
       Part part, const Plan& plan, const std::vector<settings::SettingEntry>& registry,
-      std::span<const CompositorAction> actions, std::span<const DesktopWidgetState> lockWidgets
+      std::span<const CompositorAction> actions, std::span<const GridWidgetState> lockWidgets
   ) {
     const auto widgets = lockWidgetLabels(plan, lockWidgets);
     std::vector<std::pair<const Change*, SettingName>> named;

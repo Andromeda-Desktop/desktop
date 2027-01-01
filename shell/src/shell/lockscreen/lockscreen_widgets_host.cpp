@@ -13,9 +13,9 @@
 #include "widgets/desktop_widget_layout.h"
 #include "lockscreen/lock_wallpaper.h"
 #include "shell/desktop/glass_clock_widget.h"
+#include "shell/desktop/widget_catalogue.h"
 #include "shell/lockscreen/lock_screen.h"
 #include "shell/lockscreen/lock_surface.h"
-#include "widgets/lockscreen_login_box.h"
 #include "time/time_format.h"
 #include "ui/builders.h"
 #include "ui/palette.h"
@@ -35,18 +35,7 @@ namespace {
   // The helper starts after the first lock frame is out; slots show the placeholder until then.
   constexpr std::chrono::milliseconds kHelperStartDelay{250};
   constexpr int kMaxHelperRestarts = 3;
-  // Size of a plugin slot whose box is auto (0): the helper needs a fixed frame size.
-  constexpr float kDefaultStreamSize = 160.0F;
   constexpr const float& kPlaceholderRadius = Tokens::radiusR16;
-
-  DesktopWidgetState* findStateById(LockscreenWidgetsSnapshot& snapshot, const std::string& id) {
-    for (auto& widget : snapshot.widgets) {
-      if (widget.id == id) {
-        return &widget;
-      }
-    }
-    return nullptr;
-  }
 
 } // namespace
 
@@ -60,6 +49,7 @@ void LockscreenWidgetsHost::initialize(const DesktopWidgetServices& services) {
   m_renderContext = services.renderContext;
   m_factory = std::make_unique<DesktopWidgetFactory>(services.runtime);
   m_scriptApi = services.runtime.scriptDeps.scriptApi;
+  m_layout.initialize(m_renderContext, m_config, services.wayland);
 }
 
 void LockscreenWidgetsHost::show(const LockscreenWidgetsSnapshot& snapshot, LockScreen& lockScreen) {
@@ -102,7 +92,7 @@ void LockscreenWidgetsHost::reloadPluginWidgets(LockScreen& lockScreen) {
   // already left the registry, and its instances must go down with it.
   const auto before = m_instances.size();
   std::erase_if(m_instances, [this](std::unique_ptr<WidgetInstance>& instance) {
-    if (!scripting::isValidPluginEntryId(instance->state.type)) {
+    if (!scripting::isValidPluginEntryId(instance->placed.widget.type)) {
       return false;
     }
     detachFromSurface(*instance);
@@ -153,11 +143,21 @@ bool LockscreenWidgetsHost::wantsSecondTicks() const {
 
 LockscreenWidgetsHost::WidgetInstance* LockscreenWidgetsHost::findInstance(const std::string& id) {
   for (auto& instance : m_instances) {
-    if (instance->state.id == id) {
+    if (instance->placed.widget.id == id) {
       return instance.get();
     }
   }
   return nullptr;
+}
+
+void LockscreenWidgetsHost::eraseInstance(const std::string& id) {
+  std::erase_if(m_instances, [this, &id](std::unique_ptr<WidgetInstance>& instance) {
+    if (instance->placed.widget.id != id) {
+      return false;
+    }
+    detachFromSurface(*instance);
+    return true;
+  });
 }
 
 LockSurface* LockscreenWidgetsHost::findSurfaceForOutput(LockScreen& lockScreen, const std::string& outputKey) const {
@@ -182,84 +182,57 @@ void LockscreenWidgetsHost::syncSurfaces(LockScreen& lockScreen) {
     return;
   }
 
-  std::erase_if(m_instances, [this](std::unique_ptr<WidgetInstance>& instance) {
+  const std::vector<desktop_widgets::PlacedWidget> wanted = m_layout.place(m_snapshot);
+  const auto rankOf = [&wanted](const std::string& id) {
+    return std::ranges::find(wanted, id, [](const auto& placed) -> const std::string& { return placed.widget.id; })
+        - wanted.begin();
+  };
+  std::erase_if(m_instances, [&](std::unique_ptr<WidgetInstance>& instance) {
     if (instance->wallpaper) {
       return false;
     }
-    const DesktopWidgetState* state = findStateById(m_snapshot, instance->state.id);
-    if (state == nullptr || !state->enabled) {
+    if (rankOf(instance->placed.widget.id) == std::ssize(wanted)) {
       detachFromSurface(*instance);
       return true;
     }
     return instance->surface == nullptr;
   });
 
-  for (const auto& state : m_snapshot.widgets) {
-    if (!state.enabled || lockscreen_login_box::isLoginBoxWidget(state)) {
-      continue;
-    }
-
-    const WaylandOutput* output = desktop_widgets::resolveStateOutput(*m_wayland, state);
-    if (output == nullptr) {
-      std::erase_if(m_instances, [this, &state](std::unique_ptr<WidgetInstance>& instance) {
-        if (instance->state.id == state.id) {
-          detachFromSurface(*instance);
-          return true;
-        }
-        return false;
-      });
-      continue;
-    }
-
-    const std::string outputKey = desktop_widgets::outputKey(*output);
-    LockSurface* surface = findSurfaceForOutput(lockScreen, outputKey);
+  for (const desktop_widgets::PlacedWidget& placed : wanted) {
+    LockSurface* surface = findSurfaceForOutput(lockScreen, placed.screen);
     if (surface == nullptr) {
-      std::erase_if(m_instances, [this, &state](std::unique_ptr<WidgetInstance>& instance) {
-        if (instance->state.id == state.id) {
-          detachFromSurface(*instance);
-          return true;
-        }
-        return false;
-      });
+      eraseInstance(placed.widget.id);
       continue;
     }
 
-    WidgetInstance* existing = findInstance(state.id);
+    WidgetInstance* existing = findInstance(placed.widget.id);
     if (existing == nullptr) {
-      createInstance(state, *surface, *output);
+      createInstance(placed, *surface);
       continue;
     }
 
-    // A plugin slot's frame size is its box, so a resize needs a new helper slot.
-    const bool widgetDefinitionChanged = existing->state.type != state.type
-        || existing->state.settings != state.settings
+    // A card of another shape is another design, and a plugin slot's frame size is its box.
+    const desktop_widgets::PlacedWidget& now = existing->placed;
+    const bool sameSize = now.box.width == placed.box.width && now.box.height == placed.box.height;
+    if (now.widget.type != placed.widget.type
+        || now.widget.settings != placed.widget.settings
         || existing->surface != surface
-        || (existing->stream != nullptr
-            && (existing->state.boxWidth != state.boxWidth || existing->state.boxHeight != state.boxHeight));
-
-    if (widgetDefinitionChanged) {
-      std::erase_if(m_instances, [this, &state](std::unique_ptr<WidgetInstance>& instance) {
-        if (instance->state.id != state.id) {
-          return false;
-        }
-        detachFromSurface(*instance);
-        return true;
-      });
-      createInstance(state, *surface, *output);
+        || (existing->card && desktop_edit::shapeOf(now.widget) != desktop_edit::shapeOf(placed.widget))
+        || (existing->stream != nullptr && !sameSize)) {
+      eraseInstance(placed.widget.id);
+      createInstance(placed, *surface);
       continue;
     }
 
-    if (!(existing->state == state)) {
-      existing->state = state;
-      if (existing->surface != nullptr) {
-        existing->surface->requestLayout();
-      }
+    if (now.widget != placed.widget || now.box != placed.box) {
+      existing->placed = placed;
+      surface->requestLayout();
     }
   }
 
   // One that was made again keeps its place among the others.
-  const auto rank = [this](const std::unique_ptr<WidgetInstance>& instance) {
-    return std::ranges::find(m_snapshot.widgets, instance->state.id, &DesktopWidgetState::id) - m_snapshot.widgets.begin();
+  const auto rank = [&rankOf](const std::unique_ptr<WidgetInstance>& instance) {
+    return rankOf(instance->placed.widget.id);
   };
   std::ranges::stable_sort(m_instances, {}, rank);
   for (const auto& instance : m_instances) {
@@ -273,7 +246,7 @@ void LockscreenWidgetsHost::syncSurfaces(LockScreen& lockScreen) {
 }
 
 void LockscreenWidgetsHost::syncWallpapers(LockScreen& lockScreen) {
-  std::vector<DesktopWidgetState> wanted;
+  std::vector<desktop_widgets::PlacedWidget> wanted;
   std::vector<LockSurface*> surfaces;
   lockScreen.forEachSurface([&](LockSurface& surface) {
     const WaylandOutput* output = m_wayland->findOutputByWl(surface.output());
@@ -281,14 +254,14 @@ void LockscreenWidgetsHost::syncWallpapers(LockScreen& lockScreen) {
       return;
     }
     const std::string path = lockScreen.wallpaperPathForOutput(output->connectorName);
-    DesktopWidgetState state;
-    state.type = lock_wallpaper::liveType(path);
-    if (state.type.empty()) {
+    desktop_widgets::PlacedWidget placed{.widget = {}, .screen = desktop_widgets::outputKey(*output), .box = {}};
+    placed.widget.type = lock_wallpaper::liveType(path);
+    if (placed.widget.type.empty()) {
       return;
     }
-    state.id = "@wallpaper:" + output->connectorName;
-    state.settings.emplace("path", path);
-    wanted.push_back(std::move(state));
+    placed.widget.id = "@wallpaper:" + output->connectorName;
+    placed.widget.settings.emplace("path", path);
+    wanted.push_back(std::move(placed));
     surfaces.push_back(&surface);
   });
   std::erase_if(m_instances, [&](std::unique_ptr<WidgetInstance>& instance) {
@@ -296,8 +269,7 @@ void LockscreenWidgetsHost::syncWallpapers(LockScreen& lockScreen) {
       return false;
     }
     for (std::size_t i = 0; i < wanted.size(); ++i) {
-      if (wanted[i].id == instance->state.id && wanted[i].type == instance->state.type
-          && wanted[i].settings == instance->state.settings && surfaces[i] == instance->surface) {
+      if (wanted[i].widget == instance->placed.widget && surfaces[i] == instance->surface) {
         return false;
       }
     }
@@ -305,60 +277,66 @@ void LockscreenWidgetsHost::syncWallpapers(LockScreen& lockScreen) {
     return true;
   });
   for (std::size_t i = 0; i < wanted.size(); ++i) {
-    if (findInstance(wanted[i].id) == nullptr) {
+    if (findInstance(wanted[i].widget.id) == nullptr) {
       createStreamInstance(wanted[i], *surfaces[i], true);
     }
   }
 }
 
-void LockscreenWidgetsHost::createInstance(
-    const DesktopWidgetState& state, LockSurface& surface, const WaylandOutput& output
-) {
+void LockscreenWidgetsHost::sizeWidget(WidgetInstance& instance) const {
+  const float uiScale = desktop_widgets::widgetContentScale(
+      m_config != nullptr ? accessibilitySettings(m_config->config()).uiScale : 1.0F
+  );
+  const desktop_widgets::WidgetBox& box = instance.placed.box;
+  instance.widget->setContentScale(desktop_edit::contentScaleOf(instance.placed.widget, uiScale));
+  if (instance.card) {
+    instance.widget->setBox(box.width, box.height);
+  } else {
+    instance.widget->setGridBox(box.width, box.height);
+  }
+}
+
+void LockscreenWidgetsHost::createInstance(const desktop_widgets::PlacedWidget& placed, LockSurface& surface) {
   if (m_factory == nullptr || m_renderContext == nullptr) {
     return;
   }
+  const GridWidgetState& state = placed.widget;
   // Plugin code, user shaders and video decode run only in the lock helper.
   if (scripting::isValidPluginEntryId(state.type) || state.type == "shader" || state.type == "video") {
-    createStreamInstance(state, surface);
+    createStreamInstance(placed, surface);
     return;
   }
 
-  const float baseUiScale = m_config != nullptr ? accessibilitySettings(m_config->config()).uiScale : 1.0F;
-  auto widget = m_factory->create(state.type, state.settings, desktop_widgets::widgetContentScale(baseUiScale));
+  auto widget = m_factory->createCard(state.type, state.settings, 1.0F, desktop_edit::shapeOf(state));
+  const bool card = widget != nullptr;
+  if (!card) {
+    widget = m_factory->create(state.type, state.settings, 1.0F);
+  }
   if (widget == nullptr) {
     return;
   }
 
-  widget->create();
-  widget->setBox(state.boxWidth, state.boxHeight);
-  auto* glass = dynamic_cast<DesktopGlassClock*>(widget.get());
-  if (glass != nullptr) {
+  auto instance = std::make_unique<WidgetInstance>();
+  instance->placed = placed;
+  instance->card = card;
+  instance->surface = &surface;
+  instance->widget = std::move(widget);
+  instance->widget->create();
+  sizeWidget(*instance);
+  if (auto* glass = dynamic_cast<DesktopGlassClock*>(instance->widget.get()); glass != nullptr) {
     glass->useOnLock();
+    instance->glass = glass;
+    instance->depth = surface.glass().makeDepth();
   }
 
   if (surface.renderTarget().isReady()) {
     m_renderContext->makeCurrent(surface.renderTarget());
     Renderer& renderer = surface.renderTarget().renderer();
-    widget->update(renderer);
-    widget->layout(renderer);
+    instance->widget->update(renderer);
+    instance->widget->layout(renderer);
   }
-
-  const float intrinsicWidth = std::max(1.0F, widget->intrinsicWidth());
-  const float intrinsicHeight = std::max(1.0F, widget->intrinsicHeight());
-
-  DesktopWidgetState clampedState = state;
-  desktop_widgets::clampStateToOutput(*m_wayland, clampedState, intrinsicWidth, intrinsicHeight);
-
-  auto instance = std::make_unique<WidgetInstance>();
-  instance->state = std::move(clampedState);
-  instance->surface = &surface;
-  instance->widget = std::move(widget);
-  if (glass != nullptr) {
-    instance->glass = glass;
-    instance->depth = surface.glass().makeDepth();
-  }
-  instance->intrinsicWidth = intrinsicWidth;
-  instance->intrinsicHeight = intrinsicHeight;
+  instance->intrinsicWidth = std::max(1.0F, instance->widget->intrinsicWidth());
+  instance->intrinsicHeight = std::max(1.0F, instance->widget->intrinsicHeight());
 
   auto* rawInstance = instance.get();
   instance->widget->setAnimationManager(&instance->animations);
@@ -386,7 +364,6 @@ void LockscreenWidgetsHost::createInstance(
 
   attachToSurface(*instance);
   m_instances.push_back(std::move(instance));
-  (void)output;
 }
 
 void LockscreenWidgetsHost::attachToSurface(WidgetInstance& instance) {
@@ -401,6 +378,8 @@ void LockscreenWidgetsHost::attachToSurface(WidgetInstance& instance) {
 
   auto transformNode = ui::node({});
   transformNode->setAnimationManager(&instance.animations);
+  // A press on a locked screen may play or pause, and nothing else: others run commands and open apps.
+  transformNode->setHitTestVisible(instance.placed.widget.type == "media_player");
   instance.transformNode = layer->addChild(std::move(transformNode));
   instance.transformNode->addChild(instance.widget->releaseRoot());
 
@@ -494,8 +473,7 @@ void LockscreenWidgetsHost::prepareFrame(LockSurface& surface, bool needsUpdate,
   m_renderContext->makeCurrent(surface.renderTarget());
   Renderer& renderer = surface.renderTarget().renderer();
 
-  const float baseUiScale = m_config != nullptr ? accessibilitySettings(m_config->config()).uiScale : 1.0F;
-  const auto surfaceW = static_cast<float>(surface.width());
+  const auto surfaceW =static_cast<float>(surface.width());
   const auto surfaceH = static_cast<float>(surface.height());
 
   Node* layer = surface.widgetLayer();
@@ -523,40 +501,25 @@ void LockscreenWidgetsHost::prepareFrame(LockSurface& surface, bool needsUpdate,
           scheduleHelper(kHelperStartDelay);
         }
       }
-      instance->state.cx = surfaceW * 0.5F;
-      instance->state.cy = surfaceH * 0.5F;
-    } else if (instance->widget == nullptr && m_wayland != nullptr) {
-      desktop_widgets::clampStateToOutput(
-          *m_wayland, instance->state, instance->intrinsicWidth, instance->intrinsicHeight
-      );
+      instance->placed.box = {0.0F, 0.0F, surfaceW, surfaceH};
     }
+    const desktop_widgets::WidgetBox& box = instance->placed.box;
     if (instance->widget == nullptr) {
       if (instance->streamScale > 0.0F && instance->streamScale != surface.renderTarget().contentScale()
           && !m_helperTimer.active()) {
         scheduleHelper(kHelperStartDelay);
       }
       instance->transformNode->setFrameSize(instance->intrinsicWidth, instance->intrinsicHeight);
-      instance->transformNode->setPosition(
-          instance->state.cx - instance->intrinsicWidth * 0.5F, instance->state.cy - instance->intrinsicHeight * 0.5F
-      );
-      instance->transformNode->setRotation(instance->state.rotationRad);
-      float flipX = 1.0F;
-      float flipY = 1.0F;
-      desktop_widgets::widgetNodeScale(instance->state, flipX, flipY);
-      instance->transformNode->setScale(flipX, flipY);
+      instance->transformNode->setPosition(box.x, box.y);
       // No DesktopWidget lays this subtree out, and the stream view uploads its frames in layout.
       instance->transformNode->layout(renderer);
       continue;
     }
 
-    instance->widget->setContentScale(desktop_widgets::widgetContentScale(baseUiScale));
-    instance->widget->setBox(instance->state.boxWidth, instance->state.boxHeight);
+    sizeWidget(*instance);
 
     if (instance->glass != nullptr && needsLayout) {
-      const DesktopWidgetState& at = instance->state;
-      instance->glass->setPlace(
-          surfaceW, surfaceH, {at.cx - at.boxWidth * 0.5F, at.cy - at.boxHeight * 0.5F, at.boxWidth, at.boxHeight}
-      );
+      instance->glass->setPlace(surfaceW, surfaceH, box);
       instance->glass->setBackdropLuma(surface.wallpaperLuma(surfaceW, surfaceH));
     }
 
@@ -569,34 +532,19 @@ void LockscreenWidgetsHost::prepareFrame(LockSurface& surface, bool needsUpdate,
       instance->intrinsicHeight = std::max(1.0F, instance->widget->intrinsicHeight());
     }
 
-    if (m_wayland != nullptr) {
-      DesktopWidgetState currentState = instance->state;
-      if (const DesktopWidgetState* origState = findStateById(m_snapshot, instance->state.id); origState != nullptr) {
-        currentState = *origState;
-      }
-      desktop_widgets::clampStateToOutput(
-          *m_wayland, currentState, instance->intrinsicWidth, instance->intrinsicHeight
-      );
-      instance->state = currentState;
-    }
-
     if (instance->transformNode == nullptr) {
       continue;
     }
 
-    instance->transformNode->setFrameSize(instance->intrinsicWidth, instance->intrinsicHeight);
+    // In the middle of its box, on whole pixels as its glass is, and no larger than it. A node scales about its middle.
+    const float width = instance->intrinsicWidth;
+    const float height = instance->intrinsicHeight;
+    instance->transformNode->setFrameSize(width, height);
     instance->transformNode->setPosition(
-        instance->state.cx - instance->intrinsicWidth * 0.5F, instance->state.cy - instance->intrinsicHeight * 0.5F
+        std::round(box.x + (box.width - width) * 0.5F), std::round(box.y + (box.height - height) * 0.5F)
     );
-    if (instance->glass != nullptr) {
-      // On whole pixels, as its glass is.
-      instance->transformNode->setPosition(std::round(instance->transformNode->x()), std::round(instance->transformNode->y()));
-    }
-    instance->transformNode->setRotation(instance->state.rotationRad);
-    float flipScaleX = 1.0F;
-    float flipScaleY = 1.0F;
-    desktop_widgets::widgetNodeScale(instance->state, flipScaleX, flipScaleY);
-    instance->transformNode->setScale(flipScaleX, flipScaleY);
+    const float scale = std::min({1.0F, box.width / width, box.height / height});
+    instance->transformNode->setScale(scale, scale);
   }
 
   syncGlass(surface);
@@ -613,17 +561,19 @@ void LockscreenWidgetsHost::prepareFrame(LockSurface& surface, bool needsUpdate,
   }
 }
 
-void LockscreenWidgetsHost::createStreamInstance(const DesktopWidgetState& state, LockSurface& surface, bool wallpaper) {
+void LockscreenWidgetsHost::createStreamInstance(
+    const desktop_widgets::PlacedWidget& placed, LockSurface& surface, bool wallpaper
+) {
   auto instance = std::make_unique<WidgetInstance>();
-  instance->state = state;
+  instance->placed = placed;
   instance->surface = &surface;
   instance->wallpaper = wallpaper;
   if (wallpaper) {
     instance->intrinsicWidth = std::max(1.0F, static_cast<float>(surface.width()));
     instance->intrinsicHeight = std::max(1.0F, static_cast<float>(surface.height()));
   } else {
-    instance->intrinsicWidth = state.boxWidth > 0.0F ? state.boxWidth : kDefaultStreamSize;
-    instance->intrinsicHeight = state.boxHeight > 0.0F ? state.boxHeight : kDefaultStreamSize;
+    instance->intrinsicWidth = std::max(1.0F, placed.box.width);
+    instance->intrinsicHeight = std::max(1.0F, placed.box.height);
   }
 
   auto transformNode = ui::node({});
@@ -663,7 +613,7 @@ void LockscreenWidgetsHost::startHelper() {
     if (instance->stream == nullptr || instance->surface == nullptr) {
       continue;
     }
-    const std::string& type = instance->state.type;
+    const std::string& type = instance->placed.widget.type;
     const std::string pluginId = type.substr(0, type.find(':'));
     if (const auto dir = registry.findPluginDir(pluginId); dir.has_value()) {
       const std::string source = dir->parent_path().string();
@@ -679,7 +629,7 @@ void LockscreenWidgetsHost::startHelper() {
     }
     slots.push_back({
         .type = type,
-        .settings = instance->state.settings,
+        .settings = instance->placed.widget.settings,
         .width = instance->intrinsicWidth,
         .height = instance->intrinsicHeight,
         .scale = instance->streamScale = instance->surface->renderTarget().contentScale(),
@@ -706,7 +656,7 @@ void LockscreenWidgetsHost::startHelper() {
     if (i >= fds.size()) {
       continue;
     }
-    instance->stream->adopt(fds[i], instance->state.id, [this, placeholder](bool connected) {
+    instance->stream->adopt(fds[i], instance->placed.widget.id,[this, placeholder](bool connected) {
       if (placeholder != nullptr) {
         placeholder->setVisible(!connected);
       }
@@ -732,7 +682,8 @@ void LockscreenWidgetsHost::applyStreamPause() {
     const WaylandOutput* output = m_wayland->findOutputByWl(instance->surface->output());
     const auto power = output != nullptr ? m_outputPower.find(output->connectorName) : m_outputPower.end();
     // Power saver stops only the slots that draw every frame; plugin widgets keep updating.
-    const bool animated = instance->state.type == "video" || instance->state.type == "shader";
+    const std::string& type = instance->placed.widget.type;
+    const bool animated = type == "video" || type == "shader";
     instance->stream->setPaused((m_powerSaver && animated) || (power != m_outputPower.end() && !power->second));
   }
 }

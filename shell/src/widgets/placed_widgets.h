@@ -27,30 +27,8 @@ struct DesktopWidgetsGridState {
   bool operator==(const DesktopWidgetsGridState&) const = default;
 };
 
-struct DesktopWidgetState {
-  std::string id;
-  std::string type = "clock";
-  std::string outputName;
-  float cx = 0.0F;
-  float cy = 0.0F;
-  // Logical output size the position was last stored against. Zero denotes a
-  // legacy position whose reference size has not been recorded yet.
-  float placementWidth = 0.0F;
-  float placementHeight = 0.0F;
-  // Box size of the widget's grid tile, in logical px. 0 means "unsized": the tile
-  // auto-fits the content's natural size. Resizing in the editor sets explicit values.
-  float boxWidth = 0.0F;
-  float boxHeight = 0.0F;
-  float rotationRad = 0.0F;
-  bool flipX = false;
-  bool flipY = false;
-  bool enabled = true;
-  std::unordered_map<std::string, WidgetSettingValue> settings;
-
-  bool operator==(const DesktopWidgetState&) const = default;
-};
-
-// A desktop widget not yet on the grid: its centre on a screen of the stored logical size (0: size not stored).
+// The form before the grid, and the form of the lock screen's login box: the centre on a screen of the stored logical
+// size (0: size not stored), and a box in logical px (0: the widget's own size).
 struct OldPlace {
   float cx = 0.0F;
   float cy = 0.0F;
@@ -96,6 +74,7 @@ struct GridWidgetState {
   bool operator==(const GridWidgetState&) const = default;
 };
 
+// Of both sections, which hold one form of widget.
 inline constexpr std::int32_t kDesktopWidgetsSchemaVersion = 4;
 
 struct DesktopWidgetsConfig {
@@ -107,13 +86,11 @@ struct DesktopWidgetsConfig {
   bool operator==(const DesktopWidgetsConfig&) const = default;
 };
 
-inline constexpr std::int32_t kLockscreenWidgetsSchemaVersion = 2;
-
 struct LockscreenWidgetsConfig {
   bool enabled = false;
-  std::int32_t schemaVersion = kLockscreenWidgetsSchemaVersion;
+  std::int32_t schemaVersion = kDesktopWidgetsSchemaVersion;
   DesktopWidgetsGridState grid;
-  std::vector<DesktopWidgetState> widgets;
+  std::vector<GridWidgetState> widgets;
 
   bool operator==(const LockscreenWidgetsConfig&) const = default;
 };
@@ -131,15 +108,13 @@ namespace widgets {
         std::string_view type, scripting::PluginRegistry* registry
     );
     bool knowsWidgetPaths; // `config` takes a path into one placed widget for a setting
-    // The newest version of a section on the grid (GridWidgetState); 0: placed freely.
-    std::int32_t gridVersion = 0;
   };
 
   [[nodiscard]] const andromeda::config::schema::Schema<DesktopWidgetsConfig>& desktopWidgetsSchema();
   [[nodiscard]] const andromeda::config::schema::Schema<LockscreenWidgetsConfig>& lockscreenWidgetsSchema();
 
   // Write the state to overrides.toml and reload. They leave no step in the undo history: the widget editor has its
-  // own, and the shell seeds the layout itself. The first write over a layout from before the grid keeps a copy of it
+  // own, and the shell seeds the layout itself. The first write over a layout of an older form keeps a copy of it
   // first, so it returns true while that copy is pending; a copy that failed is tried again by the next save. False:
   // nothing was saved, as for a layout of a newer version.
   bool setDesktopWidgetsState(ConfigService& config, const DesktopWidgetsConfig& state);
@@ -153,26 +128,22 @@ namespace widgets {
       andromeda::config::ValidationScope& scope
   );
 
-  // False when `ownerPath` names no widget of the section. Widget here and below: DesktopWidgetState or GridWidgetState.
-  template <typename Widget>
+  // False when `ownerPath` names no widget of the section.
   bool restorePlacedWidget(
-      std::vector<Widget>& candidate, const std::vector<Widget>& active,
-      const PlacedKind& kind, std::string_view ownerPath
+      std::vector<GridWidgetState>& candidate, const std::vector<GridWidgetState>& active, const PlacedKind& kind,
+      std::string_view ownerPath
   );
 
   namespace detail {
-    template <typename Widget>
     void readPlacedWidgets(
         const toml::table& section, const PlacedKind& kind, bool& enabled, std::int32_t& schemaVersion,
-        DesktopWidgetsGridState& grid, std::vector<Widget>& widgets
+        DesktopWidgetsGridState& grid, std::vector<GridWidgetState>& widgets
     );
     // Compares numbers by value: 1 and 1.0 are the same setting.
-    template <typename Widget>
-    [[nodiscard]] bool samePlacedWidgets(const std::vector<Widget>& a, const std::vector<Widget>& b);
-    template <typename Widget>
+    [[nodiscard]] bool samePlacedWidgets(const std::vector<GridWidgetState>& a, const std::vector<GridWidgetState>& b);
     [[nodiscard]] toml::table writePlacedSection(
         bool enabled, std::int32_t schemaVersion, const DesktopWidgetsGridState& grid,
-        const std::vector<Widget>& widgets
+        const std::vector<GridWidgetState>& widgets
     );
     [[nodiscard]] bool knowsPlacedPath(const std::vector<std::string>& path, const PlacedKind& kind);
     void listPlacedPaths(const PlacedKind& kind, std::vector<std::string>& paths);

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "shell/desktop_layer/edit/widget_catalogue.h"
+#include "shell/desktop/widget_catalogue.h"
 #include "widgets/widget_grid.h"
 
 #include <cstdint>

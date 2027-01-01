@@ -11,7 +11,7 @@
 #include "shell/desktop/desktop_widget.h"
 #include "shell/desktop/desktop_widget_factory.h"
 #include "shell/desktop/glass_clock_widget.h"
-#include "widgets/desktop_widget_layout.h"
+#include "shell/desktop/widget_catalogue.h"
 #include "ui/controls/label.h"
 #include "ui/style.h"
 
@@ -67,7 +67,17 @@ void LockEditorFree::setFactory(
   m_refresh = std::move(refresh);
 }
 
-bool LockEditorFree::bare(const Item& item) { return item.type == desktop_clock::kWordsType; }
+bool LockEditorFree::bare(const Item& item) { return desktop_clock::drawn(item.type, item.settings); }
+
+GridWidgetState LockEditorFree::Item::saved(const std::string& output, float width, float height, float scale) const {
+  FreeSpot spot{.x = (box.x + box.w * 0.5F) / width, .y = (box.y + box.h * 0.5F) / height};
+  // The size of a clock or a text is one of its settings.
+  if (!bare(*this)) {
+    spot.width = box.w / scale;
+    spot.height = box.h / scale;
+  }
+  return {.id = id, .type = type, .outputName = output, .settings = settings, .spot = spot};
+}
 
 ClockDepth::Answer LockEditorFree::answerOf(const std::string& id) const {
   const auto live = std::ranges::find(m_live, id, &Live::id);
@@ -88,14 +98,35 @@ void LockEditorFree::clear() {
   m_live.clear();
 }
 
-LockEditorFree::Live* LockEditorFree::liveFor(const Item& item, float scale) {
+void LockEditorFree::drop(Live& live) {
+  if (live.node == nullptr) {
+    return;
+  }
+  live.widget->setUpdateCallback(nullptr);
+  live.widget->setLayoutCallback(nullptr);
+  live.widget->setRedrawCallback(nullptr);
+  (void)m_group->removeChild(live.node);
+  live.node = nullptr;
+}
+
+LockEditorFree::Live* LockEditorFree::liveFor(const Item& item, const GridWidgetState& widget) {
+  const desktop_widgets::WidgetSize shape = desktop_edit::shapeOf(widget);
   const auto it = std::ranges::find_if(m_live, [&](const Live& live) { return live.id == item.id && live.type == item.type; });
   if (it != m_live.end()) {
-    return it->widget != nullptr ? &*it : nullptr;
+    // A clock or a text takes new settings as it is.
+    if (it->widget == nullptr || it->glass != nullptr || (it->shape == shape && it->settings == item.settings)) {
+      return it->widget != nullptr ? &*it : nullptr;
+    }
+    drop(*it);
+    m_live.erase(it);
   }
-  Live live{.id = item.id, .type = item.type};
+  Live live{.id = item.id, .type = item.type, .settings = item.settings, .shape = shape};
   if (m_factory != nullptr) {
-    live.widget = m_factory->create(item.type, item.settings, desktop_widgets::widgetContentScale(scale));
+    live.widget = m_factory->createCard(item.type, item.settings, 1.0F, shape);
+    live.card = live.widget != nullptr;
+    if (!live.card) {
+      live.widget = m_factory->create(item.type, item.settings, 1.0F);
+    }
   }
   if (live.widget != nullptr) {
     live.widget->create();
@@ -174,11 +205,8 @@ void LockEditorFree::layout(Renderer& renderer, const State& state, float scale)
     const bool kept = std::ranges::any_of(state.items, [&](const Item& item) {
       return item.id == live.id && item.type == live.type;
     });
-    if (!kept && live.node != nullptr) {
-      live.widget->setUpdateCallback(nullptr);
-      live.widget->setLayoutCallback(nullptr);
-      live.widget->setRedrawCallback(nullptr);
-      (void)m_group->removeChild(live.node);
+    if (!kept) {
+      drop(live);
     }
     return !kept;
   });
@@ -222,11 +250,16 @@ void LockEditorFree::layout(Renderer& renderer, const State& state, float scale)
       place(box.handle, {box.rect.right() - d * 0.5F, box.rect.bottom() - d * 0.5F, d, d},
             RoundedRectStyle{.fill = lock_ink::ink1(), .border = lock_ink::accentText(), .radius = d * 0.5F, .borderWidth = kHandleStrokeWidth * s});
     }
-    if (Live* live = liveFor(item, s); live != nullptr) {
+    const GridWidgetState widget = item.saved({}, state.width, state.height, s);
+    if (Live* live = liveFor(item, widget); live != nullptr) {
       live->node->setZIndex(2 * index + 1);
-      // The widget fits its box as on the lock (setBox), centred in it.
-      live->widget->setContentScale(desktop_widgets::widgetContentScale(s));
-      live->widget->setBox(box.rect.w, box.rect.h);
+      // As on the lock (LockscreenWidgetsHost::sizeWidget), and in the middle of its box.
+      live->widget->setContentScale(desktop_edit::contentScaleOf(widget, s));
+      if (live->card) {
+        live->widget->setBox(box.rect.w, box.rect.h);
+      } else {
+        live->widget->setGridBox(box.rect.w, box.rect.h);
+      }
       if (live->glass != nullptr) {
         live->glass->setSettings(desktop_clock::settingsFrom(item.type, item.settings));
         live->glass->setPlace(state.width, state.height, {box.rect.x, box.rect.y, box.rect.w, box.rect.h});
@@ -240,6 +273,8 @@ void LockEditorFree::layout(Renderer& renderer, const State& state, float scale)
       live->node->setPosition(
           std::round(box.rect.x + (box.rect.w - iw) * 0.5F), std::round(box.rect.y + (box.rect.h - ih) * 0.5F)
       );
+      const float shrunk = std::min({1.0F, box.rect.w / iw, box.rect.h / ih});
+      live->node->setScale(shrunk, shrunk);
       // It brings its own background, as on the lock.
       box.bg->setVisible(false);
       box.name->setVisible(false);

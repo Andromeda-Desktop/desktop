@@ -4,6 +4,7 @@
 #include "core/timer_manager.h"
 #include "render/animation/animation_manager.h"
 #include "shell/lockscreen/lock_helper_process.h"
+#include "shell/lockscreen/lock_widget_layout.h"
 #include "shell/desktop/desktop_widget_factory.h"
 #include "widgets/placed_widgets.h"
 
@@ -55,7 +56,9 @@ public:
 
 private:
   struct WidgetInstance {
-    DesktopWidgetState state;
+    desktop_widgets::PlacedWidget placed;
+    // One of the desktop's cards, which fills its box.
+    bool card = false;
     LockSurface* surface = nullptr;
     AnimationManager animations;
     Node* transformNode = nullptr;
@@ -77,8 +80,11 @@ private:
 
   void syncSurfaces(LockScreen& lockScreen);
   void applyStreamPause();
-  void createInstance(const DesktopWidgetState& state, LockSurface& surface, const WaylandOutput& output);
-  void createStreamInstance(const DesktopWidgetState& state, LockSurface& surface, bool wallpaper = false);
+  void createInstance(const desktop_widgets::PlacedWidget& placed, LockSurface& surface);
+  void createStreamInstance(const desktop_widgets::PlacedWidget& placed, LockSurface& surface, bool wallpaper = false);
+  void eraseInstance(const std::string& id);
+  // Gives the widget its box and the scale that fills it.
+  void sizeWidget(WidgetInstance& instance) const;
   void syncWallpapers(LockScreen& lockScreen);
   void scheduleHelper(std::chrono::milliseconds delay);
   void startHelper();
@@ -96,6 +102,7 @@ private:
   RenderContext* m_renderContext = nullptr;
   std::unique_ptr<DesktopWidgetFactory> m_factory;
   LockscreenWidgetsSnapshot m_snapshot;
+  LockWidgetLayout m_layout;
   bool m_visible = false;
   std::vector<std::unique_ptr<WidgetInstance>> m_instances;
   bool m_powerSaver = false;

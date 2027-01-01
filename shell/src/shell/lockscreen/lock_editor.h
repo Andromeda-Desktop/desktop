@@ -18,6 +18,7 @@
 #include "shell/lockscreen/lock_cards.h"
 #include "shell/lockscreen/lock_editor_free.h"
 #include "shell/lockscreen/lock_editor_slots.h"
+#include "shell/lockscreen/lock_widget_layout.h"
 #include "ui/dialogs/layer_popup_host.h"
 #include "wallpaper/wallpaper_depth.h"
 #include "wayland/glass_surface.h"
@@ -166,7 +167,7 @@ private:
   [[nodiscard]] std::string pictureFolder() const;
   // Widgets.
   void loadSamples(const LockCards::Data& cards);
-  [[nodiscard]] std::vector<LockEditorFree::Item> placedWidgets(float width, float height) const;
+  [[nodiscard]] std::vector<LockEditorFree::Item> placedWidgets() const;
   void addPlaced(const std::string& type);
   void nudgePlaced(int dx, int dy, bool big, bool resize);
   // The held widget follows the pointer, over the others.
@@ -179,6 +180,8 @@ private:
   [[nodiscard]] std::vector<AuthRect> besides(std::optional<std::size_t> index) const;
   [[nodiscard]] lock_free::Field field(const std::vector<AuthRect>& others) const;
   void savePlaced();
+  // Gives the widget the shape or the size with which it fills its box, by the rules of the desktop.
+  void fitPlaced(LockEditorFree::Item& item);
   // The widget list as the row shows it: an empty list in Split = that layout's own row.
   [[nodiscard]] std::vector<std::string> shownWidgets() const;
   [[nodiscard]] AuthLayout layout() const;
@@ -266,6 +269,8 @@ private:
   LockEditorSlots::State m_slotState;
   // Builds the live widgets of the placed boxes (the lock's own widget types and services).
   std::unique_ptr<DesktopWidgetFactory> m_widgetFactory;
+  // Keeps what it measured.
+  mutable LockWidgetLayout m_widgetLayout;
   LockEditorFree m_free;
   LockEditorFree::State m_freeState;
   // The size of the text whose corner is held, as it was.

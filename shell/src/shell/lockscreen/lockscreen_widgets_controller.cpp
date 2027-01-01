@@ -25,7 +25,7 @@ namespace {
   constexpr Logger kLog("lockscreen-widgets");
   constexpr std::string_view kLockscreenWidgetIdPrefix = "lockscreen-widget-";
 
-  void clampOpacitySetting(DesktopWidgetState& widget, const std::string& key, double fallback) {
+  void clampOpacitySetting(GridWidgetState& widget, const std::string& key, double fallback) {
     const auto it = widget.settings.find(key);
     if (it == widget.settings.end()) {
       return;
@@ -41,7 +41,7 @@ namespace {
     widget.settings.insert_or_assign(key, fallback);
   }
 
-  void normalizeLockscreenWidgetSettings(DesktopWidgetState& widget) {
+  void normalizeLockscreenWidgetSettings(GridWidgetState& widget) {
     clampOpacitySetting(widget, "background_opacity", 0.8);
 
     if (widget.type == "sticker") {
@@ -276,6 +276,7 @@ void LockscreenWidgetsController::saveSnapshotToConfig() {
     return;
   }
   LockscreenWidgetsConfig stored = m_snapshot;
+  stored.schemaVersion = kDesktopWidgetsSchemaVersion;
   std::erase_if(stored.widgets, lockscreen_login_box::isAsMade);
   widgets::setLockscreenWidgetsState(*m_config, stored);
 }
@@ -333,10 +334,9 @@ bool LockscreenWidgetsController::placeSnapshot(
   // The shell's own boxes are made again for the screen as it is, never moved.
   std::erase_if(snapshot.widgets, lockscreen_login_box::isAsMade);
   // The login box clamps its position while normalizing, so persisted coordinates are rebased first.
-  const desktop_widgets::PlacementMapper mapper;
-  const bool moved = mapper.remapForOutputChange(wayland.outputs(), snapshot.widgets);
+  const bool moved = lockscreen_login_box::rebase(snapshot.widgets, wayland.outputs());
   normalizeSnapshot(snapshot, wayland);
-  return mapper.remapForOutputChange(wayland.outputs(), snapshot.widgets) || moved;
+  return moved;
 }
 
 void LockscreenWidgetsController::normalizeSnapshot(

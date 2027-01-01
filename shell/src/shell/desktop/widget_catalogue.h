@@ -51,6 +51,9 @@ namespace desktop_edit {
   [[nodiscard]] const CatalogueEntry* entryOf(std::string_view type);
   // The design that fills the saved box of `widget` best, of those its type has.
   [[nodiscard]] desktop_widgets::WidgetSize shapeOf(const GridWidgetState& widget);
+  // A larger box shows larger content: the scale at which the design of its shape fills the saved box of `widget`, and
+  // `uiScale` for one that has a size of its own.
+  [[nodiscard]] float contentScaleOf(const GridWidgetState& widget, float uiScale);
   // A card takes any size in the shape of one of its designs (WidgetLayout::setFitShape).
   [[nodiscard]] desktop_widgets::WidgetExtent
   fitShape(const GridWidgetState& widget, const desktop_widgets::WidgetExtent& room);

@@ -8,7 +8,6 @@
 #include "compositors/compositor_platform.h"
 #include "config/accessibility_settings.h"
 #include "config/config_service.h"
-#include "config/locale_settings.h"
 #include "config/shadow_settings.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
@@ -17,14 +16,11 @@
 #include "ipc/ipc_service.h"
 #include "notification/notification_manager.h"
 #include "notification/notifications.h"
-#include "render/render_target.h"
 #include "shell/desktop/clock_model.h"
+#include "shell/desktop/widget_catalogue.h"
 #include "shell/desktop_layer/desktop_widgets_host.h"
-#include "shell/desktop_layer/edit/widget_catalogue.h"
 #include "shell/desktop_layer/edit/widget_menu.h"
 #include "shell/desktop_layer/edit/widget_style.h"
-#include "shell/desktop/glass_clock_widget.h"
-#include "time/time_format.h"
 #include "tokens/menu.h"
 #include "ui/controls/context_menu_popup.h"
 #include "wallpaper/wallpaper_choices.h"
@@ -161,15 +157,8 @@ void DesktopWidgetsController::initialize(const DesktopWidgetsControllerServices
     );
   }
   m_uiScale = uiScale();
-  m_layout.setOwnSize(
-      [this](
-          GridWidgetState& widget, const desktop_widgets::LayoutScreen& screen, const desktop_widgets::WidgetBox& box
-      ) { return clockSize(widget, screen, box); },
-      [this](
-          GridWidgetState& widget, const desktop_widgets::LayoutScreen& screen, const desktop_widgets::WidgetBox& box
-      ) { fitClock(widget, screen, box); }
-  );
-  m_layout.setFitShape(desktop_edit::fitShape);
+  m_clockSizes.initialize(m_renderContext, m_config, m_wayland);
+  m_clockSizes.sizeIn(m_layout);
   loadFromConfig();
   m_initialized = true;
   if (m_config != nullptr) {
@@ -730,62 +719,6 @@ void DesktopWidgetsController::onDepthMasksChanged() {
   if (m_host != nullptr) {
     m_host->onDepthMasksChanged();
   }
-}
-
-void DesktopWidgetsController::fitClock(
-    GridWidgetState& widget, const desktop_widgets::LayoutScreen& screen, const desktop_widgets::WidgetBox& box
-) const {
-  const bool words = widget.type == desktop_clock::kWordsType;
-  const float least = words ? Tokens::componentDesktopClockWordsMin : Tokens::componentDesktopClockSizeMin;
-  // The date and the margin do not grow with the digits: the second step makes up for them.
-  for (int step = 0; step < 3; ++step) {
-    const auto now = clockSize(widget, screen, box);
-    if (!now || !(now->width > 0.0F) || !(now->height > 0.0F)) {
-      return;
-    }
-    const float size = desktop_clock::settingsFrom(widget.type, widget.settings).size;
-    const float grown =
-        size * std::min(box.width / screen.grid.scale / now->width, box.height / screen.grid.scale / now->height);
-    const float next = std::clamp(std::round(grown), least, static_cast<float>(Tokens::componentDesktopClockSizeMax));
-    if (next == size) {
-      return;
-    }
-    widget.settings.insert_or_assign("size", static_cast<double>(next));
-  }
-}
-
-std::optional<desktop_widgets::WidgetExtent> DesktopWidgetsController::clockSize(
-    GridWidgetState& widget, const desktop_widgets::LayoutScreen& screen, const desktop_widgets::WidgetBox& box
-) const {
-  if (!desktop_clock::drawn(widget.type, widget.settings) || m_renderContext == nullptr) {
-    return std::nullopt;
-  }
-  if (widget.type == desktop_clock::kClockType && !widget.settings.contains("size")) {
-    widget.settings.insert_or_assign(
-        "size", static_cast<double>(std::round(desktop_clock::sizeFromBox(box.width, box.height, screen.grid.scale)))
-    );
-  }
-  const WaylandOutput* output =
-      m_wayland != nullptr ? desktop_widgets::findOutputByKey(*m_wayland, screen.key) : nullptr;
-  const ClockMeasured wanted{
-      .settings = desktop_clock::settingsFrom(widget.type, widget.settings),
-      .hour24 = m_config == nullptr || formatIs24Hour(localeSettings(m_config->config()).timeFormat),
-      .outputScale = output != nullptr ? output->configuredScale() : 1.0F,
-      .scale = screen.grid.scale,
-  };
-  const auto known = std::ranges::find(m_clockSizes, wanted, &std::pair<ClockMeasured, desktop_widgets::WidgetExtent>::first);
-  if (known != m_clockSizes.end()) {
-    return known->second;
-  }
-  ScaledRenderer renderer(*m_renderContext, wanted.outputScale);
-  const auto [width, height] = clockBox(renderer, wanted.settings, wanted.hour24, wanted.scale);
-  const desktop_widgets::WidgetExtent size{width / wanted.scale, height / wanted.scale};
-  constexpr std::size_t kKept = 16;
-  if (m_clockSizes.size() >= kKept) {
-    m_clockSizes.erase(m_clockSizes.begin());
-  }
-  m_clockSizes.emplace_back(wanted, size);
-  return size;
 }
 
 float DesktopWidgetsController::uiScale() const {

@@ -1107,6 +1107,73 @@ type = "weather"
     TEST_CHECK(!widget["column"] && !widget["row"] && !widget["size"]);
   }
 
+  // The lock screen's widgets take the same form: a layout in px is copied before the first save, its widgets keep
+  // their place and size, and its login box stays in px. The next save makes no copy.
+  void checkLockCopy(const std::filesystem::path& root) {
+    constexpr std::string_view kLock = R"([lockscreen_widgets]
+enabled = true
+widget_order = [ "card", "box" ]
+
+[lockscreen_widgets.widget.card]
+box_height = 170.0
+box_width = 360.0
+cx = 480.0
+cy = 810.0
+output = "DP-1"
+placement_height = 1080.0
+placement_width = 1920.0
+rotation = 0.0
+type = "weather"
+
+[lockscreen_widgets.widget.box]
+box_width = 400.0
+cx = 960.0
+cy = 900.0
+output = "DP-1"
+placement_height = 1080.0
+placement_width = 1920.0
+type = "login_box"
+)";
+    const Home home = makeHome(root, kLock);
+    const std::filesystem::path copyPath = home.state / "lockscreen-widgets-v2.toml";
+    WidgetBox before;
+    {
+      ConfigService config;
+      LockscreenWidgetsConfig next = config.config().features.get<LockscreenWidgetsConfig>();
+      TEST_CHECK(next.widgets.size() == 2);
+      WidgetLayout layout;
+      layout.setScreens({makeScreen("DP-1", 1920.0F, 1080.0F)});
+      layout.load({next.widgets[0]}, next.schemaVersion);
+      before = layout.shown().front().box;
+      TEST_CHECK(before == WidgetBox(300.0F, 725.0F, 360.0F, 170.0F));
+      next.widgets[0] = layout.widgets().front();
+      TEST_CHECK(widgets::setLockscreenWidgetsState(config, next));
+      settleWrites();
+      TEST_CHECK(std::filesystem::exists(copyPath));
+      const toml::table copy = toml::parse(readText(copyPath));
+      TEST_CHECK(*copy["lockscreen_widgets"].as_table() == *toml::parse(kLock)["lockscreen_widgets"].as_table());
+      std::filesystem::remove(copyPath);
+      next.widgets[0].enabled = false;
+      TEST_CHECK(widgets::setLockscreenWidgetsState(config, next));
+      settleWrites();
+      TEST_CHECK(!std::filesystem::exists(copyPath));
+    }
+    const toml::table saved = toml::parse(readText(home.overrides));
+    const auto section = saved["lockscreen_widgets"];
+    TEST_CHECK(section["schema_version"].value_or(0) == kVersion);
+    TEST_CHECK(section["widget"]["card"]["x"].is_number() && !section["widget"]["card"]["cx"]);
+    TEST_CHECK(section["widget"]["box"]["cx"].value_or(0.0) == 960.0);
+    // On a screen of half the size it stands at the same share of it.
+    ConfigService config;
+    const auto& read = config.config().features.get<LockscreenWidgetsConfig>();
+    WidgetLayout small;
+    small.setScreens({makeScreen("DP-1", 960.0F, 540.0F)});
+    small.load({read.widgets[0]}, read.schemaVersion);
+    const WidgetBox box = small.shown().front().box;
+    TEST_CHECK(near(std::pair{box.x + box.width * 0.5F, box.y + box.height * 0.5F}, std::pair{240.0F, 405.0F}));
+    TEST_CHECK(box.width == before.width);
+  }
+
   // What a newer version wrote about the grid or a widget stays through a save of this one.
   void checkNewerKeysStay(const std::filesystem::path& root) {
     std::string newer{kVersion2Overrides};
@@ -1211,6 +1278,7 @@ TEST_MAIN(widget_layout) {
   checkFailedSave(root);
   checkNewerFileIsKept(root);
   checkGridCopy(root);
+  checkLockCopy(root);
   checkNewerKeysStay(root);
   checkFileModel(root);
   removeTree(root);

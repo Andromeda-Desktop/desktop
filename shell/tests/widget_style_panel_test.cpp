@@ -9,7 +9,7 @@
 #include "render/scene/input_dispatcher.h"
 #include "render/scene/node.h"
 #include "shell/desktop/clock_model.h"
-#include "shell/desktop_layer/edit/widget_catalogue.h"
+#include "shell/desktop/widget_catalogue.h"
 #include "shell/desktop_layer/edit/widget_style.h"
 #include "shell/desktop_layer/edit/widget_style_panel.h"
 #include "tests/test_check.h"

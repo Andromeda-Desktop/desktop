@@ -1857,17 +1857,16 @@ void LockSurface::layoutScene(std::uint32_t width, std::uint32_t height) {
   float panelX = std::round((sw - panelWidth) * 0.5F);
   float panelY = std::max(Style::spaceLg, sh - panelHeight - 84.0F);
   if (m_config != nullptr) {
-    if (const DesktopWidgetState* loginBox = lockscreen_login_box::findForOutput(
+    if (const GridWidgetState* loginBox = lockscreen_login_box::findForOutput(
             m_config->config().features.get<LockscreenWidgetsConfig>().widgets, m_connection.outputs(), m_outputKey
         );
         loginBox != nullptr) {
-      float cx = loginBox->cx;
-      float cy = loginBox->cy;
+      const OldPlace place = lockscreen_login_box::placeOf(*loginBox, sw, sh);
       // Fit height to visible chrome so disabling media/weather/sessions does not leave empty panel space.
       panelHeight = lockscreen_login_box::defaultPanelHeight(loginStyle.layout, showSession, showInfoConfigured);
-      panelWidth = lockscreen_login_box::resolvePanelWidth(sw, loginBox->boxWidth, loginStyle.layout);
-      panelX = cx - panelWidth * 0.5F;
-      panelY = cy - panelHeight * 0.5F;
+      panelWidth = lockscreen_login_box::resolvePanelWidth(sw, place.boxWidth, loginStyle.layout);
+      panelX = place.cx - panelWidth * 0.5F;
+      panelY = place.cy - panelHeight * 0.5F;
     }
   }
 
@@ -3392,7 +3391,7 @@ lockscreen_login_box::LoginBoxStyle LockSurface::resolveLoginStyle() const {
   if (m_config == nullptr) {
     return lockscreen_login_box::LoginBoxStyle{};
   }
-  if (const DesktopWidgetState* loginBox = lockscreen_login_box::findForOutput(
+  if (const GridWidgetState* loginBox = lockscreen_login_box::findForOutput(
           m_config->config().features.get<LockscreenWidgetsConfig>().widgets, m_connection.outputs(), m_outputKey
       );
       loginBox != nullptr) {
@@ -3405,7 +3404,7 @@ bool LockSurface::isLoginBoxEnabled() const {
   if (m_config == nullptr) {
     return true;
   }
-  if (const DesktopWidgetState* loginBox = lockscreen_login_box::findForOutput(
+  if (const GridWidgetState* loginBox = lockscreen_login_box::findForOutput(
           m_config->config().features.get<LockscreenWidgetsConfig>().widgets, m_connection.outputs(), m_outputKey
       );
       loginBox != nullptr) {

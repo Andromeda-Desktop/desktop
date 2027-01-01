@@ -28,6 +28,7 @@
 #include "shell/auth/clock_style.h"
 #include "shell/desktop/clock_model.h"
 #include "shell/desktop/desktop_widget_factory.h"
+#include "shell/desktop/widget_catalogue.h"
 #include "shell/lockscreen/lock_screen.h"
 #include "shell/lockscreen/lock_surface.h"
 #include "shell/lockscreen/lock_thumbnail.h"
@@ -74,9 +75,6 @@ namespace {
   const float& kFrameRadius = Tokens::componentEditorFrameRadius;
   const float& kFrameLine = Tokens::componentEditorFrameLine;
   const float& kHandle = Tokens::componentEditorHandle;
-  // A placed widget before it is sized.
-  const float& kPlacedWidth = Tokens::componentEditorPlacedWidth;
-  const float& kPlacedHeight = Tokens::componentEditorPlacedHeight;
 
   // The layouts by what stands in them, the default first; the last one is the other theme.
   constexpr std::array<const char*, 5> kLayouts{"picture", "centered", "glance", "split", "minimal"};
@@ -126,6 +124,7 @@ void LockEditor::initialize(
   m_config = config;
   m_renderContext = renderContext;
   m_textureCache = textureCache;
+  m_widgetLayout.initialize(renderContext, config, wayland);
   m_lockScreen = lockScreen;
   m_clockGlass.setOnReady([this] { refresh(); });
   m_clockPlacer.setOnReady([this] { refresh(); });
@@ -167,7 +166,7 @@ LockEditor::Draft LockEditor::savedDraft() const {
       : own->second == lock_wallpaper::kDesktop ? std::string{}
                                                          : own->second;
   if (draft.lock.placed) {
-    draft.placed = placedWidgets(m_width, m_height);
+    draft.placed = placedWidgets();
   }
   return draft;
 }
@@ -1750,28 +1749,24 @@ void LockEditor::pressWidgetChip(std::size_t index) {
 
 // --- Placed widgets --------------------------------------------------------------------------------------------------
 
-std::vector<LockEditorFree::Item> LockEditor::placedWidgets(float width, float height) const {
+std::vector<LockEditorFree::Item> LockEditor::placedWidgets() const {
   std::vector<LockEditorFree::Item> items;
-  for (const DesktopWidgetState& widget : m_config->config().features.get<LockscreenWidgetsConfig>().widgets) {
-    if (widget.type == "login_box" || widget.outputName != m_connector) {
-      continue;
+  for (const auto& [widget, screen, box] :
+       m_widgetLayout.place(m_config->config().features.get<LockscreenWidgetsConfig>())) {
+    if (screen == m_connector) {
+      items.push_back({widget.id, widget.type, {box.x, box.y, box.width, box.height}, widget.settings});
     }
-    const float sx = widget.placementWidth > 0.0F ? width / widget.placementWidth : 1.0F;
-    const float sy = widget.placementHeight > 0.0F ? height / widget.placementHeight : 1.0F;
-    // An auto-sized widget (box 0) has the first size until it is sized here.
-    const float w = widget.boxWidth > 0.0F ? widget.boxWidth * sx : kPlacedWidth * m_scale;
-    const float h = widget.boxHeight > 0.0F ? widget.boxHeight * sy : kPlacedHeight * m_scale;
-    items.push_back(
-        {widget.id, widget.type, {widget.cx * sx - w * 0.5F, widget.cy * sy - h * 0.5F, w, h}, widget.settings}
-    );
   }
   return items;
 }
 
 void LockEditor::addPlaced(const std::string& type) {
   const float s = m_scale;
+  const desktop_edit::CatalogueEntry* entry = desktop_edit::entryOf(type);
+  const desktop_widgets::WidgetExtent size =
+      desktop_widgets::extentOf(entry != nullptr ? entry->defaultSize : desktop_widgets::WidgetSize::Small);
   const AuthRect middle{
-      (m_width - kPlacedWidth * s) * 0.5F, (m_height - kPlacedHeight * s) * 0.5F, kPlacedWidth * s, kPlacedHeight * s
+      (m_width - size.width * s) * 0.5F, (m_height - size.height * s) * 0.5F, size.width * s, size.height * s
   };
   std::vector<AuthRect> taken = besides(std::nullopt);
   taken.push_back(m_frameRect);
@@ -1805,9 +1800,15 @@ void LockEditor::addPlaced(const std::string& type) {
   }
   change();
   const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
-  m_draft.placed.push_back(
-      {std::format("lockscreen-widget-{:016x}", static_cast<std::uint64_t>(stamp)), type, *placed, {}}
+  LockEditorFree::Item& added = m_draft.placed.emplace_back(
+      LockEditorFree::Item{
+          .id = std::format("lockscreen-widget-{:016x}", static_cast<std::uint64_t>(stamp)),
+          .type = type,
+          .box = *placed,
+          .settings = entry != nullptr ? entry->newSettings : editor::WidgetSettings{},
+      }
   );
+  fitPlaced(added);
   m_draft.lock.placed = true;
   m_freeState.selected = static_cast<int>(m_draft.placed.size()) - 1;
   // The tools fold: the new widget may stand where they are, and the arrow keys are its own now.
@@ -1841,7 +1842,11 @@ void LockEditor::nudgePlaced(int dx, int dy, bool big, bool resize) {
   const AuthRect next = lock_free::nudged(item.box, dx, dy, big, resize, field({}));
   if (next != item.box) {
     change("nudge");
-    m_draft.placed[raisePlaced(static_cast<std::size_t>(index))].box = next;
+    LockEditorFree::Item& raised = m_draft.placed[raisePlaced(static_cast<std::size_t>(index))];
+    raised.box = next;
+    if (resize) {
+      fitPlaced(raised);
+    }
   }
 }
 
@@ -1900,17 +1905,34 @@ void LockEditor::dragPlaced(float x, float y) {
   const std::vector<AuthRect> others = besides(index);
   const lock_free::Placed at = m_free.drag(x, y, field(others));
   item.box = at.box;
+  if (m_free.resizing()) {
+    fitPlaced(item);
+  }
   m_guideX = at.x;
   m_guideY = at.y;
 }
 
-// This output's lock widgets become the placed ones; other outputs and the login box keep theirs.
+void LockEditor::fitPlaced(LockEditorFree::Item& item) {
+  const auto [widget, screen, box] = m_widgetLayout.stretched(
+      item.saved(m_connector, m_width, m_height, m_scale), m_connector,
+      {item.box.x, item.box.y, item.box.w, item.box.h}
+  );
+  item.box = {box.x, box.y, box.width, box.height};
+  item.settings = widget.settings;
+}
+
+// This output's lock widgets become the placed ones; other outputs, the login box and what is off keep theirs.
 void LockEditor::savePlaced() {
   LockscreenWidgetsConfig widgets = m_config->config().features.get<LockscreenWidgetsConfig>();
-  std::vector<DesktopWidgetState> kept;
-  std::vector<DesktopWidgetState> mine;
-  for (DesktopWidgetState& widget : widgets.widgets) {
-    (widget.type != "login_box" && widget.outputName == m_connector ? mine : kept).push_back(std::move(widget));
+  std::vector<GridWidgetState> kept;
+  const auto shownHere = m_widgetLayout.place(widgets);
+  for (GridWidgetState& widget : widgets.widgets) {
+    const bool mine = std::ranges::any_of(shownHere, [&](const desktop_widgets::PlacedWidget& placed) {
+      return placed.screen == m_connector && placed.widget.id == widget.id;
+    });
+    if (!mine) {
+      kept.push_back(std::move(widget));
+    }
   }
   for (const LockEditorFree::Item& item : m_draft.placed) {
     if (item.type == desktop_clock::kWordsType
@@ -1918,24 +1940,11 @@ void LockEditor::savePlaced() {
       // Nothing was written.
       continue;
     }
-    DesktopWidgetState state;
-    if (const auto old = std::ranges::find(mine, item.id, &DesktopWidgetState::id); old != mine.end()) {
-      state = *old;
-    }
-    state.id = item.id;
-    state.type = item.type;
-    state.settings = item.settings;
-    state.outputName = m_connector;
-    state.cx = item.box.x + item.box.w * 0.5F;
-    state.cy = item.box.y + item.box.h * 0.5F;
-    state.placementWidth = m_width;
-    state.placementHeight = m_height;
-    state.boxWidth = item.box.w;
-    state.boxHeight = item.box.h;
-    kept.push_back(std::move(state));
+    kept.push_back(item.saved(m_connector, m_width, m_height, m_scale));
   }
   widgets.widgets = std::move(kept);
-  widgets.enabled = std::ranges::any_of(widgets.widgets, [](const DesktopWidgetState& w) { return w.type != "login_box"; });
+  widgets.schemaVersion = kDesktopWidgetsSchemaVersion;
+  widgets.enabled = std::ranges::any_of(widgets.widgets, [](const GridWidgetState& w) { return w.type != "login_box"; });
   if (!widgets::setLockscreenWidgetsState(*m_config, widgets)) {
     kLog.warn("failed to save the lock screen widgets");
   }

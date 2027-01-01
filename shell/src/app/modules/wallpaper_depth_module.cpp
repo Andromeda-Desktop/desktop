@@ -91,7 +91,7 @@ void WallpaperDepthModule::sync() {
                                         : clock.inkIsDigits());
   // A text of the user's own on it.
   const auto& placed = m_config.config().features.get<LockscreenWidgetsConfig>().widgets;
-  const bool textStands = showsPlacedWidgets(lock) && std::ranges::any_of(placed, [](const DesktopWidgetState& widget) {
+  const bool textStands = showsPlacedWidgets(lock) && std::ranges::any_of(placed, [](const GridWidgetState& widget) {
     return widget.enabled && widget.type == desktop_clock::kWordsType
         && desktop_clock::settingsFrom(widget.type, widget.settings).behind;
   });

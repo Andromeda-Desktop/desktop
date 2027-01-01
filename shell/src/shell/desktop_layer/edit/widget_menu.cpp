@@ -2,7 +2,7 @@
 
 #include "i18n/i18n.h"
 #include "shell/desktop/desktop_widget_settings_registry.h"
-#include "shell/desktop_layer/edit/widget_catalogue.h"
+#include "shell/desktop/widget_catalogue.h"
 
 #include <algorithm>
 #include <cmath>

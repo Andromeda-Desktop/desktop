@@ -3,6 +3,7 @@
 #include "config/widget_setting_value.h"
 #include "shell/lockscreen/lock_free_layout.h"
 #include "shell/lockscreen/lock_glass.h"
+#include "widgets/placed_widgets.h"
 
 #include <array>
 #include <functional>
@@ -35,6 +36,9 @@ public:
     AuthRect box;
     std::unordered_map<std::string, WidgetSettingValue> settings;
     bool operator==(const Item&) const = default;
+
+    // As it is saved for the screen `output` of this size.
+    [[nodiscard]] GridWidgetState saved(const std::string& output, float width, float height, float scale) const;
   };
 
   enum class Target { None, Item, Resize };
@@ -99,7 +103,11 @@ private:
   struct Live {
     std::string id;
     std::string type;
+    std::unordered_map<std::string, WidgetSettingValue> settings;
+    desktop_widgets::WidgetSize shape = desktop_widgets::WidgetSize::Small;
     std::unique_ptr<DesktopWidget> widget;
+    // One of the desktop's cards, which fills its box.
+    bool card = false;
     Node* node = nullptr;
     // `widget`, where it is a text of the user's own, and what of the picture stands in front of it.
     DesktopGlassClock* glass = nullptr;
@@ -109,8 +117,10 @@ private:
   [[nodiscard]] bool cornerFree(std::size_t index) const;
   // Drawn as the clock is: straight on the picture, with no box.
   [[nodiscard]] static bool bare(const Item& item);
-  // The live widget of `item`, built on first use; nullptr when the factory cannot build its type.
-  Live* liveFor(const Item& item, float scale);
+  // The live widget of `item`, built on first use and again for another design or other settings; nullptr when the
+  // factory cannot build its type.
+  Live* liveFor(const Item& item, const GridWidgetState& widget);
+  void drop(Live& live);
   struct Drag {
     int index = -1;
     bool resize = false;

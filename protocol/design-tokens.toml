@@ -686,8 +686,6 @@ frame_gap = 18.0         # the frame around the picked clock
 frame_radius = 26.0
 frame_line = 2.0
 handle = 18.0            # the dot to pull
-placed_width = 160.0     # a widget on the lock screen before it is sized
-placed_height = 96.0
 
 [component.page_dots]
 row = 16.0

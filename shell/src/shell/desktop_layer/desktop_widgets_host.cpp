@@ -1,7 +1,7 @@
 #include "core/input/cursor_shape.h"
 #include "shell/desktop_layer/desktop_widgets_host.h"
 
-#include "shell/desktop_layer/edit/widget_catalogue.h"
+#include "shell/desktop/widget_catalogue.h"
 
 #include "compositors/compositor_detect.h"
 #include "config/accessibility_settings.h"
@@ -668,17 +668,11 @@ void DesktopWidgetsHost::stretch(const desktop_widgets::PlacedWidget& placed) {
   syncInstances();
 }
 
-// A larger box shows larger content: the design of its shape, at the scale that fills it.
 float DesktopWidgetsHost::contentScaleOf(const desktop_widgets::PlacedWidget& placed) const {
   const float scale = desktop_widgets::widgetContentScale(
       m_config != nullptr ? accessibilitySettings(m_config->config()).uiScale : 1.0F
   );
-  const auto* spot = std::get_if<FreeSpot>(&placed.widget.spot);
-  if (spot == nullptr || !(spot->width > 0.0F)) {
-    return scale;
-  }
-  const desktop_widgets::WidgetExtent named = desktop_widgets::extentOf(desktop_edit::shapeOf(placed.widget));
-  return scale * std::min(spot->width / named.width, spot->height / named.height);
+  return desktop_edit::contentScaleOf(placed.widget, scale);
 }
 
 void DesktopWidgetsHost::endLift(DskSurfaceClient::Curve curve) {

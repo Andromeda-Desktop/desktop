@@ -1,4 +1,4 @@
-#include "shell/desktop_layer/edit/widget_catalogue.h"
+#include "shell/desktop/widget_catalogue.h"
 
 #include "i18n/i18n.h"
 #include "shell/desktop/desktop_widget_looks.h"
@@ -341,6 +341,15 @@ namespace desktop_edit {
   WidgetSize shapeOf(const GridWidgetState& widget) {
     const auto* spot = std::get_if<FreeSpot>(&widget.spot);
     return shapeFor(entryOf(widget.type), spot != nullptr ? WidgetExtent{spot->width, spot->height} : WidgetExtent{});
+  }
+
+  float contentScaleOf(const GridWidgetState& widget, float uiScale) {
+    const auto* spot = std::get_if<FreeSpot>(&widget.spot);
+    if (spot == nullptr || !(spot->width > 0.0F)) {
+      return uiScale;
+    }
+    const WidgetExtent named = desktop_widgets::extentOf(shapeOf(widget));
+    return uiScale * std::min(spot->width / named.width, spot->height / named.height);
   }
 
   WidgetExtent fitShape(const GridWidgetState& widget, const WidgetExtent& room) {
