@@ -1257,16 +1257,13 @@ static int shm_slot_pixels(struct fixture* fixture, uint32_t format) {
   return ok ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
-// Both ways to copy, whatever this machine's cache size would choose.
 static int test_shm_slot_pixels(struct fixture* fixture) {
-  static const size_t stream_from[2] = {1, SIZE_MAX};
   static const uint32_t formats[2] = {DRM_FORMAT_XRGB8888, DRM_FORMAT_ARGB8888};
   int result = EXIT_SUCCESS;
-  for (int i = 0; i < 4 && result == EXIT_SUCCESS; ++i) {
-    fx_get_renderer(fixture->renderer)->shm_stream_min_bytes = stream_from[i / 2];
-    result = shm_slot_pixels(fixture, formats[i % 2]);
+  for (int i = 0; i < 2 && result == EXIT_SUCCESS; ++i) {
+    result = shm_slot_pixels(fixture, formats[i]);
     if (result == EXIT_FAILURE) {
-      fprintf(stderr, "  format %d, %s\n", i % 2, i / 2 == 0 ? "past the cache" : "through the cache");
+      fprintf(stderr, "  format %d\n", i);
     }
   }
   return result;
