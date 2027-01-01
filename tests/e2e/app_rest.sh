@@ -215,7 +215,7 @@ if ((${#click[@]})); then
   for ((i = 0; i < times; i++)); do clicks+=(click 272 pause 100); done
   run "$POINTER" 1280 720 "${clicks[@]}" > /dev/null
 fi
-scroll=(move $((x + w * 2 / 3)) $((y + h / 2)))
+scroll=(move $((x + w * 2 / 3)) $((y + h * 3 / 4)))
 notches=("${scroll[@]}")
 for _ in {1..10}; do notches+=(notch 1 pause 16); done
 for _ in {1..90}; do scroll+=(notch 1 pause 16); done

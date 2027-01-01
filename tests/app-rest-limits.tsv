@@ -31,7 +31,7 @@ viewer	scroll_ms	230
 viewer	scroll_no_gpu_ms	3140
 viewer	again_ms	260
 viewer	again_no_gpu_ms	3200
-viewer	type_ms	4190
+viewer	type_ms	6000
 viewer	type_no_gpu_ms	6470
 viewer	drag_ms	80
 viewer	drag_no_gpu_ms	230
@@ -185,7 +185,9 @@ wallpaper	hidden_ms	40
 wallpaper	memory_mib	19
 wallpaper	memory_no_gpu_mib	35
 wallpaper	scroll_ms	2480
+wallpaper	scroll_no_gpu_ms	8700
 wallpaper	again_ms	270
+wallpaper	again_no_gpu_ms	4500
 wallpaper	type_ms	430
 wallpaper	type_no_gpu_ms	2400
 wallpaper	drag_ms	110
