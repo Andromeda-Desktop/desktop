@@ -146,8 +146,20 @@ const AuthRect* AuthColumn::covering() const noexcept {
 
 bool AuthColumn::clockShows() const { return m_group->visible() && m_glanceGroup->visible(); }
 
+bool AuthColumn::meetsAccount(const GlassCoverage& glass) const noexcept {
+  if (!m_group->visible() || (!m_unlocking && !m_columnGroup->visible())) {
+    return false;
+  }
+  return accountArea(m_place, m_scale)
+      .meets({
+          static_cast<float>(glass.x), static_cast<float>(glass.y), static_cast<float>(glass.width),
+          static_cast<float>(glass.height)
+      });
+}
+
 GlassCoverage AuthColumn::clockGlassMask(Renderer& renderer) const {
-  return clockShows() ? m_clock.mask(renderer, m_state, covering()) : GlassCoverage{};
+  GlassCoverage mask = clockShows() ? m_clock.mask(renderer, m_state, covering()) : GlassCoverage{};
+  return meetsAccount(mask) ? GlassCoverage{} : mask;
 }
 
 void AuthColumn::setClockGlassDrawn(bool drawn) {

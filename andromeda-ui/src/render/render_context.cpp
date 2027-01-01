@@ -796,8 +796,8 @@ TextMetrics RenderContext::measureTextScaled(
   };
 }
 
-TextMetrics RenderContext::measureFontScaled(float scale, float fontSize, const TextFont& font) {
-  auto m = m_textRenderer.measureFont(scale, fontSize, font);
+TextMetrics RenderContext::measureFontScaled(float scale, float fontSize, const TextFont& font, bool capitals) {
+  auto m = m_textRenderer.measureFont(scale, fontSize, font, capitals);
   return TextMetrics{
       .width = m.width,
       .left = m.left,

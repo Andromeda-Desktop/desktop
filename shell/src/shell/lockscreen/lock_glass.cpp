@@ -20,6 +20,7 @@ void LockGlass::depthReady() {
 void LockGlass::setOnReady(std::function<void()> ready) {
   m_ready = std::move(ready);
   m_depth.setOnReady([this] { depthReady(); });
+  m_shaper.setOnReady(m_ready);
 }
 
 void LockGlass::setFileWatcher(FileWatcher* files) {
@@ -71,9 +72,14 @@ void LockGlass::sync(
     if (hidden(text)) {
       continue;
     }
+    if (column.meetsAccount(text.clock->clockGlassMask(renderer))) {
+      text.clock->setClockGlassDrawn(false);
+      continue;
+    }
     parts.push_back({.clock = text.clock, .front = text.depth, .behind = behind(text)});
   }
-  m_group.set({.clock = &column, .front = &m_depth, .behind = !clockWhole}, std::move(parts));
+  m_shaper.setClock(column, parts.empty());
+  m_group.set({.clock = &m_shaper, .front = &m_depth, .behind = !clockWhole}, std::move(parts));
   m_glass.sync(connection, surface, renderer, m_group, backdrop);
 
   // Ink is cut here, and not for every frame of a picture that moves.

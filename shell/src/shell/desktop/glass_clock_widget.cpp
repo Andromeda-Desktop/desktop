@@ -494,13 +494,23 @@ void DesktopGlassClock::draw(Renderer& renderer, const Frame& frame) {
     return;
   }
   m_drawing = true;
+  // On the lock screen it shares its glass with the clock, which has one size of pixel.
+  const bool moving = m_rest.active() && !m_onLock && frame.state.clockGlass;
+  if (!m_shown || m_shown->frame != frame) {
+    m_rest.start(moving_glass::kRest, [this] {
+      if (m_shown && m_shown->coarse) {
+        m_wanted.reset();
+        requestLayout();
+      }
+    });
+  }
   m_probeRoot->rebindRenderer(renderer);
   m_probe.layout(renderer, frame.state, frame.place);
   ClockState covered = frame.state;
   covered.clockGlass = true;
   BlockingPool::instance().run<Shown>(
       m_alive,
-      [frame, mask = m_probe.maskJob(renderer, covered)] {
+      [frame, moving, mask = m_probe.maskJob(renderer, covered)] {
         Shown shown{
             .frame = frame,
             .mask = turnedMask(mask(), frame.tilt, frame.width * 0.5F, frame.height * 0.5F),
@@ -510,6 +520,11 @@ void DesktopGlassClock::draw(Renderer& renderer, const Frame& frame) {
           return shown;
         }
         if (frame.state.clockGlass) {
+          if (moving) {
+            const int across = shown.mask.pixelWidth;
+            shown.mask = coarser(shown.mask, moving_glass::kMostPixels);
+            shown.coarse = shown.mask.pixelWidth != across;
+          }
           shown.shape = glassShape(shown.mask);
         } else {
           shown.mask = CutInk::padded(shown.mask, frame.place.scale);
@@ -523,7 +538,7 @@ void DesktopGlassClock::draw(Renderer& renderer, const Frame& frame) {
           return;
         }
         // Behind a moving slider it is not the newest: it shows on the way there, and the layout asks for the next.
-        if (m_wanted != shown.frame) {
+        if (m_wanted != shown.frame || (shown.coarse && !m_rest.active())) {
           m_wanted.reset();
         }
         m_shown = std::move(shown);
@@ -575,6 +590,7 @@ void DesktopGlassClock::setShown(bool shown) {
   m_visible = shown;
   if (!shown) {
     m_timer.stop();
+    m_rest.stop();
     m_wanted.reset();
     m_shown.reset();
     m_front.clear();

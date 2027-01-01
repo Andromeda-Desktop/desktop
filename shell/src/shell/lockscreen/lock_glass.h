@@ -3,6 +3,7 @@
 #include "shell/auth/clock_depth.h"
 #include "shell/auth/clock_glass_sync.h"
 #include "shell/auth/glass_group.h"
+#include "shell/lockscreen/clock_shaper.h"
 
 #include <functional>
 #include <memory>
@@ -26,7 +27,7 @@ public:
 
   LockGlass();
 
-  // Runs when something new was cut.
+  // Runs when something new was cut or shaped.
   void setOnReady(std::function<void()> ready);
   // A mask that is not there yet is waited for on `files` (ClockDepth::setFileWatcher).
   void setFileWatcher(FileWatcher* files);
@@ -62,6 +63,7 @@ private:
   std::function<void()> m_ready;
   FileWatcher* m_files = nullptr;
   ClockDepth m_depth;
+  ClockShaper m_shaper;
   GlassGroup m_group;
   ClockGlassSync m_glass{&m_group};
   std::vector<Text> m_texts;

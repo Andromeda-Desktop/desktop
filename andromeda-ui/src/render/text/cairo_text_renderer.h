@@ -3,6 +3,7 @@
 #include "core/sys/secure_wipe.h"
 #include "render/core/renderer.h"
 #include "render/core/texture_handle.h"
+#include "render/text/family_fonts.h"
 #include "render/text/text_glyph_atlas.h"
 #include "util/bounded_cache.h"
 
@@ -128,7 +129,9 @@ public:
       bool useMarkup = false
   );
   // Metrics of `font` (an empty family = the active family set by setFontFamily()).
-  [[nodiscard]] TextMetrics measureFont(float contentScale, float fontSize, const TextFont& font = {}) const;
+  // `capitals`: with their height; else its top and bottom only, which every font has itself.
+  [[nodiscard]] TextMetrics
+  measureFont(float contentScale, float fontSize, const TextFont& font = {}, bool capitals = true) const;
   void measureCursorStops(
       float contentScale, std::string_view text, float fontSize, const std::vector<std::size_t>& byteOffsets,
       std::vector<float>& outStops, const TextFont& font = {}
@@ -213,6 +216,7 @@ private:
     TextFont font;
     std::uint32_t sizeBits = 0;
     std::uint32_t scaleBits = 0;
+    bool capitals = true;
     bool operator==(const FontMetricsKey& other) const noexcept;
   };
   struct FontMetricsKeyHash {
@@ -304,6 +308,8 @@ private:
   Shaped shapeParagraphs(float contentScale, std::string_view text, float fontSize, const TextFont& font, float maxWidthPxScaled) const;
   // The cached layout of `key`, shaped on a miss. The caller owns a reference.
   PangoLayout* paragraphLayout(ParagraphKey key, float contentScale, float fontSize, float maxWidthPxScaled) const;
+  // The context that finds `font` soonest for `text`.
+  PangoContext* contextFor(const TextFont& font, float rasterSize, float fontSize, std::string_view text) const;
   // Build a PangoLayout at the given scaled size. Caller owns the layout (g_object_unref).
   PangoLayout* buildLayout(
       float contentScale, std::string_view text, float fontSize, const TextFont& font, float maxWidthPxScaled,
@@ -367,6 +373,7 @@ private:
 
   PangoFontMap* m_fontMap = nullptr;      // owned
   PangoContext* m_pangoContext = nullptr; // owned
+  mutable FamilyFonts m_familyFonts;
   RenderBackend* m_backend = nullptr;
   TextureManager* m_textureManager = nullptr;
 

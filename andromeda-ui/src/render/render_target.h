@@ -47,6 +47,7 @@ public:
       TextAlign align = TextAlign::Start, TextEllipsize ellipsize = TextEllipsize::End, bool useMarkup = false
   ) override;
   [[nodiscard]] TextMetrics measureFont(float fontSize, const TextFont& font = {}) override;
+  [[nodiscard]] TextMetrics measureLine(float fontSize, const TextFont& font) override;
   [[nodiscard]] TextAlphaRaster rasterizeTextAlpha(std::string_view text, float fontSize, const TextFont& font) override;
   [[nodiscard]] std::function<TextAlphaRaster()>
   deferTextAlpha(std::string_view text, float fontSize, const TextFont& font) override;

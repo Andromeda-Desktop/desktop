@@ -59,6 +59,38 @@ namespace {
 
 } // namespace
 
+GlassCoverage coarser(const GlassCoverage& coverage, int most) {
+  const int w = coverage.pixelWidth;
+  const int h = coverage.pixelHeight;
+  int step = 1;
+  while ((w + step - 1) / step * ((h + step - 1) / step) > std::max(most, 1)) {
+    ++step;
+  }
+  if (step == 1) {
+    return coverage;
+  }
+  GlassCoverage out = coverage;
+  out.pixelWidth = (w + step - 1) / step;
+  out.pixelHeight = (h + step - 1) / step;
+  const auto across = static_cast<std::size_t>(out.pixelWidth);
+  out.alpha.assign(across * static_cast<std::size_t>(out.pixelHeight), 0);
+  std::vector<std::uint32_t> sums(across);
+  for (int y = 0; y < out.pixelHeight; ++y) {
+    std::ranges::fill(sums, 0U);
+    for (int from = y * step; from < std::min((y + 1) * step, h); ++from) {
+      const std::uint8_t* const row = coverage.alpha.data() + static_cast<std::ptrdiff_t>(from) * w;
+      for (int x = 0; x < w; ++x) {
+        sums[static_cast<std::size_t>(x / step)] += row[x];
+      }
+    }
+    for (std::size_t x = 0; x < across; ++x) {
+      out.alpha[static_cast<std::size_t>(y) * across + x] =
+          static_cast<std::uint8_t>(sums[x] / static_cast<std::uint32_t>(step * step));
+    }
+  }
+  return out;
+}
+
 GlassShape glassShape(const GlassCoverage& coverage) {
   const int w = coverage.pixelWidth;
   const int h = coverage.pixelHeight;

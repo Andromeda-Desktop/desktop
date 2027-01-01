@@ -3,7 +3,17 @@
 #include "protocols/glass_role.h"
 #include "render/core/glass_shape.h"
 
+#include <chrono>
+
 class Renderer;
+
+// A clock whose look keeps changing, as under a slider or its resize handle, has glass of fewer pixels (coarser()):
+// every step of it is shaped anew and goes to the compositor.
+namespace moving_glass {
+  // How long a look stays before it counts as at rest.
+  inline constexpr std::chrono::milliseconds kRest{150};
+  inline constexpr int kMostPixels = 250'000;
+} // namespace moving_glass
 
 // A drawn clock whose digits the compositor can show as glass (ClockGlassSync).
 class GlassClock {

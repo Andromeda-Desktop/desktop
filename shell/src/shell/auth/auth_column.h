@@ -185,6 +185,8 @@ public:
   [[nodiscard]] Node& restLayer() noexcept { return *m_restGroup; }
   // A card over the clock's place, as a ringing call: the digits under it are no glass, which would be drawn over it.
   void setCardOver(const AuthRect& card) noexcept { m_cardOver = card; }
+  // Glass there would be drawn over the password: what it is made of is ink under it instead.
+  [[nodiscard]] bool meetsAccount(const GlassCoverage& glass) const noexcept;
   // Avatar, name and capsule (the lock screen editor dims it).
   [[nodiscard]] Node& columnLayer() noexcept { return *m_columnGroup; }
 

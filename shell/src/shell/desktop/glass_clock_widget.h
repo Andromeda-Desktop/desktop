@@ -83,6 +83,8 @@ private:
     GlassCoverage mask;
     GlassShape shape;
     std::vector<std::uint8_t> halo;
+    // moving_glass
+    bool coarse = false;
   };
 
   void doLayout(Renderer& renderer) override;
@@ -118,6 +120,8 @@ private:
   bool m_visible = true;
   bool m_paused = false;
   Timer m_timer;
+  // Runs while the look keeps changing.
+  Timer m_rest;
 
   float m_screenWidth = 0.0F;
   float m_screenHeight = 0.0F;

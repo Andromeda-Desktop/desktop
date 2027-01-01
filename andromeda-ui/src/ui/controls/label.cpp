@@ -704,7 +704,7 @@ LayoutSize Label::measureWithConstraints(Renderer& renderer, const LayoutConstra
   if (singleLine && inkHeight > 0.0F) {
     float height = 0.0F;
     if (m_lineHeight > 0.0F && !isIconGlyph) {
-      const auto fontMetrics = renderer.measureFont(m_textNode->fontSize(), font);
+      const auto fontMetrics = renderer.measureLine(m_textNode->fontSize(), font);
       height = std::round(m_lineHeight * renderer.textScale());
       m_baselineOffset = (height - (fontMetrics.bottom - fontMetrics.top)) * 0.5F - fontMetrics.top;
     } else if (m_baselineMode == LabelBaselineMode::InkCentered || isIconGlyph) {

@@ -1,11 +1,15 @@
+#include "core/timer_manager.h"
 #include "render/core/renderer.h"
 #include "render/core/texture_manager.h"
 #include "shell/auth/cut_ink.h"
 #include "shell/auth/glass_group.h"
+#include "shell/lockscreen/clock_shaper.h"
 #include "tests/test_check.h"
+#include "tests/test_deferred.h"
 #include "tests/test_main.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -61,6 +65,7 @@ namespace {
     void setClockGlassDrawn(bool drawn) override { glass = drawn; }
     void setClockGlassInk(glass::Ink /*ink*/, bool /*animate*/) override {}
 
+    void set(GlassCoverage mask) { m_mask = std::move(mask); }
     void move(int x, int y) {
       m_mask.x = x;
       m_mask.y = y;
@@ -137,6 +142,68 @@ namespace {
     TEST_CHECK(moved.pixels[(235U - 50U) * 310U + (333U - 100U)] == alone.pixels[25U * 90U + 13U]);
   }
 
+  void aNewShapeComesFromAWorker(Renderer& renderer) {
+    const auto settle = [](const int& ready, int wanted) {
+      return runDeferredUntil([&] { return ready >= wanted; }, std::chrono::seconds(20));
+    };
+    const GlassCoverage small = boxAt(100, 50, 80, 60);
+    const GlassCoverage large = boxAt(100, 50, 160, 120);
+    Clock clock(small);
+    int ready = 0;
+    ClockShaper shaper;
+    shaper.setOnReady([&ready] { ++ready; });
+    shaper.setClock(clock, true);
+
+    // The first is there at once, and so is one that only moved.
+    TEST_CHECK(shaper.clockGlassMask(renderer) == small);
+    clock.move(130, 70);
+    GlassCoverage shown = shaper.clockGlassMask(renderer);
+    TEST_CHECK(shown == clock.clockGlassMask(renderer) && shaper.clockGlassShape(shown).x == 130);
+
+    // Another look keeps the glass shown until its own is ready, and the newest wins.
+    clock.set(boxAt(100, 50, 120, 90));
+    TEST_CHECK(shaper.clockGlassMask(renderer) == shown);
+    clock.set(large);
+    TEST_CHECK(shaper.clockGlassMask(renderer) == shown);
+    TEST_CHECK(settle(ready, 1));
+    TEST_CHECK(shaper.clockGlassMask(renderer).width == 120);
+    TEST_CHECK(settle(ready, 2));
+    shown = shaper.clockGlassMask(renderer);
+    TEST_CHECK(shown == large && shaper.clockGlassShape(shown).pixels == glassShape(large).pixels);
+
+    // Gone at once, and a job from before does not replace what came back.
+    clock.set(small);
+    TEST_CHECK(shaper.clockGlassMask(renderer) == large);
+    clock.set({});
+    TEST_CHECK(shaper.clockGlassMask(renderer).alpha.empty());
+    const GlassCoverage back = boxAt(100, 50, 100, 70);
+    clock.set(back);
+    TEST_CHECK(shaper.clockGlassMask(renderer) == back);
+    TEST_CHECK(settle(ready, 3));
+    TEST_CHECK(shaper.clockGlassMask(renderer) == back);
+
+    // Large glass has fewer pixels while it keeps changing, in the same place, and all of them at rest.
+    const GlassCoverage broad = boxAt(0, 0, 1800, 500);
+    const GlassCoverage broader = boxAt(0, 0, 1820, 500);
+    clock.set(broad);
+    (void)shaper.clockGlassMask(renderer);
+    TEST_CHECK(settle(ready, 4));
+    (void)shaper.clockGlassMask(renderer);
+    clock.set(broader);
+    (void)shaper.clockGlassMask(renderer);
+    TEST_CHECK(settle(ready, 5));
+    shown = shaper.clockGlassMask(renderer);
+    TEST_CHECK(shown.width == 1820 && shown.pixelWidth < 1820);
+    TEST_CHECK(static_cast<int>(shown.alpha.size()) <= moving_glass::kMostPixels);
+    TEST_CHECK(shaper.clockGlassShape(shown).pixels.size() == shown.alpha.size());
+    TEST_CHECK(std::abs(shaper.clockGlassShape(shown).thickness - glassShape(broader).thickness) < 4.0F);
+    TimerManager::instance().tickAt(std::chrono::steady_clock::now() + 2 * moving_glass::kRest);
+    TEST_CHECK(ready >= 6);
+    (void)shaper.clockGlassMask(renderer);
+    TEST_CHECK(settle(ready, 7));
+    TEST_CHECK(shaper.clockGlassMask(renderer) == broader);
+  }
+
   void theHaloHasRoom() {
     const GlassCoverage letters = boxAt(10, 10, 60, 50);
     const GlassCoverage room = CutInk::padded(letters, 1.0F);
@@ -153,6 +220,7 @@ TEST_MAIN(glass_group) {
   StubRenderer renderer;
   aClockAloneIsItself(renderer);
   aTextJoinsTheClock(renderer);
+  aNewShapeComesFromAWorker(renderer);
   theHaloHasRoom();
   return 0;
 }

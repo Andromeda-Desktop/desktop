@@ -127,6 +127,8 @@ struct AuthPlacement {
 };
 
 [[nodiscard]] AuthPlacement placeAuth(const AuthPlacementInput& in) noexcept;
+// Avatar, name, password and hint, or the sheet they stand on.
+[[nodiscard]] AuthRect accountArea(const AuthPlacement& place, float scale) noexcept;
 
 // The band of the output that the digits of the Picture layout keep to: above the field, and above a reason card.
 struct AuthClockBand {

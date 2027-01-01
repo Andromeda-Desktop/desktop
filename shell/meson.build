@@ -912,6 +912,7 @@ _noctalia_source_paths = [
   'src/wallpaper/wallpaper_depth.cpp',
   'src/shell/auth/clock_depth.cpp',
   'src/shell/auth/glass_group.cpp',
+  'src/shell/lockscreen/clock_shaper.cpp',
   'src/shell/lockscreen/lock_glass.cpp',
   'src/shell/auth/clock_placer.cpp',
   'src/shell/bar/widget.cpp',

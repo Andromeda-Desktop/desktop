@@ -499,9 +499,42 @@ namespace {
     }
     return 0;
   }
+
+  // Large type whose look keeps changing is found in its family's own files: it measures as it does with all of them,
+  // and a letter the family lacks still comes from another.
+  int changingLookCase() {
+    const TextFont font{.weight = FontWeight::Medium, .family = "Inter"};
+    const auto sizeOf = [](int step) { return 200.0F + static_cast<float>(step); };
+    CairoTextRenderer changing;
+    changing.initialize(nullptr, nullptr);
+    for (int step = 0; step < 20; ++step) {
+      for (const std::string_view text : {"12:45", "\u0967\u0968:45"}) {
+        CairoTextRenderer fresh;
+        fresh.initialize(nullptr, nullptr);
+        if (!sameMetrics(
+                changing.measure(1.0F, text, sizeOf(step), font), fresh.measure(1.0F, text, sizeOf(step), font)
+            )) {
+          std::println(stderr, "cairo_text_renderer: '{}' measures differently at step {}", text, step);
+          return 1;
+        }
+        const auto line = changing.measureFont(1.0F, sizeOf(step), font);
+        const auto wanted = fresh.measureFont(1.0F, sizeOf(step), font);
+        if (!sameMetrics(line, wanted)
+            || !sameMetrics(changing.measureFont(1.0F, sizeOf(step), font, false), wanted)
+            || std::abs(line.capHeight - wanted.capHeight) > 0.01F) {
+          std::println(stderr, "cairo_text_renderer: the line measures differently at step {}", step);
+          return 1;
+        }
+      }
+    }
+    return 0;
+  }
 }  // namespace
 
 TEST_MAIN(cairo_text_renderer) {
+  if (const int rc = changingLookCase(); rc != 0) {
+    return rc;
+  }
   CairoTextRenderer renderer;
   renderer.initialize(nullptr, nullptr);
 

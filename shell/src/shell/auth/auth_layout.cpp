@@ -595,6 +595,19 @@ AuthPlacement placeAuth(const AuthPlacementInput& full) noexcept {
   return p;
 }
 
+AuthRect accountArea(const AuthPlacement& place, float scale) noexcept {
+  if (!place.sheet.empty()) {
+    return place.sheet;
+  }
+  if (!place.field.empty()) {
+    return place.field;
+  }
+  const float s = std::max(0.1F, scale);
+  const float head = place.account ? kAccountHead * s : 0.0F;
+  const float half = std::max(place.capsule.w * 0.5F, kColumnTextHalf * s);
+  return {place.columnCx - half, place.capsule.y - head, 2.0F * half, head + kAccountFoot * s};
+}
+
 float pictureFootShade(
     const AuthPlacement& place, const LumaGrid& screen, float sw, float sh, float scale
 ) noexcept {

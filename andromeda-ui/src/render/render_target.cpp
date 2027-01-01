@@ -49,6 +49,11 @@ TextMetrics ScaledRenderer::measureFont(float fontSize, const TextFont& font) {
   return m_context->measureFontScaled(currentScale(), fontSize, font);
 }
 
+TextMetrics ScaledRenderer::measureLine(float fontSize, const TextFont& font) {
+  assert(m_context != nullptr && "ScaledRenderer measureLine without a bound RenderContext");
+  return m_context->measureFontScaled(currentScale(), fontSize, font, false);
+}
+
 void ScaledRenderer::measureTextCursorStops(
     std::string_view text, float fontSize, const std::vector<std::size_t>& byteOffsets, std::vector<float>& outStops,
     const TextFont& font
