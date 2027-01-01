@@ -20,6 +20,7 @@ arch = [
   "gst-plugins-bad",
   "gst-plugin-pipewire",
   "gst-plugin-va",
+  "noto-fonts-emoji",
   "@system",
   "@markup",
 ]
