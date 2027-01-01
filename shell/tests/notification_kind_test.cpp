@@ -47,7 +47,8 @@ TEST_MAIN(notification_kind) {
   TEST_CHECK(kind({.urgency = Urgency::Low, .appName = "Andromeda"}) == Kind::Quiet);
   TEST_CHECK(kind({.appName = "Andromeda", .category = "device.warning"}) == Kind::Alert);
   TEST_CHECK(kind({.urgency = Urgency::Critical, .appName = "Andromeda"}) == Kind::Alert);
-  TEST_CHECK(kind({.origin = NotificationOrigin::Internal, .urgency = Urgency::Low}) == Kind::Alert);
+  TEST_CHECK(kind({.origin = NotificationOrigin::Internal}) == Kind::Alert);
+  TEST_CHECK(kind({.origin = NotificationOrigin::Internal, .urgency = Urgency::Low}) == Kind::Quiet);
   TEST_CHECK(kind({.appName = "notify-send"}) == Kind::Alert);
   return 0;
 }

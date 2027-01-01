@@ -99,8 +99,9 @@ namespace {
 } // namespace
 
 NotificationKind notificationKind(const NotificationKindFields& f) {
-  // The desktop's own word: most of it answers something the user just did, and has no other place.
-  if (f.origin == NotificationOrigin::Internal || f.urgency == Urgency::Critical || under(f.category, kAlertCategories)
+  // The desktop's own word answers something the user just did; what nobody asked for (a tip) it sends with low urgency.
+  if ((f.origin == NotificationOrigin::Internal && f.urgency != Urgency::Low) || f.urgency == Urgency::Critical
+      || under(f.category, kAlertCategories)
       || findVerificationCode(f.summary, f.body).has_value()) {
     return NotificationKind::Alert;
   }

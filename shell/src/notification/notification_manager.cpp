@@ -465,7 +465,7 @@ uint32_t NotificationManager::storeWithImage(NotificationRequest request, Source
   const NotificationOrigin origin = source.origin;
   NotificationDndPolicy dndPolicy = request.dndPolicy;
   bool transient = request.transient;
-  const bool persistInHistory = source.persistInHistory;
+  bool persistInHistory = source.persistInHistory;
   auto& actions = request.actions;
   auto& icon = request.icon;
   NotificationImage imageData;
@@ -1221,7 +1221,7 @@ void NotificationManager::restorePopupApps(std::string_view stored) {
 NotificationManager::ExternalNotificationDispatch NotificationManager::evaluateExternalDispatch(
     NotificationOrigin origin, Urgency urgency, std::string_view appName, const std::optional<std::string>& category,
     const std::optional<std::string>& desktopEntry, std::string_view summary, std::string_view body,
-    std::span<const std::string> actions, bool silent, bool resident, bool& transient, bool persistInHistory
+    std::span<const std::string> actions, bool silent, bool resident, bool& transient, bool& persistInHistory
 ) const {
   ExternalNotificationDispatch dispatch;
   const auto resolved = resolveNotificationFilter(
@@ -1258,8 +1258,9 @@ NotificationManager::ExternalNotificationDispatch NotificationManager::evaluateE
   // A rule in Settings that says "Pop-ups" means it, whatever the app posts.
   const bool interrupts = !silent && (kind != NotificationKind::Quiet || resolved.matched || popupsAllowed(app));
   dispatch.showToast = resolved.showToast && !muted && interrupts;
-  // Without a banner the list is the only place left, also for one the sender calls transient.
+  // Without a banner the list is the only place left, also for one the sender calls transient or keeps out of it.
   transient = transient && (interrupts || resident);
+  persistInHistory = persistInHistory || (origin == NotificationOrigin::Internal && !interrupts);
   // Internal notifications are toast/sound only unless they explicitly opt into history. Filters
   // still apply either way, so a user can silence an opted-in source by app name.
   dispatch.saveHistory = (origin != NotificationOrigin::Internal || persistInHistory)

@@ -368,7 +368,7 @@ private:
   [[nodiscard]] ExternalNotificationDispatch evaluateExternalDispatch(
       NotificationOrigin origin, Urgency urgency, std::string_view appName, const std::optional<std::string>& category,
       const std::optional<std::string>& desktopEntry, std::string_view summary, std::string_view body,
-      std::span<const std::string> actions, bool silent, bool resident, bool& transient, bool persistInHistory
+      std::span<const std::string> actions, bool silent, bool resident, bool& transient, bool& persistInHistory
   ) const;
   // The Added event and the sound of a live notification: when it comes, or when a replace shows one that was held.
   void announce(Notification& notification, bool sound);
