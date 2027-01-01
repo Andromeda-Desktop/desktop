@@ -36,7 +36,7 @@ with_noctalia '
   poll_for 10 focused decoy2 || fail "the other window is not in front again"
   "$NOCTALIA" msg panel-open notification-center > /dev/null
   stable_grim "$OUT/2-center.png"
-  read -r cx cy < <("$ANDROMEDA" layers --json | jq -r "[.[] | select(.namespace == \"andromeda-panel\" and .mapped)][0] | \"\(.x + (.w / 2 | floor)) \(.y + 115)\"")
+  read -r cx cy < <("$ANDROMEDA" layers --json | jq -r "[.[] | select(.namespace == \"andromeda-panel\" and .mapped)][0] | \"\(.x + (.w / 2 | floor)) \(.y + 145)\"")
   "$POINTER" 1280 720 move "$cx" "$cy" > /dev/null
   "$POINTER" 1280 720 move "$cx" "$cy" click 272 > /dev/null
   poll_for 5 focused mailer || fail "a click on the card did not bring its app forward"
