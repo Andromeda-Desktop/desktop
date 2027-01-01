@@ -7,6 +7,7 @@
 #include <memory>
 #include <sdbus-c++/sdbus-c++.h>
 #include <string>
+#include <utility>
 #include <vector>
 
 // The shell's one connection to the accessibility bus, for everything that reads other apps through it. While a client
@@ -67,4 +68,31 @@ private:
   NameOwnerWatch m_registryWatch;
   std::unique_ptr<sdbus::IProxy> m_registry;
   sdbus::Slot m_registryMatch;
+};
+
+// Keeps accessibility on while another process reads the apps through it.
+class AccessibilityHold final : public AccessibilityBus::Client {
+public:
+  explicit AccessibilityHold(AccessibilityBus& bus) : m_bus(bus) {}
+  ~AccessibilityHold() { release(); }
+  AccessibilityHold(const AccessibilityHold&) = delete;
+  AccessibilityHold& operator=(const AccessibilityHold&) = delete;
+
+  void hold(sdbus::IConnection& sessionBus) {
+    if (!std::exchange(m_held, true)) {
+      m_bus.attach(sessionBus, *this);
+    }
+  }
+  void release() {
+    if (std::exchange(m_held, false)) {
+      m_bus.detach(*this);
+    }
+  }
+
+  void accessibilityConnected(sdbus::IConnection& /*bus*/) override {}
+  void accessibilityDisconnected() override {}
+
+private:
+  AccessibilityBus& m_bus;
+  bool m_held = false;
 };
