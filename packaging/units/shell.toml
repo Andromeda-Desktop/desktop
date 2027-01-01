@@ -13,6 +13,7 @@ arch = [
   "bash",
   "git",
   "hicolor-icon-theme",
+  "inter-font",
   "sound-theme-freedesktop",
   "gst-plugins-base",
   "gst-plugins-good",
@@ -25,6 +26,8 @@ arch = [
 ]
 deb = [
   "hicolor-icon-theme",
+  "fonts-inter",
+  "fonts-inter-variable",
   "sound-theme-freedesktop",
   "git",
   "curl",
