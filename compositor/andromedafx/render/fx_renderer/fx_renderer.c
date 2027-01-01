@@ -23,6 +23,7 @@
 #include <drm_fourcc.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <andromedafx/render/effect.h>
 #include <unistd.h>
 #include <wlr/backend.h>
@@ -83,6 +84,13 @@ static int fx_get_drm_fd(struct wlr_renderer* wlr_renderer) {
   }
 
   return renderer->drm_fd;
+}
+
+static bool drm_driver_is(int fd, const char* name) {
+  drmVersion* version = fd >= 0 ? drmGetVersion(fd) : NULL;
+  const bool same = version != NULL && strcmp(version->name, name) == 0;
+  drmFreeVersion(version);
+  return same;
 }
 
 static inline void free_shaders(struct fx_renderer* renderer) {
@@ -852,6 +860,7 @@ struct wlr_renderer* fx_renderer_create_egl(struct wlr_egl* egl) {
     return NULL;
   }
 
+  renderer->submits_lock_imports = drm_driver_is(fx_get_drm_fd(&renderer->wlr_renderer), "xe");
   renderer->exts.EXT_read_format_bgra = check_gl_ext(exts_str, "GL_EXT_read_format_bgra");
 
   renderer->exts.EXT_texture_type_2_10_10_10_REV =
