@@ -131,7 +131,7 @@ namespace {
     std::string clockMaterial;
     int clockFrost = 0;
     bool clockMotion = true;
-    bool logo = true;
+    bool logo = false;
     bool greeting = false;
     std::string greetingText;
     std::string greetingFont;
