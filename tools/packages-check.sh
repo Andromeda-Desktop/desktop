@@ -44,11 +44,13 @@ source ./install.sh
 work=$(mktemp -d)
 old_session=
 step_name='' step_started=0 step_log=''
+# A step that fails ends the script with its output still going to its log, so the verdict needs the real output.
+exec 3>&1 4>&2
 cleanup() {
   local status=$?
   if ((status)) && [[ -n $step_name ]]; then
-    printf '%s %s FAIL %ss (%s)\n' "$base" "$step_name" "$((SECONDS - step_started))" "$step_log"
-    tail -n 60 "$step_log" >&2
+    printf '%s %s FAIL %ss (%s)\n' "$base" "$step_name" "$((SECONDS - step_started))" "$step_log" >&3
+    tail -n 60 "$step_log" >&4
   fi
   if [[ -n $old_session ]]; then
     kill "$old_session" 2>/dev/null || true
