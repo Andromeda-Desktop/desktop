@@ -40,8 +40,11 @@ namespace andromeda {
           wlr_scene_buffer_copy_color(buffer, src);
           buffer->point_accepts_input = [](wlr_scene_buffer*, double*, double*) { return false; };
           wlr_scene_node_set_capture_excluded(&buffer->node, wlr_scene_node_capture_excluded(&src->node));
+          const wlr_scene_surface* surface = wlr_scene_surface_try_from_buffer(src);
+          if (surface != nullptr) {
+            holdReleaseForCopy(surface->surface, src->buffer);
+          }
           if (c->dsk != nullptr) {
-            const wlr_scene_surface* surface = wlr_scene_surface_try_from_buffer(src);
             if (surface != nullptr ? c->dsk->secureTree(surface->surface) : c->dsk->secureCopy(src)) {
               c->dsk->markSecureCopy(buffer);
             }
@@ -51,6 +54,15 @@ namespace andromeda {
         &copy
     );
     return std::move(copy.buffers);
+  }
+
+  void holdReleaseForCopy(wlr_surface* surface, wlr_buffer* buffer) {
+    if (surface->buffer == nullptr || &surface->buffer->base != buffer) {
+      return;
+    }
+    if (wlr_linux_drm_syncobj_surface_v1_state* sync = wlr_linux_drm_syncobj_v1_get_surface_state(surface)) {
+      wlr_linux_drm_syncobj_v1_state_signal_release_with_buffer(sync, buffer);
+    }
   }
 
 } // namespace andromeda

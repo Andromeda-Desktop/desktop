@@ -1846,6 +1846,7 @@ namespace andromeda {
           wlr_scene_buffer_set_opacity(copy, src->opacity);
           wlr_scene_node_set_clip_region(&copy->node, wlr_scene_node_get_clip_region(&src->node));
           wlr_scene_buffer_copy_color(copy, src);
+          holdReleaseForCopy(sceneSurface->surface, src->buffer);
           c->color->applySurfaceDescriptionToBuffer(sceneSurface->surface, copy);
           if (c->dsk != nullptr && c->dsk->secureTree(sceneSurface->surface)) {
             c->dsk->markSecureCopy(copy);

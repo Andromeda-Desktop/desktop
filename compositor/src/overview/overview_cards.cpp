@@ -2,6 +2,7 @@
 #include "output/screens.h"
 #include "overview/overview_internal.h"
 #include "policy/cursor_part.h"
+#include "scene/buffer_copy.h"
 #include "scene/scene_layers.h"
 #include "settings/appearance_settings.h"
 #include "surface/client_protocols.h"
@@ -366,6 +367,7 @@ namespace andromeda {
       if (copy == nullptr) {
         continue;
       }
+      holdReleaseForCopy(entry->surface, source->buffer);
       wlr_scene_buffer_set_mirror(copy, true);
       wlr_scene_node_set_capture_excluded(&copy->node, wlr_scene_node_capture_excluded(&source->node));
       if (dsk != nullptr && dsk->secureCopy(source)) {
