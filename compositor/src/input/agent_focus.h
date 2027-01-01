@@ -13,6 +13,7 @@
 #include <wayland-server-core.h>
 #include <xkbcommon/xkbcommon.h>
 
+struct wl_client;
 struct wlr_data_source;
 struct wlr_seat;
 struct wlr_seat_client;
@@ -25,8 +26,10 @@ namespace andromeda {
   class View;
 
   // The focus of an agent in the user's windows, beside the seat's own. It speaks to one client at a time through that
-  // client's seat resources, so the user's focus, pointer, cursor and clipboard stay as they are. The user comes first:
-  // it leaves a client before the seat enters it, and takes none that the user is in.
+  // client's seat resources, so the user's focus, pointer, cursor and clipboard stay as they are. In the client that has
+  // the user's focus it borrows that focus. The user comes first: it gives a client back before a click, a wheel step, a
+  // key or a touch of theirs arrives there, and takes it again once they have done nothing in it for kUserQuietMs. Moving
+  // the pointer is no such action.
   class AgentFocus final : public AgentPart {
   public:
     explicit AgentFocus(const PolicyContext& context);
@@ -40,6 +43,7 @@ namespace andromeda {
       Settle, // X11 moves its focus, or the user's clipboard its owner, first: take it again after kX11SettleMs
     };
     static constexpr int kX11SettleMs = 50;
+    static constexpr int kUserQuietMs = 3000;
     // Gives `view` the focus for `agent`, or says why not. `typing` when keys follow.
     std::expected<Taken, std::string_view> take(View& view, std::string_view agent, bool typing);
     // Leaves the window it is in. `forget` also drops what the agent copied.
@@ -56,7 +60,8 @@ namespace andromeda {
     // Gives a client that also has the user's pointer that pointer back. To be called once a gesture is over.
     void rest();
     [[nodiscard]] bool pointing() const { return m_pointer.surface != nullptr; }
-    [[nodiscard]] bool sharesPointer(const View& view) const;
+    // Whether the client of `view` has the user's keyboard, and so what they last selected.
+    [[nodiscard]] bool sharesKeyboard(const View& view) const;
 
     // Holds or lets go of modifier keys.
     void modifiers(const std::vector<xkb_keysym_t>& keys, bool pressed);
@@ -84,6 +89,11 @@ namespace andromeda {
     static void onPointerDestroy(wl_listener* listener, void* data);
     static void watch(Watch& watch, wlr_surface* surface);
     static void onSeatEnters(wlr_surface* surface, bool keyboard, void* data);
+    static void onUserActs(wlr_seat_client* client, wlr_surface* surface, void* data);
+    static bool holdsPointer(wlr_seat_client* client, void* data);
+    // Why the user keeps the client of `root` for now, or empty.
+    [[nodiscard]] std::string_view keptByUser(wlr_seat_client* client, wlr_surface* root) const;
+    void returnKeyboard(wlr_seat_client* client, wlr_surface* surface);
     [[nodiscard]] wlr_seat* seat() const;
     [[nodiscard]] wlr_seat_client* clientOf(const wlr_surface* surface) const;
     uint32_t nextSerial(wlr_seat_client* client);
@@ -114,6 +124,8 @@ namespace andromeda {
     std::vector<uint32_t> m_buttons;
     xkb_mod_mask_t m_mods = 0;
     uint64_t m_x11AskedMs = 0; // when X11 was last asked to move its focus here
+    wl_client* m_userClient = nullptr; // where the user acted last, only compared
+    uint64_t m_userActedMs = 0;
     std::vector<Serials> m_serials;
   };
 

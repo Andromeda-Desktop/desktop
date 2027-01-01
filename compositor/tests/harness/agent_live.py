@@ -161,6 +161,12 @@ class Form:
         check(not done.get("isError"), f"{self.title}: {steps}: {words(done)}")
         return words(done)
 
+    def resumes(self, *steps):
+        """The agent goes on once the user has let the app be for a while."""
+        done = self.enter(*steps)
+        check(done["isError"] and "user_active" in words(done), f"{self.title}: not the user's now: {done}")
+        until(lambda: "user_active" not in words(self.enter(*steps)), f"{self.title}: the agent never went on")
+
     def heard(self, line, times=1):
         until(lambda: read(self.log).splitlines().count(line) >= times,
               lambda: f"{self.title} never heard {line!r}: {read(self.log)[-500:]}")
@@ -282,14 +288,38 @@ def user_comes_first(form, screen):
     form.heard("saved", 3)
     form.enter({"click": form.at["entry"]})
     check(compositor(*cursor) == before, f"the user's cursor changed: {before} {compositor(*cursor)}")
-    drag = form.enter({"drag": [*form.at["slider"], *form.at["slider-start"]]})
-    check(drag["isError"] and "user_active" in words(drag), drag)
+    # A drag goes on under it, and while it moves.
+    sliders = len(re.findall(r"^slider ", read(form.log), re.M))
+    mover = threading.Thread(target=lambda: [pointer(screen, "move", x + step, y) for step in range(1, 6)])
+    mover.start()
+    form.does({"drag": [*form.at["slider-start"], *form.at["slider"]]})
+    mover.join()
+    until(lambda: len(re.findall(r"^slider ", read(form.log), re.M)) > sliders, "the drag moved nothing")
     check(focused() == "user", f"the focus went to {focused()}")
 
-    pointer(screen, "click", 272)
+    # In its window the user's click stops the agent for a while; then it works on while they watch.
+    pointer(screen, "move", x, y, "click", 272)
     until(lambda: focused() == form.title, "the user's click gave the window no focus")
-    late = form.enter({"type": "no"})
-    check(late["isError"] and "user_active" in words(late), late)
+    form.resumes({"click": form.at["entry"]})
+    form.enter({"press": "ctrl+a"})
+    form.enter({"press": "ctrl+v"})
+    form.does({"type": "watched"})
+    form.holds("watched")
+    check(SECRET not in read(form.log), "the agent pasted the user's clipboard")
+    form.does({"click": form.at["button"]})
+    form.heard("saved", 4)
+    form.enter({"click": form.at["entry"]})
+    form.enter({"press": "End"})
+    check(focused() == form.title, f"the focus went to {focused()}")
+    # The user's key gets there at once, and the agent's earlier look no longer holds.
+    rev = form.look()
+    compositor("seat-key-test", "tap", KEYS["q"])
+    form.holds("watchedq")
+    stale = form.agent.tool("input", id=form.id, rev=rev, steps=[{"type": "no"}], picture="never")
+    check(stale["isError"], stale)
+    form.resumes({"press": "End"})
+    form.does({"type": "z"})
+    form.holds("watchedqz")
 
     for how, key in (("press", 125), ("press", 29), ("tap", 1), ("release", 29), ("release", 125)):
         compositor("seat-key-test", how, key)

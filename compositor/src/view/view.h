@@ -213,6 +213,8 @@ namespace andromeda {
     // Whether places in the window still mean what a reader saw at `rev`: nobody resized it, no menu or popup of it
     // opened, moved or closed, and no dialog of it opened or closed since. A change of its content does not count.
     [[nodiscard]] bool placesHoldSince(uint64_t rev);
+    // The user clicked or typed in it: no earlier look holds.
+    void noteUserAction();
     // dsk_surface_v1.set_capture_excluded: output captures leave the window and its shadow out.
     void setCaptureExcluded(bool excluded);
     // The last refreshCaptureHidden result; IPC windows report it as capture_blocked (the share picker's lock tile).
