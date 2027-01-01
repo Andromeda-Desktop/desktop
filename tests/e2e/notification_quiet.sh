@@ -32,7 +32,7 @@ with_noctalia '
   # A pointer that stays: the shell binds one after it appears, so a click from a client of its own can come first and be lost.
   "$POINTER" 1280 720 pause 300000 > /dev/null 2>&1 &
   poll_for 5 grep -q "pointer: bound" "$OUT/noctalia.log" || fail "the shell did not bind the held pointer"
-  notify-send -t 0 -a Messages -c im.received"Alpha arrived" "the first message"
+  notify-send -t 0 -a Messages -c im.received "Alpha arrived" "the first message"
   poll_for 5 says alpha || fail "the banner did not show"
   sleep 0.4
   click 1060 90 273
@@ -41,8 +41,8 @@ with_noctalia '
   grim -g "$AT $SIZE" "$OUT/1-menu.png"
   click_word hour
   poll_for 5 gone alpha || fail "the banner of the quiet app stayed"
-  notify-send -t 0 -a Messages -c im.received"Bravo arrived" "held"
-  notify-send -t 0 -a Calendar -c event"Charlie arrived" "another app"
+  notify-send -t 0 -a Messages -c im.received "Bravo arrived" "held"
+  notify-send -t 0 -a Calendar -c event "Charlie arrived" "another app"
   poll_for 5 says charlie || fail "another app lost its banner"
   grim -g "$AT $SIZE" "$OUT/2-other-app.png"
   says bravo && fail "the quiet app still shows a banner"

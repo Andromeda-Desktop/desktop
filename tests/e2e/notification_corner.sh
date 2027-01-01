@@ -48,7 +48,7 @@ same() {
 notice() { # NAME TITLE: send one, wait for it, and set x y w h to its text's box
   settle_shell
   stable_grim "$OUT/$NAME-before.png"
-  notify-send -t 0 -a Messages -c im.received"$1" "It opens in the corner"
+  notify-send -t 0 -a Messages -c im.received "$1" "It opens in the corner"
   came() {
     grim "$OUT/now.png"
     magick "$OUT/$NAME-before.png" -crop "$AREA" +repage "$OUT/a.png"
@@ -156,7 +156,7 @@ for side in taskbar pills; do
     shoot
     sleep 0.6 # real time: the preview has come up
     grim "$OUT/$NAME-before.png"
-    notify-send -t 0 -a Messages -c im.received"Hello from Maya" "It opens in the corner"
+    notify-send -t 0 -a Messages -c im.received "Hello from Maya" "It opens in the corner"
     sleep 1 # real time: it has opened
     grim "$OUT/$NAME.png"
     same "${pw}x248+$px+$((py + ph - 248))" "$OUT/$NAME-before.png" "$OUT/$NAME.png" || note "the notification covers the preview"
