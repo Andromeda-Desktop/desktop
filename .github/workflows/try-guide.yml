@@ -1,4 +1,4 @@
-# Runs the commands that the guide's pages print, on the systems they name. Only on this branch; not for main.
+# Runs the commands that the developer pages print, on a clean Ubuntu. Only on this branch; not for main.
 name: Try the guide
 on:
   push:
@@ -6,70 +6,38 @@ on:
 permissions:
   contents: read
 jobs:
-  install:
-    strategy:
-      fail-fast: false
-      matrix:
-        image: ['archlinux:latest', 'debian:testing', 'kalilinux/kali-rolling']
+  source:
     runs-on: ubuntu-24.04
-    container: ${{ matrix.image }}
-    timeout-minutes: 30
+    container: ubuntu:26.04
+    timeout-minutes: 150
+    env: { DEBIAN_FRONTEND: noninteractive, LC_ALL: C.UTF-8 }
+    defaults: { run: { shell: bash } }
     steps:
-      - name: Get curl
+      - name: Get the tools
         run: |
-          if command -v pacman; then pacman-key --init; pacman-key --populate archlinux; pacman -Syu --noconfirm curl; else apt-get update -q; DEBIAN_FRONTEND=noninteractive apt-get install -yq curl ca-certificates bsdutils; fi
-      - name: Install
-        env: { DEBIAN_FRONTEND: noninteractive }
-        shell: bash
+          apt-get update -q; apt-get install -yq git just sudo ca-certificates > /dev/null
+          sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/*.sources; nproc; free -g | sed -n 2p
+      - name: Clone
+        run: cd /root && git clone --recursive https://github.com/Andromeda-Desktop/desktop.git 2>&1 | tail -3
+      - name: Build packages
+        run: cd /root/desktop && time apt-get build-dep -yq ./ 2>&1 | tail -3
+      - name: Build everything
+        run: cd /root/desktop && time just build 2>&1 | tail -40
+      - name: What the build made
+        if: always()
+        run: cd /root/desktop && ls -la compositor/build-debug/andromeda compositor/build-live/andromeda build/subprojects/shell/andromeda-shell 2>&1; du -sh build compositor/build-debug 2>/dev/null || true
+      - name: Run it in a window
+        if: always()
         run: |
-          # The installer asks on the terminal, so it gets one, and somebody who presses Enter at each question.
-          (for i in $(seq 90); do sleep 10; echo; done) | script -qec 'curl -fsSL https://github.com/Andromeda-Desktop/desktop/releases/latest/download/install.sh | bash' log.txt > /dev/null &
-          wait $! || echo "exit $?"
-          tr '\r' '\n' < log.txt | grep -v '%' | tail -60
-      - name: What is there
-        shell: bash
-        run: |
-          ls /usr/share/wayland-sessions; readlink /etc/systemd/system/display-manager.service || true; tail -5 /etc/pacman.conf 2>/dev/null || cat /etc/apt/sources.list.d/andromeda.list
-      - name: Remove
-        env: { DEBIAN_FRONTEND: noninteractive }
-        shell: bash
-        run: |
-          if command -v pacman; then pacman -Rns --noconfirm andromeda 2>&1 | tail -40; pacman -Qq | grep -i andromeda || echo none left
-          else apt remove -y --autoremove andromeda 2>&1 | tail -20; rm /etc/apt/sources.list.d/andromeda.list /etc/apt/keyrings/andromeda.asc; apt-get update -q; dpkg -l | grep -i andromeda || echo none left; fi
-          readlink /etc/systemd/system/display-manager.service || true
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        image: ['archlinux:latest', 'debian:testing']
-    runs-on: ubuntu-24.04
-    container: ${{ matrix.image }}
-    timeout-minutes: 45
-    steps:
-      - name: Tools
-        env: { DEBIAN_FRONTEND: noninteractive }
-        shell: bash
-        run: |
-          if command -v pacman; then
-            pacman -Syu --noconfirm > /dev/null
-            pacman -S --needed --noconfirm base-devel git meson ninja \
-              cairo fontconfig freetype2 fribidi glib2-devel harfbuzz libcups libglvnd \
-              libjxl librsvg libwebp libxcrypt libxkbcommon md4c nlohmann-json pango \
-              sdbus-cpp stb systemd-libs tomlplusplus wayland wayland-protocols 2>&1 | tail -3
-          else
-            apt-get update -q
-            apt-get install -yq git g++ meson ninja-build pkg-config \
-              libcairo2-dev libcrypt-dev libcups2-dev libegl-dev libfontconfig-dev \
-              libfreetype-dev libfribidi-dev libgles-dev libglib2.0-dev libharfbuzz-dev \
-              libjxl-dev libmd4c-dev libpango1.0-dev librsvg2-dev libsdbus-c++-dev \
-              libstb-dev libsystemd-dev libtomlplusplus-dev libwayland-dev libwebp-dev \
-              libxkbcommon-dev nlohmann-json3-dev wayland-protocols 2>&1 | tail -3
-          fi
-      - name: Build
-        shell: bash
-        run: |
-          git clone -q https://github.com/Andromeda-Desktop/desktop && cd desktop
-          meson setup build/calculator apps/calculator 2>&1 | tail -15
-          ninja -C build/calculator 2>&1 | tail -15
-          ls -la build/calculator/andromeda-calculator
-          dbus-run-session -- meson test -C build/calculator calculator_history calculator_expression_edit 2>&1 | tail -8
+          apt-get install -yq weston grim libgl1-mesa-dri libegl-mesa0 libgles2 dbus foot fonts-inter pipewire > /dev/null
+          export XDG_RUNTIME_DIR=/tmp/run LIBGL_ALWAYS_SOFTWARE=1 WLR_RENDERER_ALLOW_SOFTWARE=1; mkdir -p -m 700 $XDG_RUNTIME_DIR /tmp/out
+          weston --backend=headless --renderer=gl --width=1600 --height=1000 --socket=parent > /tmp/out/weston.log 2>&1 & sleep 4
+          cd /root/desktop; export WAYLAND_DISPLAY=parent
+          echo "== as it is"; timeout 20 just dev-nested || echo "exit $?"
+          git fetch -q origin fix/dev-nested && git checkout -q FETCH_HEAD -- tests/dev-nested.sh
+          echo "== with the fix"; (timeout 60 just dev-nested > /tmp/out/nested.log 2>&1 || echo "exit $?" >> /tmp/out/nested.log) & sleep 40
+          d=$(ls -d /tmp/dsk-nested.* | tail -1); ls $d; XDG_RUNTIME_DIR=$d WAYLAND_DISPLAY=wayland-0 grim /tmp/out/nested.png || true
+          tail -5 $d/*.log || true; cp $d/*.log /tmp/out/ || true; cat /tmp/out/nested.log; wait %2 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: nested, path: /tmp/out }
