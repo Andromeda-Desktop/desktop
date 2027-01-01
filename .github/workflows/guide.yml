@@ -1,0 +1,31 @@
+# Builds the guide. It quotes the shortcuts, systems and lines of code from the repository, so a change there can stop it.
+# Not named check-*, because a sentence in the guide must not hold up a release (tools/release-ready.sh).
+name: guide
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - "docs/site/**"
+      - ".github/workflows/guide.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: guide-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: docs/site
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: npm ci
+      - run: npm run build
