@@ -17,12 +17,15 @@ jobs:
     steps:
       - name: Get curl
         run: |
-          if command -v pacman; then pacman -Syu --noconfirm curl; else apt-get update -q; DEBIAN_FRONTEND=noninteractive apt-get install -yq curl ca-certificates; fi
+          if command -v pacman; then pacman-key --init; pacman-key --populate archlinux; pacman -Syu --noconfirm curl; else apt-get update -q; DEBIAN_FRONTEND=noninteractive apt-get install -yq curl ca-certificates bsdutils; fi
       - name: Install
         env: { DEBIAN_FRONTEND: noninteractive }
         shell: bash
         run: |
-          curl -fsSL https://github.com/Andromeda-Desktop/desktop/releases/latest/download/install.sh | bash 2>&1 | tail -40
+          # The installer asks on the terminal, so it gets one, and somebody who presses Enter at each question.
+          (for i in $(seq 90); do sleep 10; echo; done) | script -qec 'curl -fsSL https://github.com/Andromeda-Desktop/desktop/releases/latest/download/install.sh | bash' log.txt > /dev/null &
+          wait $! || echo "exit $?"
+          tr '\r' '\n' < log.txt | grep -v '%' | tail -60
       - name: What is there
         shell: bash
         run: |
