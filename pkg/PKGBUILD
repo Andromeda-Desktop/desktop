@@ -449,7 +449,9 @@ _check_libdesk_abi() { [[ $_libdesk_abi != unknown ]] || { echo "libdesk ABI unk
 package_andromeda-kit-git() {
   _check_libdesk_abi || return 1
   pkgdesc='Andromeda Kit: the shared app toolkit and the app zygote (andromeda-appd)'
-  depends=("${_app_libs[@]}")
+  depends=("${_app_libs[@]}"
+    inter-font # registry
+  ) # the design font (design-tokens.toml font.family)
   provides=("andromeda-kit-abi=$_libdesk_abi")
   meson install --no-rebuild -C build-apps --destdir "$pkgdir" --tags libdesk
   install -d "$pkgdir/usr/lib/systemd/user/andromeda-session.target.wants"
@@ -673,7 +675,7 @@ package_andromeda-shell-git() {
     cairo curl fontconfig freetype2
     git # registry
     glib2 glibc harfbuzz
-    hicolor-icon-theme # registry
+    hicolor-icon-theme inter-font # registry
     jemalloc libgcc libglvnd libical libjxl libpipewire libqalculate librsvg libsndfile libsodium openssl libstdc++ libwebp
     libwireplumber libxkbcommon libxml2 md4c pam polkit pango qrencode sdbus-cpp
     sound-theme-freedesktop # registry
