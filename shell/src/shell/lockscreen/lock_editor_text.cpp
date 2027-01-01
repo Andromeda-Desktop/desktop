@@ -20,8 +20,6 @@
 // The user's own texts on the lock screen's side of the editor: placed widgets that the clock's glass draws.
 
 namespace {
-  // How near to the middle of the screen a text holds to it.
-  constexpr float kSnap = 8.0F;
   // Words are read best in the sky of a picture.
   constexpr float kSky = 0.28F;
   constexpr double kNewSize = 84.0;
@@ -87,12 +85,7 @@ void LockEditor::fitText(LockEditorFree::Item& item) {
   box.y = std::round(box.y + (box.h - h) * 0.5F);
   box.w = std::ceil(w);
   box.h = std::ceil(h);
-  // On the screen, and over the password.
-  box.x = std::clamp(box.x, 0.0F, std::max(0.0F, m_width - box.w));
-  box.y = std::clamp(box.y, 0.0F, std::max(0.0F, m_height - box.h));
-  if (lock_free::overlaps(box, m_zones.auth) && m_zones.auth.y >= box.h) {
-    box.y = m_zones.auth.y - box.h;
-  }
+  box = lock_free::kept(box, field({}));
 }
 
 void LockEditor::dressText(const std::function<void(editor::WidgetSettings&)>& dress, std::string_view run) {
@@ -136,7 +129,7 @@ bool LockEditor::makeText() {
   item.settings.insert_or_assign("text", i18n::tr("editor.text.sample"));
   item.settings.insert_or_assign("size", kNewSize);
   fitText(item);
-  const auto overClock = [&] { return lock_free::overlaps(item.box, m_frameRect); };
+  const auto overClock = [&] { return item.box.meets(m_frameRect); };
   // The words take the clock's place, and the time stands small over them.
   const auto takePlace = [&] {
     m_draft.lock.clockSize = std::to_string(kSmallClock);
@@ -172,8 +165,8 @@ void LockEditor::clearText(LockEditorFree::Item& item) const {
     taken.push_back(other.box);
   }
   const auto free = [&](const AuthRect& box) {
-    return box.y >= top && !lock_free::overlaps(box, m_zones.auth) && box.bottom() <= m_height
-        && std::ranges::none_of(taken, [&](const AuthRect& each) { return lock_free::overlaps(each, box); });
+    return box.y >= top && !box.meets(m_accountArea) && box.bottom() <= m_height
+        && std::ranges::none_of(taken, [&](const AuthRect& each) { return each.meets(box); });
   };
   const AuthRect wanted = item.box;
   const float gap = Tokens::spaceP16 * m_scale;
@@ -208,19 +201,6 @@ void LockEditor::addText() {
   }
 }
 
-void LockEditor::moveText(LockEditorFree::Item& item, float x, float y) {
-  AuthRect box = m_free.drag(x, y, m_scale);
-  const float middle = m_width * 0.5F;
-  m_textSnapped = std::abs(box.x + box.w * 0.5F - middle) < kSnap * m_scale;
-  if (m_textSnapped) {
-    box.x = middle - box.w * 0.5F;
-  }
-  box.x = std::round(std::clamp(box.x, 0.0F, std::max(0.0F, m_width - box.w)));
-  box.y = std::round(std::clamp(box.y, 0.0F, std::max(0.0F, m_height - box.h)));
-  change("place");
-  item.box = box;
-}
-
 void LockEditor::stretchText(LockEditorFree::Item& item, float x, float y) {
   const AuthRect& from = m_free.dragStart();
   const float cx = from.x + from.w * 0.5F;
@@ -233,7 +213,6 @@ void LockEditor::stretchText(LockEditorFree::Item& item, float x, float y) {
       m_textBase * std::hypot(x - cx, y - cy) / start, static_cast<float>(Tokens::componentDesktopClockWordsMin),
       static_cast<float>(Tokens::componentDesktopClockSizeMax)
   );
-  change("place");
   item.settings.insert_or_assign("size", static_cast<double>(std::round(size)));
   fitText(item);
 }

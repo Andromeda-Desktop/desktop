@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <array>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -129,7 +130,6 @@ private:
     std::string picture;
     bool allDisplays = true;
     std::vector<LockEditorFree::Item> placed;
-    bool snapZones = true;
     bool operator==(const Draft&) const = default;
   };
   enum class ClockToggle : std::uint8_t { Depth, AutoSize, AutoPlace, Stacked, Seconds, Hour24, Motion };
@@ -142,8 +142,8 @@ private:
   void applyWallpaper();
   void fadePicture();
   void showDim();
-  // The line down the middle that what is moved holds to.
-  void showGuide(bool shown, float scale);
+  // The lines that what is moved lies on.
+  void showGuides(float scale);
   void layoutFrame(const AuthPlacement& place, float scale);
   void prepareTools();
   [[nodiscard]] editor::EditorTools tools() const;
@@ -168,6 +168,15 @@ private:
   [[nodiscard]] std::vector<LockEditorFree::Item> placedWidgets(float width, float height) const;
   void addPlaced(const std::string& type);
   void nudgePlaced(int dx, int dy, bool big, bool resize);
+  // The held widget follows the pointer, over the others.
+  void dragPlaced(float x, float y);
+  // Puts a widget over the others; its new place in the list.
+  std::size_t raisePlaced(std::size_t index);
+  // Where the digits of the clock are; empty: there is no clock.
+  [[nodiscard]] AuthRect clockBlock() const;
+  // What else is on the screen beside the widget at `index`, or beside the clock (none), to lie in line with.
+  [[nodiscard]] std::vector<AuthRect> besides(std::optional<std::size_t> index) const;
+  [[nodiscard]] lock_free::Field field(const std::vector<AuthRect>& others) const;
   void savePlaced();
   // The widget list as the row shows it: an empty list in Split = that layout's own row.
   [[nodiscard]] std::vector<std::string> shownWidgets() const;
@@ -213,7 +222,6 @@ private:
   void clearText(LockEditorFree::Item& item) const;
   // Its box goes round it as its settings draw it, about the same middle.
   void fitText(LockEditorFree::Item& item);
-  void moveText(LockEditorFree::Item& item, float x, float y);
   void stretchText(LockEditorFree::Item& item, float x, float y);
   void save();
   void refresh();
@@ -242,8 +250,10 @@ private:
   // Around the clock, with its corner to pull.
   RectNode* m_frame = nullptr;
   RectNode* m_handle = nullptr;
-  // Down the middle of the screen while the clock is moved along it.
-  RectNode* m_guide = nullptr;
+  // The upright guide and the level one.
+  std::array<RectNode*, 2> m_guides{};
+  std::optional<float> m_guideX;
+  std::optional<float> m_guideY;
   AuthRect m_frameRect;
   AuthRect m_handleRect;
   bool m_frameHover = false;
@@ -255,13 +265,12 @@ private:
   std::unique_ptr<DesktopWidgetFactory> m_widgetFactory;
   LockEditorFree m_free;
   LockEditorFree::State m_freeState;
-  AuthRect m_freeDragStart;
-  bool m_textSnapped = false;
   // The size of the text whose corner is held, as it was.
   float m_textBase = 0.0F;
   // A text that nothing was done to but writing it: its making and that are one step.
   std::string m_freshText;
-  lock_free::Zones m_zones;
+  // The account column with a margin: what is new does not start there.
+  AuthRect m_accountArea;
 
   // The tools. Destroyed in reverse order: the scene before its animations, the surface last of all.
   std::unique_ptr<LayerSurface> m_toolSurface;
@@ -320,7 +329,6 @@ private:
   // Where it was let go, for LockscreenConfig::clockPlace as it was saved then.
   std::optional<ClockSpot> m_handSpot;
   std::string m_handPlace;
-  bool m_moveSnapped = false;
   bool m_blurChanging = false;
 
   bool m_focusReported = false;

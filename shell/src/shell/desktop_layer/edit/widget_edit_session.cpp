@@ -84,8 +84,8 @@ namespace desktop_edit {
       return {
           .width = screen.width,
           .height = screen.height,
-          .margin = kGuideMargin * screen.grid.scale,
-          .reach = loose ? 0.0F : kGuideReach * screen.grid.scale,
+          .margin = desktop_widgets::kGuideMargin * screen.grid.scale,
+          .reach = loose ? 0.0F : desktop_widgets::kGuideReach * screen.grid.scale,
           .others = others,
       };
     }

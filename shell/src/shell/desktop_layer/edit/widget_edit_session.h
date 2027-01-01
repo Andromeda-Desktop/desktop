@@ -5,6 +5,7 @@
 #include "render/core/image_file_loader.h"
 #include "shell/desktop_layer/edit/tidy_up.h"
 #include "widgets/widget_grid.h"
+#include "widgets/widget_guides.h"
 #include "shell/desktop/widget_layout.h"
 
 #include <cstddef>
@@ -149,12 +150,8 @@ namespace desktop_edit {
     // kFarStep instead of kArrowStep.
     bool far = false;
   };
-  // In logical px before the UI scale.
-  inline constexpr float kArrowStep = 8.0F;
-  inline constexpr float kFarStep = 40.0F;
-  // How near a line has to be to draw what is dragged to it.
-  inline constexpr float kGuideReach = 6.0F;
-  inline constexpr float kGuideMargin = 24.0F;
+  using desktop_widgets::kArrowStep;
+  using desktop_widgets::kFarStep;
   struct BeginDragExisting {
     std::string id;
     std::string screen;

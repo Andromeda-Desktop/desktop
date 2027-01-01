@@ -49,6 +49,7 @@
 #include "wayland/wayland_connection.h"
 #include "wayland/wayland_seat.h"
 #include "widgets/placed_widgets.h"
+#include "widgets/widget_guides.h"
 
 #include <algorithm>
 #include <array>
@@ -371,7 +372,9 @@ void LockEditor::close() {
   m_themeNotice = nullptr;
   m_frame = nullptr;
   m_handle = nullptr;
-  m_guide = nullptr;
+  m_guides = {};
+  m_guideX.reset();
+  m_guideY.reset();
   m_moveDrag.reset();
   m_moved.reset();
   m_handSpot.reset();
@@ -438,7 +441,7 @@ void LockEditor::buildScene(float width, float height) {
   m_slots.build(*m_root);
   m_free.setFactory(m_widgetFactory.get(), &m_animations, &m_clockGlass, [this] { refresh(); });
   m_free.build(*m_root);
-  m_guide = rect(9);
+  m_guides = {rect(9), rect(9)};
   m_frame = rect(10);
   m_handle = rect(10);
   m_surface->setSceneRoot(m_root.get());
@@ -695,6 +698,21 @@ void LockEditor::layoutScene(float width, float height) {
   m_cards.layout(renderer, place, scale);
   m_auth.glanceLayer().setVisible(!ryoku);
   reportDepthWallpaper(backdrop.wallpaper);
+
+  const float margin = Tokens::spaceP24 * scale;
+  m_accountArea = accountArea(place, scale);
+  m_accountArea = {
+      m_accountArea.x - margin, m_accountArea.y - margin, m_accountArea.w + 2.0F * margin,
+      m_accountArea.h + 2.0F * margin
+  };
+  m_freeState.active = widgets || m_freeState.selected >= 0;
+  m_freeState.luma = sharpLuma;
+  m_freeState.width = width;
+  m_freeState.height = height;
+  m_freeState.items = ryoku ? std::vector<LockEditorFree::Item>{} : m_draft.placed;
+  // Before the glass is cut: its texts are glass where they are now.
+  m_free.layout(renderer, m_freeState, scale);
+
   // As on the lock: the clock is whole over a blurred picture.
   m_clockGlass.setWhole(*m_wayland, *m_surface, m_auth, m_restsSharp && !m_showSharp && lock.blurIntensity > 0.0F);
   m_clockGlass.sync(*m_wayland, *m_surface, renderer, m_auth, backdrop, !lock.clockDepth);
@@ -776,24 +794,22 @@ void LockEditor::layoutScene(float width, float height) {
     placeRects.push_back(LockCards::widgetRect(place, static_cast<std::size_t>(i), scale));
   }
   m_slots.layout(renderer, m_slotState, placeRects, place.media, scale);
-
-  m_zones = lock_free::zones(place, width, height, scale);
-  m_freeState.active = widgets || m_freeState.selected >= 0;
-  m_freeState.luma = sharpLuma;
-  m_freeState.width = width;
-  m_freeState.height = height;
-  m_freeState.snapZones = m_draft.snapZones;
-  m_freeState.items = ryoku ? std::vector<LockEditorFree::Item>{} : m_draft.placed;
-  m_free.layout(renderer, m_freeState, m_zones, scale);
 }
 
-void LockEditor::showGuide(bool shown, float scale) {
-  m_guide->setVisible(shown);
-  if (shown) {
-    m_guide->setPosition(std::round(m_width * 0.5F), 0.0F);
-    m_guide->setSize(std::max(1.0F, std::round(scale)), m_height);
-    m_guide->setStyle(RoundedRectStyle{.fill = rgba(1.0F, 1.0F, 1.0F, 0.4F)});
-  }
+void LockEditor::showGuides(float scale) {
+  const float thick = std::max(1.0F, std::round(scale));
+  const auto show = [&](RectNode* line, const std::optional<float>& at, bool upright) {
+    line->setVisible(at.has_value());
+    if (at) {
+      // One at the far edge of the screen still shows.
+      const float from = std::clamp(std::round(*at), 0.0F, (upright ? m_width : m_height) - thick);
+      line->setPosition(upright ? from : 0.0F, upright ? 0.0F : from);
+      line->setSize(upright ? thick : m_width, upright ? m_height : thick);
+      line->setStyle(RoundedRectStyle{.fill = rgba(1.0F, 1.0F, 1.0F, 0.4F)});
+    }
+  };
+  show(m_guides[0], m_guideX, true);
+  show(m_guides[1], m_guideY, false);
 }
 
 void LockEditor::layoutFrame(const AuthPlacement& place, float scale) {
@@ -834,8 +850,7 @@ void LockEditor::layoutFrame(const AuthPlacement& place, float scale) {
                                          std::round(block.w + 2.0F * gap), std::round(block.h + 2.0F * gap)};
   const bool picked = m_tab == editor::Tab::Clock;
   const bool frame = !m_frameRect.empty() && (picked || m_frameHover);
-  const bool guide = m_moveDrag && m_moveDrag->moved && m_moveSnapped;
-  showGuide(guide || (m_free.dragging() && m_textSnapped), scale);
+  showGuides(scale);
   m_frame->setVisible(frame);
   m_handle->setVisible(frame && picked);
   m_handleRect = {};
@@ -1213,11 +1228,6 @@ editor::WidgetTools LockEditor::widgetTools() const {
     tools.chips.push_back({
         .name = i18n::tr("editor.widgets.card", "name", i18n::tr("lockscreen.editor.bottom." + m_draft.lock.bottomSlot)),
     });
-  }
-  if (!m_draft.placed.empty()) {
-    tools.chips.push_back(
-        {.glyph = "layout-grid", .name = i18n::tr("lockscreen.editor.snap-zones"), .on = m_draft.snapZones}
-    );
   }
   return tools;
 }
@@ -1715,15 +1725,13 @@ void LockEditor::pickWidget(std::size_t index) {
 }
 
 void LockEditor::pressWidgetChip(std::size_t index) {
-  if (layout() == AuthLayout::Centered && index == 0) {
-    change();
-    const int now = std::max(0, indexOf(LockEditorSlots::kBottomNames, m_draft.lock.bottomSlot));
-    m_draft.lock.bottomSlot =
-        LockEditorSlots::kBottomNames[(static_cast<std::size_t>(now) + 1) % LockEditorSlots::kBottomNames.size()];
+  if (layout() != AuthLayout::Centered || index != 0) {
     return;
   }
   change();
-  m_draft.snapZones = !m_draft.snapZones;
+  const int now = std::max(0, indexOf(LockEditorSlots::kBottomNames, m_draft.lock.bottomSlot));
+  m_draft.lock.bottomSlot =
+      LockEditorSlots::kBottomNames[(static_cast<std::size_t>(now) + 1) % LockEditorSlots::kBottomNames.size()];
 }
 
 // --- Placed widgets --------------------------------------------------------------------------------------------------
@@ -1748,44 +1756,38 @@ std::vector<LockEditorFree::Item> LockEditor::placedWidgets(float width, float h
 
 void LockEditor::addPlaced(const std::string& type) {
   const float s = m_scale;
-  const AuthRect box{0.0F, 0.0F, kPlacedWidth * s, kPlacedHeight * s};
-  // The middle band first, then the top band, from the band's centre rightwards and then from its left edge, past
-  // the boxes already there; a full output adds nothing.
-  const auto free = [&](const AuthRect& r) {
-    return std::ranges::none_of(m_draft.placed, [&](const LockEditorFree::Item& item) {
-      return lock_free::overlaps(item.box, r);
-    });
+  const AuthRect middle{
+      (m_width - kPlacedWidth * s) * 0.5F, (m_height - kPlacedHeight * s) * 0.5F, kPlacedWidth * s, kPlacedHeight * s
   };
+  std::vector<AuthRect> taken = besides(std::nullopt);
+  taken.push_back(m_frameRect);
+  taken.push_back(m_accountArea);
+  // The free place nearest to the middle of the screen; on a full screen it lies over the others, a step off each.
+  const float margin = Tokens::spaceP24 * s;
+  const float top = m_chrome->top().bottom() + margin;
+  const float step = desktop_widgets::kFarStep * s;
+  const int across = static_cast<int>(m_width * 0.5F / step);
+  const int down = static_cast<int>(m_height * 0.5F / step);
   std::optional<AuthRect> placed;
-  const bool snap = m_draft.snapZones;
-  const std::array bands{
-      std::pair{m_zones.middle, lock_free::Zone::Middle}, std::pair{m_zones.top, lock_free::Zone::Top}
-  };
-  for (const auto& [band, zone] : bands) {
-    // With Snap to zones a widget lives in one band: skip a band it does not fit.
-    if (placed.has_value() || (snap && (box.h > band.h || box.w > band.w))) {
-      continue;
-    }
-    const float step = box.w + lock_free::kFreeGrid * s;
-    const float centre = band.x + (band.w - box.w) * 0.5F;
-    const auto tryAt = [&](float x) {
-      const auto at = lock_free::place(
-          {x, band.y + (band.h - box.h) * 0.5F, box.w, box.h}, m_zones, snap, snap ? zone : lock_free::Zone::None, true,
-          m_width, m_height, s
-      );
-      if (at.has_value() && free(*at)) {
+  float nearest = 0.0F;
+  for (int row = -down; row <= down; ++row) {
+    for (int column = -across; column <= across; ++column) {
+      const AuthRect at{
+          middle.x + static_cast<float>(column) * step, middle.y + static_cast<float>(row) * step, middle.w, middle.h
+      };
+      const float far = std::hypot(at.x - middle.x, at.y - middle.y);
+      const bool inside =
+          at.x >= margin && at.right() <= m_width - margin && at.y >= top && at.bottom() <= m_height - margin;
+      if (inside && (!placed || far < nearest)
+          && std::ranges::none_of(taken, [&](const AuthRect& each) { return each.meets(at); })) {
         placed = at;
+        nearest = far;
       }
-    };
-    for (float x = centre; !placed.has_value() && x + box.w <= band.right(); x += step) {
-      tryAt(x);
-    }
-    for (float x = band.x; !placed.has_value() && x < centre; x += step) {
-      tryAt(x);
     }
   }
-  if (!placed.has_value()) {
-    return;
+  if (!placed) {
+    const float off = static_cast<float>(m_draft.placed.size() % 8) * margin;
+    placed = lock_free::kept({middle.x + off, middle.y + off, middle.w, middle.h}, field({}));
   }
   change();
   const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
@@ -1822,15 +1824,70 @@ void LockEditor::nudgePlaced(int dx, int dy, bool big, bool resize) {
     );
     return;
   }
-  const AuthRect box = item.box;
-  const auto next = lock_free::place(
-      lock_free::nudge(box, dx, dy, big, resize, m_scale), m_zones, m_draft.snapZones, lock_free::zoneOf(box, m_zones),
-      false, m_width, m_height, m_scale
-  );
-  if (next.has_value() && *next != box) {
+  const AuthRect next = lock_free::nudged(item.box, dx, dy, big, resize, field({}));
+  if (next != item.box) {
     change("nudge");
-    m_draft.placed[static_cast<std::size_t>(index)].box = *next;
+    m_draft.placed[raisePlaced(static_cast<std::size_t>(index))].box = next;
   }
+}
+
+std::size_t LockEditor::raisePlaced(std::size_t index) {
+  auto& placed = m_draft.placed;
+  std::rotate(
+      placed.begin() + static_cast<std::ptrdiff_t>(index), placed.begin() + static_cast<std::ptrdiff_t>(index) + 1,
+      placed.end()
+  );
+  m_freeState.selected = static_cast<int>(placed.size()) - 1;
+  return placed.size() - 1;
+}
+
+AuthRect LockEditor::clockBlock() const {
+  if (m_frameRect.empty()) {
+    return {};
+  }
+  const auto [half, tall] = m_clockHalf;
+  return {m_clockSpot.x - half, m_clockSpot.y + m_clockMiddle - tall, 2.0F * half, 2.0F * tall};
+}
+
+std::vector<AuthRect> LockEditor::besides(std::optional<std::size_t> index) const {
+  std::vector<AuthRect> others;
+  for (std::size_t i = 0; i < m_draft.placed.size(); ++i) {
+    if (i != index) {
+      others.push_back(m_draft.placed[i].box);
+    }
+  }
+  if (const AuthRect clock = clockBlock(); index && !clock.empty()) {
+    others.push_back(clock);
+  }
+  return others;
+}
+
+lock_free::Field LockEditor::field(const std::vector<AuthRect>& others) const {
+  return {
+      .width = m_width,
+      .height = m_height,
+      .scale = m_scale,
+      .others = others,
+      .loose = (m_wayland->keyboardModifiers() & KeyMod::Alt) != 0,
+  };
+}
+
+void LockEditor::dragPlaced(float x, float y) {
+  change("place");
+  const std::size_t index = raisePlaced(static_cast<std::size_t>(m_free.dragIndex()));
+  m_free.setDragIndex(static_cast<int>(index));
+  m_freeState.hover = {m_free.resizing() ? LockEditorFree::Target::Resize : LockEditorFree::Target::Item,
+                       static_cast<int>(index)};
+  LockEditorFree::Item& item = m_draft.placed[index];
+  if (m_free.resizing() && item.type == desktop_clock::kWordsType) {
+    stretchText(item, x, y);
+    return;
+  }
+  const std::vector<AuthRect> others = besides(index);
+  const lock_free::Placed at = m_free.drag(x, y, field(others));
+  item.box = at.box;
+  m_guideX = at.x;
+  m_guideY = at.y;
 }
 
 // This output's lock widgets become the placed ones; other outputs and the login box keep theirs.
@@ -2067,6 +2124,8 @@ void LockEditor::canvasPointer(const PointerEvent& event) {
     } else if (left && !event.pressed) {
       const bool moved = m_moveDrag->moved;
       m_moveDrag.reset();
+      m_guideX.reset();
+      m_guideY.reset();
       if (moved) {
         settled();
       }
@@ -2075,30 +2134,12 @@ void LockEditor::canvasPointer(const PointerEvent& event) {
     return;
   }
   if (m_free.dragging()) {
-    auto& item = m_draft.placed[static_cast<std::size_t>(m_free.dragIndex())];
     if (motion && m_free.moved(x, y)) {
-      if (item.type == desktop_clock::kWordsType) {
-        m_free.resizing() ? stretchText(item, x, y) : moveText(item, x, y);
-      } else {
-        change("place");
-        item.box = m_free.drag(x, y, m_scale);
-      }
+      dragPlaced(x, y);
     } else if (left && !event.pressed) {
-      if (item.type == desktop_clock::kWordsType) {
-        // Over the password it goes back to where it was.
-        if (lock_free::overlaps(item.box, m_zones.auth)) {
-          item.box = m_freeDragStart;
-        }
-        m_free.cancel();
-        m_textSnapped = false;
-      } else if (m_free.moved(x, y)) {
-        // A refused drop (over the auth area) puts the box back where the drag started.
-        item.box = m_free.end(x, y, m_freeState, m_zones, m_width, m_height, m_scale).value_or(m_freeDragStart);
-      } else {
-        // A click only selects.
-        item.box = m_freeDragStart;
-        m_free.cancel();
-      }
+      m_free.cancel();
+      m_guideX.reset();
+      m_guideY.reset();
       settled();
       refresh();
     }
@@ -2128,9 +2169,11 @@ void LockEditor::canvasPointer(const PointerEvent& event) {
       m_frameHover = clock;
       m_surface->requestLayout();
     }
-    const CursorShape shape = handle ? CursorShape::NwseResize
+    const bool corner = handle || placed.target == LockEditorFree::Target::Resize;
+    const bool movable = clock || placed.target == LockEditorFree::Target::Item;
+    const CursorShape shape = corner ? CursorShape::NwseResize
+        : movable                    ? CursorShape::Grab
         : !free                      ? CursorShape::Pointer
-        : clock                      ? CursorShape::Grab
                                      : CursorShape::Default;
     m_wayland->setCursorShape(event.serial, std::to_underlying(shape));
     return;
@@ -2155,7 +2198,6 @@ void LockEditor::canvasPointer(const PointerEvent& event) {
       m_tab.reset();
     }
     m_textBase = desktop_clock::settingsFrom(item.type, item.settings).size;
-    m_freeDragStart = item.box;
     m_free.begin(m_freeState, placed.index, placed.target == LockEditorFree::Target::Resize, x, y);
     refresh();
     return;
@@ -2220,13 +2262,17 @@ void LockEditor::moveClock(float dx, float dy, bool snap) {
     // It keeps the size that it had where it was.
     lock.clockSize = std::to_string(std::clamp(static_cast<int>(std::lround(m_clockPx)), kClockSizeMin, kClockSizeMax));
   }
-  constexpr float kSnap = 8.0F;
-  float x = m_moveFrom.spot.x + dx;
-  m_moveSnapped = snap && std::abs(x - m_width * 0.5F) < kSnap * m_scale;
-  x = m_moveSnapped ? m_width * 0.5F : x;
-  // The middle of the digits stays on the screen, so the clock can always be reached.
-  x = std::clamp(x, 0.0F, m_width);
-  const float middle = std::clamp(m_moveFrom.middle + dy, 0.0F, m_height);
+  const auto [half, tall] = m_clockHalf;
+  const std::vector<AuthRect> others = besides(std::nullopt);
+  lock_free::Field around = field(others);
+  around.loose = around.loose || !snap;
+  const lock_free::Placed at = lock_free::moved(
+      {m_moveFrom.spot.x + dx - half, m_moveFrom.middle + dy - tall, 2.0F * half, 2.0F * tall}, around
+  );
+  m_guideX = at.x;
+  m_guideY = at.y;
+  const float x = at.box.x + half;
+  const float middle = at.box.y + tall;
   keepClockLook();
   pinClock(x, middle);
   m_moved = heldSpot(m_moveFrom, 0.0F, x, middle);
@@ -2306,7 +2352,7 @@ void LockEditor::onKeyboardEvent(const KeyboardEvent& event) {
   }
   if (down && m_freeState.selected < 0 && m_tab == editor::Tab::Clock && !m_frameRect.empty()) {
     // The clock moves by the arrows as a widget does.
-    const float step = (shift ? 32.0F : 4.0F) * m_scale;
+    const float step = (shift ? desktop_widgets::kFarStep : desktop_widgets::kArrowStep) * m_scale;
     const float dx = event.sym == XKB_KEY_Left ? -step : event.sym == XKB_KEY_Right ? step : 0.0F;
     const float dy = event.sym == XKB_KEY_Up ? -step : event.sym == XKB_KEY_Down ? step : 0.0F;
     if (dx != 0.0F || dy != 0.0F) {
@@ -2318,7 +2364,7 @@ void LockEditor::onKeyboardEvent(const KeyboardEvent& event) {
   if (!down || m_freeState.selected < 0) {
     return;
   }
-  // A picked widget: arrows move it 4 (Shift 32), Ctrl+arrows size it, Delete takes it away.
+  // A picked widget: arrows move it, Ctrl+arrows size it, Delete takes it away.
   switch (event.sym) {
   case XKB_KEY_Left:
     nudgePlaced(-1, 0, shift, ctrl);

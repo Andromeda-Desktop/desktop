@@ -22,7 +22,6 @@
 namespace {
   constexpr float kHandleStrokeWidth = 1.5F;
 
-  // Mock section 2: zone bands are edges only; Top and Middle dashed, Auth solid.
   constexpr Color kNoFill = rgba(0.0F, 0.0F, 0.0F, 0.0F);
   constexpr float kHandle = 12.0F;
 
@@ -114,9 +113,7 @@ LockEditorFree::Live* LockEditorFree::liveFor(const Item& item, float scale) {
     live.widget->setUpdateCallback(refresh);
     live.widget->setLayoutCallback(refresh);
     live.widget->setRedrawCallback(refresh);
-    auto node = std::make_unique<Node>();
-    node->setZIndex(1);
-    live.node = m_group->addChild(std::move(node));
+    live.node = m_group->addChild(std::make_unique<Node>());
     live.node->addChild(live.widget->releaseRoot());
   }
   m_live.push_back(std::move(live));
@@ -125,69 +122,33 @@ LockEditorFree::Live* LockEditorFree::liveFor(const Item& item, float scale) {
 
 void LockEditorFree::build(Node& root) {
   m_group = root.addChild(std::make_unique<Node>());
-  m_group->setZIndex(9);
+  // As on the lock: under the account column, and the marks over everything.
+  m_group->setZIndex(5);
+  m_marks = root.addChild(std::make_unique<Node>());
+  m_marks->setZIndex(9);
   // The editor builds a new scene on each open; nodes of the last scene are freed.
   m_boxes.clear();
   clear();
   m_drag = {};
-  for (std::size_t i = 0; i < m_zones.size(); ++i) {
-    m_zones[i] = addRect(*m_group);
-    m_zoneLabels[i] = addLabel(*m_group, FontWeight::Medium);
-  }
 }
 
-void LockEditorFree::layout(
-    Renderer& renderer, const State& state, const lock_free::Zones& zones, float scale
-) {
+void LockEditorFree::layout(Renderer& renderer, const State& state, float scale) {
   m_state = state;
   const float s = std::max(0.1F, scale);
   m_scale = s;
-  m_group->setVisible(state.active || !state.items.empty());
+  m_group->setVisible(!state.items.empty());
+  m_marks->setVisible(!state.items.empty());
 
-  // Zone bands with "Snap to zones"; the auth area always shows, as it always rejects drops. Both only while there is
-  // something to place.
-  const std::array<AuthRect, 3> bands{zones.top, zones.middle, zones.auth};
-  constexpr std::array<const char*, 3> kZoneKeys{
-      "lockscreen.editor.zone-top", "lockscreen.editor.zone-middle", "lockscreen.editor.zone-auth"
-  };
-  // A text goes anywhere: its place needs no bands.
-  const auto picked = static_cast<std::size_t>(std::max(state.selected, 0));
-  const bool placing = state.active && !state.items.empty()
-      && !(state.selected >= 0 && picked < state.items.size() && bare(state.items[picked]));
-  for (std::size_t i = 0; i < bands.size(); ++i) {
-    const bool auth = i == 2;
-    const bool shown = placing && (auth || state.snapZones) && !bands[i].empty();
-    m_zones[i]->setVisible(shown);
-    m_zoneLabels[i]->setVisible(shown);
-    if (!shown) {
-      continue;
-    }
-    place(m_zones[i], bands[i],
-          RoundedRectStyle{
-              .fill = kNoFill,
-              .border = lock_ink::zoneEdge(),
-              .radius = Style::scaledRadius(Tokens::radiusR16, s),
-              .borderWidth = 1.0F * s,
-              .borderDash = auth ? 0.0F : 6.0F * s,
-              .borderGap = 4.0F * s,
-          });
-    m_zoneLabels[i]->setText(i18n::tr(kZoneKeys[i]));
-    m_zoneLabels[i]->setFontSize(Tokens::typeFootnote.size * s);
-    m_zoneLabels[i]->setColor(lock_ink::ink2());
-    m_zoneLabels[i]->measure(renderer);
-    m_zoneLabels[i]->setPosition(std::round(bands[i].x + 12.0F * s), std::round(bands[i].y + 8.0F * s));
-  }
-
-  // Layers: box glass (0), live widget (1), ring, name and handle (2).
+  // Each item in turn: its glass, then its live widget.
   while (m_boxes.size() < state.items.size()) {
     Box box;
     box.bg = addRect(*m_group);
-    box.ring = addRect(*m_group);
+    box.bg->setZIndex(2 * static_cast<int>(m_boxes.size()));
+    box.ring = addRect(*m_marks);
     box.name = addLabel(*m_group, FontWeight::Medium);
-    box.handle = addRect(*m_group);
-    box.ring->setZIndex(2);
-    box.name->setZIndex(2);
-    box.handle->setZIndex(2);
+    box.name->setZIndex((2 * static_cast<int>(m_boxes.size())) + 1);
+    box.handle = addRect(*m_marks);
+    box.handle->setZIndex(1);
     m_boxes.push_back(box);
   }
   // Drop the live widgets of removed items.
@@ -222,9 +183,11 @@ void LockEditorFree::layout(
     Box& box = m_boxes[i];
     const bool shown = i < state.items.size();
     const bool plain = shown && bare(state.items[i]);
-    box.ring->setVisible(shown && (state.active || plain));
+    const int index = static_cast<int>(i);
+    const bool ring = shown && (index == state.selected || index == state.hover.index);
+    box.ring->setVisible(ring);
     box.name->setVisible(shown);
-    box.handle->setVisible(shown && state.active && static_cast<int>(i) == state.selected);
+    box.handle->setVisible(false);
     box.bg->setVisible(shown && !plain);
     if (!shown) {
       box.rect = {};
@@ -232,32 +195,32 @@ void LockEditorFree::layout(
     }
     const Item& item = state.items[i];
     box.rect = item.box;
-    const Hit hit{Target::Item, static_cast<int>(i)};
-    const bool ring = static_cast<int>(i) == state.selected || state.hover == hit;
-    if (plain) {
-      box.ring->setVisible(ring);
-    } else {
-      place(
-          box.bg, box.rect,
-          RoundedRectStyle{.fill = lock_ink::glass(), .radius = Style::scaledRadius(Tokens::radiusR16, s)}
-      );
+    if (!plain) {
+      place(box.bg, box.rect,
+          RoundedRectStyle{
+              .fill = lock_ink::glass(),
+              .border = lock_ink::edge(),
+              .radius = Style::scaledRadius(Tokens::radiusR16, s),
+              .borderWidth = 0.5F * s,
+          });
     }
-    if (!plain || ring) {
+    if (ring) {
       place(box.ring, box.rect,
           RoundedRectStyle{
               .fill = kNoFill,
-              .border = ring ? lock_ink::accentText() : lock_ink::edge(),
+              .border = lock_ink::accentText(),
               .radius = Style::scaledRadius(Tokens::radiusR16, s),
-              .borderWidth = (ring ? 2.0F : 0.5F) * s,
+              .borderWidth = 2.0F * s,
           });
     }
-    if (static_cast<int>(i) == state.selected) {
+    if ((state.active || ring) && cornerFree(i)) {
       // Mock section 2: the resize handle is a white dot with an accent ring, centred on the bottom right corner.
       const float d = kHandle * s;
       place(box.handle, {box.rect.right() - d * 0.5F, box.rect.bottom() - d * 0.5F, d, d},
             RoundedRectStyle{.fill = lock_ink::ink1(), .border = lock_ink::accentText(), .radius = d * 0.5F, .borderWidth = kHandleStrokeWidth * s});
     }
     if (Live* live = liveFor(item, s); live != nullptr) {
+      live->node->setZIndex(2 * index + 1);
       // The widget fits its box as on the lock (setBox), centred in it.
       live->widget->setContentScale(desktop_widgets::widgetContentScale(s));
       live->widget->setBox(box.rect.w, box.rect.h);
@@ -291,56 +254,57 @@ void LockEditorFree::layout(
 
 LockEditorFree::Hit LockEditorFree::hitTest(float x, float y) const {
   // Top-most box first: later items draw over earlier ones.
+  const float reach = kHandle * m_scale;
   for (int i = static_cast<int>(m_state.items.size()) - 1; i >= 0; --i) {
     const AuthRect& r = m_boxes[static_cast<std::size_t>(i)].rect;
-    if ((!m_state.active && !bare(m_state.items[static_cast<std::size_t>(i)])) || !inside(r, x, y)) {
-      continue;
+    if (std::abs(x - r.right()) <= reach
+        && std::abs(y - r.bottom()) <= reach
+        && cornerFree(static_cast<std::size_t>(i))) {
+      return {Target::Resize, i};
     }
-    const float s = m_scale;
-    const bool corner = i == m_state.selected && x >= r.right() - (kHandle + 8.0F) * s && y >= r.bottom() - (kHandle + 8.0F) * s;
-    return {corner ? Target::Resize : Target::Item, i};
+    if (inside(r, x, y)) {
+      return {Target::Item, i};
+    }
   }
   return {};
+}
+
+bool LockEditorFree::cornerFree(std::size_t index) const {
+  const AuthRect& r = m_state.items[index].box;
+  return std::none_of(
+      m_state.items.begin() + static_cast<std::ptrdiff_t>(index) + 1, m_state.items.end(),
+      [&](const Item& over) { return inside(over.box, r.right(), r.bottom()); }
+  );
 }
 
 void LockEditorFree::begin(const State& state, int index, bool resize, float x, float y) {
   if (index < 0 || index >= static_cast<int>(state.items.size())) {
     return;
   }
-  m_drag.index = index;
-  m_drag.resize = resize;
-  m_drag.startX = x;
-  m_drag.startY = y;
-  m_drag.start = state.items[static_cast<std::size_t>(index)].box;
+  m_drag = {
+      .index = index,
+      .resize = resize,
+      .startX = x,
+      .startY = y,
+      .start = state.items[static_cast<std::size_t>(index)].box,
+  };
 }
 
-bool LockEditorFree::moved(float x, float y) const noexcept {
-  return std::abs(x - m_drag.startX) > 2.0F || std::abs(y - m_drag.startY) > 2.0F;
+bool LockEditorFree::moved(float x, float y) noexcept {
+  m_drag.moved = m_drag.moved || std::abs(x - m_drag.startX) > 2.0F || std::abs(y - m_drag.startY) > 2.0F;
+  return m_drag.moved;
 }
 
-AuthRect LockEditorFree::drag(float x, float y, float scale) const {
+lock_free::Placed LockEditorFree::drag(float x, float y, const lock_free::Field& field) const {
   AuthRect box = m_drag.start;
   const float dx = x - m_drag.startX;
   const float dy = y - m_drag.startY;
   if (m_drag.resize) {
-    const float min = lock_free::kMinSize * std::max(0.1F, scale);
-    box.w = std::max(min, box.w + dx);
-    box.h = std::max(min, box.h + dy);
-  } else {
-    box.x += dx;
-    box.y += dy;
+    box.w += dx;
+    box.h += dy;
+    return lock_free::sized(box, field);
   }
-  return box;
-}
-
-std::optional<AuthRect> LockEditorFree::end(
-    float x, float y, const State& state, const lock_free::Zones& zones, float sw, float sh, float scale
-) {
-  if (!dragging()) {
-    return std::nullopt;
-  }
-  const AuthRect box = drag(x, y, scale);
-  const lock_free::Zone zone = lock_free::zoneOf(m_drag.start, zones);
-  m_drag = {};
-  return lock_free::place(box, zones, state.snapZones, zone, true, sw, sh, scale);
+  box.x += dx;
+  box.y += dy;
+  return lock_free::moved(box, field);
 }

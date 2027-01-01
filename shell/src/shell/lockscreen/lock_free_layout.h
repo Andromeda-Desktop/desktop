@@ -3,37 +3,36 @@
 #include "shell/auth/auth_layout.h"
 
 #include <optional>
+#include <span>
 
-// Free mode of the lock screen editor (mock section 2): where a widget box may go. Logical px; scale = ui_scale.
+// Where things of the lock screen editor go: anywhere, over each other too, by the same guides and steps as on the
+// desktop (widgets/widget_guides.h). Logical px; scale = ui_scale.
 namespace lock_free {
 
-  // Free snaps to 32; inside a zone ("Snap to zones") to the 4 grid.
-  constexpr float kFreeGrid = 32.0F;
-  constexpr float kZoneGrid = 4.0F;
-  constexpr float kMinSize = 56.0F;
-
-  enum class Zone { None, Top, Middle };
-
-  struct Zones {
-    // Top: below the status island to 24 under the clock block. Middle: from there to 24 above the auth area.
-    AuthRect top;
-    AuthRect middle;
-    // The account column with a 24 margin; never covered.
-    AuthRect auth;
+  struct Field {
+    float width = 0.0F;
+    float height = 0.0F;
+    float scale = 1.0F;
+    // The other things on the screen.
+    std::span<const AuthRect> others;
+    // No guides.
+    bool loose = false;
   };
 
-  [[nodiscard]] Zones zones(const AuthPlacement& place, float sw, float sh, float scale);
-  // The band that holds the box centre; None outside both.
-  [[nodiscard]] Zone zoneOf(const AuthRect& box, const Zones& zones);
-  [[nodiscard]] bool overlaps(const AuthRect& a, const AuthRect& b);
+  struct Placed {
+    AuthRect box;
+    // The upright line at this x, and the level one at this y, that the box lies on.
+    std::optional<float> x = std::nullopt;
+    std::optional<float> y = std::nullopt;
+  };
 
-  // A dropped (snap = true) or nudged box: snapped to the grid, kept on the output, and with snapZones kept inside
-  // `zone`. nullopt = the box would cover the auth area (the caller keeps the old box).
-  [[nodiscard]] std::optional<AuthRect> place(
-      AuthRect box, const Zones& zones, bool snapZones, Zone zone, bool snap, float sw, float sh, float scale
-  );
-
-  // Arrow keys: move by 4 (big: 32), or with resize grow / shrink the right and bottom edge (min kMinSize).
-  [[nodiscard]] AuthRect nudge(AuthRect box, int dx, int dy, bool big, bool resize, float scale);
+  // `box` with its middle on the screen, where it can always be reached.
+  [[nodiscard]] AuthRect kept(AuthRect box, const Field& field);
+  // `box` dropped there.
+  [[nodiscard]] Placed moved(const AuthRect& box, const Field& field);
+  // The same for a box whose top left stays.
+  [[nodiscard]] Placed sized(const AuthRect& box, const Field& field);
+  // Arrow keys: a step, or a far one, moves it or its bottom right corner.
+  [[nodiscard]] AuthRect nudged(AuthRect box, int dx, int dy, bool far, bool resize, const Field& field);
 
 } // namespace lock_free

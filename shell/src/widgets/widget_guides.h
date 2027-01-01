@@ -9,6 +9,14 @@
 // goes where the pointer takes it.
 namespace desktop_widgets {
 
+  // In logical px before the UI scale, for every editor of widgets.
+  // How near a line has to be to draw what is dragged to it.
+  inline constexpr float kGuideReach = 6.0F;
+  inline constexpr float kGuideMargin = 24.0F;
+  // What an arrow key moves or sizes by, and with Shift.
+  inline constexpr float kArrowStep = 8.0F;
+  inline constexpr float kFarStep = 40.0F;
+
   struct GuideField {
     // The screen, and the margin that its edges keep.
     float width = 0.0F;

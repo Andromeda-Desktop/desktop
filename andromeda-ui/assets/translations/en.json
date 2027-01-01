@@ -2710,10 +2710,6 @@
         "ryoku": "Ryoku"
       },
       "ryoku-preview": "Ryoku draws its own scene when the screen locks",
-      "snap-zones": "Snap to zones",
-      "zone-top": "Top",
-      "zone-middle": "Middle",
-      "zone-auth": "Auth · fixed",
       "bottom": {
         "media": "Media",
         "phone": "Phone",
