@@ -19,7 +19,7 @@ jobs:
           docker run -d --name box --init --device /dev/udmabuf --security-opt seccomp=unconfined -e DEBIAN_FRONTEND=noninteractive -e LC_ALL=C.UTF-8 -e CI=1 -v "$RUNNER_TEMP:$RUNNER_TEMP" -v /tmp/out:/tmp/out ubuntu:26.04 sleep infinity
       - name: Get the tools
         run: |
-          apt-get update -q; apt-get install -yq git just sudo ca-certificates > /dev/null
+          apt-get update -q; apt-get install -yq git just jq sudo ca-certificates > /dev/null
           sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/*.sources; nproc; free -g | sed -n 2p
       - name: Clone
         run: cd /root && git clone --recursive https://github.com/Andromeda-Desktop/desktop.git 2>&1 | tail -3; cd desktop; git fetch -q origin fix/dev-nested; git checkout -q FETCH_HEAD
@@ -27,8 +27,11 @@ jobs:
         run: cd /root/desktop && time apt-get build-dep -yq ./ 2>&1 | tail -3
       - name: Build everything
         run: |
-          cd /root/desktop; (time just build) > /tmp/build.log 2>&1 || { tail -60 /tmp/build.log; exit 1; }
-          tail -5 /tmp/build.log; ls -la compositor/build-debug/andromeda build/subprojects/shell/andromeda-shell; du -sh build compositor/build-debug
+          cd /root/desktop; time just build compositor; time just build shell
+          ls -la compositor/build-debug/andromeda build/subprojects/shell/andromeda-shell; du -sh build compositor/build-debug
+          tar czf /tmp/out/built.tgz compositor/build-debug/andromeda $(find build -name "andromeda-shell*" -type f -size +100k; find build compositor/build-debug -name "*.so*" -type f -size +10k)
+      - uses: actions/upload-artifact@v4
+        with: { name: built, path: /tmp/out/built.tgz, retention-days: 1 }
       - name: Get a screen
         if: always()
         run: |
@@ -40,7 +43,7 @@ jobs:
           weston --backend=headless --renderer=gl --width=1600 --height=1000 --socket=parent > /tmp/out/weston.log 2>&1 & W=$!; sleep 4
           cd /root/desktop; export WAYLAND_DISPLAY=parent; setsid just dev-nested > /tmp/out/$1.log 2>&1 & N=$!; sleep 40
           d=$(ls -dt /tmp/dsk-nested.* | head -1); ls $d; export XDG_RUNTIME_DIR=$d WAYLAND_DISPLAY=$(basename $(ls -d $d/wayland-[0-9] | head -1))
-          S=build/subprojects/shell/andromeda-shell; grim /tmp/out/$1.png; $S msg panel-close; $S msg panel-open calendar; sleep 3; grim /tmp/out/$1-clock.png
+          S=build/subprojects/shell/andromeda-shell; rm -f /tmp/out/built.tgz; grim /tmp/out/$1.png; $S msg panel-close; $S msg panel-open calendar; sleep 3; grim /tmp/out/$1-clock.png
           cp $d/*.log /tmp/out/; tail -5 /tmp/out/$1.log; kill -- -$N; sleep 3; kill $W; true
           X
           chmod +x /root/nest.sh
