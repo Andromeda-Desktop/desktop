@@ -80,6 +80,7 @@ namespace andromeda {
     // The "lock frame" debug line: when it was last written and the commits since.
     int64_t m_lastFrameLogNs = 0;
     uint32_t m_unloggedFrames = 0;
+    uint32_t m_frames = 0;
 
     wl_listener m_map{};
     wl_listener m_unmap{};
@@ -88,7 +89,7 @@ namespace andromeda {
     wl_listener m_commit{};
     SurfaceBlur m_blur;
     GlassMask m_glassMask;
-    SurfaceBlur m_shapeGlass;
+    std::vector<SurfaceBlur> m_shapeGlass;
     RoleInks m_shapeInks;
   };
 
