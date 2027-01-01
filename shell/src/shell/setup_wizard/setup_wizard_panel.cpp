@@ -18,6 +18,7 @@
 #include "dbus/system_interactive_call.h"
 #include "dbus/timedate/timedate_service.h"
 #include "i18n/i18n.h"
+#include "i18n/i18n_service.h"
 #include "render/core/renderer.h"
 #include "render/core/texture_manager.h"
 #include "render/scene/countdown_ring_node.h"
@@ -51,6 +52,7 @@
 #include <glib.h>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <pwd.h>
 #include <sdbus-c++/Error.h>
 #include <sdbus-c++/IConnection.h>
@@ -109,6 +111,7 @@ namespace {
 
   constexpr auto kLayoutKey = "input.keyboard.layout";
   constexpr float kChoiceWidth = 260.0F;
+  constexpr float kLanguageWidth = 200.0F;
   // The default apps a first login asks about; Settings › Default Apps has the rest.
   constexpr default_apps::Category kWizardApps[] = {
       default_apps::Category::WebBrowser, default_apps::Category::FileManager, default_apps::Category::Mail};
@@ -287,8 +290,6 @@ void SetupWizardPanel::addOverlay(Node* node, Node* host, float outset) {
 
 void SetupWizardPanel::create() {
   const float scale = contentScale();
-  m_overlays.clear();
-  m_modeArts.clear();
   m_pickedLoaded = false;
   m_preview = false;
   // Update1 lists pacman or apt updates; the client exists whenever there is a session bus.
@@ -321,6 +322,25 @@ void SetupWizardPanel::create() {
   }
   m_import->opened();
 
+  auto frame = ui::node({.out = &m_frame});
+  // The import sheet dims the whole card and keeps its round corners.
+  const float card = Style::scaledRadius(Tokens::componentSheetRadius, scale);
+  frame->setClipRadii(Radii(card, card, card, card));
+  frame->addChild(buildCard(scale));
+  setRoot(std::move(frame));
+  probeUnlock();
+  probeSearch();
+  m_step = kWelcome;
+  m_qrUri.clear();
+  kLog.info("page {}", kPageNames[m_step]);
+  syncPages();
+  syncSelection();
+}
+
+// The pages and the footer under them.
+std::unique_ptr<Flex> SetupWizardPanel::buildCard(float scale) {
+  m_overlays.clear();
+  m_modeArts.clear();
   auto root = ui::column({.out = &m_root, .align = FlexAlign::Stretch});
 
   auto pages = ui::column({.align = FlexAlign::Stretch, .flexGrow = 1.0F});
@@ -401,20 +421,29 @@ void SetupWizardPanel::create() {
   }));
   footer->addChild(std::move(trail));
   root->addChild(std::move(footer));
+  return root;
+}
 
-  auto frame = ui::node({.out = &m_frame});
-  // The import sheet dims the whole card and keeps its round corners.
-  const float card = Style::scaledRadius(Tokens::componentSheetRadius, scale);
-  frame->setClipRadii(Radii(card, card, card, card));
-  frame->addChild(std::move(root));
-  setRoot(std::move(frame));
-  probeUnlock();
-  probeSearch();
-  m_step = kWelcome;
-  m_qrUri.clear();
-  kLog.info("page {}", kPageNames[m_step]);
-  syncPages();
-  syncSelection();
+// Every word of the card is set while it is built, so another language builds it again.
+void SetupWizardPanel::pickLanguage(std::string_view code) {
+  if (m_config == nullptr || i18n::Service::instance().language() == code) {
+    return;
+  }
+  m_config->setOverride({"shell", "lang"}, std::string(code));
+  // Deferred: this runs inside the menu of the select that goes away.
+  DeferredCall::callLaterIfAlive(m_alive, [this] {
+    if (m_root == nullptr || m_frame == nullptr) {
+      return;
+    }
+    kLog.info("language {}", i18n::Service::instance().language());
+    m_frame->removeChild(m_root);
+    m_frame->insertChildAt(0, buildCard(contentScale()));
+    syncKeyboard();
+    syncTimezone();
+    syncPages();
+    syncSelection();
+    PanelManager::instance().refreshPanel("setup-wizard");
+  });
 }
 
 std::unique_ptr<Flex> SetupWizardPanel::makePage(int page, float scale, std::string_view titleKey, std::string_view bodyKey) {
@@ -519,7 +548,27 @@ std::unique_ptr<Flex> SetupWizardPanel::buildWelcome(float scale) {
   page->addChild(std::move(body));
   page->addChild(ui::node({.height = Tokens::spaceP24 * scale}));
   const float buttonHeight = Tokens::sizeControlL * scale;
-  page->addChild(ui::button({
+  auto choices = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale});
+  std::vector<std::string> languages;
+  std::optional<std::size_t> language;
+  for (const auto& option : i18n::kSupportedLanguages) {
+    if (option.code == i18n::Service::instance().language()) {
+      language = languages.size();
+    }
+    languages.emplace_back(option.displayName);
+  }
+  choices->addChild(ui::select({
+      .options = std::move(languages),
+      .selectedIndex = language,
+      .fontSize = Style::fontSizeBody * scale,
+      .controlHeight = buttonHeight,
+      .horizontalPadding = Tokens::spaceP16 * scale,
+      .width = kLanguageWidth * scale,
+      .onSelectionChanged =
+          [this](std::size_t index, std::string_view /*label*/) { pickLanguage(i18n::kSupportedLanguages[index].code); },
+      .configure = [&](Select& select) { select.setFieldRadius(Style::pillRadius(buttonHeight, buttonHeight)); },
+  }));
+  choices->addChild(ui::button({
       .text = i18n::tr("settings.navigation.sections.accessibility"),
       .glyph = "accessible",
       .fontSize = Style::fontSizeBody * scale,
@@ -532,6 +581,7 @@ std::unique_ptr<Flex> SetupWizardPanel::buildWelcome(float scale) {
       .radius = Style::pillRadius(buttonHeight, buttonHeight),
       .onClick = [this] { apply(first_start::Event::AccessibilityPressed); },
   }));
+  page->addChild(std::move(choices));
   return page;
 }
 

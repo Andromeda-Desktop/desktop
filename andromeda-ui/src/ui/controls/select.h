@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -36,6 +37,8 @@ public:
   void setControlHeight(float height);
   void setHorizontalPadding(float padding);
   void setGlyphSize(float size);
+  // The corners of the field, for one that stands beside round buttons.
+  void setFieldRadius(float radius);
   // A value in a row: its own width, label_2 text, no chevron, and a field only under the pointer or focus.
   void setPlain();
   void setOptionIndicators(std::vector<ColorSpec> colors);
@@ -90,6 +93,7 @@ private:
   float m_controlHeight = Style::scaledDefault(Style::controlHeight);
   float m_horizontalPadding = Style::scaledDefault(Style::spaceMd);
   float m_glyphSize = Style::scaledDefault(14.0F);
+  std::optional<float> m_fieldRadius;
   std::vector<ColorSpec> m_indicatorColors;
   std::vector<ColorSwatchPreview> m_optionSwatchPreviews;
   bool m_notifyOnReselect = false;
