@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
-# A test desktop in a window: compositor/build-live + build/subprojects/shell with copies of the user's config, a private
+# A test desktop in a window: the compositor of `just dev-comp`, else of `just build`, else the installed one, and
+# build/subprojects/shell with copies of the user's config, a private
 # session bus (no clash with the main shell's bus names), the real system bus (Wi-Fi, Bluetooth, battery) and the real
 # PipeWire (audio). No backlight control: the nested output is a window.
 # Close the window or press Ctrl+C to end it; rerun after a compositor rebuild.
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 source "$ROOT/tests/headless.sh"
-ANDROMEDA=${ANDROMEDA:-$ROOT/compositor/build-live/andromeda}
+for built in "$ROOT/compositor/build-live/andromeda" "$ROOT/compositor/build-debug/andromeda" "$(command -v andromeda || true)"; do
+  [[ -n ${ANDROMEDA:-} || ! -x $built ]] || ANDROMEDA=$built
+done
+[[ -n ${ANDROMEDA:-} ]] || { echo "no compositor: run just build first" >&2; exit 1; }
 source "$ROOT/tests/bins.sh"
+[[ -x $NOCTALIA ]] || { echo "no shell: run just build shell first" >&2; exit 1; }
 PARENT=${WAYLAND_DISPLAY:?run this inside a Wayland session}
 [[ $PARENT == /* ]] || PARENT=$XDG_RUNTIME_DIR/$PARENT
 RUNTIME=$(mktemp -d /tmp/dsk-nested.XXXX)
