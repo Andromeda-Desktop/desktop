@@ -553,7 +553,8 @@ namespace settings {
   Flex* addUpdateNews(
       Flex& content, float scale, const SoftwareUpdateService& service, const SoftwareUpdateActions& actions
   ) {
-    if (service.news().empty()) {
+    // Only Arch's news asks for something to be done first. Ubuntu's are its security notices, which the update brings.
+    if (service.news().empty() || !service.newsBlocksSystem()) {
       return nullptr;
     }
     const auto& item = service.news().front();
