@@ -1,0 +1,72 @@
+/* The look of andromeda-desktop.org: paper and ink, the night sky in the dark, violet for links. */
+:root {
+  --sl-font: 'Inter Variable';
+  --sl-font-mono: 'Fira Code Variable';
+  --sl-content-width: 44rem;
+  --sl-sidebar-width: 16rem;
+  --sl-line-height: 1.65;
+  --sl-text-h1: clamp(2rem, 1.6rem + 1.6vw, 2.75rem);
+  --sl-text-h2: 1.5rem;
+  --sl-text-h3: 1.1875rem;
+  --ring: #fc6c33;
+  --side: #1a1d26;
+  --side-on: #343946;
+  --sl-color-white: #fff9ee;
+  --sl-color-gray-1: #efeae1;
+  --sl-color-gray-2: #cfcbc4;
+  --sl-color-gray-3: #a09d99;
+  --sl-color-gray-4: #5c5d63;
+  --sl-color-gray-5: #2a2d36;
+  --sl-color-gray-6: #14161d;
+  --sl-color-black: #0a0b10;
+  --sl-color-accent-low: #1e1b4f;
+  --sl-color-accent: #6159f5;
+  --sl-color-accent-high: #b5b0ff;
+  --sl-color-bg-nav: #0a0b10;
+  --sl-color-bg-sidebar: #0a0b10;
+  --sl-color-bg-inline-code: #1d2029;
+}
+:root[data-theme='light'] {
+  --side: #e9e6e0;
+  --side-on: #fff;
+  --sl-color-white: #121519;
+  --sl-color-gray-1: #1d2126;
+  --sl-color-gray-2: #2d3239;
+  --sl-color-gray-3: #5b6067;
+  --sl-color-gray-4: #8b8e93;
+  --sl-color-gray-5: #d3cfc8;
+  --sl-color-gray-6: #ebe8e2;
+  --sl-color-gray-7: #f1efeb;
+  --sl-color-black: #f6f5f3;
+  --sl-color-accent-low: #e2e0fd;
+  --sl-color-accent: #6159f5;
+  --sl-color-accent-high: #4a41dc;
+  --sl-color-bg-nav: #f6f5f3;
+  --sl-color-bg-sidebar: #f6f5f3;
+  --sl-color-bg-inline-code: #e9e6e0;
+}
+
+h1, h2, h3 { letter-spacing: -0.02em; font-weight: 650; }
+h1 { letter-spacing: -0.03em; }
+:focus-visible { outline: 3px solid var(--ring); outline-offset: 3px; }
+
+/* The sentence under the title says what the page is for. */
+.sl-markdown-content > p:first-child { font-size: 1.1875rem; line-height: 1.55; color: var(--sl-color-gray-1); }
+.sl-markdown-content .sl-heading-wrapper.level-h2 { margin-top: 2.75rem; }
+.sl-markdown-content .sl-heading-wrapper + * { margin-top: 0.75rem; }
+
+strong.ui { font-weight: 620; color: var(--sl-color-white); }
+kbd { padding: 0.1em 0.45em; border: 1px solid var(--sl-color-gray-5); border-bottom-width: 2px; border-radius: 6px; background: var(--side); font-family: inherit; font-size: 0.875em; }
+.keys { white-space: nowrap; }
+.keys .plus { margin-inline: 0.2em; color: var(--sl-color-gray-3); }
+
+.shot { margin-block: 1.75rem; }
+.shot img { width: 100%; height: auto; border-radius: 14px; box-shadow: 0 0 0 1px rgb(18 21 25 / 0.1); }
+.shot figcaption { margin-top: 0.7rem; color: var(--sl-color-gray-3); font-size: var(--sl-text-sm); line-height: 1.5; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-block: 1.75rem; }
+.pair .shot { margin: 0; }
+@media (max-width: 34rem) { .pair { grid-template-columns: 1fr; } }
+
+.expressive-code { --ec-brdCol: var(--sl-color-gray-5); }
+.pagination-links a { box-shadow: none; border-radius: 14px; }
+.sidebar-content a[aria-current='page'] { border-radius: 9px; }

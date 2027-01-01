@@ -1,0 +1,17 @@
+{
+  "name": "andromeda-desktop-guide",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "0.43.4",
+    "@fontsource-variable/fira-code": "6.0.2",
+    "@fontsource-variable/inter": "6.0.3",
+    "astro": "7.5.8",
+    "sharp": "0.35.6"
+  }
+}

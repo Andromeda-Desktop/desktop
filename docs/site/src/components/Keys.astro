@@ -1,0 +1,8 @@
+---
+// The keys of an action as they are today: <Keys a="window-close" />. Or keys that no action has: <Keys k="Esc" />
+import { keys } from '../facts.mjs';
+const { a, k, all = false } = Astro.props;
+const chords = k ? [k.split('+')] : keys(a);
+const shown = all ? chords : chords.slice(0, 1);
+---
+{shown.map((chord, i) => <>{i > 0 && ' or '}<span class="keys">{chord.map((key, j) => <>{j > 0 && <span class="plus">+</span>}<kbd>{key}</kbd></>)}</span></>)}

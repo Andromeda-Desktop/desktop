@@ -1,0 +1,25 @@
+---
+import Default from '@astrojs/starlight/components/SiteTitle.astro';
+const developers = Astro.url.pathname.startsWith('/developers/');
+---
+
+<Default />
+<nav class="sides" aria-label="Guide or developers">
+  <a href="/" aria-current={developers ? undefined : 'true'}>Guide</a>
+  <a href="/developers/" aria-current={developers ? 'true' : undefined}>Developers</a>
+</nav>
+
+<style>
+  .sides { display: flex; gap: 2px; margin-inline-start: 1.25rem; padding: 3px; border-radius: 99px; background: var(--side); }
+  .sides a { padding: 0.28rem 0.85rem; border-radius: 99px; color: var(--sl-color-gray-3); font-size: 0.875rem; font-weight: 550; line-height: 1.4; text-decoration: none; }
+  .sides a:hover { color: var(--sl-color-white); }
+  .sides a[aria-current] { background: var(--side-on); color: var(--sl-color-white); }
+:global(.site-title) { gap: 0.6rem; color: var(--sl-color-white); font-size: 1.0625rem; letter-spacing: -0.01em; }
+  :global(.site-title img) { border-radius: 8px; }
+  /* A phone has room for the picture or the name, next to the two sides. */
+  @media (max-width: 49.99rem) {
+    :global(.site-title span) { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+    .sides { margin-inline-start: 0.5rem; }
+    .sides a { padding-inline: 0.65rem; font-size: 0.8125rem; }
+  }
+</style>

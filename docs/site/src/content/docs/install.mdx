@@ -1,0 +1,93 @@
+---
+title: Install
+description: Put Andromeda Desktop on your Linux computer, keep it up to date, and remove it again.
+---
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Systems from '../../components/Systems.astro';
+import Said from '../../components/Said.astro';
+import Shot from '../../components/Shot.astro';
+import UI from '../../components/UI.astro';
+import layouts from '../../assets/shots/setup-layouts.jpg';
+
+One command adds Andromeda Desktop to the Linux you already have. Your current desktop stays, and you pick one of the two each time you log in.
+
+Andromeda is an early preview and still has bugs, so don't remove the other desktop yet.
+
+## Before you start
+
+You need a computer with an Intel or AMD processor (64-bit) and one of these systems: <Systems />. Older versions, such as Ubuntu 24.04 or Debian 13, are missing libraries that Andromeda needs, and the installer stops there without changing anything.
+
+On a normal Ubuntu desktop it downloads about 350 MB and takes 1 GB of disk space.
+
+## Install it
+
+Open a terminal and run:
+
+```sh
+curl -fsSL https://github.com/Andromeda-Desktop/desktop/releases/latest/download/install.sh | bash
+```
+
+It asks for your password, adds Andromeda's package source to your system, and installs the desktop and its apps from there. You can also [read the script](https://github.com/Andromeda-Desktop/desktop/blob/main/install.sh) first.
+
+The last line should be: <Said file="install.sh" text="Andromeda is installed. Log out and choose Andromeda on the login screen." />
+
+## Log in
+
+Log out. On the login screen, change the session to **Andromeda** before you type your password. Ubuntu hides that choice behind the gear in the bottom right corner, which shows up once you've clicked your name.
+
+If your system had no login screen, you now have Andromeda's, and it appears the next time you start the computer.
+
+## Set it up
+
+The first time, Andromeda asks a few questions: light or dark, your keyboard, whether to connect a phone. The one that changes most is the layout.
+
+<Shot src={layouts} alt="The setup asks: How do you like to work? The choices are Andromeda, macOS, Windows and Tiling.">
+  The macOS layout has a menu bar at the top, the Windows layout has a taskbar. Tiling places the windows for you.
+</Shot>
+
+If you're not sure, press <UI k="setup-wizard.skip" /> on the first page. Everything in the setup is also in Settings.
+
+## Update
+
+New versions come with the rest of your system's updates:
+
+<Tabs syncKey="system">
+  <TabItem label="Ubuntu, Mint, Pop!_OS, Debian, Kali">
+    ```sh
+    sudo apt update && sudo apt upgrade
+    ```
+  </TabItem>
+  <TabItem label="Arch, CachyOS, EndeavourOS, Manjaro">
+    ```sh
+    sudo pacman -Syu
+    ```
+  </TabItem>
+</Tabs>
+
+Or open Settings, go to <UI k="settings.pages.updates-about" />, and install them there. Restart the computer afterwards: the new version of the desktop runs from the next start.
+
+## Go back to your other desktop
+
+Log out, change the session back the same way, and log in. You can switch as often as you like.
+
+## Remove it
+
+Log in to your other desktop first. Then:
+
+<Tabs syncKey="system">
+  <TabItem label="Ubuntu, Mint, Pop!_OS, Debian, Kali">
+    ```sh
+    sudo apt remove --autoremove andromeda
+    sudo rm /etc/apt/sources.list.d/andromeda.list /etc/apt/keyrings/andromeda.asc
+    ```
+    The first line removes the desktop, its apps and the libraries that came with them. The second removes the package source.
+  </TabItem>
+  <TabItem label="Arch, CachyOS, EndeavourOS, Manjaro">
+    ```sh
+    sudo pacman -Rns andromeda
+    ```
+    Then delete the `[andromeda]` section at the end of `/etc/pacman.conf`.
+  </TabItem>
+</Tabs>
+
+Your files stay. So do your Andromeda settings, in `~/.config/andromeda` and `~/.local/state/andromeda`, in case you come back. Delete those two folders if you don't plan to.

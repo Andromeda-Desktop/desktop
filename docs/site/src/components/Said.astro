@@ -1,0 +1,10 @@
+---
+// A sentence that a script or a program prints, read from the file that prints it. Rewording it there stops the build here.
+import { said } from '../facts.mjs';
+const { file, text } = Astro.props;
+---
+<q class="said">{said(file, text)}</q>
+
+<style>
+  .said { quotes: none; color: var(--sl-color-white); font-weight: 620; }
+</style>
