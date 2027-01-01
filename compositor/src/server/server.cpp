@@ -58,6 +58,7 @@
 #include "overview/snap_assist.h"
 #include "overview/snap_flyout.h"
 #include "protocols/async_file_writer.h"
+#include "protocols/file_text.h"
 #include "protocols/glass_material.h"
 #include "protocols/ipc_channel.h"
 #include "protocols/window_list.h"
@@ -291,8 +292,7 @@ namespace andromeda {
     }
 
     std::string readProcFile(pid_t pid, std::string_view name) {
-      std::ifstream stream(std::format("/proc/{}/{}", pid, name));
-      return {std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
+      return file_text::readFile(std::format("/proc/{}/{}", pid, name));
     }
 
     // A program in a terminal tab sits a few processes under the terminal; the bound only stops a runaway walk.
