@@ -394,12 +394,12 @@ eye = true
 
 ### Andromeda logo on the lock and login screen
 
-The whole Andromeda logo can sit above the clock. It is off on the lock screen and on on the login screen until you choose otherwise. On the login screen its eye peeks over the bottom and the top edge, then hops onto the A and the ring spins. On the lock screen the hop plays after waking from sleep, the logo is still on every other lock, and the eye above stays away. Typing, a click or a touch finishes a playing logo at once and unlocking never waits for it, and with Reduce Motion it simply fades in.
+The whole Andromeda logo can sit above the clock. It is off on both until you choose otherwise. On the login screen its eye peeks over the bottom and the top edge, then hops onto the A and the ring spins. On the lock screen the hop plays after waking from sleep, the logo is still on every other lock, and the eye above stays away. Typing, a click or a touch finishes a playing logo at once and unlocking never waits for it, and with Reduce Motion it simply fades in.
 
 ```toml
 [lockscreen]
 logo          = false # the lock screen
-logo_on_login = true  # the login screen
+logo_on_login = false # the login screen
 ```
 
 The logo takes only free room: it shrinks on small screens, and hides when a large clock (`clock_size = "fill"`) or a short screen leaves it less than 64 px. The Ryoku theme does not show it.

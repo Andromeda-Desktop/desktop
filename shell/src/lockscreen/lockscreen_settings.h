@@ -72,7 +72,7 @@ struct LockscreenConfig {
   // on every other lock.
   bool logo = false;
   // The same logo on the login screen, where it plays once.
-  bool logoOnLogin = true;
+  bool logoOnLogin = false;
   // The logo's eye alone (shell/auth/lock_eye.h): it peeks over the edges of the lock screen and answers what the user
   // does. Not while the whole logo shows.
   bool eye = true;
