@@ -33,6 +33,8 @@ namespace {
     std::string agentName;
     int registrations = 0;
     int defaults = 0;
+    int unregistrations = 0;
+    bool refuses = false;
     // Device path -> "accepted" or the error name.
     std::map<std::string, std::string> answers;
 
@@ -41,12 +43,18 @@ namespace {
           ->addVTable(
               sdbus::registerMethod("RegisterAgent")
                   .implementedAs([this](const sdbus::ObjectPath&, const std::string&) {
+                    if (refuses) {
+                      ++registrations;
+                      throw sdbus::Error{sdbus::Error::Name{"org.bluez.Error.Failed"}, "refused"};
+                    }
                     agentName = manager->getCurrentlyProcessedMessage().getSender();
                     ++registrations;
                   }),
               sdbus::registerMethod("RequestDefaultAgent")
                   .implementedAs([this](const sdbus::ObjectPath&) { ++defaults; }),
-              sdbus::registerMethod("UnregisterAgent").implementedAs([](const sdbus::ObjectPath&) {})
+              sdbus::registerMethod("UnregisterAgent").implementedAs([this](const sdbus::ObjectPath&) {
+                ++unregistrations;
+              })
           )
           .forInterface("org.bluez.AgentManager1");
     }
@@ -389,6 +397,40 @@ int main() {
   TEST_CHECK(bluez->answers.at(phone) == "accepted");
 
   randomOrder(bus, agent, bluez, told);
+
+  // An agent that BlueZ does not have ends without a call: on a computer without Bluetooth that call waits 25 s.
+  {
+    bluez.reset();
+    pump([&] { return !agent.hasPendingRequest(); });
+    bluez = std::make_unique<Bluez>();
+    bluez->refuses = true;
+    SystemBus otherBus;
+    std::optional<BluetoothAgent> refused(std::in_place, otherBus);
+    const auto end = std::chrono::steady_clock::now() + 5s;
+    while (bluez->registrations < 2 && std::chrono::steady_clock::now() < end) {
+      bus.processPendingEvents();
+      otherBus.processPendingEvents();
+      while (bluez->connection->processPendingEvent()) {
+      }
+      std::this_thread::sleep_for(1ms);
+    }
+    TEST_CHECK(bluez->registrations == 2);
+    for (int i = 0; i < 50; ++i) {
+      otherBus.processPendingEvents();
+      std::this_thread::sleep_for(1ms);
+    }
+    refused.reset(); // nobody answers here: a call would not come back
+    for (int i = 0; i < 50; ++i) {
+      while (bluez->connection->processPendingEvent()) {
+      }
+      std::this_thread::sleep_for(1ms);
+    }
+    TEST_CHECK(bluez->unregistrations == 0);
+    bluez.reset();
+    bluez = std::make_unique<Bluez>();
+    pump([&] { return bluez->registrations == 1 && bluez->defaults == 1; });
+    settle();
+  }
 
   // The agent's destructor calls BlueZ and waits.
   bluez->connection->enterEventLoopAsync();
