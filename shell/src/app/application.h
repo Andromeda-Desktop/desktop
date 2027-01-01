@@ -525,6 +525,7 @@ private:
   // Declared before its clients, so it is destroyed after them.
   AccessibilityBus m_accessibilityBus;
   std::unique_ptr<AccessibilityFollow> m_accessibilityFollow;
+  AccessibilityHold m_agentText{m_accessibilityBus}; // apps give agents their text only through it
   std::unique_ptr<SessionActivityWatch> m_sessionActivity;
   // Set when the early session bus connection fails. Reported once i18n has been
   // initialized in initStyleThemeAndWayland().
