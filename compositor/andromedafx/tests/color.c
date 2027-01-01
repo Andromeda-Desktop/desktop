@@ -1808,6 +1808,19 @@ static bool test_client_import_trim(struct fixture* fixture) {
   }
   struct fx_renderer* renderer = fx_get_renderer(fixture->renderer);
   struct fx_framebuffer* framebuffer = ok ? fx_framebuffer_get_or_create(renderer, &client->base) : NULL;
+  uint8_t pixels[TEST_WIDTH * TEST_HEIGHT * 4] = {0};
+  const uint8_t red[4] = {255, 0, 0, 255};
+  const int center = (TEST_HEIGHT / 2 * TEST_WIDTH + TEST_WIDTH / 2) * 4;
+  // Where a submit locks only what it draws, the import goes without a copy and the next draw makes it again.
+  if (ok) {
+    renderer->submits_lock_imports = false;
+    const int64_t idle = get_current_time_msec() + 2 * FX_CLIENT_IMPORT_IDLE_MS;
+    fx_renderer_trim_client_imports(renderer, idle, FX_CLIENT_IMPORT_IDLE_MS);
+    ok = check(framebuffer->image == EGL_NO_IMAGE_KHR && renderer->shadow_bytes == 0, "an idle import goes without a copy")
+        && draw_texture(fixture, texture, output, pixels)
+        && check(codes_close(&pixels[center], red, 1), "the next draw shows the client content");
+    renderer->submits_lock_imports = true;
+  }
   if (ok) {
     const int64_t idle = get_current_time_msec() + 2 * FX_CLIENT_IMPORT_IDLE_MS;
     fx_renderer_trim_client_imports(renderer, idle, FX_CLIENT_IMPORT_IDLE_MS);
@@ -1821,10 +1834,8 @@ static bool test_client_import_trim(struct fixture* fixture) {
         )
         && check(client->base.n_locks == 0, "the client gets its buffer back once the shadow shows it");
   }
-  uint8_t pixels[TEST_WIDTH * TEST_HEIGHT * 4] = {0};
+  memset(pixels, 0, sizeof(pixels));
   ok = ok && draw_texture(fixture, texture, output, pixels);
-  const uint8_t red[4] = {255, 0, 0, 255};
-  const int center = (TEST_HEIGHT / 2 * TEST_WIDTH + TEST_WIDTH / 2) * 4;
   ok = ok && check(codes_close(&pixels[center], red, 1), "the shadow shows the client content")
       && check(framebuffer->image == EGL_NO_IMAGE_KHR, "drawing a shadowed buffer does not import it again");
   // The client reuses the buffer: it draws new content and commits it again.
@@ -5110,6 +5121,7 @@ int main(int argc, char* argv[]) {
   }
 
   bool ok;
+  fx_get_renderer(fixture.renderer)->submits_lock_imports = true; // the copies of idle imports, on every GPU
   if (strcmp(argv[1], "client-import-trim") == 0) {
     ok = test_client_import_trim(&fixture);
   } else if (strcmp(argv[1], "scanout-released-buffer") == 0) {
