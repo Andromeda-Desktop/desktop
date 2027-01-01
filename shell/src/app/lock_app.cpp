@@ -73,6 +73,7 @@
 #include "system/lock_keys_poll_source.h"
 #include "system/lock_keys_service.h"
 #include "system/system_font.h"
+#include "system/system_monitor_service.h"
 #include "system/weather_service.h"
 #include "theme/desktop_theme.h"
 #include "theme/live_appearance_sync.h"
@@ -343,6 +344,10 @@ namespace {
     }
 
     void initWidgets() {
+      if (!plain()) {
+        // It samples only while a widget on a lit screen shows it.
+        m_sysmon = std::make_unique<SystemMonitorService>();
+      }
       m_widgetsHost.initialize(DesktopWidgetServices{
           .wayland = m_wayland,
           .config = &m_config,
@@ -352,6 +357,10 @@ namespace {
                   .weather = &m_weather,
                   .mpris = m_mpris.get(),
                   .httpClient = &m_http,
+                  .sysmon = m_sysmon.get(),
+                  .upower = m_upower.get(),
+                  .link = m_link.get(),
+                  .dirWatcher = &m_dirWatcher,
                   .scriptDeps = {.scriptApi = &m_scriptApi, .configService = &m_config},
               },
           .textureCache = &m_textures,
@@ -408,6 +417,9 @@ namespace {
     void syncStreamPause() {
       const bool powerSaver = m_powerProfiles != nullptr && m_powerProfiles->powerSaverActive();
       setLockClockPowerSaver(powerSaver);
+      if (m_sysmon != nullptr) {
+        m_sysmon->setOnBattery(m_upower != nullptr && m_upower->state().onBattery);
+      }
       m_widgetsHost.setStreamsPaused(powerSaver, m_platform.outputPowerStates());
       m_lock.setLiveConditions({
           .powerSaver = powerSaver,
@@ -734,6 +746,7 @@ namespace {
     std::unique_ptr<LinkLockClient> m_link;
     std::unique_ptr<LockNoticeClient> m_notices;
     std::unique_ptr<NetworkLockClient> m_network;
+    std::unique_ptr<SystemMonitorService> m_sysmon; // the widgets hold it, so it outlives their host
 
     LockScreen m_lock;
     SessionActionRunner m_sessionActions{m_platform, sessionLockOf(m_lock)};

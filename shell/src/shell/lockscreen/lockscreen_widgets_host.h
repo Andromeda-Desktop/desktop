@@ -48,7 +48,7 @@ public:
   void onOutputChange(LockScreen& lockScreen);
   void onSecondTick();
   // Pauses helper slots: video and shader slots under the power-saver profile, and every slot on
-  // an output that is off (`outputPower`: connector -> on).
+  // an output that is off (`outputPower`: connector -> on). A widget there rests as one that is not shown.
   void setStreamsPaused(bool powerSaver, std::unordered_map<std::string, bool> outputPower);
   // True when a live widget renders a value that changes every second.
   [[nodiscard]] bool wantsSecondTicks() const;

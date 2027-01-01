@@ -243,6 +243,7 @@ void LockscreenWidgetsHost::syncSurfaces(LockScreen& lockScreen) {
 
   syncWallpapers(lockScreen);
   lockScreen.forEachSurface([&](LockSurface& surface) { surface.setWidgetsHost(this); });
+  applyStreamPause();
 }
 
 void LockscreenWidgetsHost::syncWallpapers(LockScreen& lockScreen) {
@@ -676,15 +677,22 @@ void LockscreenWidgetsHost::setStreamsPaused(bool powerSaver, std::unordered_map
 
 void LockscreenWidgetsHost::applyStreamPause() {
   for (const auto& instance : m_instances) {
-    if (instance->stream == nullptr || instance->surface == nullptr || m_wayland == nullptr) {
+    if (instance->surface == nullptr || m_wayland == nullptr) {
       continue;
     }
     const WaylandOutput* output = m_wayland->findOutputByWl(instance->surface->output());
     const auto power = output != nullptr ? m_outputPower.find(output->connectorName) : m_outputPower.end();
+    const bool off = power != m_outputPower.end() && !power->second;
+    if (instance->widget != nullptr) {
+      instance->widget->setShown(!off);
+    }
+    if (instance->stream == nullptr) {
+      continue;
+    }
     // Power saver stops only the slots that draw every frame; plugin widgets keep updating.
     const std::string& type = instance->placed.widget.type;
     const bool animated = type == "video" || type == "shader";
-    instance->stream->setPaused((m_powerSaver && animated) || (power != m_outputPower.end() && !power->second));
+    instance->stream->setPaused((m_powerSaver && animated) || off);
   }
 }
 

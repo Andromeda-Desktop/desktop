@@ -1577,6 +1577,7 @@ void Application::initDockAndWidgetControllers() {
       .upower = upower(),
       .link = m_linkService.get(),
       .focusTimer = &m_focusModule->timer(),
+      .dirWatcher = &m_dirWatcher,
       .scriptDeps = desktopWidgetScriptDeps,
   };
   const DesktopWidgetServices lockscreenWidgetServices{
@@ -1588,7 +1589,6 @@ void Application::initDockAndWidgetControllers() {
   };
   DesktopWidgetRuntimeServices desktopRuntime = desktopWidgetRuntime;
   desktopRuntime.shortcuts = m_shellServices.find<ShortcutServices>();
-  desktopRuntime.dirWatcher = &m_dirWatcher;
   desktopRuntime.notes = &m_notesModule->service();
   desktopRuntime.phone = m_linkService.get();
   desktopRuntime.notifications = &m_notificationManager;
