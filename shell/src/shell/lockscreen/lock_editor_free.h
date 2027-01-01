@@ -27,9 +27,6 @@ class Renderer;
 // owns the drag. The editor owns the item list and saves it.
 class LockEditorFree {
 public:
-  // Widget types the lock may show (desktop_widget_factory ids), in add-chip order.
-  static constexpr std::array<const char*, 6> kTypes{"clock", "calendar", "weather", "media_player", "sticker", "label"};
-
   struct Item {
     std::string id;
     std::string type;

@@ -16,6 +16,10 @@ namespace desktop_edit {
 
   enum class Category : std::uint8_t { Time, Weather, Music, Photos, Devices, Notes };
 
+  // Whether the lock screen offers it. Private: it can show what is the user's own to read. No: a press on it changes
+  // something, or the lock has no source for it.
+  enum class OnLock : std::uint8_t { Yes, Private, No };
+
   // The same widget with settings that change what it is, offered on its own beside the plain one.
   struct CatalogueVariant {
     std::string_view nameKey;
@@ -26,6 +30,7 @@ namespace desktop_edit {
     std::string_view type;
     std::string_view nameKey;
     Category category = Category::Time;
+    OnLock lock = OnLock::No;
     std::vector<desktop_widgets::WidgetSize> sizes;
     desktop_widgets::WidgetSize defaultSize = desktop_widgets::WidgetSize::Small;
     std::vector<std::string_view> searchWordKeys;

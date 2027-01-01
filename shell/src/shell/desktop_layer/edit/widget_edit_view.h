@@ -1,14 +1,11 @@
 #pragma once
 
-#include "shell/desktop/widget_catalogue.h"
 #include "widgets/widget_grid.h"
 
 #include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
-#include <string_view>
-#include <unordered_map>
 #include <vector>
 
 // Where the controls of edit mode lie on one screen, what a point hits and what the keyboard walks. No Wayland, no I/O.
@@ -157,38 +154,5 @@ namespace desktop_edit {
   // From `scroll`, the scroll of a row `room` wide that shows the whole of its item `index`.
   [[nodiscard]] float
   scrollToShow(float scroll, float room, std::span<const float> widths, float gap, int index);
-
-  enum class GalleryFilter : std::uint8_t { ForYou, Time, Weather, Music, Photos, Devices, Notes, Plugins };
-
-  struct PluginKind {
-    std::string type;
-    std::string name;
-  };
-
-  struct Offer {
-    std::string type;
-    std::string name;
-    // Null for a plugin's widget.
-    const CatalogueEntry* entry = nullptr;
-    desktop_widgets::WidgetSize size = desktop_widgets::WidgetSize::Small;
-    // Of the entry's variants, or none.
-    const CatalogueVariant* variant = nullptr;
-
-    // One per offer: its preview goes by it.
-    [[nodiscard]] std::string key() const;
-    // What the preview shows, and what the widget starts with.
-    [[nodiscard]] std::unordered_map<std::string, WidgetSettingValue> previewSettings() const;
-    [[nodiscard]] std::unordered_map<std::string, WidgetSettingValue> newSettings() const;
-  };
-
-  [[nodiscard]] std::string_view filterNameKey(GalleryFilter filter) noexcept;
-  // What the gallery shows: the catalogue's widgets and the plugins', narrowed by category and search text. "For you"
-  // has each widget once; a category and a search have its other sizes and its variants too.
-  [[nodiscard]] std::vector<Offer> galleryOffers(
-      GalleryFilter filter, std::string_view query, const Availability& available, std::span<const PluginKind> plugins
-  );
-  // The categories that offer something.
-  [[nodiscard]] std::vector<GalleryFilter>
-  galleryFilters(const Availability& available, std::span<const PluginKind> plugins);
 
 } // namespace desktop_edit

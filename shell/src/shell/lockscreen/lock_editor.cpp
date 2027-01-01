@@ -80,11 +80,6 @@ namespace {
   constexpr std::array<const char*, 5> kLayouts{"picture", "centered", "glance", "split", "minimal"};
   constexpr const char* kRyoku = "ryoku";
 
-  // Of LockEditorFree::kTypes.
-  constexpr std::array<const char*, LockEditorFree::kTypes.size()> kTypeSymbols{
-      "clock", "calendar", "cloud", "music", "sticker", "typography"
-  };
-
   constexpr std::array<const char*, 3> kMaterials{"glass", "tint", "solid"};
 
   int indexOf(const auto& names, const std::string& value) {
@@ -94,11 +89,6 @@ namespace {
       }
     }
     return -1;
-  }
-
-  std::string typeLabel(std::string type) {
-    std::ranges::replace(type, '_', '-');
-    return i18n::tr("desktop-widgets.editor.types." + type);
   }
 
   bool isMoving(const ClockStyle& style) { return style.morph || style.breatheWidth || style.caret; }
@@ -125,6 +115,23 @@ void LockEditor::initialize(
   m_renderContext = renderContext;
   m_textureCache = textureCache;
   m_widgetLayout.initialize(renderContext, config, wayland);
+  m_gallery = std::make_unique<WidgetGallery>(WidgetGallery::Host{
+      .renderContext = *renderContext,
+      .factory = [this] { return m_widgetFactory.get(); },
+      .uiScale = [this] { return m_scale; },
+      .shown = [this] {
+        WidgetGallery::Shown shown;
+        if (isOpen() && m_toolSurface != nullptr) {
+          shown = {.target = &m_toolSurface->renderTarget(), .contentScale = m_toolSurface->renderTarget().contentScale()};
+        }
+        return shown;
+      },
+      .changed = [this] {
+        if (m_toolSurface != nullptr) {
+          m_toolSurface->requestLayout();
+        }
+      },
+  });
   m_lockScreen = lockScreen;
   m_clockGlass.setOnReady([this] { refresh(); });
   m_clockPlacer.setOnReady([this] { refresh(); });
@@ -257,6 +264,7 @@ void LockEditor::open(std::optional<editor::Tab> tab, bool fromDesktop) {
       },
   });
   m_chrome->setInPlace(fromDesktop);
+  m_gallery->open(editor::Side::LockScreen);
   if (m_tab == editor::Tab::Pictures) {
     m_shelf->load(pictureFolder());
   }
@@ -311,7 +319,10 @@ bool LockEditor::createSurfaces(const WaylandOutput& output) {
   m_selects = std::make_unique<SelectDropdownPopup>(*m_wayland, *m_renderContext);
   m_selects->setShadowConfig(shadowSettings(m_config->config()));
   m_selects->setParent(m_toolSurface.get(), m_wayland->outputId(output.output));
-  m_glassChanged = Style::glassChanged().connect([this] { refresh(); });
+  m_glassChanged = Style::glassChanged().connect([this] {
+    m_gallery->restyle();
+    refresh();
+  });
   return m_toolSurface->initialize(output.output);
 }
 
@@ -349,6 +360,7 @@ void LockEditor::close() {
   m_toolAnimations.cancelAll();
   m_toolGlass = {};
   m_toolSurface.reset();
+  m_gallery->close();
 
   m_animations.cancelAll();
   m_wallpaperLease.reset();
@@ -907,6 +919,12 @@ void LockEditor::prepareTools() {
   const auto width = static_cast<float>(m_toolSurface->width());
   const auto height = static_cast<float>(m_toolSurface->height());
   m_toolRoot->setSize(width, height);
+  if (m_tab == editor::Tab::Widgets
+      && std::ranges::any_of(m_gallery->offers(), [this](const desktop_edit::Offer& offer) {
+           return m_gallery->still(offer.key()) == nullptr;
+         })) {
+    m_gallery->request();
+  }
   m_chrome->setTools(tools());
   m_chrome->setAway(m_free.dragging() || m_stretchDrag || (m_moveDrag && m_moveDrag->moved));
   m_chrome->setClockAt(m_frameRect);
@@ -1222,21 +1240,45 @@ editor::WidgetTools LockEditor::widgetTools() const {
   if (m_draft.lock.theme == kRyoku) {
     return tools;
   }
-  const bool row = layout() == AuthLayout::Centered || layout() == AuthLayout::Split;
-  if (row) {
-    const std::vector<std::string> placed = shownWidgets();
-    for (std::size_t i = 0; i < LockCards::kWidgetKinds.size(); ++i) {
-      const std::string kind(LockCards::kWidgetKinds[i]);
-      tools.tiles.push_back({
-          .value = i < m_samples.size() ? m_samples[i].first : std::string{},
-          .name = i18n::tr("lockscreen.widgets." + kind),
-          .on = std::ranges::contains(placed, kind),
-      });
+  const std::vector<std::string> placed = shownWidgets();
+  for (std::size_t i = 0; i < rowKinds(); ++i) {
+    const std::string kind(LockCards::kWidgetKinds[i]);
+    tools.tiles.push_back({
+        .value = i < m_samples.size() ? m_samples[i].first : std::string{},
+        .glyph = {},
+        .name = i18n::tr("lockscreen.widgets." + kind),
+        .on = std::ranges::contains(placed, kind),
+        .choice = true,
+        .still = std::nullopt,
+    });
+  }
+  const std::vector<float> widths = m_gallery->widths();
+  for (std::size_t i = 0; i < m_gallery->offers().size(); ++i) {
+    const desktop_edit::Offer& offer = m_gallery->offers()[i];
+    const WidgetGallery::Still* still = m_gallery->still(offer.key());
+    editor::WidgetTile tile{.value = {}, .glyph = {}, .name = offer.name, .still = editor::TileStill{.width = widths[i]}};
+    if (still != nullptr && still->texture) {
+      tile.still = {
+          .texture = still->texture,
+          .revision = still->revision,
+          .width = still->width,
+          .height = still->height,
+          .ground = {still->body.x, still->body.y, still->body.width, still->body.height},
+          .radius = still->radius,
+      };
+    } else if (still != nullptr) {
+      tile.glyph = offer.entry->symbol.empty() ? "apps" : std::string(offer.entry->symbol);
     }
+    tools.tiles.push_back(std::move(tile));
   }
-  for (std::size_t i = 0; i < LockEditorFree::kTypes.size(); ++i) {
-    tools.tiles.push_back({.glyph = kTypeSymbols[i], .name = typeLabel(LockEditorFree::kTypes[i])});
+  for (const desktop_edit::GalleryFilter filter : m_gallery->filters()) {
+    if (filter == m_gallery->filter()) {
+      tools.filter = static_cast<int>(tools.filters.size());
+    }
+    tools.filters.push_back(i18n::tr(desktop_edit::filterNameKey(filter)));
   }
+  tools.query = m_gallery->query();
+  tools.empty = i18n::tr("desktop-widgets.edit.no-results");
   if (layout() == AuthLayout::Centered) {
     tools.chips.push_back({
         .name = i18n::tr("editor.widgets.card", "name", i18n::tr("lockscreen.editor.bottom." + m_draft.lock.bottomSlot)),
@@ -1719,9 +1761,26 @@ std::vector<std::string> LockEditor::shownWidgets() const {
       : LockCards::widgetList(m_draft.lock.widgets);
 }
 
-void LockEditor::pickWidget(std::size_t index) {
+std::size_t LockEditor::rowKinds() const {
   const bool row = layout() == AuthLayout::Centered || layout() == AuthLayout::Split;
-  const std::size_t kinds = row ? LockCards::kWidgetKinds.size() : 0;
+  const bool first = m_gallery->filter() == desktop_edit::GalleryFilter::ForYou && m_gallery->query().empty();
+  return row && first ? LockCards::kWidgetKinds.size() : 0;
+}
+
+void LockEditor::filterWidgets(std::size_t filter) {
+  if (filter < m_gallery->filters().size()) {
+    m_gallery->setFilter(m_gallery->filters()[filter]);
+    refresh();
+  }
+}
+
+void LockEditor::searchWidgets(const std::string& text) {
+  m_gallery->setQuery(text);
+  refresh();
+}
+
+void LockEditor::pickWidget(std::size_t index) {
+  const std::size_t kinds = rowKinds();
   if (index < kinds) {
     std::vector<std::string> list = shownWidgets();
     const std::string kind(LockCards::kWidgetKinds[index]);
@@ -1732,8 +1791,8 @@ void LockEditor::pickWidget(std::size_t index) {
     m_draft.lock.widgets = LockCards::widgetList(list);
     return;
   }
-  if (index - kinds < LockEditorFree::kTypes.size()) {
-    addPlaced(LockEditorFree::kTypes[index - kinds]);
+  if (index - kinds < m_gallery->offers().size()) {
+    addPlaced(m_gallery->offers()[index - kinds]);
   }
 }
 
@@ -1760,11 +1819,9 @@ std::vector<LockEditorFree::Item> LockEditor::placedWidgets() const {
   return items;
 }
 
-void LockEditor::addPlaced(const std::string& type) {
+void LockEditor::addPlaced(const desktop_edit::Offer& offer) {
   const float s = m_scale;
-  const desktop_edit::CatalogueEntry* entry = desktop_edit::entryOf(type);
-  const desktop_widgets::WidgetExtent size =
-      desktop_widgets::extentOf(entry != nullptr ? entry->defaultSize : desktop_widgets::WidgetSize::Small);
+  const desktop_widgets::WidgetExtent size = desktop_widgets::extentOf(offer.size);
   const AuthRect middle{
       (m_width - size.width * s) * 0.5F, (m_height - size.height * s) * 0.5F, size.width * s, size.height * s
   };
@@ -1803,16 +1860,20 @@ void LockEditor::addPlaced(const std::string& type) {
   LockEditorFree::Item& added = m_draft.placed.emplace_back(
       LockEditorFree::Item{
           .id = std::format("lockscreen-widget-{:016x}", static_cast<std::uint64_t>(stamp)),
-          .type = type,
+          .type = offer.type,
           .box = *placed,
-          .settings = entry != nullptr ? entry->newSettings : editor::WidgetSettings{},
+          .settings = offer.newSettings(),
       }
   );
-  fitPlaced(added);
+  if (desktop_clock::drawn(added.type, added.settings)) {
+    fitText(added);
+  } else {
+    fitPlaced(added);
+  }
   m_draft.lock.placed = true;
   m_freeState.selected = static_cast<int>(m_draft.placed.size()) - 1;
-  // The tools fold: the new widget may stand where they are, and the arrow keys are its own now.
-  m_tab.reset();
+  // The tools fold: the new widget may stand where they are, and the arrow keys are its own now. A text is written.
+  m_tab = added.type == desktop_clock::kWordsType ? std::optional(editor::Tab::Text) : std::nullopt;
   m_dispatcher.setFocus(nullptr);
 }
 

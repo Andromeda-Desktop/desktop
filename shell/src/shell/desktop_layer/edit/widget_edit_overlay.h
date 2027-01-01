@@ -2,12 +2,12 @@
 
 #include "core/latest_request.h"
 #include "render/animation/animation_manager.h"
-#include "render/core/texture_handle.h"
 #include "render/scene/input_dispatcher.h"
 #include "shell/desktop_layer/edit/widget_edit_session.h"
 #include "shell/desktop_layer/edit/widget_edit_view.h"
 #include "shell/desktop/widget_layout.h"
 #include "shell/editor/editor_chrome.h"
+#include "shell/editor/widget_gallery.h"
 #include "core/signal.h"
 #include "wayland/layer_surface.h"
 #include "widgets/placed_widgets.h"
@@ -108,7 +108,6 @@ public:
 
 private:
   struct OverlaySurface;
-  struct Preview;
 
   struct Press {
     std::string screen;
@@ -151,13 +150,6 @@ private:
   // Glass above the editor (bar, dock) keeps its stored backdrop where the editor draws nothing.
   void updateContentRegion(OverlaySurface& surface);
   void tabShown(std::optional<editor::Tab> tab);
-
-  void openGallery();
-  void updateOffers();
-  void schedulePreviews();
-  void renderPreviews();
-  void renderPreview(Preview& preview);
-  [[nodiscard]] std::vector<float> tileWidths() const;
 
   [[nodiscard]] OverlaySurface* surfaceFor(const std::string& key) const;
   [[nodiscard]] const Screen* screenAt(float x, float y) const;
@@ -235,16 +227,9 @@ private:
   bool m_keyboardFocus = false;
   std::optional<desktop_edit::ViewItem> m_hover;
 
-  desktop_edit::GalleryFilter m_filter = desktop_edit::GalleryFilter::ForYou;
-  std::string m_query;
+  WidgetGallery m_gallery;
   float m_scroll = 0.0F;
   float m_chipScroll = 0.0F;
-  std::vector<desktop_edit::PluginKind> m_plugins;
-  std::vector<std::string> m_available;
-  std::vector<desktop_edit::GalleryFilter> m_filters;
-  std::vector<desktop_edit::Offer> m_offers;
-  std::unordered_map<std::string, std::unique_ptr<Preview>> m_previews;
-  bool m_previewsPending = false;
 
   // The settings last asked for: every frame of an open popover or panel asks again, and a font list is long.
   struct StyleSpecs {

@@ -4,6 +4,7 @@
 #include "platform/surface.h"
 #include "render/animation/animation_manager.h"
 #include "render/core/color.h"
+#include "render/core/texture_handle.h"
 #include "shell/auth/auth_layout.h"
 
 #include <array>
@@ -12,6 +13,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 class Box;
@@ -161,18 +163,38 @@ namespace editor {
     bool operator==(const ClockTools&) const = default;
   };
 
-  // A widget to add, or one that is there: what it says now, else its symbol.
+  // A still of a widget, as large as its tile. The glass under it: where in the tile and how round; no radius: none.
+  struct TileStill {
+    TextureId texture;
+    // Another one: the same texture has other pixels.
+    std::uint32_t revision = 0;
+    float width = 0.0F;
+    float height = 0.0F;
+    AuthRect ground;
+    float radius = 0.0F;
+    bool operator==(const TileStill&) const = default;
+  };
+
+  // A widget to add, or one that is there: its still, else what it says now, else its symbol.
   struct WidgetTile {
     std::string value;
     std::string glyph;
     std::string name;
     bool on = false;
+    // Pressed again, it goes.
+    bool choice = false;
+    std::optional<TileStill> still;
     bool operator==(const WidgetTile&) const = default;
   };
 
   struct WidgetTools {
     std::vector<WidgetTile> tiles;
     std::vector<Chip> chips;
+    std::vector<std::string> filters;
+    int filter = 0;
+    std::string query;
+    // A line under an empty row.
+    std::string empty;
     bool operator==(const WidgetTools&) const = default;
   };
 
@@ -226,6 +248,8 @@ namespace editor {
     virtual void addText() = 0;
     virtual void pickWidget(std::size_t index) = 0;
     virtual void pressWidgetChip(std::size_t index) = 0;
+    virtual void filterWidgets(std::size_t filter) = 0;
+    virtual void searchWidgets(const std::string& text) = 0;
     // A slider or the pad was let go: the changes since its press are one step.
     virtual void settled() = 0;
   };
@@ -302,6 +326,8 @@ namespace editor {
     void rebuildLooks(Renderer& renderer);
     void rebuildFonts(Renderer& renderer);
     void rebuildWidgets(Renderer& renderer);
+    // The tiles alone: the search field keeps its focus while its text changes them.
+    void rebuildWidgetTiles(Renderer& renderer);
     void rebuildCard(Renderer& renderer);
     void syncCard();
     void layoutTop(Renderer& renderer, const AuthRect& area);
@@ -352,6 +378,10 @@ namespace editor {
     std::vector<Button*> m_choices;
     std::vector<Label*> m_choiceNames;
     std::vector<Button*> m_rowChips;
+    Node* m_widgetStrip = nullptr;
+    // The tiles with glass under them.
+    std::vector<std::pair<Node*, TileStill>> m_stills;
+    Input* m_search = nullptr;
     Slider* m_blur = nullptr;
     Slider* m_dim = nullptr;
 

@@ -149,7 +149,7 @@ PY
   press "Stacked"
   press "Depth"
   press "Widgets"
-  press "Calendar"
+  press "Add Weather"
   keys Right Right
   stable_grim "$OUT/widgets.png"
   press "Done"
@@ -157,7 +157,7 @@ PY
   is lockscreen placed True
   is lockscreen clock_depth -
   is lockscreen clock_stacked -
-  grep -rqs "type = \"calendar\"" "$HOME/.config/andromeda/shell" "$HOME/.local/state/andromeda/shell" || fail "the widget is not saved"
+  grep -rqs "type = \"weather\"" "$HOME/.config/andromeda/shell" "$HOME/.local/state/andromeda/shell" || fail "the widget is not saved"
 
   # Own words: written, in ink, and saved; a second text that is taken back leaves nothing.
   open_lock 7

@@ -1,4 +1,5 @@
 #include "i18n/i18n.h"
+#include "shell/desktop/widget_offers.h"
 #include "shell/desktop_layer/edit/widget_edit_view.h"
 #include "tests/test_check.h"
 #include "tests/test_main.h"

@@ -303,23 +303,6 @@ struct WidgetEditOverlay::OverlaySurface {
   Signal<>::ScopedConnection glassChanged;
 };
 
-struct WidgetEditOverlay::Preview {
-  // Both before the widget and its nodes. ~Node cancels its animations.
-  AnimationManager animations;
-  // An image gives its texture back to the renderer of this still as it goes.
-  std::unique_ptr<RenderTarget> still;
-  std::unique_ptr<DesktopWidget> widget;
-  std::unique_ptr<Node> root;
-  TextureId texture;
-  // The slot it is drawn into.
-  float width = 0.0F;
-  float height = 0.0F;
-  // The glass under it, within the slot; no radius: it draws none.
-  WidgetBox body;
-  float radius = 0.0F;
-  bool stale = true;
-};
-
 WidgetEditOverlay::WidgetEditOverlay(Services services, Actions actions)
     : m_services(services), m_actions(std::move(actions)),
       m_tools(std::make_unique<DesktopTools>(DesktopTools::Host{
@@ -346,15 +329,30 @@ WidgetEditOverlay::WidgetEditOverlay(Services services, Actions actions)
           .add = [this](std::string_view type) { return addWidget(type); },
           .typeWords = [this] { typeWords(); },
           .announce = [this](const std::string& text) { announce(text); },
-      })) {}
+      })),
+      m_gallery(WidgetGallery::Host{
+          .renderContext = services.renderContext,
+          .factory = [this] { return m_services.host.factory(); },
+          .uiScale = [this] { return uiScale(); },
+          .shown = [this] {
+            WidgetGallery::Shown shown;
+            if (!isOpen()) {
+              return shown;
+            }
+            for (const auto& surface : m_surfaces) {
+              RenderTarget& target = surface->surface->renderTarget();
+              shown.target = shown.target != nullptr ? shown.target : &target;
+              shown.contentScale = std::max(shown.contentScale, target.contentScale());
+            }
+            return shown;
+          },
+          .changed = [this] { refresh(); },
+      }) {}
 
 WidgetEditOverlay::~WidgetEditOverlay() {
   m_session.reset();
-  if (!m_previews.empty()) {
-    (void)m_services.renderContext.backend().makeCurrentNoSurface();
-  }
   m_surfaces.clear();
-  m_previews.clear();
+  m_gallery.close();
 }
 
 bool WidgetEditOverlay::isOpen() const noexcept {
@@ -376,8 +374,6 @@ void WidgetEditOverlay::enter(std::vector<Screen> screens, std::optional<editor:
   m_screens = std::move(screens);
   m_scale = uiScale();
   m_state = {};
-  m_filter = desktop_edit::GalleryFilter::ForYou;
-  m_query.clear();
   m_scroll = 0.0F;
   m_chipScroll = 0.0F;
   m_inPlace = fromLockScreen;
@@ -393,7 +389,7 @@ void WidgetEditOverlay::enter(std::vector<Screen> screens, std::optional<editor:
       refresh();
     }
   });
-  openGallery();
+  m_gallery.open(editor::Side::Desktop);
   m_tools->begin(tab);
   dispatch(desktop_edit::Enter{m_tools->shownPictures()});
   syncSurfaces();
@@ -424,13 +420,11 @@ void WidgetEditOverlay::finish() {
   m_press.reset();
   m_ghost.reset();
   m_dragPending = false;
-  if (!m_previews.empty() || !m_surfaces.empty()) {
+  if (!m_surfaces.empty()) {
     (void)m_services.renderContext.backend().makeCurrentNoSurface();
   }
   m_surfaces.clear();
-  m_previews.clear();
-  m_previewsPending = false;
-  m_offers.clear();
+  m_gallery.close();
   m_styleSpecs.reset();
   m_state = {};
   m_services.host.setDepthNoteChanged({});
@@ -629,9 +623,7 @@ void WidgetEditOverlay::setScreens(std::vector<Screen> screens) {
     m_scale = scale;
     endPress(false);
     dispatch(desktop_edit::ScreensChanged{});
-    (void)m_services.renderContext.backend().makeCurrentNoSurface();
-    m_previews.clear();
-    openGallery();
+    m_gallery.reload();
   }
   syncSurfaces();
   refresh();
@@ -758,11 +750,7 @@ void WidgetEditOverlay::createSurface(const Screen& screen) {
 }
 
 void WidgetEditOverlay::restyle(OverlaySurface& surface) {
-  // The stills are drawn in the style too; a sampled card watches nothing itself.
-  for (auto& [type, preview] : m_previews) {
-    preview->stale = true;
-  }
-  schedulePreviews();
+  m_gallery.restyle();
   invalidate(surface);
 }
 
@@ -866,195 +854,6 @@ void WidgetEditOverlay::announce(const std::string& text) const {
   }
 }
 
-void WidgetEditOverlay::openGallery() {
-  m_plugins.clear();
-  for (const auto& option : desktop_settings::desktopWidgetTypeOptions()) {
-    if (scripting::isValidPluginEntryId(option.value)) {
-      m_plugins.push_back({option.value, option.label});
-    }
-  }
-  m_available.clear();
-  const DesktopWidgetFactory* factory = m_services.host.factory();
-  for (const desktop_edit::CatalogueEntry& entry : desktop_edit::catalogue()) {
-    const std::string type(entry.type);
-    const bool known = std::ranges::contains(
-        desktop_settings::desktopWidgetTypeSpecs(), entry.type, &desktop_settings::DesktopWidgetTypeSpec::type
-    );
-    if (factory != nullptr && known
-        && (factory->createCard(type, entry.previewSettings, 1.0F, entry.defaultSize) != nullptr
-            || factory->create(type, entry.previewSettings, 1.0F) != nullptr)) {
-      m_available.push_back(type);
-    }
-  }
-  const auto available = [this](const desktop_edit::CatalogueEntry& entry) {
-    return std::ranges::contains(m_available, entry.type);
-  };
-  m_filters = desktop_edit::galleryFilters(available, m_plugins);
-  updateOffers();
-}
-
-void WidgetEditOverlay::updateOffers() {
-  const auto available = [this](const desktop_edit::CatalogueEntry& entry) {
-    return std::ranges::contains(m_available, entry.type);
-  };
-  m_offers = desktop_edit::galleryOffers(m_filter, m_query, available, m_plugins);
-}
-
-std::vector<float> WidgetEditOverlay::tileWidths() const {
-  const desktop_widgets::GridSpec grid{.scale = uiScale()};
-  const WidgetBox small = desktop_widgets::boxOf(grid, {}, WidgetSize::Small);
-  const WidgetBox medium = desktop_widgets::boxOf(grid, {}, WidgetSize::Medium);
-  // Every preview is as high as the strip: a large widget is drawn at half the size of a small one.
-  const float shrink = Tokens::componentDesktopEditPreviewHeight * uiScale() / small.height;
-  std::vector<float> widths;
-  for (const desktop_edit::Offer& offer : m_offers) {
-    const bool wide = offer.entry != nullptr && offer.size == WidgetSize::Medium;
-    widths.push_back(std::round((wide ? medium : small).width * shrink));
-  }
-  return widths;
-}
-
-void WidgetEditOverlay::schedulePreviews() {
-  if (m_previewsPending || m_session == nullptr) {
-    return;
-  }
-  m_previewsPending = true;
-  // Outside every surface's frame.
-  DeferredCall::callLaterIfAlive(m_session, [this] { renderPreviews(); });
-}
-
-void WidgetEditOverlay::renderPreviews() {
-  m_previewsPending = false;
-  const DesktopWidgetFactory* factory = m_services.host.factory();
-  if (!isOpen() || m_surfaces.empty() || factory == nullptr) {
-    return;
-  }
-  RenderTarget& shown = m_surfaces.front()->surface->renderTarget();
-  float contentScale = 1.0F;
-  for (const auto& surface : m_surfaces) {
-    contentScale = std::max(contentScale, surface->surface->renderTarget().contentScale());
-  }
-  m_services.renderContext.makeCurrent(shown);
-  const float scale = uiScale();
-  const desktop_widgets::GridSpec grid{.scale = scale};
-  const std::vector<float> widths = tileWidths();
-  bool drawn = false;
-
-  for (std::size_t i = 0; i < m_offers.size(); ++i) {
-    const desktop_edit::Offer& offer = m_offers[i];
-    if (offer.entry == nullptr) {
-      continue;
-    }
-    auto found = m_previews.find(offer.key());
-    if (found != m_previews.end()) {
-      if (found->second->stale && found->second->widget != nullptr) {
-        renderPreview(*found->second);
-        drawn = true;
-      }
-      continue;
-    }
-    auto preview = std::make_unique<Preview>();
-    Preview* raw = preview.get();
-    preview->width = widths[i];
-    preview->height = Tokens::componentDesktopEditPreviewHeight * scale;
-    const WidgetSize size = offer.size;
-    auto settings = offer.previewSettings();
-    if (offer.type == "photo") {
-      // With no picture every shape would show the same empty frame.
-      settings.insert_or_assign("path", paths::assetPath("andromeda-wallpaper.png").string());
-    }
-    auto widget = factory->createCard(offer.type, settings, scale, size);
-    if (auto* card = dynamic_cast<desktop_cards::WidgetCard*>(widget.get()); card != nullptr) {
-      const WidgetBox box = desktop_widgets::boxOf(grid, {}, size);
-      card->showSample();
-      card->setBox(box.width, box.height);
-      card->setGlassDrawn(true);
-    } else if (auto* clock = dynamic_cast<DesktopGlassClock*>(widget.get()); clock != nullptr) {
-      // A still has no backdrop to make glass of.
-      settings.insert_or_assign("material", std::string("solid"));
-      widget = factory->createCard(offer.type, settings, scale, size);
-      auto* solid = static_cast<DesktopGlassClock*>(widget.get());
-      solid->showSample();
-      solid->setBox(preview->width, preview->height);
-      solid->setPlace(preview->width, preview->height, {0.0F, 0.0F, preview->width, preview->height});
-    } else if (offer.entry->still) {
-      widget = factory->create(offer.type, settings, scale);
-      if (widget != nullptr) {
-        widget->showSample();
-        const WidgetBox box = desktop_widgets::boxOf(grid, {}, size);
-        widget->setGridBox(box.width, box.height);
-        widget->setEditorPreview(true);
-      }
-    } else {
-      widget.reset();
-    }
-    if (widget != nullptr) {
-      const auto stale = [this, raw] {
-        raw->stale = true;
-        schedulePreviews();
-      };
-      widget->setUpdateCallback(stale);
-      widget->setLayoutCallback(stale);
-      widget->setRedrawCallback(stale);
-      preview->still = std::make_unique<RenderTarget>();
-      preview->still->createOffscreen(m_services.renderContext);
-      preview->still->setContentScale(contentScale);
-      preview->still->setLogicalSize(
-          static_cast<std::uint32_t>(std::ceil(preview->width)),
-          static_cast<std::uint32_t>(std::ceil(preview->height))
-      );
-      preview->still->resize(
-          static_cast<std::uint32_t>(std::ceil(preview->width * contentScale)),
-          static_cast<std::uint32_t>(std::ceil(preview->height * contentScale))
-      );
-      widget->setAnimationManager(&preview->animations);
-      widget->create();
-      widget->setContentScale(scale);
-      widget->update(preview->still->renderer());
-      widget->layout(preview->still->renderer());
-      preview->root = ui::node({});
-      preview->root->setSize(preview->width, preview->height);
-      Node* holder = preview->root->addChild(ui::node({}));
-      holder->addChild(widget->releaseRoot());
-      preview->widget = std::move(widget);
-      renderPreview(*preview);
-      drawn = true;
-    }
-    m_previews.emplace(offer.key(), std::move(preview));
-  }
-  if (drawn) {
-    refresh();
-  }
-}
-
-void WidgetEditOverlay::renderPreview(Preview& preview) {
-  preview.stale = false;
-  DesktopWidget& widget = *preview.widget;
-  Renderer& renderer = preview.still->renderer();
-  widget.update(renderer);
-  widget.layout(renderer);
-  const float width = std::max(1.0F, widget.intrinsicWidth());
-  const float height = std::max(1.0F, widget.intrinsicHeight());
-  const float fit = std::min({1.0F, preview.width / width, preview.height / height});
-  Node& holder = *preview.root->children().front();
-  holder.setFrameSize(width, height);
-  holder.setPosition((preview.width - width) * 0.5F, (preview.height - height) * 0.5F);
-  holder.setScale(fit);
-  preview.radius = 0.0F;
-  if (widget.hasVisibleBackground()) {
-    const DesktopWidget::BackgroundRect covered = widget.backgroundRect();
-    preview.body = {
-        (preview.width - width * fit) * 0.5F + covered.x * fit,
-        (preview.height - height * fit) * 0.5F + covered.y * fit, covered.width * fit, covered.height * fit
-    };
-    preview.radius = widget.backgroundRadius() * fit;
-  }
-  // A still shows where things end up.
-  preview.animations.tick(10'000.0F);
-  (void)m_services.renderContext.renderScene(*preview.still, preview.root.get());
-  preview.texture = m_services.renderContext.finishedOffscreenTexture(*preview.still);
-}
-
 void WidgetEditOverlay::prepareFrame(OverlaySurface& surface) {
   if (!isOpen() || surface.surface->width() == 0 || surface.surface->height() == 0) {
     return;
@@ -1092,11 +891,10 @@ void WidgetEditOverlay::draw(OverlaySurface& surface) {
     auto search = std::make_unique<Input>();
     search->setFrameVisible(false);
     search->setPlaceholder(i18n::tr("desktop-widgets.edit.search"));
-    search->setValue(m_query);
+    search->setValue(m_gallery.query());
     search->setOnChange([this](const std::string& text) {
-      m_query = text;
+      m_gallery.setQuery(text);
       m_scroll = 0.0F;
-      updateOffers();
       refresh();
     });
     surface.search = static_cast<Input*>(surface.galleryGroup->addChild(std::move(search)));
@@ -1204,10 +1002,10 @@ void WidgetEditOverlay::draw(OverlaySurface& surface) {
         desktop_edit::PopoverInput{choosing->id, sizesOf(choosing->id), !styleSpecsOf(choosing->id).empty()};
   }
   input.panel = syncStylePanel(surface);
-  for (const desktop_edit::GalleryFilter filter : m_filters) {
+  for (const desktop_edit::GalleryFilter filter : m_gallery.filters()) {
     input.chipWidths.push_back(buttonWidth(desktop_edit::filterNameKey(filter)));
   }
-  input.tileWidths = tileWidths();
+  input.tileWidths = m_gallery.widths();
   surface.chipWidths = input.chipWidths;
   surface.view = desktop_edit::buildView(input, metrics);
   placeStylePanel(surface);
@@ -1255,11 +1053,8 @@ void WidgetEditOverlay::placeDrag(OverlaySurface& surface) {
     }));
   }
 
-  const Preview* held = nullptr;
-  if (const auto it = m_previews.find(m_ghostKey); it != m_previews.end() && it->second->texture) {
-    held = it->second.get();
-  }
-  const bool ghostHere = m_ghost && m_ghost->screen == surface.key && held != nullptr;
+  const WidgetGallery::Still* held = m_gallery.still(m_ghostKey);
+  const bool ghostHere = m_ghost && m_ghost->screen == surface.key && held != nullptr && held->texture;
   surface.ghost->setVisible(ghostHere);
   if (ghostHere) {
     surface.ghost->setTextureId(held->texture);
@@ -1404,13 +1199,13 @@ void WidgetEditOverlay::drawGallery(OverlaySurface& surface, Node& parent) {
       surface.search->setHorizontalPadding(Tokens::spaceP4 * scale);
       const float lead = inset + Tokens::spaceP16 * scale + Tokens::spaceP4 * scale;
       // Typed on another screen, or before this one opened.
-      if (surface.search->value() != m_query) {
-        surface.search->setValue(m_query);
+      if (surface.search->value() != m_gallery.query()) {
+        surface.search->setValue(m_gallery.query());
       }
       surface.search->setSize(item.rect.width - lead - inset, item.rect.height);
       surface.search->setPosition(item.rect.x + (Style::rtl() ? inset : lead), item.rect.y);
       surface.search->layout(renderer);
-    } else if (item.part == Part::Chip && static_cast<std::size_t>(item.index) < m_filters.size()) {
+    } else if (item.part == Part::Chip && static_cast<std::size_t>(item.index) < m_gallery.filters().size()) {
       if (chips == nullptr) {
         auto node = ui::node({});
         node->setPosition(surface.view.chips.x, surface.view.chips.y);
@@ -1421,8 +1216,8 @@ void WidgetEditOverlay::drawGallery(OverlaySurface& surface, Node& parent) {
       const WidgetBox rect{
           item.rect.x - surface.view.chips.x, item.rect.y - surface.view.chips.y, item.rect.width, item.rect.height
       };
-      const desktop_edit::GalleryFilter filter = m_filters[static_cast<std::size_t>(item.index)];
-      const bool current = filter == m_filter;
+      const desktop_edit::GalleryFilter filter = m_gallery.filters()[static_cast<std::size_t>(item.index)];
+      const bool current = filter == m_gallery.filter();
       if (current || hovered) {
         addBox(*chips, rect, rect.height * 0.5F, colorSpecFromRole(current ? ColorRole::Label1 : ColorRole::Fill1));
       }
@@ -1443,7 +1238,7 @@ void WidgetEditOverlay::drawGallery(OverlaySurface& surface, Node& parent) {
       const std::string name = i18n::tr("desktop-widgets.edit.tidy-up");
       centre(*addLabel(parent, renderer, {.text = name, .size = body, .weight = FontWeight::SemiBold}), item.rect);
       addAccessible(parent, item.rect, name, [this, key] { click({.part = Part::Tidy}, key); });
-    } else if (item.part == Part::Tile && static_cast<std::size_t>(item.index) < m_offers.size()) {
+    } else if (item.part == Part::Tile && static_cast<std::size_t>(item.index) < m_gallery.offers().size()) {
       if (strip == nullptr) {
         auto node = ui::node({});
         node->setPosition(surface.view.strip.x, surface.view.strip.y);
@@ -1451,32 +1246,32 @@ void WidgetEditOverlay::drawGallery(OverlaySurface& surface, Node& parent) {
         node->setClipChildren(true);
         strip = parent.addChild(std::move(node));
       }
-      const desktop_edit::Offer& offer = m_offers[static_cast<std::size_t>(item.index)];
+      const desktop_edit::Offer& offer = m_gallery.offers()[static_cast<std::size_t>(item.index)];
       const WidgetBox slot{
           item.rect.x - surface.view.strip.x, item.rect.y - surface.view.strip.y, item.rect.width, item.rect.height
       };
-      const auto preview = m_previews.find(offer.key());
-      if (offer.entry != nullptr && preview == m_previews.end()) {
+      const WidgetGallery::Still* still = m_gallery.still(offer.key());
+      if (offer.entry != nullptr && still == nullptr) {
         missing = true;
       }
-      if (preview != m_previews.end() && preview->second->radius > 0.0F) {
-        WidgetBox tileBody = preview->second->body;
+      if (still != nullptr && still->radius > 0.0F) {
+        WidgetBox tileBody = still->body;
         tileBody.x += item.rect.x;
         tileBody.y += item.rect.y;
         const WidgetBox& stripBox = surface.view.strip;
         if (tileBody.x >= stripBox.x && tileBody.x + tileBody.width <= stripBox.x + stripBox.width) {
-          surface.openTileGlass.emplace_back(tileBody, preview->second->radius);
+          surface.openTileGlass.emplace_back(tileBody, still->radius);
         }
       }
-      if (preview != m_previews.end() && preview->second->texture) {
+      if (still != nullptr && still->texture) {
         auto image = std::make_unique<ImageNode>();
-        image->setTextureId(preview->second->texture);
+        image->setTextureId(still->texture);
         image->setPremultiplied(true);
         image->setUvRect({0.0F, 1.0F, 1.0F, -1.0F}); // a still's rows start at the bottom
         image->setPosition(slot.x, slot.y);
-        image->setFrameSize(preview->second->width, preview->second->height);
+        image->setFrameSize(still->width, still->height);
         strip->addChild(std::move(image));
-      } else if (offer.entry == nullptr || preview != m_previews.end()) {
+      } else if (offer.entry == nullptr || still != nullptr) {
         // Nothing of its own to show: its symbol and name.
         addBox(*strip, slot, Style::scaledRadius(Tokens::radiusR24, scale), colorSpecFromRole(ColorRole::Fill1));
         Glyph* symbol = addGlyph(
@@ -1500,7 +1295,7 @@ void WidgetEditOverlay::drawGallery(OverlaySurface& surface, Node& parent) {
       );
     }
   }
-  if (m_offers.empty()) {
+  if (m_gallery.offers().empty()) {
     Label* none = addLabel(
         parent, renderer,
         {.text = i18n::tr("desktop-widgets.edit.no-results"), .size = body, .color = ColorRole::Label2}
@@ -1508,7 +1303,7 @@ void WidgetEditOverlay::drawGallery(OverlaySurface& surface, Node& parent) {
     centre(*none, surface.view.strip);
   }
   if (missing) {
-    schedulePreviews();
+    m_gallery.request();
   }
 }
 
@@ -2105,8 +1900,8 @@ void WidgetEditOverlay::beginDrag(const Screen& screen) {
     dispatch(desktop_edit::BeginDragExisting{item.id, screen.key, m_press->x, m_press->y});
   } else if (item.part == Part::Handle) {
     dispatch(desktop_edit::BeginDragSize{item.id, m_press->x, m_press->y});
-  } else if (static_cast<std::size_t>(item.index) < m_offers.size()) {
-    const desktop_edit::Offer& offer = m_offers[static_cast<std::size_t>(item.index)];
+  } else if (static_cast<std::size_t>(item.index) < m_gallery.offers().size()) {
+    const desktop_edit::Offer& offer = m_gallery.offers()[static_cast<std::size_t>(item.index)];
     m_ghostKey = offer.key();
     GridWidgetState widget;
     widget.type = offer.type;
@@ -2175,10 +1970,9 @@ void WidgetEditOverlay::click(const ViewItem& item, const std::string& screen) {
     tidyUp(screen);
     break;
   case Part::Chip:
-    if (static_cast<std::size_t>(item.index) < m_filters.size()) {
-      m_filter = m_filters[static_cast<std::size_t>(item.index)];
+    if (static_cast<std::size_t>(item.index) < m_gallery.filters().size()) {
+      m_gallery.setFilter(m_gallery.filters()[static_cast<std::size_t>(item.index)]);
       m_scroll = 0.0F;
-      updateOffers();
       refresh();
     }
     break;
@@ -2266,9 +2060,9 @@ void WidgetEditOverlay::resizeSelected(WidgetSize size) {
 }
 
 void WidgetEditOverlay::addOffer(int index, const std::string& screen) {
-  if (static_cast<std::size_t>(index) < m_offers.size()) {
+  if (static_cast<std::size_t>(index) < m_gallery.offers().size()) {
     // What it shows may change the offers.
-    const desktop_edit::Offer offer = m_offers[static_cast<std::size_t>(index)];
+    const desktop_edit::Offer offer = m_gallery.offers()[static_cast<std::size_t>(index)];
     (void)addOffer(offer, screen);
   }
 }
@@ -2283,7 +2077,7 @@ void WidgetEditOverlay::typeWords() {
 bool WidgetEditOverlay::addWidget(std::string_view type) {
   const std::vector<desktop_edit::Offer> all = desktop_edit::galleryOffers(
       desktop_edit::GalleryFilter::ForYou, {},
-      [this](const desktop_edit::CatalogueEntry& entry) { return std::ranges::contains(m_available, entry.type); }, {}
+      [this](const desktop_edit::CatalogueEntry& entry) { return m_gallery.offered(entry.type); }, {}
   );
   const auto offer = std::ranges::find(all, type, &desktop_edit::Offer::type);
   return offer != all.end() && addOffer(*offer, m_activeScreen);
@@ -2461,7 +2255,7 @@ void WidgetEditOverlay::moveFocus(bool backwards) {
     const EditMetrics metrics = EditMetrics::at(uiScale());
     if (next.part == Part::Tile) {
       m_scroll = desktop_edit::scrollToShow(
-          m_scroll, surface->view.strip.width, tileWidths(), metrics.previewGap, next.index
+          m_scroll, surface->view.strip.width, m_gallery.widths(), metrics.previewGap, next.index
       );
     } else if (next.part == Part::Chip) {
       m_chipScroll = desktop_edit::scrollToShow(
@@ -2474,10 +2268,10 @@ void WidgetEditOverlay::moveFocus(bool backwards) {
     announce(i18n::tr("desktop-widgets.edit.tidy-up"));
   } else if (next.part == Part::Style) {
     announce(i18n::tr("desktop-widgets.style.open"));
-  } else if (next.part == Part::Chip && index < m_filters.size()) {
-    announce(i18n::tr(desktop_edit::filterNameKey(m_filters[index])));
-  } else if (next.part == Part::Tile && index < m_offers.size()) {
-    announce(i18n::tr("desktop-widgets.edit.add", "name", m_offers[index].name));
+  } else if (next.part == Part::Chip && index < m_gallery.filters().size()) {
+    announce(i18n::tr(desktop_edit::filterNameKey(m_gallery.filters()[index])));
+  } else if (next.part == Part::Tile && index < m_gallery.offers().size()) {
+    announce(i18n::tr("desktop-widgets.edit.add", "name", m_gallery.offers()[index].name));
   }
   refresh();
 }
@@ -2567,7 +2361,7 @@ void WidgetEditOverlay::onKeyboardEvent(const KeyboardEvent& event) {
     return;
   }
   if (typing) {
-    if (!m_offers.empty()) {
+    if (!m_gallery.offers().empty()) {
       addOffer(0, surface->key);
     }
     return;

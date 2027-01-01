@@ -86,6 +86,8 @@ public:
   void addText() override;
   void pickWidget(std::size_t) override {}
   void pressWidgetChip(std::size_t) override {}
+  void filterWidgets(std::size_t) override {}
+  void searchWidgets(const std::string&) override {}
   void settled() override;
 
 private:

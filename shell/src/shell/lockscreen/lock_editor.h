@@ -19,6 +19,7 @@
 #include "shell/lockscreen/lock_editor_free.h"
 #include "shell/lockscreen/lock_editor_slots.h"
 #include "shell/lockscreen/lock_widget_layout.h"
+#include "shell/editor/widget_gallery.h"
 #include "ui/dialogs/layer_popup_host.h"
 #include "wallpaper/wallpaper_depth.h"
 #include "wayland/glass_surface.h"
@@ -121,6 +122,8 @@ public:
   void addText() override;
   void pickWidget(std::size_t index) override;
   void pressWidgetChip(std::size_t index) override;
+  void filterWidgets(std::size_t filter) override;
+  void searchWidgets(const std::string& text) override;
   void settled() override;
 
 private:
@@ -168,7 +171,9 @@ private:
   // Widgets.
   void loadSamples(const LockCards::Data& cards);
   [[nodiscard]] std::vector<LockEditorFree::Item> placedWidgets() const;
-  void addPlaced(const std::string& type);
+  void addPlaced(const desktop_edit::Offer& offer);
+  // How many kinds of the row under the clock stand before the gallery's offers.
+  [[nodiscard]] std::size_t rowKinds() const;
   void nudgePlaced(int dx, int dy, bool big, bool resize);
   // The held widget follows the pointer, over the others.
   void dragPlaced(float x, float y);
@@ -269,6 +274,7 @@ private:
   LockEditorSlots::State m_slotState;
   // Builds the live widgets of the placed boxes (the lock's own widget types and services).
   std::unique_ptr<DesktopWidgetFactory> m_widgetFactory;
+  std::unique_ptr<WidgetGallery> m_gallery;
   // Keeps what it measured.
   mutable LockWidgetLayout m_widgetLayout;
   LockEditorFree m_free;

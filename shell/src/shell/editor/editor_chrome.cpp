@@ -4,9 +4,11 @@
 #include "i18n/i18n.h"
 #include "render/core/renderer.h"
 #include "render/scene/accessible.h"
+#include "render/scene/image_node.h"
 #include "render/scene/input_dispatcher.h"
 #include "render/scene/node.h"
 #include "shell/editor/shape_pad.h"
+#include "tokens/desktop_edit.h"
 #include "tokens/editor.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
@@ -162,7 +164,14 @@ namespace editor {
       return looks;
     }
 
-    WidgetTools builtFrom(WidgetTools widgets) { return widgets; }
+    // The row beside the tabs; its tiles are compared for themselves.
+    WidgetTools builtFrom(WidgetTools widgets) {
+      widgets.tiles.clear();
+      widgets.filter = 0;
+      widgets.query.clear();
+      widgets.empty.clear();
+      return widgets;
+    }
 
     float share(const Range& range) {
       return range.usable() ? std::clamp((range.value - range.min) / (range.max - range.min), 0.0F, 1.0F) : 0.5F;
@@ -405,6 +414,9 @@ namespace editor {
     m_choices.clear();
     m_choiceNames.clear();
     m_rowChips.clear();
+    m_widgetStrip = nullptr;
+    m_stills.clear();
+    m_search = nullptr;
     m_blur = m_dim = nullptr;
   }
 
@@ -857,12 +869,120 @@ namespace editor {
   void EditorChrome::rebuildWidgets(Renderer& renderer) {
     dropContent(m_content);
     m_content = m_tray->addChild(ui::node({}));
-    m_builtWidgets = builtFrom(m_tools.widgets.value_or(WidgetTools{}));
+    rebuildWidgetTiles(renderer);
+    const float s = m_scale;
+    const WidgetTools& tools = m_builtWidgets;
+    const float gap = Tokens::spaceP8 * s;
+    // As the desktop's own row: the search, the categories in the room that is left, then the buttons.
+    auto buttons = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::End, .gap = gap});
+    for (std::size_t i = 0; i < tools.chips.size(); ++i) {
+      buttons->addChild(chip(tools.chips[i], [this, i] { m_host.listener.pressWidgetChip(i); }));
+    }
+    const float buttonsW = tools.chips.empty() ? 0.0F : std::ceil(buttons->measure(renderer, {}).width);
+    const float rowX = m_row.x - m_body.x;
+    const float rowY = m_row.y - m_body.y;
+    buttons->setSize(buttonsW, m_row.h);
+    buttons->setPosition(rowX + m_row.w - buttonsW, rowY);
+    m_content->addChild(std::move(buttons));
+    if (tools.filters.empty()) {
+      return;
+    }
+    const float searchW = std::min(Tokens::componentDesktopEditSearchWidth * s, m_row.w * 0.4F);
+    const float searchH = Tokens::componentDesktopEditButtonHeight * s;
+    const float searchY = std::round(rowY + (m_row.h - searchH) * 0.5F);
+    auto ground = ui::box({.radius = searchH * 0.5F});
+    ground->setFill(quiet());
+    ground->setSize(searchW, searchH);
+    ground->setPosition(rowX, searchY);
+    ground->setHitTestVisible(false);
+    m_content->addChild(std::move(ground));
+    const float inset = Tokens::spaceP12 * s;
+    auto glass = ui::glyph({
+        .glyph = "search", .glyphSize = Tokens::spaceP16 * s, .color = colorSpecFromRole(ColorRole::Label2)
+    });
+    glass->measure(renderer);
+    const bool rtl = Style::rtl();
+    glass->setPosition(
+        rtl ? rowX + searchW - inset - glass->width() : rowX + inset,
+        std::round(searchY + (searchH - glass->height()) * 0.5F)
+    );
+    glass->setHitTestVisible(false);
+    m_content->addChild(std::move(glass));
+    const float lead = inset + (Tokens::spaceP16 + Tokens::spaceP4) * s;
+    auto search = ui::input({
+        .out = &m_search,
+        .value = m_tools.widgets->query,
+        .placeholder = i18n::tr("desktop-widgets.edit.search"),
+        .fontSize = Tokens::typeBody.size * s,
+        .controlHeight = searchH,
+        .horizontalPadding = Tokens::spaceP4 * s,
+        .frameVisible = false,
+        .onChange = [this](const std::string& text) {
+          if (!m_syncing) {
+            m_host.listener.searchWidgets(text);
+          }
+        },
+    });
+    search->setSize(searchW - lead - inset, searchH);
+    search->setPosition(rowX + (rtl ? inset : lead), searchY);
+    m_content->addChild(std::move(search));
+    auto filters = ui::scrollView({
+        .contentScale = s,
+        .orientation = ScrollOrientation::Horizontal,
+        .scrollbarVisible = false,
+        .viewportPaddingH = 0.0F,
+        .viewportPaddingV = 0.0F,
+    });
+    Flex* names = filters->content();
+    names->setDirection(FlexDirection::Horizontal);
+    names->setAlign(FlexAlign::Center);
+    names->setGap(Tokens::componentDesktopEditChipGap * s);
+    for (std::size_t i = 0; i < tools.filters.size(); ++i) {
+      auto filter = chip({.name = tools.filters[i]}, [this, i] { m_host.listener.filterWidgets(i); });
+      filter->setAccessible({
+          .role = AccessibleRole::RadioButton, .name = tools.filters[i], .checked = false, .actionName = "press"
+      });
+      m_rowChips.push_back(filter.get());
+      names->addChild(std::move(filter));
+    }
+    const float filtersX = rowX + searchW + Tokens::spaceP12 * s;
+    const float filtersH = Tokens::spaceP32 * s;
+    filters->setSize(std::max(0.0F, rowX + m_row.w - buttonsW - gap - filtersX), filtersH);
+    filters->setPosition(filtersX, std::round(rowY + (m_row.h - filtersH) * 0.5F));
+    m_content->addChild(std::move(filters));
+  }
+
+  void EditorChrome::rebuildWidgetTiles(Renderer& renderer) {
+    const bool sameRow = m_widgetStrip != nullptr && m_tools.widgets->query == m_builtWidgets.query
+        && m_tools.widgets->filter == m_builtWidgets.filter;
+    const float offset = sameRow && m_scroll != nullptr ? m_scroll->scrollOffset() : 0.0F;
+    if (m_widgetStrip != nullptr) {
+      const std::unique_ptr<Node> gone = m_content->removeChild(m_widgetStrip);
+      m_host.dispatcher.forgetDetached();
+      m_widgetStrip = nullptr;
+    }
+    m_stills.clear();
+    m_builtWidgets = m_tools.widgets.value_or(WidgetTools{});
     const float s = m_scale;
     const WidgetTools& tools = m_builtWidgets;
     const float radius = Style::scaledRadius(Tokens::radiusR20, s);
-    const float w = kTileWidth * s;
-    const float h = 88.0F * s;
+    m_widgetStrip = m_content->addChild(ui::node({}));
+    m_widgetStrip->setSize(m_body.w, m_body.h);
+    if (tools.tiles.empty() && !tools.empty.empty()) {
+      m_scroll = nullptr;
+      auto none = ui::label({
+          .text = tools.empty,
+          .fontSize = Tokens::typeBody.size * s,
+          .color = colorSpecFromRole(ColorRole::Label2),
+          .maxWidth = m_body.w,
+      });
+      none->measure(renderer);
+      none->setPosition(
+          std::round((m_body.w - none->width()) * 0.5F), std::round((kTileHeight * s - none->height()) * 0.5F)
+      );
+      m_widgetStrip->addChild(std::move(none));
+      return;
+    }
     auto scroll = ui::scrollView({
         .out = &m_scroll,
         .contentScale = s,
@@ -870,18 +990,23 @@ namespace editor {
         .scrollbarVisible = false,
         .viewportPaddingH = 0.0F,
         .viewportPaddingV = 0.0F,
+        // The glass under the tiles goes along.
+        .onScrollChanged = [this](float) { m_host.relayout(); },
     });
     scroll->setSize(m_body.w, m_body.h);
     Flex* tiles = scroll->content();
     tiles->setDirection(FlexDirection::Horizontal);
     tiles->setAlign(FlexAlign::Start);
-    tiles->setGap(kTileGap * s);
+    tiles->setGap(Tokens::componentDesktopEditPreviewGap * s);
+    const float h = Tokens::componentDesktopEditPreviewHeight * s;
     for (std::size_t i = 0; i < tools.tiles.size(); ++i) {
       const WidgetTile& widget = tools.tiles[i];
+      const float w = widget.still.has_value() ? widget.still->width : kTileWidth * s;
+      const bool pictured = widget.still.has_value() && widget.still->texture;
       Button* button = nullptr;
       auto tile = ui::button({
           .out = &button,
-          .customPalette = choicePalette(widget.on, quiet()),
+          .customPalette = choicePalette(widget.on, pictured ? clearColorSpec() : quiet()),
           .padding = 0.0F,
           .radius = radius,
           .onClick = [this, i] { m_host.listener.pickWidget(i); },
@@ -889,10 +1014,24 @@ namespace editor {
       button->setMinWidth(w);
       button->setMinHeight(h);
       button->setFocusRingInset(true);
+      const std::string name = widget.choice ? widget.name : i18n::tr("desktop-widgets.edit.add", "name", widget.name);
       button->setAccessible({
-          .role = AccessibleRole::CheckBox, .name = widget.name, .checked = widget.on, .actionName = "press"
+          .role = widget.choice ? AccessibleRole::CheckBox : AccessibleRole::Button,
+          .name = name,
+          .checked = widget.on,
+          .actionName = "press",
       });
-      if (!widget.glyph.empty()) {
+      if (pictured) {
+        auto image = std::make_unique<ImageNode>();
+        image->setTextureId(widget.still->texture);
+        image->setPremultiplied(true);
+        image->setUvRect({0.0F, 1.0F, 1.0F, -1.0F}); // a still's rows start at the bottom
+        image->setFrameSize(widget.still->width, widget.still->height);
+        over(*button, std::move(image), 0.0F, 0.0F);
+        if (widget.still->radius > 0.0F) {
+          m_stills.emplace_back(button, *widget.still);
+        }
+      } else if (!widget.glyph.empty()) {
         auto symbol = ui::glyph({
             .glyph = widget.glyph,
             .glyphSize = Tokens::spaceP32 * s,
@@ -916,26 +1055,20 @@ namespace editor {
       const float y = std::round((h - value->height()) * 0.5F);
       over(*button, std::move(value), x, y);
       tiles->addChild(ui::column(
-          {.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s}, std::move(tile),
+          {.align = FlexAlign::Center, .gap = Tokens::componentDesktopEditCaptionGap * s}, std::move(tile),
           ui::label({
               .text = widget.name,
               .fontSize = Tokens::typeFootnote.size * s,
-              .fontWeight = FontWeight::SemiBold,
               .color = colorSpecFromRole(ColorRole::Label2),
               .maxWidth = w,
               .maxLines = 1,
           })
       ));
     }
-    m_content->addChild(std::move(scroll));
-    auto row = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::End, .gap = Tokens::spaceP8 * s});
-    for (std::size_t i = 0; i < tools.chips.size(); ++i) {
-      row->addChild(chip(tools.chips[i], [this, i] { m_host.listener.pressWidgetChip(i); }));
+    if (offset > 0.0F) {
+      scroll->requestScrollToOffset(offset);
     }
-    row->setSize(m_row.w, m_row.h);
-    row->setPosition(m_row.x - m_body.x, m_row.y - m_body.y);
-    row->layout(renderer);
-    m_content->addChild(std::move(row));
+    m_widgetStrip->addChild(std::move(scroll));
   }
 
   void EditorChrome::rebuildFonts(Renderer& renderer) {
@@ -1433,8 +1566,11 @@ namespace editor {
           rebuildLooks(renderer);
         }
       } else if (m_tools.widgets.has_value()) {
-        if (other || (m_builtWidgets != builtFrom(*m_tools.widgets) && !captured)) {
+        const WidgetTools& widgets = *m_tools.widgets;
+        if (other || (builtFrom(m_builtWidgets) != builtFrom(widgets) && !captured)) {
           rebuildWidgets(renderer);
+        } else if ((m_builtWidgets.tiles != widgets.tiles || m_builtWidgets.empty != widgets.empty) && !captured) {
+          rebuildWidgetTiles(renderer);
         }
       } else if (other) {
         dropContent(m_content);
@@ -1467,6 +1603,16 @@ namespace editor {
       }
       if (!m_rowChips.empty() && !tools.scope.empty()) {
         m_rowChips.front()->setText(tools.scope);
+      }
+    } else if (m_contentTab == Tab::Widgets && !m_contentFonts && m_tools.widgets.has_value()) {
+      const WidgetTools& tools = *m_tools.widgets;
+      for (std::size_t i = 0; i < m_rowChips.size(); ++i) {
+        const bool on = static_cast<int>(i) == tools.filter;
+        m_rowChips[i]->setCustomPalette(choicePalette(on, clearColorSpec()));
+        m_rowChips[i]->accessibleState().checked = on;
+      }
+      if (m_search != nullptr && m_search->value() != tools.query) {
+        m_search->setValue(tools.query);
       }
     } else if (!m_choices.empty()) {
       const int picked = m_contentFonts ? m_tools.clock.allPicked : m_tools.looks.picked;
@@ -1602,7 +1748,7 @@ namespace editor {
           .opacity = opacity,
           .node = ink,
           .role = role,
-          .shadow = true,
+          .shadow = role != glass::Role::Module,
           .inkRoot = ink,
       });
     };
@@ -1612,6 +1758,18 @@ namespace editor {
           {m_top->x(), m_top->y(), m_topRect.w, m_topRect.h}, m_topRect.h * 0.5F, glass::Role::Notice, m_top, 1.0F
       );
       card(trayNow(), kTrayRadius * s, glass::Role::Panel, m_tray, 1.0F);
+    }
+    if (contentOpacity() >= 1.0F && m_shown > 0.0F) {
+      for (const auto& [tile, still] : m_stills) {
+        float x = 0.0F;
+        float y = 0.0F;
+        Node::absolutePosition(tile, x, y);
+        const AuthRect ground{x + still.ground.x, y + still.ground.y, still.ground.w, still.ground.h};
+        // Glass is not clipped by the tray.
+        if (ground.x >= m_body.x && ground.right() <= m_body.right()) {
+          card(ground, still.radius, glass::Role::Module, m_tray, 1.0F);
+        }
+      }
     }
     if (m_card->visible()) {
       card(
@@ -1631,7 +1789,9 @@ namespace editor {
   }
 
   bool EditorChrome::typing() const {
-    return m_words != nullptr && m_host.dispatcher.focusedArea() == m_words->inputArea();
+    return std::ranges::any_of(std::array{m_words, m_search}, [this](const Input* field) {
+      return field != nullptr && m_host.dispatcher.focusedArea() == field->inputArea();
+    });
   }
 
   bool EditorChrome::moveFocus(bool backwards) {
