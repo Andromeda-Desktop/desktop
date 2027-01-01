@@ -1,6 +1,8 @@
 #include "app/modules/polkit_module.h"
 #include "app/shell_feature.h"
 #include "app/shell_services.h"
+#include "compositors/compositor_platform.h"
+#include "compositors/password_layout.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "dbus/network/network_secret_agent.h"
@@ -19,13 +21,20 @@ namespace {
     explicit PromptsFeature(ShellServices& services)
         : m_services(services), m_config(services.get<ConfigService>()), m_panels(services.get<PanelManager>()),
           m_polkit(services.get<PolkitModule>()), m_askpass(services.get<AskpassBroker>()),
-          m_host(services.get<PromptHost>()) {}
+          m_host(services.get<PromptHost>()), m_passwordLayout(services.get<CompositorPlatform>()) {}
 
     void registerPanels(PanelManager& panels) override {
       panels.registerPanel("polkit", [this] {
         auto polkitPanel = std::make_unique<PolkitPanel>(
             &m_config, [this] { return m_polkit.agent(); }, &m_askpass, [this] { return m_polkit.mode(); },
-            [this](AuthDialogEvent event) { m_polkit.handle(event); }
+            [this](AuthDialogEvent event) {
+              if (event == AuthDialogEvent::PanelOpened) {
+                m_passwordLayout.use();
+              } else if (event == AuthDialogEvent::PanelClosed) {
+                m_passwordLayout.restore();
+              }
+              m_polkit.handle(event);
+            }
         );
         m_polkitPanel = polkitPanel.get();
         return polkitPanel;
@@ -106,6 +115,7 @@ namespace {
     PolkitModule& m_polkit;
     AskpassBroker& m_askpass;
     PromptHost& m_host;
+    PasswordLayout<CompositorPlatform> m_passwordLayout;
     // Owned by m_panels, each null until first opened.
     PolkitPanel* m_polkitPanel = nullptr;
     VpnPromptPanel* m_vpnPromptPanel = nullptr;
