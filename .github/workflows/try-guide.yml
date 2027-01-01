@@ -1,0 +1,72 @@
+# Runs the commands that the guide's pages print, on the systems they name. Only on this branch; not for main.
+name: Try the guide
+on:
+  push:
+    branches: [docs/guide-try]
+permissions:
+  contents: read
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['archlinux:latest', 'debian:testing', 'kalilinux/kali-rolling']
+    runs-on: ubuntu-24.04
+    container: ${{ matrix.image }}
+    timeout-minutes: 30
+    steps:
+      - name: Get curl
+        run: |
+          if command -v pacman; then pacman -Syu --noconfirm curl; else apt-get update -q; DEBIAN_FRONTEND=noninteractive apt-get install -yq curl ca-certificates; fi
+      - name: Install
+        env: { DEBIAN_FRONTEND: noninteractive }
+        shell: bash
+        run: |
+          curl -fsSL https://github.com/Andromeda-Desktop/desktop/releases/latest/download/install.sh | bash 2>&1 | tail -40
+      - name: What is there
+        shell: bash
+        run: |
+          ls /usr/share/wayland-sessions; readlink /etc/systemd/system/display-manager.service || true; tail -5 /etc/pacman.conf 2>/dev/null || cat /etc/apt/sources.list.d/andromeda.list
+      - name: Remove
+        env: { DEBIAN_FRONTEND: noninteractive }
+        shell: bash
+        run: |
+          if command -v pacman; then pacman -Rns --noconfirm andromeda 2>&1 | tail -40; pacman -Qq | grep -i andromeda || echo none left
+          else apt remove -y --autoremove andromeda 2>&1 | tail -20; rm /etc/apt/sources.list.d/andromeda.list /etc/apt/keyrings/andromeda.asc; apt-get update -q; dpkg -l | grep -i andromeda || echo none left; fi
+          readlink /etc/systemd/system/display-manager.service || true
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['archlinux:latest', 'debian:testing']
+    runs-on: ubuntu-24.04
+    container: ${{ matrix.image }}
+    timeout-minutes: 45
+    steps:
+      - name: Tools
+        env: { DEBIAN_FRONTEND: noninteractive }
+        shell: bash
+        run: |
+          if command -v pacman; then
+            pacman -Syu --noconfirm > /dev/null
+            pacman -S --needed --noconfirm base-devel git meson ninja \
+              cairo fontconfig freetype2 fribidi glib2-devel harfbuzz libcups libglvnd \
+              libjxl librsvg libwebp libxcrypt libxkbcommon md4c nlohmann-json pango \
+              sdbus-cpp stb systemd-libs tomlplusplus wayland wayland-protocols 2>&1 | tail -3
+          else
+            apt-get update -q
+            apt-get install -yq git g++ meson ninja-build pkg-config \
+              libcairo2-dev libcrypt-dev libcups2-dev libegl-dev libfontconfig-dev \
+              libfreetype-dev libfribidi-dev libgles-dev libglib2.0-dev libharfbuzz-dev \
+              libjxl-dev libmd4c-dev libpango1.0-dev librsvg2-dev libsdbus-c++-dev \
+              libstb-dev libsystemd-dev libtomlplusplus-dev libwayland-dev libwebp-dev \
+              libxkbcommon-dev nlohmann-json3-dev wayland-protocols 2>&1 | tail -3
+          fi
+      - name: Build
+        shell: bash
+        run: |
+          git clone -q https://github.com/Andromeda-Desktop/desktop && cd desktop
+          meson setup build/calculator apps/calculator 2>&1 | tail -15
+          ninja -C build/calculator 2>&1 | tail -15
+          ls -la build/calculator/andromeda-calculator
+          dbus-run-session -- meson test -C build/calculator calculator_history calculator_expression_edit 2>&1 | tail -8
