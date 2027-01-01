@@ -192,6 +192,7 @@ private:
   int m_step = 0;
   first_start::State m_firstStart = first_start::State::Done;
   bool m_preview = false;
+  bool m_live = false;
   std::array<Flex*, kPageCount> m_pages{};
   std::array<ScrollView*, kPageCount> m_scrolls{};
   std::array<Flex*, kPageCount> m_crests{};
