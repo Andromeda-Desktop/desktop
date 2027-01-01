@@ -205,7 +205,7 @@ namespace andromeda {
       if (watch->decoration != nullptr) {
         if (watch->decoration->toplevel != nullptr && watch->decoration->toplevel->base != nullptr) {
           if (View* view = View::fromSurface(watch->decoration->toplevel->base->surface))
-            view->setXdgDecorationPreference(std::nullopt);
+            view->releaseXdgDecoration();
         }
         watch->decoration->data = nullptr;
       }
@@ -236,7 +236,7 @@ namespace andromeda {
       LegacyDecorationWatch* watch;
       watch = wl_container_of(listener, watch, destroy);
       if (View* view = View::fromSurface(watch->decoration->surface))
-        view->setLegacyDecorationPreference(std::nullopt);
+        view->releaseLegacyDecoration();
       wl_list_remove(&watch->mode.link);
       wl_list_remove(&watch->destroy.link);
       delete watch;

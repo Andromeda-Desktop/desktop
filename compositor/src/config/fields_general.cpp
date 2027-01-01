@@ -82,11 +82,11 @@ namespace andromeda {
       static const registry::Fields<A::TitleBar> titleBar{
           registry::choice(
               "mode", &A::TitleBar::mode,
-              {{"forced", TitleBarMode::Forced},
-               {"off", TitleBarMode::Off},
-               {"on", TitleBarMode::On},
-               {"negotiated", TitleBarMode::Negotiated},
-               {"auto", TitleBarMode::Auto}}
+              {{.name = "forced", .value = TitleBarMode::Forced},
+               {.name = "off", .value = TitleBarMode::Off},
+               {.name = "on", .value = TitleBarMode::On},
+               {.name = "auto", .value = TitleBarMode::Negotiated},
+               {.name = "negotiated", .value = TitleBarMode::Negotiated, .alias = true}}
           ),
           integer("height", 16, 128, &A::TitleBar::height),
           integer("button_corner_radius", -1, 100, &A::TitleBar::buttonCornerRadius),

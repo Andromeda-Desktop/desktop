@@ -82,8 +82,8 @@ radius = 3
 
 # Optional title bar with modifier-free dragging and floating frame resizing.
 # [appearance.title_bar]
-# mode = "on" # Follow client decoration preferences.
-# Use "negotiated" to hide bars on Wayland windows that do not negotiate decorations.
+# mode = "auto" # A bar where the app leaves its title bar to the desktop.
+# Use "on" to add one to Wayland windows that do not negotiate decorations too.
 # Use "forced" to always show bars, or "off" to hide them. Window rules can override this.
 # height = 28
 # font = "sans 10"

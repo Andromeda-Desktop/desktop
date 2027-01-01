@@ -15,7 +15,9 @@
 namespace andromeda {
 
   // Auto: on for a Free (floating) desktop, off elsewhere. Window rules never use it.
-  enum class TitleBarMode : uint8_t { On, Negotiated, Forced, Off, Auto };
+  // Negotiated ("auto" in [appearance.title_bar]): a bar where the app leaves its frame to us. One that never negotiates
+  // draws its own, as xdg-decoration expects. On: also where the app never says. The same in every layout.
+  enum class TitleBarMode : uint8_t { On, Negotiated, Forced, Off };
 
   // What a tab bar draws in each slot.
   enum class TabBarLook : uint8_t {
@@ -108,7 +110,7 @@ namespace andromeda {
 
   struct AppearanceSettings {
     struct TitleBar {
-      TitleBarMode mode = TitleBarMode::Auto;
+      TitleBarMode mode = TitleBarMode::Negotiated;
       // Board desktop-layouts.html section 5: 40 high (as the Settings title bar), title 13 px semibold.
       int height = 40;
       std::string font = "sans Semi-Bold 9.75";

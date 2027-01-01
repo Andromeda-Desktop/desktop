@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cairo.h>
 #include <cmath>
+#include <numbers>
 #include <utility>
 #include <vector>
 
@@ -101,6 +102,8 @@ namespace andromeda {
 
     // Empty logical px around a Windows mark in its buffer: the pixel the scene may cut falls in them.
     constexpr int kGlyphMargin = 1;
+    // The square fills its box, so it is smaller than the other marks (WindowButtons kMaximizeSymbol).
+    constexpr float kSquareSymbol = 10.0F;
 
     // A button glyph in `px` device pixels square. Windows marks are `mark` device pixels and fill their box; macOS marks
     // sit inside the light, which is the whole buffer.
@@ -136,6 +139,65 @@ namespace andromeda {
         cairo_line_to(cr, hi, hi);
         cairo_move_to(cr, hi, lo);
         cairo_line_to(cr, lo, hi);
+        break;
+      }
+      cairo_stroke(cr);
+      cairo_destroy(cr);
+      cairo_surface_flush(surface);
+      wlr_buffer* buffer = imageBuffer(surface);
+      cairo_surface_destroy(surface);
+      return buffer;
+    }
+
+    // The Andromeda marks are the Tabler glyphs of our own headers (ui/controls/window_buttons.cpp) on their 24 unit grid:
+    // minus, x and square, or minimize on a maximized window.
+    wlr_buffer* headerGlyphBuffer(
+        TitleBarButton button, bool maximized, int px, double scale, const std::array<float, 4>& color
+    ) {
+      cairo_surface_t* surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, px, px);
+      cairo_t* cr = cairo_create(surface);
+      cairo_set_source_rgba(cr, color[0], color[1], color[2], color[3]);
+      // The square's sides stand on whole pixels from the centre, so they are as sharp as the line through it.
+      const bool square = button == TitleBarButton::Maximize && !maximized;
+      const double size = (square ? kSquareSymbol : Tokens::sizeSymbolInline) * scale;
+      const double unit = square ? std::max(1.0, std::round(size * 9.0 / 24.0)) / 9.0 : size / 24.0;
+      const double line = std::max(1.0, std::round(Tokens::sizeSymbolInline * scale / 12.0));
+      // An odd line stands on a pixel's centre, so it stays sharp.
+      const double centre = std::floor(px / 2.0) + (std::lround(line) % 2 == 1 ? 0.5 : 0.0);
+      cairo_translate(cr, centre - 12.0 * unit, centre - 12.0 * unit);
+      cairo_scale(cr, unit, unit);
+      cairo_set_line_width(cr, line / unit);
+      cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+      cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+      constexpr double kQuarter = std::numbers::pi / 2.0;
+      switch (button) {
+      case TitleBarButton::Minimize:
+        cairo_move_to(cr, 5, 12);
+        cairo_line_to(cr, 19, 12);
+        break;
+      case TitleBarButton::Maximize:
+        for (int corner = 0; corner < 4; ++corner) {
+          cairo_save(cr);
+          cairo_translate(cr, 12, 12);
+          cairo_rotate(cr, corner * kQuarter);
+          if (maximized) {
+            cairo_move_to(cr, 3, 7);
+            cairo_line_to(cr, 3, 5);
+            cairo_arc(cr, 5, 5, 2, 2 * kQuarter, 3 * kQuarter);
+            cairo_line_to(cr, 7, 3);
+          } else {
+            cairo_move_to(cr, -7, -9);
+            cairo_line_to(cr, 7, -9);
+            cairo_arc(cr, 7, -7, 2, -kQuarter, 0);
+          }
+          cairo_restore(cr);
+        }
+        break;
+      case TitleBarButton::Close:
+        cairo_move_to(cr, 6, 6);
+        cairo_line_to(cr, 18, 18);
+        cairo_move_to(cr, 18, 6);
+        cairo_line_to(cr, 6, 18);
         break;
       }
       cairo_stroke(cr);
@@ -233,7 +295,12 @@ namespace andromeda {
     m_buttons.assign(buttons.begin(), buttons.end());
     redraw();
   }
-  void SsdFrame::setMaximized(bool maximized) { m_maximized = maximized; }
+  void SsdFrame::setMaximized(bool maximized) {
+    if (m_maximized == maximized)
+      return;
+    m_maximized = maximized;
+    updateColors();
+  }
   void SsdFrame::setHovered(SsdFramePart part, bool fade) {
     if (m_hovered == part)
       return;
@@ -351,6 +418,15 @@ namespace andromeda {
         wlr_scene_node_set_enabled(&rect->node, false);
         return;
       }
+      if (style == TitleBarStyle::Andromeda) {
+        // The round wash behind a mark, as WindowButtons draws it.
+        const bool pressed = m_pressed == part;
+        value = part == SsdFramePart::Close ? rgba(tokens.danger) : rgba(pressed ? tokens.fill2 : tokens.fill1);
+        const float shown = !enabled ? 0.0F : pressed ? 1.0F : m_shownHover == part ? level : 0.0F;
+        premultiplied(color, value, m_alpha * shown);
+        wlr_scene_rect_set_color(rect, color);
+        return;
+      }
       // Lights at full strength; an inactive window shows all three in fill_3.
       const float alpha = enabled ? 1.0F : 0.35F;
       value = mixedColor(rgba(tokens.fill3), value, m_focusLevel);
@@ -361,32 +437,14 @@ namespace andromeda {
       premultiplied(color, value, m_alpha * alpha);
       wlr_scene_rect_set_color(rect, color);
     };
-    const bool mac = style == TitleBarStyle::Macos;
-    // Untouched Andromeda lights: minimize #f5c824, maximize accent, close danger.
-    const bool ownColors = colors == std::remove_cvref_t<decltype(colors)>{};
-    button(
-        m_close,
-        mac ? rgba(Tokens::componentWindowButtonsClose)
-            : ownColors ? rgba(tokens.danger)
-                        : colors.close,
-        SsdFramePart::Close, true
-    );
-    button(
-        m_maximize,
-        mac ? rgba(Tokens::componentWindowButtonsZoom)
-            : ownColors ? rgba(tokens.accent)
-                        : colors.maximize,
-        SsdFramePart::Maximize, m_maximizeEnabled
-    );
-    button(
-        m_minimize,
-        mac ? rgba(Tokens::componentWindowButtonsMinimize)
-            : ownColors ? rgba(0xf5c824ffU)
-                        : colors.minimize,
-        SsdFramePart::Minimize, true
-    );
+    button(m_close, rgba(Tokens::componentWindowButtonsClose), SsdFramePart::Close, true);
+    button(m_maximize, rgba(Tokens::componentWindowButtonsZoom), SsdFramePart::Maximize, m_maximizeEnabled);
+    button(m_minimize, rgba(Tokens::componentWindowButtonsMinimize), SsdFramePart::Minimize, true);
 
-    // Glyphs: Windows always (label_1, white on the close fill); lights only while the group is hovered.
+    // Glyphs: Andromeda (label_2) and Windows (label_1) always, white on the close fill; lights only while the group is
+    // hovered. Colours set in the config ink the Andromeda marks.
+    const bool ownColors = colors == std::remove_cvref_t<decltype(colors)>{};
+    const std::array inks{colors.minimize, colors.maximize, colors.close};
     const double scale = m_geometry.scale;
     constexpr std::array kButtons{TitleBarButton::Minimize, TitleBarButton::Maximize, TitleBarButton::Close};
     constexpr std::array kParts{SsdFramePart::Minimize, SsdFramePart::Maximize, SsdFramePart::Close};
@@ -397,36 +455,41 @@ namespace andromeda {
       }
       const auto& box = m_parts.button(kButtons[i]);
       const bool shown = box.has_value() && m_geometry.titleBarHeight > 0
-          && (style == TitleBarStyle::Windows || (m_focusLevel > 0.0F && buttonHovered));
+          && (style != TitleBarStyle::Macos || (m_focusLevel > 0.0F && buttonHovered));
       wlr_scene_node_set_enabled(&glyph->node, shown);
       if (!shown) {
         continue;
       }
       const bool enabled = kButtons[i] != TitleBarButton::Maximize || m_maximizeEnabled;
-      const bool lights = style != TitleBarStyle::Windows;
+      const bool lights = style == TitleBarStyle::Macos;
+      const bool header = style == TitleBarStyle::Andromeda;
       const std::array<float, 4> ink = lights ? std::array<float, 4>{0.0F, 0.0F, 0.0F, 0.6F}
           : !enabled                 ? rgba(tokens.label3)
           : (m_shownHover == SsdFramePart::Close && kParts[i] == SsdFramePart::Close && level > 0.5F)
           ? std::array<float, 4>{1, 1, 1, 1}
-                                                                                    : rgba(tokens.label1);
+          : !header   ? rgba(tokens.label1)
+          : ownColors ? rgba(tokens.label2)
+                      : inks[i];
       // Redrawn only when its look changes; fades only change the node's opacity.
-      const int margin = lights ? 0 : kGlyphMargin;
+      const int margin = style == TitleBarStyle::Windows ? kGlyphMargin : 0;
       const wlr_box around{
           box->x - margin, box->y - m_geometry.titleBarHeight - margin, box->width + 2 * margin, box->height + 2 * margin
       };
       const int px = rasterPixels(around.width, scale);
-      const int mark = lights ? px : static_cast<int>(std::lround(box->width * scale));
+      const int mark = margin == 0 ? px : static_cast<int>(std::lround(box->width * scale));
       const double lineScale = scale * appearanceSettings().uiScale;
-      const GlyphKey key{.px = px, .mark = mark, .mac = lights, .ink = ink, .lineScale = lineScale};
+      const GlyphKey key{.px = px, .mark = mark, .style = style, .maximized = m_maximized, .ink = ink, .lineScale = lineScale};
       if (m_glyphKeys[static_cast<size_t>(kButtons[i])] != key) {
         m_glyphKeys[static_cast<size_t>(kButtons[i])] = key;
-        wlr_buffer* buffer = glyphBuffer(kButtons[i], lights, px, mark, ink, lineScale);
+        wlr_buffer* buffer = header
+            ? headerGlyphBuffer(kButtons[i], m_maximized, px, lineScale, ink)
+            : glyphBuffer(kButtons[i], lights, px, mark, ink, lineScale);
         wlr_scene_buffer_set_buffer(glyph, buffer);
         if (buffer != nullptr) {
           wlr_buffer_drop(buffer);
         }
       }
-      // Light glyphs come in with the hover wash; Windows glyphs always show.
+      // Light glyphs come in with the hover wash; the others always show.
       wlr_scene_buffer_set_opacity(glyph, lights ? m_alpha * level * m_focusLevel : m_alpha);
       wlr_scene_buffer_set_dest_size(glyph, std::max(1, zoomed(around.width)), std::max(1, zoomed(around.height)));
       wlr_scene_node_set_position(&glyph->node, zoomed(around.x), zoomed(around.y));

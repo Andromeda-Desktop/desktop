@@ -24,8 +24,8 @@ CONFIG
 "$ANDROMEDA_FRACTIONAL_CLIENT" snap-flyout-hover 480 300 > "$ANDROMEDA_RUNTIME_DIR/client.log" 2>&1 &
 title_bar_wait_box snap-flyout-hover 480x300+173+109
 "$ANDROMEDA" settle > /dev/null
-# Maximize sits 36 px left of the right edge in the 28 px title row above the content.
-max_x=$((173 + 480 - 36)) max_y=$((109 - 14))
+# Maximize sits 56 px left of the right edge in the 28 px title row above the content.
+max_x=$((173 + 480 - 56)) max_y=$((109 - 14))
 "$ANDROMEDA_POINTER_CLIENT" 1280 720 move "$max_x" "$max_y"
 sleep 0.6 # real time: the 400 ms maximize dwell timer
 # The 224 px sheet hangs 8 below the maximize button (title row 81..109), centred on it: the thirds mini (third in
