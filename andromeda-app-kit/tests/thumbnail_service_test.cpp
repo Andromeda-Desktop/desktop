@@ -1,3 +1,4 @@
+#include "core/signal.h"
 #include "render/core/texture_manager.h"
 #include "render/core/thumbnail_service.h"
 #include "tests/test_main.h"
@@ -188,6 +189,55 @@ TEST_MAIN(thumbnail_service) {
   kept.release("photo");
   turn(0);
   expect(kept.peek("photo").id.value() == 0, "a release with no acquire in its turn drops the texture");
+
+  // Scrolled out of sight and back: no second decode, until the idle cutoff passes the release or the file changes.
+  int looks = 0;
+  FakeTextures scrolledTextures;
+  Signal<std::chrono::steady_clock::time_point> expiry;
+  constexpr int kSide = 1024; // 4 MiB each: eight fill what stays
+  ThumbnailService scrolled(
+      [&looks](const std::string&, int) {
+        ++looks;
+        return std::optional<thumbnail_pipeline::Pixels>(
+            thumbnail_pipeline::Pixels{.rgba = std::vector<std::uint8_t>(kSide * kSide * 4), .width = kSide, .height = kSide}
+        );
+      },
+      1
+  );
+  scrolled.keepReleasedUntil(expiry);
+  const auto scrolledTurn = [&](int timeoutMs) {
+    std::vector<pollfd> fds;
+    const std::size_t start = scrolled.addPollFds(fds);
+    ::poll(fds.data(), fds.size(), timeoutMs);
+    scrolled.dispatch(fds, start);
+    (void)scrolled.uploadPending(scrolledTextures);
+  };
+  const auto show = [&](const std::string& name) {
+    (void)scrolled.acquire(name);
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while (!scrolled.peek(name).valid() && std::chrono::steady_clock::now() < until) {
+      scrolledTurn(100);
+    }
+    scrolled.release(name);
+    scrolledTurn(0);
+  };
+  show("top");
+  expect(scrolled.acquire("top").valid() && looks == 1, "a picture back in sight needs no second decode");
+  scrolled.release("top");
+  scrolledTurn(0);
+  scrolled.reload("top");
+  show("top");
+  expect(looks == 2, "a picture that changed out of sight is decoded again: " + std::to_string(looks));
+  const auto beforeRows = std::chrono::steady_clock::now();
+  for (int i = 0; i < 8; ++i) {
+    show("row" + std::to_string(i));
+  }
+  expect(!scrolled.peek("top").valid() && scrolled.peek("row0").valid(), "past the room only the oldest release goes");
+  expiry.emit(beforeRows);
+  expect(scrolled.peek("row0").valid(), "a cutoff before the release keeps the texture");
+  (void)scrolled.acquire("row7");
+  expiry.emit(std::chrono::steady_clock::now());
+  expect(!scrolled.peek("row0").valid() && scrolled.peek("row7").valid(), "idle frees what nobody shows, and only that");
 
   // Two windows share the service and one lays out before the wakeup arrives: both still learn of the upload.
   int wakes = 0;
