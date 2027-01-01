@@ -3,8 +3,16 @@
 use andromeda_preview_helper::compare::{Comparing, Opening};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
+use std::sync::{Mutex, MutexGuard};
 
 type Area = [f32; 4];
+
+/// One test at a time. Poppler makes its colour profile at the first page that a process reads, with no lock, and two
+/// threads there at once can crash. The helper itself has poppler on one thread.
+fn alone() -> MutexGuard<'static, ()> {
+    static ALONE: Mutex<()> = Mutex::new(());
+    ALONE.lock().unwrap_or_else(|failed| failed.into_inner())
+}
 
 #[derive(Debug)]
 struct Change {
@@ -134,6 +142,7 @@ fn scanned(pdf: &[u8], turn: f64) -> Vec<u8> {
 
 #[test]
 fn the_same_document_has_no_changes() {
+    let _alone = alone();
     let one = pages(&text(), 25, &nothing);
     let told = compare(&one, &one);
     assert!(told.changes.is_empty() && told.looks.is_empty());
@@ -142,6 +151,7 @@ fn the_same_document_has_no_changes() {
 
 #[test]
 fn words_are_found_wherever_the_text_went() {
+    let _alone = alone();
     let old = text();
     let mut new = old.clone();
     new[40] = new[40].replace("people", "guests");
@@ -164,6 +174,7 @@ fn words_are_found_wherever_the_text_went() {
 
 #[test]
 fn what_is_drawn_counts_too() {
+    let _alone = alone();
     let line = |cr: &cairo::Context, i: usize| {
         if i == 1 {
             cr.set_source_rgb(0.1, 0.2, 0.7);
@@ -180,6 +191,7 @@ fn what_is_drawn_counts_too() {
 
 #[test]
 fn a_page_that_was_turned_is_one_change() {
+    let _alone = alone();
     let one = pages(&text(), 25, &nothing);
     let doc = poppler::Document::from_bytes(&glib::Bytes::from(&one), None).unwrap();
     let surface = cairo::PdfSurface::for_stream(400.0, 500.0, Vec::<u8>::new()).unwrap();
@@ -207,6 +219,7 @@ fn a_page_that_was_turned_is_one_change() {
 
 #[test]
 fn a_digit_changed_before_it_was_printed_and_scanned_is_found() {
+    let _alone = alone();
     let old = text();
     let mut new = old.clone();
     let first = pages(&old, 25, &nothing);
