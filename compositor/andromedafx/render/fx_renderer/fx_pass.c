@@ -10,6 +10,7 @@
 #include "render/fx_renderer/fx_render_thread.h"
 #include "render/fx_renderer/shaders.h"
 #include "render/pass.h"
+#include "render/pixel_format.h"
 #include "render/tracy.h"
 #include "andromedafx/render/fx_renderer/fx_offscreen_buffers.h"
 #include "andromedafx/render/fx_renderer/fx_renderer.h"
@@ -6472,6 +6473,121 @@ done:
 
   pixman_region32_fini(&region);
   return copied;
+}
+
+// The tiles lie one below the other, in the order of the region's boxes.
+static struct wlr_box tiles_extent(const pixman_region32_t* region) {
+  struct wlr_box extent = {0};
+  int count = 0;
+  const pixman_box32_t* boxes = pixman_region32_rectangles(region, &count);
+  for (int i = 0; i < count; i++) {
+    const int width = boxes[i].x2 - boxes[i].x1;
+    extent.width = width > extent.width ? width : extent.width;
+    extent.height += boxes[i].y2 - boxes[i].y1;
+  }
+  return extent;
+}
+
+bool fx_render_pass_save_tiles(
+    struct fx_gles_render_pass* pass, struct wlr_texture** tiles, const pixman_region32_t* region
+) {
+  struct fx_framebuffer* source = pass->buffer;
+  struct fx_renderer* renderer = source->renderer;
+  if (*tiles != NULL) {
+    wlr_texture_destroy(*tiles);
+    *tiles = NULL;
+  }
+  if (pass->has_color_transform || source != pass->output_buffer) {
+    return false;
+  }
+  // Deeper formats would lose bits.
+  switch (source->drm_format) {
+  case DRM_FORMAT_ARGB8888:
+  case DRM_FORMAT_XRGB8888:
+  case DRM_FORMAT_ABGR8888:
+  case DRM_FORMAT_XBGR8888:
+    break;
+  default:
+    return false;
+  }
+  const struct wlr_box extent = tiles_extent(region);
+  struct fx_texture* texture = fx_texture_create(renderer, extent.width, extent.height);
+  if (texture == NULL) {
+    return false;
+  }
+  texture->target = GL_TEXTURE_2D;
+  texture->has_alpha = pixel_format_has_alpha(source->drm_format);
+  texture->drm_format = DRM_FORMAT_INVALID;
+
+  push_fx_debug(renderer);
+  while (glGetError() != GL_NO_ERROR) {
+  }
+  fx_framebuffer_bind(source);
+  glGenTextures(1, &texture->tex);
+  glBindTexture(GL_TEXTURE_2D, texture->tex);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+  // GLES refuses a copy that would have to make up an alpha channel.
+  const GLenum format = texture->has_alpha ? GL_RGBA : GL_RGB;
+  glTexImage2D(GL_TEXTURE_2D, 0, format, extent.width, extent.height, 0, format, GL_UNSIGNED_BYTE, NULL);
+  int count = 0, top = 0;
+  const pixman_box32_t* boxes = pixman_region32_rectangles(region, &count);
+  for (int i = 0; i < count; i++) {
+    const int height = boxes[i].y2 - boxes[i].y1;
+    glCopyTexSubImage2D(
+        GL_TEXTURE_2D, 0, 0, top, boxes[i].x1, boxes[i].y1, boxes[i].x2 - boxes[i].x1, height
+    );
+    top += height;
+  }
+  glBindTexture(GL_TEXTURE_2D, 0);
+  const bool ok = glGetError() == GL_NO_ERROR;
+  pop_fx_debug(renderer);
+  if (!ok) {
+    wlr_texture_destroy(&texture->wlr_texture);
+    return false;
+  }
+  *tiles = &texture->wlr_texture;
+  return true;
+}
+
+void fx_render_pass_draw_tiles(
+    struct fx_gles_render_pass* pass, struct wlr_texture* tiles, const pixman_region32_t* region,
+    const pixman_region32_t* clip
+) {
+  struct fx_renderer* renderer = pass->buffer->renderer;
+  struct fx_texture* texture = fx_get_texture(tiles);
+  struct tex_shader* shader =
+      select_tex_shader(renderer, texture, texture->has_alpha, false, false, false, false);
+  if (!ensure_tex_program(shader)) {
+    return;
+  }
+  push_fx_debug(renderer);
+  setup_blending(WLR_RENDER_BLEND_MODE_NONE);
+  const struct wlr_render_texture_options options = {.texture = tiles, .filter_mode = WLR_SCALE_FILTER_NEAREST};
+  const struct tex_common_state common = {.tint_mix = (const float[4]){0}};
+  bind_tex_common(pass, shader, texture, &options, 1.0f, &common);
+  int count = 0, top = 0;
+  const pixman_box32_t* boxes = pixman_region32_rectangles(region, &count);
+  for (int i = 0; i < count; i++) {
+    const struct wlr_box box = {
+        .x = boxes[i].x1, .y = boxes[i].y1, .width = boxes[i].x2 - boxes[i].x1, .height = boxes[i].y2 - boxes[i].y1,
+    };
+    const struct wlr_fbox source = {
+        .y = (double)top / tiles->height,
+        .width = (double)box.width / tiles->width,
+        .height = (double)box.height / tiles->height,
+    };
+    set_proj_matrix(shader->proj, pass->projection_matrix, &box);
+    set_tex_matrix(shader->tex_proj, WL_OUTPUT_TRANSFORM_NORMAL, &source);
+    render(&box, clip, shader->pos_attrib);
+    render_pass_mark_updated(pass, &box, clip);
+    top += box.height;
+  }
+  glBindTexture(GL_TEXTURE_2D, 0);
+  pop_fx_debug(renderer);
+  frame_stats.tile_draws++;
 }
 
 bool fx_render_pass_save_effect_capture(struct fx_gles_render_pass* pass) {

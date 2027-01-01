@@ -882,7 +882,7 @@ static const struct wlr_texture_impl texture_impl = {
     .destroy = texture_handle_buffer_destroy,
 };
 
-static struct fx_texture* fx_texture_create(struct fx_renderer* renderer, uint32_t width, uint32_t height) {
+struct fx_texture* fx_texture_create(struct fx_renderer* renderer, uint32_t width, uint32_t height) {
   struct fx_texture* texture = calloc(1, sizeof(struct fx_texture));
   if (texture == NULL) {
     wlr_log_errno(WLR_ERROR, "Allocation failed");

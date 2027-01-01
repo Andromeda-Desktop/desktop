@@ -686,6 +686,17 @@ struct wlr_scene_output {
     // Identity only: the same for the latest built state.
     const void* built_picture;
     uint64_t built_picture_point;
+    // What lies under the rounded corners of a window whose content changes again and again, kept so that a frame which
+    // changes only that content does not draw everything under it anew.
+    struct {
+      const struct wlr_scene_buffer* window; // identity only
+      int64_t content_ms;
+      uint8_t content_frames; // in a row with nothing else changed there; stops at 2
+      pixman_region32_t region; // buffer px
+      pixman_region32_t changed; // damage since the last frame, without that of the window's own content
+      struct wlr_texture* tiles; // NULL: nothing kept
+      struct wl_listener renderer_destroy; // linked while tiles is set
+    } corners;
   } WLR_PRIVATE;
 
   /** Asks the compositor for a frame event when a surface wants a frame callback but shows nothing new. NULL: such a

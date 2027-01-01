@@ -261,6 +261,8 @@ struct fx_texture {
 
 struct fx_texture* fx_get_texture(struct wlr_texture* wlr_texture);
 
+struct fx_texture* fx_texture_create(struct fx_renderer* renderer, uint32_t width, uint32_t height);
+
 void fx_texture_destroy(struct fx_texture* texture);
 
 // The buffer that holds the texture's current pixels, for a display plane: the client's while the texture locks it,
