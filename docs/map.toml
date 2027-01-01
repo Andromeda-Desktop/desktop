@@ -1785,7 +1785,7 @@ module = "shell"
 entry = ["shell/src/dbus/andromeda/people_service.cpp", "shell/src/shell/auth/auth_chrome.cpp", "shell/src/shell/profile/people_tile.cpp", "shell/src/launcher/people_provider.cpp", "shell/src/shell/auth/person_avatar.cpp"]
 test = "tests/e2e/switch_user_screens.sh"
 build = "shell"
-notes = "One person shows, the others are behind 'N more'. Everything goes through System1 People.Switch, which locks first."
+notes = "The corner opens the list of everybody, and a row switches. Everything goes through System1 People.Switch, which locks first."
 
 [[feature]]
 name = "switch user: shutdown and calls with other people logged in"
@@ -2381,9 +2381,9 @@ notes = "The table of folders, sizes and ages is in cache_limits.cpp; one pass a
 
 [[feature]]
 name = "checks: runtime counts and growth"
-keywords = ["counts", "growth", "wake-ups", "draw calls", "frames per scene", "memory per panel"]
+keywords = ["counts", "growth", "wake-ups", "apps at rest", "hidden apps", "limits", "draw calls", "frames per scene", "memory per panel"]
 module = "shell"
-entry = ["tests/counts.sh", "tests/counts-limits.tsv", "tests/growth.sh", "shell/src/app/features/growth.cpp"]
+entry = ["tests/counts.sh", "tests/counts-limits.tsv", "tests/e2e/shell_counts.sh", "tests/e2e/app_rest.sh", "tests/app-rest-limits.tsv", "tests/growth.sh", "shell/src/app/features/growth.cpp"]
 test = "tests/counts.sh"
 build = "shell"
 

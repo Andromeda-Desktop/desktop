@@ -19,13 +19,13 @@ class Renderer;
 
 // The controls around the auth column on the lock screen and the greeter (rulebook 9.15): the session button (bottom
 // right) and its power menu, the on-screen keyboard button and the session chip left of it, switch user (bottom left),
-// and one open menu. Switch user shows one person; "N more" beside them opens the list of the others, which scrolls past
-// five rows. In the Picture layout all of it is one quiet row along the foot of the screen, with the battery and the
+// and one open menu. Switch user shows one person and "N more"; a press opens the list of everybody, which scrolls past
+// five rows, so one stray touch never switches. In the Picture layout all of it is one quiet row along the foot of the screen, with the battery and the
 // network in it. Draws and hit-tests, and moves the keyboard's focus along its controls; the host owns the actions.
 class AuthChrome {
 public:
   enum class Menu { None, People, Session, Power };
-  // Person: Hit::index in State::people, from the corner or the open list.
+  // People: the corner, which opens the list. Person: a row of it, Hit::index in State::people.
   // Peek: the button in the password field that shows it while held (PasswordPeek); the column draws it.
   enum class Target { None, Person, People, Session, Layout, Keyboard, Power, Item, Menu, Peek };
 
@@ -108,8 +108,6 @@ public:
   void dropFocus();
   // The control with the keyboard's focus; null = the password has it.
   [[nodiscard]] InputArea* focusedArea() const;
-  // The first index of the open list of people.
-  [[nodiscard]] int firstPerson() const noexcept { return static_cast<int>(listFirst()); }
   // Runs what a press on a control does, for assistive technology.
   void setOnActivate(std::function<void(Hit)> callback) { m_onActivate = std::move(callback); }
   // Scrolls the open people list under the pointer; false when it did not take the wheel.
@@ -149,8 +147,6 @@ private:
   // The controls that show, in the order of the focus.
   [[nodiscard]] std::vector<Hit> controls() const;
   [[nodiscard]] Rect rectOf(const Hit& control) const;
-  // The first person of the open list: the row's pill stands for all of them.
-  [[nodiscard]] std::size_t listFirst() const noexcept { return m_state.row ? 0 : 1; }
   [[nodiscard]] int itemCount() const;
   void layoutPersonRow(Renderer& renderer, PersonRow& row, const AuthPerson& person, const Rect& rect, float s);
 
@@ -168,7 +164,7 @@ private:
   std::array<PersonAvatar, 3> m_faces;
   std::array<RectNode*, 3> m_faceRims{};
   // One per control, where it stands: what a screen reader reads and focuses.
-  std::array<InputArea*, 7> m_areas{};
+  std::array<InputArea*, 6> m_areas{};
   RectNode* m_ring = nullptr;
   float m_shown = 1.0F;
   std::optional<Hit> m_focus;
@@ -184,7 +180,6 @@ private:
   Label* m_more = nullptr;
   Glyph* m_moreGlyph = nullptr;
   Rect m_pillRect;
-  Rect m_moreRect;
   // The rows' clip, over m_menuBg.
   Node* m_list = nullptr;
   std::vector<PersonRow> m_people;
