@@ -1,0 +1,9 @@
+#!/bin/bash
+# Once the first-run setup is done: says that this is a try, and where to go to keep it.
+mark=${XDG_STATE_HOME:-$HOME/.local/state}/andromeda/shell/.setup-complete
+until [[ -e $mark ]]; do sleep 3; done
+sleep 4
+if [[ $(notify-send -t 60000 -a 'Andromeda Desktop' -i andromeda -A install='How to keep it' 'You are trying Andromeda Desktop' \
+  'Nothing on this computer changes, and nothing you do here is kept.') == install ]]; then
+  exec firefox --new-window file:///usr/share/andromeda-live/install.html
+fi

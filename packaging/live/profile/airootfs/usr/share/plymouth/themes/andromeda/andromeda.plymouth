@@ -1,0 +1,23 @@
+[Plymouth Theme]
+Name=Andromeda Desktop
+Description=The Andromeda mark above a turning ring
+ModuleName=two-step
+
+[two-step]
+ImageDir=/usr/share/plymouth/themes/andromeda
+HorizontalAlignment=.5
+VerticalAlignment=.66
+WatermarkHorizontalAlignment=.5
+WatermarkVerticalAlignment=.44
+Transition=none
+BackgroundStartColor=0x0b0b12
+BackgroundEndColor=0x0b0b12
+
+[boot-up]
+UseEndAnimation=false
+
+[shutdown]
+UseEndAnimation=false
+
+[reboot]
+UseEndAnimation=false

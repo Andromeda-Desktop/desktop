@@ -1,0 +1,4 @@
+// The person at the screen has no password, so nothing may ask for one.
+polkit.addRule(function(action, subject) {
+  if (subject.user == "live" && subject.local && subject.active) return polkit.Result.YES;
+});

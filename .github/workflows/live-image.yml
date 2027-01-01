@@ -1,0 +1,80 @@
+# The image people try Andromeda Desktop from, on a USB stick (packaging/live/README.md): built from the released
+# packages, then started in a virtual machine. The run keeps the pictures, the logs and the list of what is inside; the
+# image itself goes nowhere unless the person who starts the run picks who may download it.
+name: live-image
+
+on:
+  workflow_dispatch:
+    inputs:
+      channel: { description: "Packages to take", type: choice, options: [early, stable], default: early }
+      # team: a draft release, which only people who can write to this repository see. everyone: the rolling release, at
+      # https://github.com/Andromeda-Desktop/desktop/releases/latest/download/Andromeda-Desktop-live-x86_64.iso
+      download: { description: "Who can download it", type: choice, options: [nobody, team, everyone], default: nobody }
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write # only for "Hand it over"
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build
+        env:
+          CHANNEL: ${{ inputs.channel }}
+        run: |
+          df -h / /mnt
+          sudo mkdir -p /mnt/live && sudo chown "$USER" /mnt/live
+          # mkarchiso mounts and changes root, which a plain container may not.
+          docker run --rm --privileged -v "$PWD:/src:ro" -v /mnt/live:/live -e ANDROMEDA_LIVE_WORK=/live/work \
+            ghcr.io/andromeda-desktop/desktop-ci/archlinux:base-devel bash -c '
+              set -e
+              pacman-key --init
+              pacman-key --populate archlinux
+              pacman -Syu --noconfirm --needed archiso git
+              /src/packaging/live/build.sh /live/out "$1"' _ "$CHANNEL"
+          sudo chown -R "$USER" /mnt/live/out
+          sudo rm -rf /mnt/live/work
+      - name: Start it
+        run: |
+          sudo chmod 666 /dev/kvm
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 ovmf ntfs-3g dosfstools > /dev/null
+          # The two starts that are timed each have the computer to themselves.
+          packaging/live/test.py /mnt/live/out/*.iso results/timed uefi bios || failed=1
+          packaging/live/test.py --together 2 /mnt/live/out/*.iso results/more tour basic nothing secure || failed=1
+          exit ${failed:-0}
+      - name: Hand it over
+        if: inputs.download != 'nobody'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WHO: ${{ inputs.download }}
+        run: |
+          cd /mnt/live/out
+          built=$(basename *.iso .iso) name=Andromeda-Desktop-live-x86_64
+          version=${built#Andromeda-Desktop-live-} version=${version%-x86_64}
+          mv "$built.iso" "$name.iso"
+          mv "$built.packages.tsv" "$name.packages.tsv"
+          sha256sum "$name.iso" > "$name.iso.sha256"
+          if [[ $WHO == team ]]; then
+            gh release create "live-$version" -R "$GITHUB_REPOSITORY" --draft --latest=false "$name".* \
+              --title "Andromeda Desktop $version, to try from a USB stick" --notes "For the team only. packaging/live/README.md"
+          else
+            gh release upload repo -R "$GITHUB_REPOSITORY" --clobber "$name".*
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: live-image-check-${{ github.run_attempt }}
+          path: |
+            results
+            /mnt/live/out/*.packages.tsv
+            /mnt/live/out/*.sha256

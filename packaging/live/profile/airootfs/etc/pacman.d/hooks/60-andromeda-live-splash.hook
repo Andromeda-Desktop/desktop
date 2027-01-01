@@ -1,0 +1,11 @@
+# remove from airootfs!
+# Before mkinitcpio's hook (90), which copies the theme into the first stage of the start.
+[Trigger]
+Operation = Install
+Type = Package
+Target = plymouth
+
+[Action]
+Description = Drawing the picture shown while it starts...
+When = PostTransaction
+Exec = /bin/sh -ec 'cd /usr/share/plymouth/themes; cp spinner/*.png andromeda/; rm -f andromeda/watermark.png; rsvg-convert -w 160 -h 160 /usr/share/icons/hicolor/scalable/apps/andromeda.svg -o andromeda/watermark.png'
