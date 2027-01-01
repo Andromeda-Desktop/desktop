@@ -15,7 +15,7 @@ and installed with one command.
 
 It is an early preview. Expect bugs, and keep another desktop installed.
 
-[Install](#install) · [Apps](#apps) · [Phone app](#phone-app) · [Apps on macOS](#apps-on-macos) · [Build from source](#build-from-source)
+[Install](#install) · [Apps](#apps) · [Phone app](#phone-app) · [Apps on macOS](#apps-on-macos) · [Report a problem](#report-a-problem) · [Build from source](#build-from-source)
 
 ## Features
 
@@ -74,6 +74,22 @@ Then log out, choose **Andromeda** on the login screen, and log in. The first-ru
 
 To update, run `sudo pacman -Syu` on Arch or `sudo apt update && sudo apt upgrade` on Ubuntu, Debian and Kali.
 
+### Go back to another desktop
+
+Your other desktop stays installed. Log out and choose it on the login screen.
+
+To remove Andromeda, log in to the other desktop first. On Ubuntu, Linux Mint, Pop!_OS, Debian and Kali:
+
+```sh
+sudo apt remove andromeda
+sudo apt autoremove
+sudo rm /etc/apt/sources.list.d/andromeda.list /etc/apt/keyrings/andromeda.asc
+```
+
+On Arch, run `sudo pacman -Rs andromeda` and delete the `[andromeda]` section from `/etc/pacman.conf`.
+
+`autoremove` lists what it takes along and asks first. Your files stay. So do Andromeda's settings, for when you install it again.
+
 ### Apps
 
 The command above also installs the apps: Files, Player, Viewer, Calculator, Text Editor, Time, App Store, Notes, Mark-up
@@ -112,6 +128,15 @@ Or download [Terminal](https://github.com/Andromeda-Desktop/desktop/releases/lat
 [Link](https://github.com/Andromeda-Desktop/link/releases/latest/download/Andromeda-Link-macos-arm64.zip), open the zip
 and drag the app to Applications. The apps are not notarized, so macOS blocks a downloaded copy on first launch. Open
 **System Settings > Privacy & Security** and click **Open Anyway**.
+
+## Report a problem
+
+[Open an issue](https://github.com/Andromeda-Desktop/desktop/issues/new/choose) and say what you did, what you expected and what
+happened.
+
+After a crash, a report file helps a lot. Open **Settings > Updates and about**, go to Problems and press the button beside the
+app that crashed. For any other fault, `andromeda debug report` writes one and shows where it is. The file stays on your
+computer until you attach it. Read it first, because it can name the apps you use and issues are public.
 
 ## Build from source
 

@@ -1,0 +1,38 @@
+name: Something doesn't work
+description: A crash, a fault, or something that looks wrong
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what you saw instead. A picture helps.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Andromeda version
+      description: It stands in Settings, under Updates and about.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System and graphics card
+      placeholder: Ubuntu 26.04, Intel Iris Xe
+  - type: dropdown
+    id: again
+    attributes:
+      label: Does it happen again?
+      options:
+        - Every time
+        - Sometimes
+        - Only once so far
+  - type: textarea
+    id: report
+    attributes:
+      label: Report file
+      description: >-
+        After a crash, save a report in Settings, under Updates and about, in Problems. For any other fault, run
+        andromeda debug report in a terminal. Drop the file here. Read it first, because it can name the apps you use and
+        everyone can read this page.
