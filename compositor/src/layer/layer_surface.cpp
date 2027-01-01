@@ -1710,6 +1710,24 @@ namespace andromeda {
     for (auto& covered : glassOcclusion) {
       pixman_region32_fini(&covered);
     }
+    // A surface with its picture on a subsurface below it has its glass over that picture.
+    wlr_scene_tree* under = wl_list_empty(&m_layerSurface->surface->current.subsurfaces_below)
+        ? nullptr
+        : wlr_scene_subsurface_tree_get_glass_tree(&m_scene->tree->node);
+    int dx = 0;
+    int dy = 0;
+    if (under != nullptr) {
+      int x = 0;
+      int y = 0;
+      wlr_scene_node_coords(&m_scene->tree->node, &dx, &dy);
+      wlr_scene_node_coords(&under->node, &x, &y);
+      dx -= x;
+      dy -= y;
+    }
+    m_blur.moveUnder(under != nullptr ? under : m_scene->tree, dx, dy);
+    for (SurfaceBlur& blur : m_shapeBlurs) {
+      blur.moveUnder(under != nullptr ? under : m_scene->tree, dx, dy);
+    }
     // Shapes draw in creation order (dsk_surface_v1.get_shape), the first lowest; a new blur node starts at the bottom.
     wlr_scene_node* below = m_blur.sceneNode();
     for (const SurfaceBlur& blur : m_shapeBlurs) {

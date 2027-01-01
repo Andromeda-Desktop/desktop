@@ -266,6 +266,7 @@ namespace andromeda {
         std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
             .count();
     self->updateBlur();
+    self->updateShapeGlass();
     // A capture is black while locked, so tests see the lock draw through this line.
     if (const wlr_surface* surface = self->surface(); surface != nullptr && surface->buffer != nullptr) {
       ++self->m_unloggedFrames;
@@ -304,6 +305,33 @@ namespace andromeda {
     m_blur.update(
         m_sceneTree, surface, box, box, corner_radii_none(), &clip, SurfaceBlurOptions{.enabled = true, .optimized = true}
     );
+  }
+
+  void LockSurface::updateShapeGlass() {
+    wlr_surface* surface = this->surface();
+    const DskSurfaceManager* dsk = m_context.model.protocols.dskSurfaces.get();
+    const DskSurfaceManager::State* state = dsk != nullptr && surface != nullptr ? dsk->state(surface) : nullptr;
+    const auto role = state != nullptr && !state->shapes.empty() ? readRoleGlass(*state->shapes.front()) : std::nullopt;
+    wlr_scene_tree* tree =
+        role && m_sceneTree != nullptr ? wlr_scene_subsurface_tree_get_glass_tree(&m_sceneTree->node) : nullptr;
+    if (tree == nullptr) {
+      m_shapeGlass.hide();
+      m_shapeInks.reset();
+      return;
+    }
+    const DskSurfaceManager::ShapeMotion& shape = *state->shapes.front();
+    const RoleInks::Piece piece{.identity = shape.identity, .glass = *role};
+    m_shapeInks.sync({&piece, 1}, windowInkRules());
+    // It lies over the lock screen's own picture, never on the wallpaper the optimized blur caches.
+    m_shapeGlass.setLive(true);
+    const wlr_box box{0, 0, surface->current.width, surface->current.height};
+    drawDskShape(
+        m_shapeGlass, *state, shape, tree, surface, box, box, SurfaceBlurOptions{.enabled = true, .optimized = false},
+        1.0F, &m_shapeInks, ShapeMeasures::Nothing
+    );
+    for (const RoleInks::Change& change : m_shapeInks.takeChanges()) {
+      dsk->sendInk(surface, change.identity, change.ink, change.animate);
+    }
   }
 
   void LockSurface::handleMap() {

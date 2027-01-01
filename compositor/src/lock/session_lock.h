@@ -3,6 +3,7 @@
 #include "core/animation.h"
 #include "lock/presentation_deadline.h"
 #include "model/lock_port.h"
+#include "scene/dsk_glass.h"
 #include "scene/node.h"
 #include "scene/glass_mask.h"
 #include "scene/surface_blur.h"
@@ -66,6 +67,8 @@ namespace andromeda {
     void handleOutputCommit();
     // Blurs the cached wallpaper behind the client's ext-background-effect-v1 region; no window content shows.
     void updateBlur();
+    // Glass the client declares as a dsk shape: between its picture, a subsurface below it, and its own content.
+    void updateShapeGlass();
 
     const PolicyContext& m_context;
     wlr_session_lock_surface_v1* m_lockSurface = nullptr;
@@ -85,6 +88,8 @@ namespace andromeda {
     wl_listener m_commit{};
     SurfaceBlur m_blur;
     GlassMask m_glassMask;
+    SurfaceBlur m_shapeGlass;
+    RoleInks m_shapeInks;
   };
 
   class SessionLock final : public LockPort {
