@@ -308,25 +308,41 @@ listed() {
 }
 
 # GitHub caps a release at 1000 assets. Before the upload, package files that neither the published index nor the
-# merged one lists are deleted: a client that synced the published index can still fetch what it lists.
+# merged one lists are deleted: a client that synced the published index can still fetch what it lists. A file GitHub
+# does not delete stays for the next upload to delete, and this one goes on.
 prune() {
-  local id keep asset name
+  local id keep asset name assets answer try
   keep=$({ files_of "$out.base/$(index_file)"; files_of "$out/$(index_file)"; ls "$out"; } | sed 's|^\./||' | sort -u)
   if [[ -z $(files_of "$out/$(index_file)") ]]; then
     echo "::error::repo-publish: the merged index lists no package; nothing is pruned" >&2
     exit 1
   fi
-  id=$(gh api "repos/$repo/releases/tags/$release" -q .id)
-  gh api --paginate "repos/$repo/releases/$id/assets?per_page=100" -q '.[] | "\(.id) \(.name)"' |
-    while read -r asset name; do
-      case $kind:$name in
-        arch:*.pkg.tar.zst | arch:*.pkg.tar.zst.sig | apt:*.deb) ;;
-        *) continue ;;
-      esac
-      grep -qxF "${name%.sig}" <<< "$keep" && continue
-      echo "repo-publish: pruning $name"
-      gh api -X DELETE "repos/$repo/releases/assets/$asset" > /dev/null
+  for try in 1 2 3; do
+    if id=$(gh api "repos/$repo/releases/tags/$release" -q .id) &&
+      assets=$(gh api --paginate "repos/$repo/releases/$id/assets?per_page=100" -q '.[] | "\(.id) \(.name)"'); then
+      break
+    fi
+    ((try < 3)) || return 1
+    sleep 5
+  done
+  while read -r asset name; do
+    case $kind:$name in
+      arch:*.pkg.tar.zst | arch:*.pkg.tar.zst.sig | apt:*.deb) ;;
+      *) continue ;;
+    esac
+    grep -qxF "${name%.sig}" <<< "$keep" && continue
+    echo "repo-publish: pruning $name"
+    for try in 1 2 3; do
+      answer=$(gh api -X DELETE "repos/$repo/releases/assets/$asset" 2>&1) && break
+      # An earlier try deleted it, though its answer was cut off.
+      [[ $answer != *'(HTTP 404)'* ]] || break
+      if ((try == 3)); then
+        echo "::warning::repo-publish: $name stays until the next upload: $answer" >&2
+      else
+        sleep 5
+      fi
     done
+  done <<< "$assets"
 }
 
 if [[ $mode == --promote || $mode == --rollback || $mode == --record || $mode == --stable-ready ]]; then
