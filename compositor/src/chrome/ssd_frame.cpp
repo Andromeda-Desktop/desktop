@@ -104,6 +104,8 @@ namespace andromeda {
     constexpr int kGlyphMargin = 1;
     // The square fills its box, so it is smaller than the other marks (WindowButtons kMaximizeSymbol).
     constexpr float kSquareSymbol = 10.0F;
+    // On the glyphs' 24 unit grid: they have a stroke of 2, and the apps' text rendering draws it this heavy.
+    constexpr double kHeaderStroke = 2.8;
 
     // A button glyph in `px` device pixels square. Windows marks are `mark` device pixels and fill their box; macOS marks
     // sit inside the light, which is the whole buffer.
@@ -161,8 +163,8 @@ namespace andromeda {
       const bool square = button == TitleBarButton::Maximize && !maximized;
       const double size = (square ? kSquareSymbol : Tokens::sizeSymbolInline) * scale;
       const double unit = square ? std::max(1.0, std::round(size * 9.0 / 24.0)) / 9.0 : size / 24.0;
-      const double line = std::max(1.0, std::round(Tokens::sizeSymbolInline * scale / 12.0));
-      // An odd line stands on a pixel's centre, so it stays sharp.
+      const double line = kHeaderStroke * Tokens::sizeSymbolInline * scale / 24.0;
+      // An odd line stands on a pixel's centre and an even one between two, so both stay sharp.
       const double centre = std::floor(px / 2.0) + (std::lround(line) % 2 == 1 ? 0.5 : 0.0);
       cairo_translate(cr, centre - 12.0 * unit, centre - 12.0 * unit);
       cairo_scale(cr, unit, unit);

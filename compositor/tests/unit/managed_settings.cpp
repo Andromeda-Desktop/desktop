@@ -38,7 +38,7 @@ namespace {
       "right",       "zoom",        "overview-toggle",
       "Alt",         "light",       "#4a80ffff",
       "sticky",      "strip",       "hover",
-      "macos",       "auto",  "sloppy",
+      "macos",       "auto",        "sloppy",
       "none",        "700",         "lens",
       "edge",
   };

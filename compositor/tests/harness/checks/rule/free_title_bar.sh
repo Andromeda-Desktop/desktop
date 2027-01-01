@@ -27,6 +27,7 @@ sed -i '/^\[appearance.title_bar\]$/ { n; s/mode = "[^"]*"/mode = "on"/; }' "$AN
 "$ANDROMEDA" msg config-reload > /dev/null
 env DECORATION_CONTROL=1 XDG_DECORATION=client "$ANDROMEDA_FRACTIONAL_CLIENT" auto-closing 480 300 <&7 > /dev/null 2>&1 &
 title_bar_wait_field auto-closing title_bar false
+"$ANDROMEDA" settle > /dev/null
 echo 'xdg drop' >&7
 echo 'title auto-dropped' >&7
 title_bar_wait_field auto-dropped title_bar false
