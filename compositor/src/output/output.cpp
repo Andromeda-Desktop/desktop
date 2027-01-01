@@ -3300,6 +3300,7 @@ namespace andromeda {
 
   void Output::markDirty(Dirty what) {
     m_dirty |= what;
+    m_model.animation.wake();
     wlr_output_schedule_frame(m_output);
   }
 
