@@ -5071,6 +5071,29 @@ static void render_optimized_source(
 }
 
 // The part of `entry` this frame draws, in buffer coordinates. The caller initializes and finishes the region.
+// By the bounds alone, a pixel wider than any rounding: what the node shows lies outside the damage.
+static bool entry_misses_damage(const struct render_list_entry* entry, const struct render_data* data) {
+  const pixman_region32_t* visible = &entry->node->visible;
+  if (pixman_region32_empty(visible) || pixman_region32_empty(&data->damage)) {
+    return true;
+  }
+  const pixman_box32_t* shown = pixman_region32_extents(visible);
+  struct wlr_box box = {
+      .x = (int)floorf((float)(shown->x1 - data->logical.x) * data->scale) - 1,
+      .y = (int)floorf((float)(shown->y1 - data->logical.y) * data->scale) - 1,
+  };
+  box.width = (int)ceilf((float)(shown->x2 - data->logical.x) * data->scale) + 1 - box.x;
+  box.height = (int)ceilf((float)(shown->y2 - data->logical.y) * data->scale) + 1 - box.y;
+  wlr_box_transform(
+      &box, &box, wlr_output_transform_invert(data->transform), data->trans_width, data->trans_height
+  );
+  box.x += data->capture_x;
+  box.y += data->capture_y;
+  const pixman_box32_t* damage = pixman_region32_extents(&data->damage);
+  return box.x >= damage->x2 || box.x + box.width <= damage->x1 || box.y >= damage->y2
+      || box.y + box.height <= damage->y1;
+}
+
 static void entry_render_region(
     const struct render_list_entry* entry, const struct render_data* data, pixman_region32_t* render_region
 ) {
@@ -5289,6 +5312,9 @@ static void scene_entry_render_joined(
       && (node->type == WLR_SCENE_NODE_SHADOW
           || node->type == WLR_SCENE_NODE_BLUR
           || node->type == WLR_SCENE_NODE_OPTIMIZED_BLUR)) {
+    return;
+  }
+  if (entry_misses_damage(entry, data)) {
     return;
   }
   struct fx_gles_render_pass* fx_pass = fx_get_render_pass(data->render_pass);
@@ -6182,7 +6208,7 @@ static bool node_belongs_to(struct wlr_scene_node* node, struct wlr_scene_node* 
 
 static struct scene_animation*
 outer_animation(struct wlr_scene_node* node, struct wlr_scene_node* stop, const struct render_data* data) {
-  if (data->effects != NULL && wl_list_empty(&data->effects->animations)) {
+  if (data->effects == NULL || wl_list_empty(&data->effects->animations)) {
     return NULL;
   }
   const struct fx_renderer* renderer = fx_get_render_pass(data->render_pass)->buffer->renderer;
