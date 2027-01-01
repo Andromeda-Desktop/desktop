@@ -501,7 +501,9 @@ namespace settings {
                           : text("working");
         action->addChild(ui::spinner({.spinnerSize = Tokens::sizeSymbolInline * scale, .spinning = true}));
       } else if (name == "google" && part->added) {
-        if (const auto& accounts = model->accounts()) {
+        if (part->update) {
+          action->addChild(valueText(text("update-ready"), scale));
+        } else if (const auto& accounts = model->accounts()) {
           action->addChild(valueText(
               accounts->empty()       ? text("no-account")
                   : accounts->size() == 1 ? accounts->front().name
@@ -510,7 +512,7 @@ namespace settings {
           ));
         }
         action->addChild(chevronButton(text("part-google"), scale, [open = ctx.openDetail] {
-          open(std::string(android_page::kGoogle) + text("part-google"));
+          open(std::string(android_page::kGoogle) + text("google-page"));
         }));
       } else {
         if (const std::string size = android::megabytes(part->downloadBytes); !part->added && !size.empty()) {
@@ -776,31 +778,96 @@ namespace settings {
     void addGoogle(Flex& content, const SettingsAndroidContext& ctx) {
       const float scale = ctx.scale;
       AndroidModel* model = ctx.model;
-      content.addChild(pieces::note(text("google-hint"), scale));
+      const android::Part* part = model->runner().part("google");
+      if (part == nullptr || !part->added) {
+        addEmptyState(content, "user", text("google-gone"), scale);
+        return;
+      }
+      const auto glyph = [scale](std::string_view name) {
+        return symbol(name, Tokens::sizeSymbol * scale, ColorRole::Label2);
+      };
+      const auto whole = [&](Rows rows) { // the page's full width
+        auto card = group::card(scale);
+        for (auto& each : rows) {
+          card->addChild(std::move(each));
+        }
+        group::rule(*card, scale);
+        content.addChild(std::move(card));
+      };
       addError(content, model->error("google"), scale);
-      content.addChild(pieces::heading(
-          text("accounts"), scale, small(text("account-add"), scale, [] { AndroidModel::addAccount(); })
-      ));
+
+      content.addChild(pieces::heading(text("account"), scale));
+      Rows who;
       const auto& accounts = model->accounts();
-      if (!accounts || accounts->empty()) {
-        content.addChild(pieces::note(text(accounts ? "no-account" : "looking"), scale));
+      if (!accounts) {
+        who.push_back(row("user", text("looking"), nullptr, scale));
+      } else if (accounts->empty()) {
+        who.push_back(twoLines(
+            glyph("user"), text("account-none"), text("account-none-hint"),
+            titleButton(text("account-sign-in"), ButtonVariant::Primary, scale, [] { AndroidModel::addAccount(); }),
+            scale
+        ));
       } else {
-        Rows rows;
         for (const auto& account : *accounts) {
-          rows.push_back(row(
+          who.push_back(row(
               "user", account.name,
               small(text("part-remove"), scale, [model, account] { model->removeAccount(account); }), scale
           ));
         }
-        addRows(content, std::move(rows), scale);
+        who.push_back(row(
+            "plus", text("account-another"), small(text("account-sign-in"), scale, [] { AndroidModel::addAccount(); }),
+            scale
+        ));
       }
-      auto away = ui::row({.align = FlexAlign::Center});
+      whole(std::move(who));
+      content.addChild(pieces::note(text("google-hint"), scale));
+
+      content.addChild(pieces::heading(text("google-does"), scale));
+      const auto change = [model](std::string key) {
+        return [model, key = std::move(key)](bool on) { model->setGoogle(key, on); };
+      };
+      Rows does;
+      does.push_back(twoLines(
+          glyph("bell"), text("google-push"), text("google-push-hint"),
+          toggle(text("google-push"), part->push, scale, change("push")), scale
+      ));
+      does.push_back(twoLines(
+          glyph("shield"), text("google-check"), text("google-check-hint"),
+          toggle(text("google-check"), part->deviceCheck, scale, change("device-check")), scale
+      ));
+      does.push_back(twoLines(
+          glyph("credit-card"), text("google-buy"), text("still-tried"),
+          accounts && accounts->empty() ? valueText(text("needs-account"), scale) : nullptr, scale
+      ));
+      does.push_back(twoLines(glyph("map-pin"), text("google-maps"), text("still-tried"), nullptr, scale));
+      addRows(content, std::move(does), scale);
+      content.addChild(pieces::note(text("google-tells"), scale));
+
+      content.addChild(pieces::heading(text("about-part"), scale));
+      std::string detail = text(part->update ? "microg-old" : "microg-hint");
+      std::unique_ptr<Node> action;
       if (model->busy("google")) {
-        away->addChild(ui::spinner({.spinnerSize = Tokens::sizeSymbolInline * scale, .spinning = true}));
+        if (const auto progress = model->partProgress("google")) {
+          detail = text("downloading", "percent", std::to_string(static_cast<int>(*progress * 100.0F)));
+        }
+        action = ui::spinner({.spinnerSize = Tokens::sizeSymbolInline * scale, .spinning = true});
+      } else if (part->update) {
+        if (const std::string size = android::megabytes(part->downloadBytes); !size.empty()) {
+          detail += " · " + size;
+        }
+        action = small(text("update"), scale, [model] { model->addPart("google"); });
       } else {
-        away->addChild(small(text("google-remove"), scale, [model] { model->dropPart("google"); }));
+        action = valueText(text("up-to-date"), scale);
       }
-      content.addChild(std::move(away));
+      Rows about;
+      about.push_back(twoLines(glyph("download"), "microG", std::move(detail), std::move(action), scale));
+      if (!model->busy("google")) {
+        about.push_back(twoLines(
+            glyph("trash"), text("google-remove"), text("google-remove-hint"),
+            small(text("part-remove"), scale, [model] { model->dropPart("google"); }), scale
+        ));
+      }
+      whole(std::move(about));
     }
 
     void addMain(Flex& content, const SettingsAndroidContext& ctx) {

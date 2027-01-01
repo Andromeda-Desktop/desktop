@@ -110,6 +110,10 @@ namespace android {
     std::string key;
     bool added = false;
     std::uint64_t downloadBytes = 0; // 0: not known
+    // Of `google`, once added.
+    bool update = false; // adding it again brings a newer one
+    bool push = false;
+    bool deviceCheck = false;
 
     bool operator==(const Part&) const = default;
   };
@@ -121,6 +125,7 @@ namespace android {
     std::vector<Part> parts;
 
     [[nodiscard]] const App* find(std::string_view package) const;
+    [[nodiscard]] const Part* part(std::string_view key) const;
     [[nodiscard]] bool hasPart(std::string_view key) const;
     bool operator==(const Runner&) const = default;
   };

@@ -183,9 +183,14 @@ namespace android {
     return it == apps.end() ? nullptr : &*it;
   }
 
-  bool Runner::hasPart(std::string_view key) const {
+  const Part* Runner::part(std::string_view key) const {
     const auto it = std::ranges::find(parts, key, &Part::key);
-    return it != parts.end() && it->added;
+    return it == parts.end() ? nullptr : &*it;
+  }
+
+  bool Runner::hasPart(std::string_view key) const {
+    const Part* found = part(key);
+    return found != nullptr && found->added;
   }
 
   std::optional<Runner> parseRunner(std::string_view source) {
@@ -217,6 +222,9 @@ namespace android {
             .key = text(part, "key"),
             .added = flag(part, "added", false),
             .downloadBytes = number(part, "download_bytes"),
+            .update = flag(part, "update", false),
+            .push = flag(part, "push", false),
+            .deviceCheck = flag(part, "device_check", false),
         });
       }
     }
@@ -254,6 +262,10 @@ namespace android {
         every.drawWith = value;
       } else if (key == "password_app") {
         every.passwordApp = chosen;
+      } else if (key == "google.push" || key == "google.device-check") {
+        if (const auto it = std::ranges::find(runner.parts, "google", &Part::key); it != runner.parts.end()) {
+          (key == "google.push" ? it->push : it->deviceCheck) = on;
+        }
       } else if (key == "blocked") {
         every.blocked.clear();
         for (const auto part : std::views::split(value, ' ')) {

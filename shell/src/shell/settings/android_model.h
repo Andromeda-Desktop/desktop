@@ -67,6 +67,8 @@ public:
   // Opens Google's own sign-in.
   static void addAccount();
   void removeAccount(const Account& account);
+  // One of the Google part's switches: "push" or "device-check".
+  void setGoogle(const std::string& key, bool on);
   void remove(const std::string& package, bool keepFiles, std::function<void()> done);
   void clearCache(const std::string& package);
   void clearFiles(const std::string& package);

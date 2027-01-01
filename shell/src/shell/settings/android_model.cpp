@@ -383,6 +383,15 @@ void AndroidModel::removeAccount(const Account& account) {
   act("google", {"accounts", "remove", account.type, account.name}, [this] { readAccounts(); });
 }
 
+void AndroidModel::setGoogle(const std::string& key, bool on) {
+  const std::string choice = "google." + key;
+  const std::string value = on ? "yes" : "no";
+  const auto it = m_choices.try_emplace(Choice{"", choice}).first;
+  const auto ticket = it->second.request(value);
+  android::choose(m_shown, "", choice, value);
+  act("google", {"microg", key, on ? "on" : "off"}, {}, Wish{.choice = it->first, .ticket = ticket});
+}
+
 void AndroidModel::remove(const std::string& package, bool keepFiles, std::function<void()> done) {
   std::vector<std::string> args{"uninstall"};
   if (keepFiles) {
