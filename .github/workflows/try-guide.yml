@@ -46,7 +46,7 @@ jobs:
           for f in "$@"; do convert $f.png -quality 88 $f.webp; echo "PICTURE $(basename $f)"; base64 -w 3000 $f.webp; echo "END"; done
           X
       - name: Run it in a window
-        run: bash /root/nest.sh before; tail -3 /tmp/out/before.log; grep ERR /tmp/out/andromeda.log | head; bash /root/show.sh /tmp/out/before /tmp/out/before-clock
+        run: bash /root/nest.sh before; tail -3 /tmp/out/before.log; grep ERR /tmp/out/andromeda.log || true; bash /root/show.sh /tmp/out/before /tmp/out/before-clock
   source:
     runs-on: ubuntu-24.04
     timeout-minutes: 150
@@ -88,11 +88,13 @@ jobs:
           for f in "$@"; do convert $f.png -quality 88 $f.webp; echo "PICTURE $(basename $f)"; base64 -w 3000 $f.webp; echo "END"; done
           X
       - name: Run it in a window
-        run: bash /root/nest.sh before; grep ERR /tmp/out/andromeda.log | head; bash /root/show.sh /tmp/out/before /tmp/out/before-clock
+        run: bash /root/nest.sh before; grep ERR /tmp/out/andromeda.log || true; bash /root/show.sh /tmp/out/before /tmp/out/before-clock
       - name: Change the bar
+        if: always()
         run: |
           cd /root/desktop
           sed -i 's/({5min, 10min, 15min, 25min})/({5min, 10min, 15min, 45min})/' shell/src/shell/timer_card.cpp; git diff --stat
           time just build shell; bash /root/nest.sh after; bash /root/show.sh /tmp/out/after /tmp/out/after-clock
       - name: Test it
+        if: always()
         run: cd /root/desktop; time just test shell timer_card; python3 tools/module-check.py; tools/where.sh timer | head -3
