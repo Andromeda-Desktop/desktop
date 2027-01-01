@@ -234,13 +234,13 @@ footer { margin-top: 3rem; padding-bottom: 2.5rem; }
 
 /* What the desktop is made of. Each part has one color, on the picture and under it. */
 .made { margin: 0; }
-.map { position: relative; }
-.map img { width: 100%; height: auto; border-radius: var(--r16); opacity: 0.6; }
+.map { background: #000; border-radius: var(--r16); position: relative; }
+.map img { width: 100%; height: auto; border-radius: var(--r16); opacity: 0.6; display: block; }
 .made .mark { position: absolute; margin: 0; border: 2px solid var(--part); border-radius: var(--r12); }
-.part-shell { --part: var(--accent-text); }
-.part-apps { --part: var(--term-blue); }
-.part-compositor { --part: var(--term-yellow); }
-.part-under { --part: var(--label-2); }
+.part-shell { --part: var(--part-shell); }
+.part-apps { --part: var(--part-apps); }
+.part-compositor { --part: var(--part-compositor); }
+.part-under { --part: var(--part-under); }
 .made b { display: block; flex: none; width: 1.5rem; height: 1.5rem; border-radius: var(--r8); background: var(--part); color: #0b0b0f; font-size: 0.875rem; font-weight: 650; line-height: 1.5rem; text-align: center; }
 .mark b { position: absolute; top: -0.75rem; left: -0.75rem; }
 .mark.part-shell b { top: 50%; left: 27%; margin-top: -0.75rem; }

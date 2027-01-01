@@ -12,6 +12,9 @@ const scheme = (name) => roles.map((role) => {
 }).join('');
 const radius = ['r4', 'r8', 'r12', 'r16', 'r20'].map((r) => `--${r}:${tokens.radius[r]}px;`).join('');
 
+// The picture of the parts is dark in both looks, so its colors stay the dark ones.
+const parts = Object.entries({ shell: 'accent_text', apps: 'term_blue', compositor: 'term_yellow' }).map(([part, role]) => `--part-${part}:${tokens.scheme.dark[role]};`).join('') + '--part-under:#a5a5ad;';
+
 // The page behind everything is the dark glass of the bar without the picture behind it, and the plain view in the light.
-export const css = `:root{${radius}${scheme('dark')}--page:${tokens.scheme.dark.tint_regular.slice(0, 7)};}` +
+export const css = `:root{${radius}${scheme('dark')}--page:${tokens.scheme.dark.tint_regular.slice(0, 7)};${parts}}` +
   `:root[data-theme='light']{${scheme('light')}--page:${tokens.scheme.light.view};}`;
