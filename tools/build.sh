@@ -12,6 +12,8 @@
 # --close keeps the locks off child processes, so an orphaned test helper cannot hold them.
 # A nested call (tools/f7.sh inside this script) runs at once: the outer call holds the locks.
 set -uo pipefail
+# Ubuntu keeps the Rust of debian/control (cargo-1.97, rustc-1.97) outside PATH.
+command -v cargo > /dev/null || PATH=/usr/lib/rust-1.97/bin:$PATH
 meminfo=${DESKTOP_BUILD_MEMINFO:-/proc/meminfo}
 mem_mb() { awk -v name="$1:" '$1 == name { print int($2 / 1024) }' "$meminfo"; }
 # The largest files take 2 GB to compile with GCC and 1 GB with clang, the others less than job_mb. A build can start with
