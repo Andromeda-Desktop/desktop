@@ -4,7 +4,8 @@ description: Add a button to the bar of Andromeda Desktop with a few lines of Lu
 ---
 import Shot from '../../../components/Shot.astro';
 import UI from '../../../components/UI.astro';
-import plugin from '../../../assets/shots/plugin.jpg';
+import button from '../../../assets/shots/plugin-button.jpg';
+import message from '../../../assets/shots/plugin-message.jpg';
 
 A plugin is a folder with a description and a script. This one puts a button in the bar. You don't need to build anything.
 
@@ -49,7 +50,10 @@ andromeda-shell msg plugins enable me/hello
 
 Now put it in the bar. Open Settings, go to <UI k="settings.pages.desktop-layout" />, then <UI k="settings.desktop-layout.shows" />. Press the **+** under Left and pick Hello.
 
-<Shot src={plugin} alt="The bar with a Hello button on the left, and a message on the right that says you clicked me.">After a click on it.</Shot>
+<div class="pair">
+  <Shot src={button} alt="The left end of the bar, with a button that says Hello." />
+  <Shot src={message} alt="A message under the right end of the bar: Hello, you clicked me." />
+</div>
 
 ## Change it
 

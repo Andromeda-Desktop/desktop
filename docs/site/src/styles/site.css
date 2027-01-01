@@ -199,6 +199,12 @@ footer { margin-top: 3rem; padding-bottom: 2.5rem; }
   .sl-markdown-content > p:first-child { font-size: 1.125rem; }
   .sl-markdown-content .sl-heading-wrapper { margin-top: 2rem !important; }
   .pair, .ways { grid-template-columns: 1fr; }
+  /* Three columns are too narrow here: each row becomes a small block. */
+  .sl-markdown-content table:has(th:nth-child(3)) { display: block; }
+  .sl-markdown-content table:has(th:nth-child(3)) thead { display: none; }
+  .sl-markdown-content table:has(th:nth-child(3)) :is(tbody, tr, td) { display: block; margin: 0 !important; }
+  .sl-markdown-content table:has(th:nth-child(3)) tr { padding-block: 0.875rem; border-bottom: 1px solid var(--separator); }
+  .sl-markdown-content table:has(th:nth-child(3)) td { padding: 0 0 0.25rem; border: 0; margin: 0 !important; }
   .keygrid { columns: 1; }
   .front .columns { padding: 0; }
   .front .text { padding-inline: var(--gutter); }

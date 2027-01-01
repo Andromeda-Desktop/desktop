@@ -56,12 +56,12 @@ Open Settings and go to <UI k="settings.pages.updates-about" />. Press <UI k="se
 This updates the rest of your system too. If you prefer the terminal:
 
 <Tabs syncKey="system">
-  <TabItem label="Ubuntu, Mint, Pop!_OS, Debian">
+  <TabItem label="Ubuntu, Mint, Debian">
     ```sh
     sudo apt update && sudo apt upgrade
     ```
   </TabItem>
-  <TabItem label="Arch, CachyOS, EndeavourOS, Manjaro">
+  <TabItem label="Arch and its relatives">
     ```sh
     sudo pacman -Syu
     ```
@@ -77,14 +77,14 @@ Log out, change the session back the same way, and log in. You can switch as oft
 Log in to your other desktop first. Then:
 
 <Tabs syncKey="system">
-  <TabItem label="Ubuntu, Mint, Pop!_OS, Debian">
+  <TabItem label="Ubuntu, Mint, Debian">
     ```sh
     sudo apt remove --autoremove andromeda
     sudo rm /etc/apt/sources.list.d/andromeda.list /etc/apt/keyrings/andromeda.asc
     ```
     The first line removes the desktop, its apps and the libraries that came with them. The second removes the package source.
   </TabItem>
-  <TabItem label="Arch, CachyOS, EndeavourOS, Manjaro">
+  <TabItem label="Arch and its relatives">
     ```sh
     sudo pacman -Rns andromeda
     ```
