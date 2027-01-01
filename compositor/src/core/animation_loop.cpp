@@ -1,11 +1,19 @@
 #include "core/animation_loop.h"
 
+#include "core/log.h"
+
 #include <algorithm>
+#include <cstdlib>
 #include <ctime>
+#include <typeinfo>
 
 namespace andromeda {
 
   namespace {
+#ifdef ANDROMEDA_TEST_IPC
+    constexpr Logger kLog("animation");
+#endif
+
     uint64_t monotonicClockMsec() {
       timespec now{};
       clock_gettime(CLOCK_MONOTONIC, &now);
@@ -41,10 +49,14 @@ namespace andromeda {
 
   bool AnimationLoop::tick(double nowMsec, uint64_t sceneSerial) {
     if (sceneSerial == m_sceneSerial && resting()) {
+#ifdef ANDROMEDA_TEST_IPC
+      checkResting();
+#endif
       return false;
     }
     m_woken = false;
     m_sceneSerial = sceneSerial;
+    m_starts = MotionStarts::count();
     // Iterate a copy so a registration during the pass cannot invalidate the walk.
     m_pass.assign(m_owners.begin(), m_owners.end());
     bool running = false;
@@ -54,7 +66,7 @@ namespace andromeda {
     }
     m_ticking = false;
     // The pass after the last step sees every owner at rest.
-    m_woken = m_woken || running;
+    m_woken = m_woken || running || active();
     return running;
   }
 
@@ -62,10 +74,19 @@ namespace andromeda {
     return std::ranges::any_of(m_owners, [](const Animatable* owner) { return owner->hasActiveAnimations(); });
   }
 
-  bool AnimationLoop::resting() const { return !m_woken && !active(); }
+#ifdef ANDROMEDA_TEST_IPC
+  void AnimationLoop::checkResting() const {
+    for (const Animatable* owner : m_owners) {
+      if (owner->hasActiveAnimations()) {
+        kLog.error("{} moves, and its start was not reported", typeid(*owner).name());
+        std::abort();
+      }
+    }
+  }
+#endif
 
   bool AnimationLoop::activeFor(const Output* output) const {
-    if (output == nullptr) {
+    if (output == nullptr || resting()) {
       return false;
     }
     return std::ranges::any_of(m_owners, [output](const Animatable* owner) {

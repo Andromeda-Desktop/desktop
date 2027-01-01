@@ -115,6 +115,7 @@ namespace andromeda {
     track = Track{};
     track.serial = serial;
     track.running = true;
+    MotionStarts::note();
     track.loop = true;
     track.wave = wave;
     track.periodMs = std::clamp<uint32_t>(periodMs, 100, 60000);
@@ -164,6 +165,7 @@ namespace andromeda {
     track.curve = curve;
     track.serial = serial;
     track.running = true;
+    MotionStarts::note();
     track.started = false;
     track.stepOnStart = keepVelocity;
     track.to = to;

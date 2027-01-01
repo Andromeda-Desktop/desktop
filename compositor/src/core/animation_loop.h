@@ -68,14 +68,19 @@ namespace andromeda {
 #endif
 
   private:
-    // No pass is due. Asks every owner, so an animation that starts without wake() still runs.
-    [[nodiscard]] bool resting() const;
+    // Nothing ran after the last pass, and nothing woke the loop or began to move since.
+    [[nodiscard]] bool resting() const { return !m_woken && m_starts == MotionStarts::count(); }
+#ifdef ANDROMEDA_TEST_IPC
+    // Aborts when an owner moves although the loop rests: its motion began without MotionStarts::note() or wake().
+    void checkResting() const;
+#endif
 
     std::vector<Animatable*> m_owners;
     std::vector<Animatable*> m_pass; // a member so a frame allocates nothing
     bool m_ticking = false;
     bool m_woken = true;
     uint64_t m_sceneSerial = 0; // at the start of the last pass
+    uint64_t m_starts = 0;      // likewise
     double m_lastTickMsec = 0;
     unsigned m_outputFrameDepth = 0;
     std::chrono::steady_clock::time_point m_started;
