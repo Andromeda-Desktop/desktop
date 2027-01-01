@@ -1,0 +1,13 @@
+---
+// The whole desktop on a wide screen, a part of it on a phone.
+import { getImage } from 'astro:assets';
+import wide from '../assets/shots/desktop.jpg';
+import tall from '../assets/shots/desktop-tall.jpg';
+const set = async (src, widths) => (await getImage({ src, widths, format: 'webp', quality: 86 })).srcSet.attribute;
+const large = await getImage({ src: wide, width: 1920, format: 'webp', quality: 86 });
+---
+<picture class="front-picture">
+  <source media="(max-width: 39.99rem)" srcset={await set(tall, [480, 720, 1120])} sizes="100vw" width={tall.width} height={tall.height} />
+  <img src={large.src} srcset={await set(wide, [960, 1440, 1920, 2880, 3840])} sizes="(min-width: 90rem) 84rem, 96vw" width={wide.width} height={wide.height}
+    alt="Andromeda Desktop in its dark look: Photos, Time, Notes, Player and Files are open around a picture of the Andromeda galaxy, with the bar at the top and the dock at the bottom." fetchpriority="high" />
+</picture>

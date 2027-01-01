@@ -1,0 +1,10 @@
+---
+// The icon an app has on the desktop: <AppIcon name="Files" size={56} />
+import link from '../assets/icons/Link.png';
+const files = import.meta.glob(['../../../../apps/*/data/icons/dev.andromeda.*.svg', '../../../../andromeda-ui/assets/dev.andromeda.*.svg'], { eager: true, query: '?url&no-inline', import: 'default' });
+const { name, size } = Astro.props;
+const path = Object.keys(files).find((file) => file.endsWith(`dev.andromeda.${name}.svg`));
+if (!path && name !== 'Link') throw new Error(`no icon of the app ${name}`);
+const src = path ? files[path] : link.src;
+---
+<img class="app-icon" {src} alt="" width={size} height={size} style={`width:${size}px;height:${size}px`} />

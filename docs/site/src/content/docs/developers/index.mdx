@@ -1,13 +1,33 @@
 ---
 title: Developers
-description: Build Andromeda Desktop, change it, and extend it with plugins.
+description: Build Andromeda Desktop, run it in a window, change it, and write apps and plugins for it.
+front: true
 ---
+import Made from '../../../components/Made.astro';
+import Ways from '../../../components/Ways.astro';
 
-Andromeda is one repository with the desktop and all its apps. Most of it is C++, the services behind it are Rust, and plugins are written in Luau.
+<div class="opening">
+  <div>
+    <h1 id="_top">Build Andromeda</h1>
+    <p>The desktop and all its apps are one repository. Build it, run it in a window, and change what you don't like.</p>
+  </div>
+  <div class="buttons"><a class="button main" href="/developers/build/">Build and run it</a><a class="button" href="https://github.com/Andromeda-Desktop/desktop">Source</a></div>
+</div>
 
-- [Build it and make your first change](/developers/first-change/) starts with something small that you can see working.
-- [How the parts fit together](/developers/parts/) tells you which folder to open.
-- [Contribute](/developers/contribute/) says how a change gets in.
-- [Make a plugin](/developers/plugins/) when you want to add something to your own desktop without building it.
+<Made />
 
-The code is [on GitHub](https://github.com/Andromeda-Desktop/desktop), under the GPL, version 3 or later.
+<Ways groups={[
+  ['Start', [
+    ['Build and run it', '/developers/build/', 'The whole desktop, in a window on yours.'],
+    ['Change the bar', '/developers/first-change/', 'Your first change, and you can see it.'],
+    ['How the parts fit together', '/developers/parts/', 'Which program does what, and which folder to open.'],
+  ]],
+  ['Make', [
+    ['An app', '/developers/app/', 'A window of your own, with our kit.'],
+    ['A plugin', '/developers/plugins/', 'A few lines of Luau, and nothing to build.'],
+  ]],
+  ['Take part', [
+    ['Test a change', '/developers/test/', 'The tests, and how to run the one you need.'],
+    ['Contribute', '/developers/contribute/', 'How a change gets in.'],
+  ]],
+]} />

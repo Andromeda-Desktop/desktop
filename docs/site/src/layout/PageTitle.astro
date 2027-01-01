@@ -1,0 +1,4 @@
+---
+const { title, front } = Astro.locals.starlightRoute.entry.data;
+---
+{!front && <h1 id="_top">{title}</h1>}

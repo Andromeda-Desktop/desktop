@@ -1,0 +1,24 @@
+---
+const { toc, entry } = Astro.locals.starlightRoute;
+const headings = toc?.items.flatMap((item) => [item, ...item.children]).filter((item) => item.slug !== '_top') ?? [];
+const show = !entry.data.front && headings.length > 2;
+---
+<div class="columns">
+  <div class="text"><slot /></div>
+  {show && (
+    <aside class="here" aria-label="On this page">
+      <ul>{headings.map((item) => <li><a href={`#${item.slug}`}>{item.text}</a></li>)}</ul>
+    </aside>
+  )}
+</div>
+<script>
+  // Marks the part that is being read.
+  const links = [...document.querySelectorAll<HTMLAnchorElement>('.here a')];
+  const parts = links.map((link) => document.getElementById(decodeURIComponent(link.hash.slice(1))));
+  const mark = () => {
+    let now = -1;
+    parts.forEach((part, i) => { if (part && part.getBoundingClientRect().top < innerHeight * 0.3) now = i; });
+    links.forEach((link, i) => link.toggleAttribute('data-now', i === now));
+  };
+  if (links.length) { addEventListener('scroll', mark, { passive: true }); mark(); }
+</script>

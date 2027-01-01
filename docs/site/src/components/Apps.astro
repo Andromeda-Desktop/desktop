@@ -1,0 +1,7 @@
+---
+import AppIcon from './AppIcon.astro';
+const apps = [['Files', '/apps/files/'], ['Photos', '/apps/photos/'], ['Player', '/apps/player/'], ['Viewer', '/apps/viewer/'], ['Notes', '/apps/notes/'], ['Time', '/apps/time/'], ['Terminal', '/apps/terminal/'], ['Link', '/phone/']];
+---
+<ul class="apps">
+  {apps.map(([name, href]) => <li><a {href}><AppIcon {name} size={64} /><span>{name}</span></a></li>)}
+</ul>

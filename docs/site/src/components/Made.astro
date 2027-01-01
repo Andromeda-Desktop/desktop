@@ -1,0 +1,28 @@
+---
+// What the desktop is made of, marked on a picture of it. Places are in hundredths of the picture.
+import { Image } from 'astro:assets';
+import desktop from '../assets/shots/desktop.jpg';
+const at = (x, y, w, h) => `left:${x / 24}%;top:${y / 15}%;width:${w / 24}%;height:${h / 15}%`;
+const marks = [
+  ['shell', at(4, 4, 2392, 44), 1], ['shell', at(882, 1414, 636, 82)],
+  ['apps', at(90, 98, 948, 649), 2], ['apps', at(1600, 98, 704, 649)], ['apps', at(90, 770, 528, 620)], ['apps', at(642, 770, 700, 620)], ['apps', at(1366, 770, 938, 620)],
+  ['compositor', at(1200, 420, 0, 0), 3],
+];
+const parts = [
+  ['shell', 'The shell', 'shell/', 'The bar, the dock, search, notifications, the control center, Settings and the lock screen.'],
+  ['apps', 'The apps', 'apps/', 'Files, Photos, Player and the others. Each is a folder, and they share one kit.'],
+  ['compositor', 'The compositor', 'compositor/', 'Puts every window on the screen, moves it, and hears your keys and gestures.'],
+  ['under', 'Out of sight', 'system/ indexer/ link/', 'Updates, the index behind search, and the connection to your phone.'],
+];
+---
+<figure class="made">
+  <div class="map">
+    <Image src={desktop} alt="The desktop with its parts marked: the bar and the dock belong to the shell, the windows are apps, and the compositor draws them over the wallpaper." widths={[800, 1440, 1920, 2880]} sizes="(min-width: 90rem) 84rem, 96vw" loading="eager" />
+    {marks.map(([part, style, n]) => <span class={`mark part-${part}`} {style}>{n && <b>{n}</b>}</span>)}
+  </div>
+  <ol class="parts">
+    {parts.map(([part, name, folder, what], i) => (
+      <li class={`part-${part}`}><h3><b>{i + 1}</b><span>{name}</span></h3><p>{what}</p><p class="folder">{folder.split(' ').map((f) => <code>{f}</code>)}</p></li>
+    ))}
+  </ol>
+</figure>

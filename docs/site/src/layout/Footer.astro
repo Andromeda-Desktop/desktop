@@ -1,0 +1,14 @@
+---
+import { Icon } from '@astrojs/starlight/components';
+const { entry, editUrl, lastUpdated, pagination: { next } } = Astro.locals.starlightRoute;
+const { title, front } = entry.data;
+const problem = `https://github.com/Andromeda-Desktop/desktop/issues/new?title=${encodeURIComponent(`Guide: ${title}`)}`;
+---
+<footer>
+  {!front && next && <a class="next" href={next.href} rel="next"><span>Next</span><strong>{next.label}</strong><Icon name="right-arrow" /></a>}
+  <p class="small">
+    {front ? <a href="https://github.com/Andromeda-Desktop/desktop">Source on GitHub</a> : editUrl && <a href={editUrl}>Edit this page</a>}
+    <a href={problem}>Report a mistake</a>
+    {!front && lastUpdated && <span>Updated <time datetime={lastUpdated.toISOString()}>{lastUpdated.toLocaleDateString('en', { dateStyle: 'medium', timeZone: 'UTC' })}</time></span>}
+  </p>
+</footer>

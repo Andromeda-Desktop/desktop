@@ -1,0 +1,18 @@
+---
+import AppIcon from '../components/AppIcon.astro';
+const route = Astro.locals.starlightRoute;
+const developers = Astro.url.pathname.startsWith('/developers/');
+const icons = { files: 'Files', photos: 'Photos', player: 'Player', viewer: 'Viewer', notes: 'Notes', time: 'Time', terminal: 'Terminal' };
+const icon = (href) => icons[href.match(/^\/apps\/(.+)\/$/)?.[1]];
+---
+{route.sidebar.map((group) => (
+  <section>
+    <h2>{group.label}</h2>
+    <ul>
+      {group.entries.map((entry) => (
+        <li><a href={entry.href} aria-current={entry.isCurrent ? 'page' : undefined}>{icon(entry.href) && <AppIcon name={icon(entry.href)} size={20} />}{entry.label}</a></li>
+      ))}
+    </ul>
+  </section>
+))}
+<p class="other"><a href={developers ? '/' : '/developers/'}>{developers ? 'The guide for users' : 'For developers'}</a></p>
