@@ -76,6 +76,9 @@ struct RuleSpec {
     largest_first: Option<String>,
     #[serde(default)]
     holds_of: Vec<String>,
+    /// Ships switched off; the user turns it on in Settings.
+    #[serde(default)]
+    off: bool,
 }
 
 /// A loaded rule. Users may change only `enabled` and the values of declared params.
@@ -100,6 +103,8 @@ pub struct Rule {
     pub largest_first: Option<String>,
     /// A mode: these rules' holds join its own (`resolve_modes`).
     pub holds_of: Vec<String>,
+    /// Whether it is on until the user's settings say otherwise.
+    pub starts_on: bool,
 }
 
 /// The instance kinds of `per`: compositor apps, processes, crashed executables, failed systemd units.
@@ -231,6 +236,7 @@ fn compile(spec: RuleSpec, state: &dyn expr::Schema) -> Loaded {
         per: spec.per,
         largest_first: spec.largest_first,
         holds_of: spec.holds_of,
+        starts_on: !spec.off,
     })
 }
 

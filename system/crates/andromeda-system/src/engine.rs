@@ -65,11 +65,11 @@ impl Engine {
         for rule in rules {
             if rule.per.is_some() {
                 let slot = Slot {
+                    enabled: rule.starts_on,
                     rule,
                     holds: Vec::new(),
                     episode: Episode::default(),
                     id: 0,
-                    enabled: true,
                     instances: BTreeMap::new(),
                 };
                 slots.push(slot);
@@ -90,11 +90,11 @@ impl Engine {
                     refused.push((rule.id.clone(), "a rule is automatic or safety".to_owned()));
                 }
                 Ok(holds) => slots.push(Slot {
+                    enabled: rule.starts_on,
                     rule,
                     holds,
                     episode: Episode::default(),
                     id: 0,
-                    enabled: true,
                     instances: BTreeMap::new(),
                 }),
                 Err(why) => refused.push((rule.id.clone(), why)),
@@ -596,6 +596,19 @@ holds = [{ knob = "power.nope", value = "x" }]
         assert!(
             engine.configure("power.low_power_plan", true, &[("low_pct".to_owned(), Value::Bool(true))], 0).is_err()
         );
+    }
+
+    #[test]
+    fn a_rule_that_ships_off_starts_nothing_until_the_user_turns_it_on() {
+        let text = "[[rule]]\nid = \"battery.tip\"\noff = true\nscope = \"session\"\npriority = \"automatic\"\n\
+                    when = \"battery.percent <= 20\"\nclear = \"battery.percent > 20\"\n\
+                    alert = { urgency = \"low\", text = \"battery_worn\" }\n";
+        let rules = load(text, &at(false, 0.0)).unwrap().into_iter().map(Result::unwrap).collect();
+        let (mut engine, _) = Engine::new(Vec::new(), rules, 1);
+        let t0 = Instant::now();
+        assert!(engine.step(&at(true, 10.0), t0, 1000).entries.is_empty());
+        engine.configure("battery.tip", true, &[], 2000).unwrap();
+        assert_eq!(engine.step(&at(true, 10.0), t0, 3000).entries.len(), 1);
     }
 
     #[test]

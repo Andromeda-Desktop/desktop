@@ -17,14 +17,15 @@ use crate::bus::{self, Remote};
 use crate::engine::{Changes, Engine};
 use crate::explain::{self, Entry, Log};
 use crate::expr::{Value, Values};
+use crate::health_cards::HealthCards;
 use crate::holds::{Knob, KnobValue, Merge};
 use crate::policy::now_ms;
 use crate::rules::RuleValues;
 use crate::rules::{self, Alert, Scope};
 use crate::state::{AppRow, AppValues, Fields, InstanceRow, InstanceValues, Snapshot};
 use crate::{
-    NAME, closed, crashes, guard, jobs, knobs, memory, network, nm, power, procs, startup, storage, store, thermal,
-    units,
+    NAME, closed, crashes, guard, health_cards, jobs, knobs, memory, network, nm, power, procs, startup, storage,
+    store, thermal, units,
 };
 use andromeda_rt::logged::Logged;
 use andromeda_rt::notify;
@@ -73,7 +74,6 @@ fn alert_text(key: &str) -> (&'static str, &'static str) {
             ("Low Power Mode is on", "The battery is low. The desktop uses less power until you plug in.")
         }
         "battery_critical" => ("Battery critically low", "Plug in now. The computer will soon shut down."),
-        "drainer" => ("{app} uses a lot of energy", "It used {cpu} % of a CPU core for 2 minutes."),
         "thermal_hot" => {
             ("The computer is hot", "It runs slower to cool down. Background apps use less power until it cools.")
         }
@@ -82,10 +82,6 @@ fn alert_text(key: &str) -> (&'static str, &'static str) {
             "Back up your files soon. A check at the next start can repair it.",
         ),
         "drive_failing" => ("A disk is failing", "Back up your files now. {drive} reports a hardware fault."),
-        "leaving_home" => (
-            "Saving power on the go",
-            "You use a metered network on battery. Low Power Mode is on until you plug in or change networks.",
-        ),
         "captive_portal" => ("Sign in to the network", "This network asks you to sign in before it lets you online."),
         "storage_low" => {
             ("Storage is almost full", "{free} GB free on {mount}. App caches use {cache} and the Trash uses {trash}.")
@@ -126,6 +122,24 @@ fn alert_text(key: &str) -> (&'static str, &'static str) {
         }
         _ => ("The desktop changed a setting", "Open Settings > Battery and Power to see why."),
     }
+}
+
+/// The text of a health alert that names more than one program.
+fn alert_text_many(key: &str) -> Option<(&'static str, &'static str)> {
+    Some(match key {
+        "wakeups" => ("Some apps keep the computer awake", "{names} woke the CPU often while it was idle."),
+        "background_cpu" => {
+            ("Some apps use the CPU in the background", "{names} run without a window and drain the battery.")
+        }
+        "memory_leak" => {
+            ("Some apps use more memory over time", "{names} keep growing. A restart of the app frees it.")
+        }
+        "crashed" => ("Some apps crashed", "{names} crashed in the last day. The system saved crash reports."),
+        "unit_failed" => {
+            ("Some services failed", "{names} stopped with an error. The system may not work as expected.")
+        }
+        _ => return None,
+    })
 }
 
 /// Bytes of the user's app caches and Trash, for the low storage alert; read once per alert, off the event loop.
@@ -244,6 +258,7 @@ struct Session {
     held: HashMap<u64, (String, Vec<String>)>,
     /// Notification id -> episode.
     alerts: HashMap<u32, u64>,
+    health: HealthCards,
     /// Open episodes whose alert comes again: episode -> (its start entry, the whole unit the field must fall below).
     again: HashMap<u64, (Entry, f64)>,
     state: Snapshot,
@@ -353,7 +368,20 @@ impl Session {
 
     async fn alert(&mut self, session: &Connection, entry: &Entry) {
         let Some(alert) = self.specs.get(&entry.rule).and_then(|s| s.alert.clone()) else { return };
-        let (summary, body) = alert_text(&alert.text);
+        let pid = entry.instance.rsplit_once(' ').and_then(|(_, pid)| pid.parse::<u32>().ok());
+        let health = alert_text_many(&alert.text);
+        let name = pid
+            .and_then(procs::app_unit)
+            .map(|unit| app_name(&unit))
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| instance_name(&entry.instance));
+        let names = if health.is_some() {
+            let Some(names) = self.health.start(&entry.rule, entry.episode, &name, now_ms()) else { return };
+            names
+        } else {
+            Vec::new()
+        };
+        let (summary, body) = health.filter(|_| names.len() > 1).unwrap_or_else(|| alert_text(&alert.text));
         let cpu = entry.trigger.iter().find(|(k, _)| k == "app.cpu_pct").and_then(|(_, v)| v.parse::<f64>().ok());
         let (cache, trash) = if alert.text == "storage_low" { cleanup_sizes().await } else { (0, 0) };
         let field = |name: &str| match self.state.value_of(name) {
@@ -362,8 +390,7 @@ impl Session {
             _ => String::new(),
         };
         let fill = |text: &str| {
-            let mut text =
-                text.replace("{app}", &app_name(&entry.instance)).replace("{name}", &instance_name(&entry.instance));
+            let mut text = text.replace("{app}", &app_name(&entry.instance)).replace("{name}", &name);
             for (name, value) in &entry.trigger {
                 let shown = value.parse::<f64>().map_or_else(|_| value.clone(), |n| format!("{n:.0}"));
                 text = text.replace(&format!("{{{name}}}"), &shown);
@@ -379,11 +406,11 @@ impl Session {
                 .replace("{sleep.fault_by}", &field("sleep.fault_by"))
                 .replace("{cache}", &human_bytes(cache))
                 .replace("{trash}", &human_bytes(trash))
+                .replace("{names}", &health_cards::join(&names))
         };
         let (summary, mut body) = (fill(summary), fill(body));
         let per_process = ["wakeups", "background_cpu", "memory_leak"].contains(&alert.text.as_str());
-        let pid = entry.instance.rsplit_once(' ').and_then(|(_, pid)| pid.parse::<u32>().ok());
-        if per_process && pid.is_some_and(procs::is_desktop) {
+        if per_process && names.len() == 1 && pid.is_some_and(procs::is_desktop) {
             body.push_str(" It is part of the desktop: please report it as a bug.");
         }
         let actions: Vec<&str> = match alert.action.as_deref() {
@@ -393,16 +420,8 @@ impl Session {
             _ => Vec::new(),
         };
         // Power alerts keep the battery symbol; health alerts (crashes, services, memory, startup) a warning sign.
-        let power = [
-            "low_power_plan",
-            "battery_critical",
-            "drainer",
-            "leaving_home",
-            "battery_worn",
-            "sleep_shallow",
-            "wakeups",
-            "background_cpu",
-        ];
+        let power =
+            ["low_power_plan", "battery_critical", "battery_worn", "sleep_shallow", "wakeups", "background_cpu"];
         let icon =
             if power.contains(&alert.text.as_str()) { "battery-caution-symbolic" } else { "dialog-warning-symbolic" };
         let urgency: u8 = match alert.urgency.as_str() {
@@ -411,11 +430,22 @@ impl Session {
             _ => 1,
         };
         // A repeat alert replaces the episode's earlier notification instead of adding one.
-        let replaces = self.alerts.iter().find(|(_, e)| **e == entry.episode).map_or(0, |(n, _)| *n);
+        let replaces = if health.is_some() {
+            self.health.replaces(&entry.rule)
+        } else {
+            self.alerts.iter().find(|(_, e)| **e == entry.episode).map_or(0, |(n, _)| *n)
+        };
+        // The shell keeps a critical battery banner up until the user acts.
+        let category = match alert.text.as_str() {
+            "battery_critical" => "os.battery.low",
+            _ if urgency == 0 => "device",
+            _ => "device.warning",
+        };
         let hints = HashMap::from([
             ("urgency", urgency.into()),
             ("x-andromeda-rule", entry.rule.as_str().into()),
             ("x-andromeda-episode", entry.id.as_str().into()),
+            ("category", category.into()),
         ]);
         let notice = notify::Notice {
             app: "Andromeda",
@@ -427,6 +457,7 @@ impl Session {
             hints,
         };
         match notify::notify(session, &notice).await {
+            Ok(id) if health.is_some() => self.health.posted(&entry.rule, id),
             Ok(id) => {
                 self.alerts.remove(&replaces);
                 self.alerts.insert(id, entry.episode);
@@ -478,7 +509,9 @@ impl Session {
                     .await
                     .expected("release knob hold");
             }
-            let ended: Vec<u32> = self.alerts.iter().filter(|(_, e)| **e == entry.episode).map(|(n, _)| *n).collect();
+            let mut ended: Vec<u32> =
+                self.alerts.iter().filter(|(_, e)| **e == entry.episode).map(|(n, _)| *n).collect();
+            ended.extend(self.health.end(entry.episode));
             for note in ended {
                 self.alerts.remove(&note);
                 notify::close(session, note).await.expected("close alert notification");
@@ -866,6 +899,7 @@ pub async fn run(shutdown: andromeda_rt::Shutdown) -> Result<()> {
         specs,
         held: HashMap::new(),
         alerts: HashMap::new(),
+        health: HealthCards::default(),
         again: HashMap::new(),
         state: Snapshot::default(),
         stepped: Snapshot::default(),
@@ -1299,10 +1333,15 @@ async fn guard_notify(session: &Connection, notice: &GuardNotice, replaces: u32,
             &["resume", "Resume", "stop", "Stop"],
         )
     };
-    // A paused job's notice stays until the user answers it; after its banner it rests in the centre island.
-    let urgency: u8 = if stopped { 1 } else { 2 };
-    let mut hints = HashMap::from([("urgency", urgency.into()), ("x-andromeda-rule", GUARD_RULE.into())]);
+    // A paused job rests in the centre island with its buttons until it continues: no banner, and nothing in the list.
+    let urgency: u8 = if stopped { 1 } else { 0 };
+    let mut hints = HashMap::from([
+        ("urgency", urgency.into()),
+        ("x-andromeda-rule", GUARD_RULE.into()),
+        ("category", if stopped { "device.warning" } else { "device" }.into()),
+    ]);
     if !stopped {
+        hints.insert("transient", true.into());
         hints.insert("x-andromeda-resident", true.into());
     }
     let n = notify::Notice {
@@ -1959,7 +1998,11 @@ async fn say_closed(
     }
     let summary = closed::notice(&apps);
     let can_open = apps.iter().any(|a| !a.entry.is_empty());
-    let mut hints = HashMap::from([("urgency", 1u8.into()), ("x-andromeda-rule", CLOSED_RULE.into())]);
+    let mut hints = HashMap::from([
+        ("urgency", 1u8.into()),
+        ("x-andromeda-rule", CLOSED_RULE.into()),
+        ("category", "device.warning".into()),
+    ]);
     let mut icon = "dialog-warning";
     if let [app] = apps.as_slice()
         && !app.entry.is_empty()

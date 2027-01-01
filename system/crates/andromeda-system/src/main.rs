@@ -15,6 +15,7 @@ mod engine;
 mod explain;
 mod expr;
 mod guard;
+mod health_cards;
 mod holds;
 mod jobs;
 mod kbd_backlight;
