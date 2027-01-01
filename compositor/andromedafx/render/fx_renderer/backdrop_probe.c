@@ -551,7 +551,10 @@ bool fx_backdrop_probe_poll(struct fx_backdrop_probe* probe, struct fx_backdrop_
   if (pixels != NULL) {
     // Rec.709 weights apply to linear light; on encoded bytes they underrate saturated colours (pink reads as dark).
     enum { kSamples = kProbeWidth * kProbeHeight };
-    _Static_assert((int)kSamples == (int)FX_BACKDROP_SAMPLES, "the grid is the sample list");
+    _Static_assert(
+        (int)kProbeWidth == (int)FX_BACKDROP_COLUMNS && (int)kProbeHeight == (int)FX_BACKDROP_ROWS,
+        "the grid is the sample list"
+    );
     double sum = 0.0;
     double sorted[kSamples];
     for (int i = 0; i < kSamples; i++) {
@@ -563,6 +566,7 @@ bool fx_backdrop_probe_poll(struct fx_backdrop_probe* probe, struct fx_backdrop_
       }
       const double y = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
       sum += y;
+      luminance->grid[i] = (float)pow(y, 1.0 / 2.2);
       int j = i;
       for (; j > 0 && sorted[j - 1] > y; j--) {
         sorted[j] = sorted[j - 1];

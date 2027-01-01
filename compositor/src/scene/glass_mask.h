@@ -5,10 +5,12 @@
 #include "scene/surface_blur.h"
 #include "surface/dsk_surface.h"
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <utility>
 
+struct wlr_buffer;
 struct wlr_scene_buffer;
 struct wlr_scene_tree;
 struct wlr_surface;
@@ -41,18 +43,28 @@ namespace andromeda {
     [[nodiscard]] bool animating() const { return m_tone.animating() || m_frontStrength.animating(); }
 
   private:
+    static constexpr std::array<float, FX_BACKDROP_SAMPLES> allShown() {
+      std::array<float, FX_BACKDROP_SAMPLES> all{};
+      all.fill(1.0F);
+      return all;
+    }
+    static std::array<float, FX_BACKDROP_SAMPLES> leftBy(wlr_buffer* front);
     void applyAlpha() { m_blur.setAlpha(m_surfaceAlpha * m_opacity); }
     void applyLook();
     void applyFront();
     void leaveFront(bool maskShown);
     void updateFront(wlr_scene_tree* tree, const DskSurfaceManager::State& state, bool maskShown);
     void dropFront();
+    // Of the backdrop where the glass shows; nullopt where the front hides every sample.
+    [[nodiscard]] std::optional<float> shownBackdrop(const fx_backdrop_luminance& sample) const;
 
     wlr_scene_buffer* m_mask = nullptr;
     uint32_t m_serial = 0;
     // What stands in front of the mask, a hidden scene buffer like it; null = nothing.
     wlr_scene_buffer* m_front = nullptr;
     uint32_t m_frontSerial = 0;
+    // How much of the glass the front leaves at each sample of the backdrop's grid.
+    std::array<float, FX_BACKDROP_SAMPLES> m_frontLeaves = allShown();
     AnimatedValue m_frontStrength{1.0};
     // Removed by the client and fading out; destroyed once gone.
     bool m_frontLeaving = false;

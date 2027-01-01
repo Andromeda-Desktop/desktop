@@ -22,10 +22,43 @@ namespace andromeda {
     bool frontFades() { return animationSettings().enabled && !appearanceSettings().reduceMotion; }
   } // namespace
 
+  std::array<float, FX_BACKDROP_SAMPLES> GlassMask::leftBy(wlr_buffer* front) {
+    std::array<float, FX_BACKDROP_SAMPLES> leaves = allShown();
+    void* data = nullptr;
+    uint32_t format = 0;
+    size_t stride = 0;
+    if (!wlr_buffer_begin_data_ptr_access(front, WLR_BUFFER_DATA_PTR_ACCESS_READ, &data, &format, &stride)) {
+      return leaves;
+    }
+    // ARGB8888, as set_glass_mask_front takes it.
+    const auto* bytes = static_cast<const uint8_t*>(data);
+    for (int i = 0; i < FX_BACKDROP_SAMPLES; ++i) {
+      const int x = ((2 * (i % FX_BACKDROP_COLUMNS)) + 1) * front->width / (2 * FX_BACKDROP_COLUMNS);
+      const int y = ((2 * (i / FX_BACKDROP_COLUMNS)) + 1) * front->height / (2 * FX_BACKDROP_ROWS);
+      const uint8_t alpha = bytes[(static_cast<size_t>(y) * stride) + (static_cast<size_t>(x) * 4) + 3];
+      leaves[static_cast<size_t>(i)] = 1.0F - (static_cast<float>(alpha) / 255.0F);
+    }
+    wlr_buffer_end_data_ptr_access(front);
+    return leaves;
+  }
+
+  std::optional<float> GlassMask::shownBackdrop(const fx_backdrop_luminance& sample) const {
+    constexpr float kDisplayGamma = 2.2F;
+    constexpr float kLeast = 0.5F;
+    float light = 0.0F;
+    float seen = 0.0F;
+    for (size_t i = 0; i < m_frontLeaves.size(); ++i) {
+      light += m_frontLeaves[i] * std::pow(sample.grid[i], kDisplayGamma);
+      seen += m_frontLeaves[i];
+    }
+    return seen < kLeast ? std::nullopt : std::optional(std::pow(light / seen, 1.0F / kDisplayGamma));
+  }
+
   int GlassMask::pollBackdrop(const DskSurfaceManager* dsk, wlr_surface* surface) {
     fx_backdrop_luminance sample{};
     if (m_blur.pollBackdrop(&sample)) {
-      m_backdrop = sample.mean;
+      const std::optional<float> shown = shownBackdrop(sample);
+      m_backdrop = shown ? shown : m_backdrop.value_or(sample.mean);
     }
     int dueMs = m_blur.backdropPollMs();
     if (!m_backdrop) {
@@ -104,6 +137,7 @@ namespace andromeda {
     }
     m_frontLeaving = false;
     m_front = front;
+    m_frontLeaves = leftBy(state.glassMaskFront);
     m_frontSerial = state.glassMaskFrontSerial;
   }
 
@@ -118,11 +152,13 @@ namespace andromeda {
     // A front goes as something opens over the picture and comes back as it closes: the client's springs for that.
     m_frontStrength.steerSpring(0.0, SurfaceMotion::springConfig(SurfaceMotion::Curve::SpringOpen));
     m_frontLeaving = true;
+    m_frontLeaves = allShown();
   }
 
   void GlassMask::dropFront() {
     m_frontLeaving = false;
     m_frontStrength.snap(1.0);
+    m_frontLeaves = allShown();
     if (m_front != nullptr) {
       // Unset on the blur before the node goes: only that damages it.
       m_blur.setFront(nullptr, 1.0F);

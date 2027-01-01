@@ -15,13 +15,15 @@ struct wlr_texture;
 struct fx_backdrop_probe;
 
 /** Luminances of one sample grid, 0 to 1, display-encoded: the mean; the lower and upper quartile, which only what lies
- * behind most of the region moves; and all samples, darkest first, to measure several regions as one. */
-enum { FX_BACKDROP_SAMPLES = 8 };
+ * behind most of the region moves; all samples, darkest first, to measure several regions as one; and the grid they
+ * were taken on, each at the middle of its cell, row by row from the top left, to leave some of them out. */
+enum { FX_BACKDROP_COLUMNS = 4, FX_BACKDROP_ROWS = 2, FX_BACKDROP_SAMPLES = FX_BACKDROP_COLUMNS * FX_BACKDROP_ROWS };
 struct fx_backdrop_luminance {
   float mean;
   float lower;
   float upper;
   float samples[FX_BACKDROP_SAMPLES];
+  float grid[FX_BACKDROP_SAMPLES];
 };
 
 struct fx_backdrop_probe* fx_backdrop_probe_create(struct wlr_renderer* renderer);
