@@ -26,6 +26,7 @@ public:
   // wl_data_device has no link action: a link drop is Ask, and the target resolves it from the modifiers it sees.
 
   struct Drag {
+    // text/uri-list also offers its files to sandboxed apps (file_transfer.h).
     std::vector<std::string> mimeTypes;
     std::function<std::string(const std::string& mime)> data; // bytes for one offered type
     // Used instead of data when set: answers later through reply, which writes the bytes and closes the target's pipe.

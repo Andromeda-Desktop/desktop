@@ -486,7 +486,8 @@ int main() {
     flushDeferredAdopt(harness.clipboard);
     expect(
         fake.offeredMimeTypes
-            == std::vector<std::string>{"text/uri-list", "x-special/gnome-copied-files", "text/plain;charset=utf-8",
+            == std::vector<std::string>{"text/uri-list", "x-special/gnome-copied-files",
+                                        "application/vnd.portal.filetransfer", "text/plain;charset=utf-8",
                                         "text/plain"},
         "adopted copied files did not offer files and their paths"
     );
