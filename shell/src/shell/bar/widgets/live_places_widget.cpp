@@ -60,7 +60,7 @@ LivePlacesWidget::LivePlacesWidget(
                                                                          },
                                                                      }) {}
 
-LivePlacesWidget::~LivePlacesWidget() = default;
+LivePlacesWidget::~LivePlacesWidget() { dropCapsules(0); }
 
 void LivePlacesWidget::create() {
   auto row = std::make_unique<Node>();
@@ -105,6 +105,7 @@ bool LivePlacesWidget::setPlaces(int places, bool dot) {
     m_nodes.push_back(m_row->addChild(m_views.back()->takeRoot()));
   }
   m_ended.resize(count);
+  dropCapsules(count);
   sync();
   showRow();
   return true;
@@ -119,7 +120,8 @@ std::size_t LivePlacesWidget::firstPlace() const {
 }
 
 void LivePlacesWidget::showRow() {
-  const bool shows = firstPlace() < m_views.size();
+  const bool leaving = std::ranges::any_of(m_capsules, [](const Capsule& capsule) { return capsule.drawn > 0.0F; });
+  const bool shows = leaving || firstPlace() < m_views.size();
   m_row->setVisible(shows);
   m_row->setParticipatesInLayout(shows);
 }
@@ -142,15 +144,85 @@ void LivePlacesWidget::doLayout(Renderer& renderer, float containerWidth, float 
   if (m_look == Look::Capsules) {
     const int places = std::max(0, menuBarPlaces(containerWidth / std::max(0.1F, m_contentScale), m_besideStats));
     setPlaces(std::max(1, places), places == 0);
+    m_row->setSize(m_row->width(), Tokens::sizeControlS * m_contentScale);
+    layoutCapsules(renderer);
+    return;
   }
   const auto count = static_cast<float>(m_views.size() - firstPlace());
   const float width = count > 0.0F ? count * (placeWidth() + gap()) - gap() : 0.0F;
-  const float height = m_look == Look::Capsules ? Tokens::sizeControlS : Tokens::sizeControlL;
-  m_row->setSize(std::round(width * m_contentScale), count > 0.0F ? height * m_contentScale : 0.0F);
+  m_row->setSize(std::round(width * m_contentScale), count > 0.0F ? Tokens::sizeControlL * m_contentScale : 0.0F);
   layoutViews(renderer);
 }
 
+void LivePlacesWidget::dropCapsules(std::size_t count) {
+  for (std::size_t i = count; i < m_capsules.size(); ++i) {
+    if (m_animations != nullptr) {
+      m_animations->cancel(m_capsules[i].id);
+    }
+  }
+  m_capsules.resize(count);
+}
+
+void LivePlacesWidget::layoutCapsules(Renderer& renderer) {
+  const float height = m_row->height();
+  const float widest = std::round(placeWidth() * m_contentScale);
+  const bool jump = m_animations == nullptr || m_dot || !std::exchange(m_capsulesShown, true);
+  for (std::size_t i = 0; i < m_capsules.size(); ++i) {
+    LivePlaceView& view = *m_views[i];
+    Capsule& capsule = m_capsules[i];
+    float to = 0.0F;
+    if (view.face().has_value()) {
+      to = m_dot ? widest : std::min(widest, view.pillWidth(renderer));
+      if (view.hovered()) {
+        to = std::max(to, capsule.goal); // never away from under the pointer
+      }
+    }
+    // An emptied one keeps the layout of its last words while it closes.
+    view.layout(renderer, m_nodes[i]->x(), to > 0.0F ? to : std::max(capsule.goal, height), height);
+    if (jump) {
+      if (m_animations != nullptr) {
+        m_animations->cancel(std::exchange(capsule.id, 0));
+      }
+      capsule.drawn = to;
+    } else if (std::abs(to - capsule.goal) >= 0.5F) {
+      capsule.id = m_animations->drive(
+          capsule.id, capsule.drawn, to, Style::spring(to > capsule.drawn ? Tokens::springMorph : Tokens::springCollapse),
+          [this, i](float v) {
+            m_capsules[i].drawn = std::max(0.0F, v);
+            resizeLaidOut(placeCapsules(), m_row->height());
+          },
+          [this, i] {
+            m_capsules[i].id = 0;
+            requestUpdate();
+          },
+          this, 0.0F, Unit::Px
+      );
+    }
+    capsule.goal = to;
+  }
+  m_row->setSize(placeCapsules(), height);
+}
+
+float LivePlacesWidget::placeCapsules() {
+  const float height = std::max(1.0F, m_row->height());
+  float x = 0.0F;
+  for (std::size_t i = 0; i < m_capsules.size(); ++i) {
+    const float width = m_capsules[i].drawn;
+    // The gap comes and goes with the capsule after it.
+    if (x > 0.0F) {
+      x += gap() * m_contentScale * std::min(1.0F, width / height);
+    }
+    m_views[i]->stretch(x, width);
+    x += width;
+  }
+  return std::round(x);
+}
+
 void LivePlacesWidget::layoutViews(Renderer& renderer) {
+  if (m_look == Look::Capsules) {
+    layoutCapsules(renderer);
+    return;
+  }
   const float step = (placeWidth() + gap()) * m_contentScale;
   const std::size_t first = firstPlace();
   for (std::size_t i = first; i < m_views.size(); ++i) {

@@ -29,6 +29,10 @@ enum class IslandLane : std::uint8_t { Row, Left, Right };
 // The widest pill at rest, at scale 1.
 inline constexpr float kCenterIslandRestMaxWidth = 280.0F;
 
+// What the clock always gets, at scale 1: the time in either hour cycle, or the waveform and the time. Where a side
+// island takes the middle of a narrow screen, the clock steps aside for it.
+inline constexpr float kCenterIslandLeastWidth = 104.0F;
+
 // The island's layout scale on a bar with this content scale.
 [[nodiscard]] inline float centerIslandScale(float barScale) noexcept { return std::clamp(barScale, 0.25F, 4.0F); }
 
@@ -50,6 +54,7 @@ struct CenterIslandSpace {
   bool livePlaces = false;
   bool besidePills = false; // the bar's own pills stand right beside the clock, which keeps to the room they leave it
   float clockRoom = 0.0F; // the widest the clock may be between them
+  float glideRoom = 0.0F; // the widest an open card may be while they glide aside for it; they step back for a wider one
   std::int32_t clockOffset = 0; // the clock's middle from the middle of the bar, right of it above 0
   IslandLane lane = IslandLane::Row;
   float scale = 1.0F;             // the bar's content scale (ui_scale included): the island's layout scale

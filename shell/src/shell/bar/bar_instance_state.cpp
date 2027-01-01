@@ -44,6 +44,7 @@
 #include "ui/style.h"
 #include "util/string_utils.h"
 #include "wayland/wayland_connection.h"
+#include "shell/bar/bar_frost.h"
 #include "tokens/bar_scrim.h"
 
 #include <algorithm>
@@ -585,7 +586,14 @@ void Bar::syncBackdropProbe(BarInstance& instance) {
       if (ink != inst->ink) {
         inst->ink = ink;
         applyBackgroundPalette(*inst);
+        syncFrost(*inst);
         inst->surface->requestRedraw();
+      }
+    });
+    dsk->setOnBackdropRange([this, inst = &instance](float darkest, float brightest) {
+      inst->backdropRange = {darkest, brightest};
+      if (inst->ink.has_value()) { // the first range comes before the brightness that picks the ink
+        syncFrost(*inst);
       }
     });
   }
@@ -598,8 +606,54 @@ void Bar::syncBackdropProbe(BarInstance& instance) {
     ));
   } else {
     instance.ink.reset();
+    instance.backdropRange.reset();
   }
   dsk->setBackdropProbe(probe);
+  syncFrost(instance);
+}
+
+void Bar::showVeil(BarInstance& instance, float veil) {
+  instance.veil = veil;
+  const float end = veil > 0.0F ? 1.0F : 0.0F;
+  instance.frost->setVisible(veil != 0.0F);
+  instance.frost->setFill(rgba(end, end, end, std::abs(veil)));
+  applyBarCompositorBlur(instance);
+}
+
+void Bar::syncFrost(BarInstance& instance) {
+  if (instance.frost == nullptr) {
+    return;
+  }
+  float goal = 0.0F;
+  const bool measured = instance.ink.has_value() && instance.backdropRange.has_value();
+  if (measured && barIsBare(instance.barConfig)) {
+    const BarInk ink = *instance.ink;
+    const bool row = instance.barConfig.position == "top" || instance.barConfig.position == "bottom";
+    const float middle = (row ? instance.frost->height() : instance.frost->width()) * 0.5F;
+    const float shade = ink == BarInk::Light ? bar_scrim::alphaAt(middle) : 0.0F;
+    const auto [darkest, brightest] = *instance.backdropRange;
+    goal = bar_frost::signedVeil(
+        ink,
+        bar_frost::strength(
+            ink, colorForRole(ColorRole::Label1, barInkTone(ink, true)), darkest, brightest, shade,
+            Tokens::componentBarScrimInkFlip
+        )
+    );
+  }
+  if (goal == instance.veilGoal) {
+    return;
+  }
+  instance.veilGoal = goal;
+  instance.veilId = instance.animations.drive(
+      instance.veilId, instance.veil, goal,
+      Style::spring(std::abs(goal) >= std::abs(instance.veil) ? Tokens::springFade : Tokens::springFadeOut),
+      [this, inst = &instance](float veil) {
+        showVeil(*inst, veil);
+        inst->surface->requestRedraw();
+      },
+      [inst = &instance] { inst->veilId = 0; }, instance.frost
+  );
+  instance.surface->requestRedraw(); // a resting bar draws no frame that would move it
 }
 
 bool Bar::syncIslandLiquid(BarInstance& instance) {
@@ -942,7 +996,8 @@ void Bar::applyBarCompositorBlur(BarInstance& instance) const {
   if (instance.surface == nullptr) {
     return;
   }
-  if (!instance.barConfig.compositorBlur || !barContentVisuallyShown(instance)) {
+  const bool frosted = instance.veil != 0.0F && barIsBare(instance.barConfig);
+  if ((!instance.barConfig.compositorBlur && !frosted) || !barContentVisuallyShown(instance)) {
     instance.surface->clearGlassCard();
     syncIslandShapes(instance, false); // a hidden bar keeps no island glass
     return;
@@ -995,7 +1050,7 @@ void Bar::applyBarCompositorBlur(BarInstance& instance) const {
     cards.push_back(card(
         body,
         glassCorners(concave.corners, concave.radii, std::min(body.width, body.height) * 0.5F, concave.flareAcross),
-        instance.slideRoot->opacity()
+        instance.slideRoot->opacity() * (instance.barConfig.compositorBlur ? 1.0F : bar_frost::blurUnder(instance.veil))
     ));
   }
   instance.surface->setGlassCards(cards);

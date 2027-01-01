@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/timer_manager.h"
+#include "render/animation/animation_manager.h"
 #include "shell/bar/widget.h"
 #include "shell/live_activity/live_faces.h"
 #include "shell/live_activity/live_place_view.h"
@@ -51,6 +52,11 @@ private:
   void sync();
   void count();
   void layoutViews(Renderer& renderer);
+  // Capsules hug their words up to the width of a place, and spring to a new width; the ones beside them glide along.
+  void layoutCapsules(Renderer& renderer);
+  // Places the capsules at their drawn widths and returns the width of the row.
+  float placeCapsules();
+  void dropCapsules(std::size_t count);
   void showRow();
   // The first place that is drawn: the ones before the running things, when the widget says nothing at rest.
   [[nodiscard]] std::size_t firstPlace() const;
@@ -75,6 +81,13 @@ private:
   Node* m_row = nullptr;
   std::vector<std::unique_ptr<LivePlaceView>> m_views;
   std::vector<Node*> m_nodes;
+  struct Capsule {
+    float drawn = 0.0F;
+    float goal = 0.0F;
+    AnimationManager::Id id = 0;
+  };
+  std::vector<Capsule> m_capsules; // one for each view
+  bool m_capsulesShown = false; // the first ones are there at once
   std::vector<std::optional<LivePlaceFace>> m_ended; // the last face of a thing that ended under the pointer
   std::vector<LiveFaces::Shown> m_rest; // what the places say while nothing runs in them
   LivePlaces m_places;

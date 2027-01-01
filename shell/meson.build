@@ -2412,6 +2412,7 @@ if build_tests
     'bar': [
       'bar_eye_mind',
       'bar_fixed_start',
+      'bar_frost',
       'bar_ink',
       'bar_scrim',
       'bar_symbol_margin',

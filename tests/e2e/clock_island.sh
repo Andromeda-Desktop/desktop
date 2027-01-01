@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The clock pill of the islands bar is the live island (docs/design/rulebook/09a-components-chrome.md 9.2): a ringing call
-# opens a card under it, an answered one runs inside it, pointing at the pill opens the card again, and a level shows in
-# the clock's place. Fails when one of them does not happen or when anything beside the clock changes. The phone is
+# grows it into a card, an answered one runs inside it, pointing at the pill opens the card again, and a level shows in
+# the clock's place. The pills beside it give way while it is open and are back in their places after. Fails when one of
+# these does not happen or when anything beside a clock at rest changes. The phone is
 # tests/e2e/fake_link_daemon.py. Shots for the eye go to $OUT.
 set -euo pipefail
 OUT=$(realpath -m "${OUT:-$PWD/artifacts/clock-island}")
@@ -21,8 +22,9 @@ with_noctalia '
   wait_for "the phone did not start" grep -q "^READY" "$OUT/link.log"
   call() { echo "e2e-phone|$1|+977 1|Maya Rai|" >&9; }
   activity() { [[ $("$NOCTALIA" msg live-activity) == $1 ]]; }
-  # The pill, what is beside it on the bar, and the room of the card: 8 under the pill, 336 wide.
-  pill="560,8 160x32"; before="0,0 556x46"; after="724,0 320x46"; card="480,50 320x48"
+  # The pill, what is beside it on the bar, and where only an open card reaches: a level ends at 50, a card at 68. The
+  # shadow of a level falls there too, half as strong as the glass.
+  pill="560,8 160x32"; before="0,0 556x46"; after="724,0 320x46"; card="480,60 320x6"
   beside() { grim -t ppm -g "$before" "$OUT/$1-before.ppm"; grim -t ppm -g "$after" "$OUT/$1-after.ppm"; }
   # Nothing moved: a word or an edge that did is dozens of steps off. The glass is sampled anew when something opens near
   # it and can round one step off, and the shadow of the card falls a little on what is right above it (columns $4 to $5).
@@ -58,10 +60,11 @@ sys.exit(near > 24 or far > 2)" "$OUT/$1-$3.ppm" "$OUT/$2-$3.ppm" "${@:4}"
   }
   same() { cmp -s "$OUT/$1-$3.png" "$OUT/$2-$3.png"; }
   row_kept() { still idle "$1" before 440 556 440 544 && still idle "$1" after 0 120 || fail "$1: something beside the clock changed"; }
+  gave_way() { ! still idle "$1" before 440 556 440 544 && ! still idle "$1" after 0 120 || fail "$1: the pills beside the clock did not give way"; }
   shown() { python3 -I -c "
 import sys
 a, b = (open(p, \"rb\").read() for p in sys.argv[1:])
-sys.exit(max(abs(x - y) for x, y in zip(a, b)) <= 8)" "$OUT/idle-card.ppm" "$OUT/now.ppm"; }
+sys.exit(sum(abs(x - y) for x, y in zip(a, b)) / len(a) <= 11)" "$OUT/idle-card.ppm" "$OUT/now.ppm"; }
   shows() { grim -t ppm -g "$card" "$OUT/now.ppm"; if shown; then [[ $1 == open ]]; else [[ $1 == closed ]]; fi; }
 
   "$POINTER" 1280 720 move 900 500 > /dev/null
@@ -72,7 +75,7 @@ sys.exit(max(abs(x - y) for x, y in zip(a, b)) <= 8)" "$OUT/idle-card.ppm" "$OUT
   poll_for 5 shows open || fail "a ringing call opened no card under the clock"
   sleep 1 # real time: the card springs open
   shoot ringing
-  row_kept ringing
+  gave_way ringing
 
   call active
   poll_for 6 shows closed || fail "the card stayed after the call was answered"
@@ -92,10 +95,10 @@ sys.exit(max(abs(x - y) for x, y in zip(a, b)) <= 8)" "$OUT/idle-card.ppm" "$OUT
   "$POINTER" 1280 720 move 640 24 > /dev/null
   poll_for 4 shows open || fail "pointing at the clock did not open the call"
   shoot pointed
-  row_kept pointed
-  "$POINTER" 1280 720 move 640 74 > /dev/null
+  gave_way pointed
+  "$POINTER" 1280 720 move 640 60 > /dev/null
   sleep 1
-  shows open || fail "the card closed on the way to it"
+  shows open || fail "the card closed under the pointer"
   "$POINTER" 1280 720 move 900 500 > /dev/null
   poll_for 4 shows closed || fail "the card stayed after the pointer left"
 
@@ -105,7 +108,10 @@ sys.exit(max(abs(x - y) for x, y in zip(a, b)) <= 8)" "$OUT/idle-card.ppm" "$OUT
   sleep 0.6
   shows closed || fail "the level opened a card"
   beside level; grim -g "$pill" "$OUT/level-pill.png"
-  row_kept level
+  gave_way level
   if same idle level pill; then fail "the level did not show in the clock"; fi
+  sleep 4 # real time: the level leaves
+  shoot back
+  row_kept back
 '
 echo "ok clock_island"

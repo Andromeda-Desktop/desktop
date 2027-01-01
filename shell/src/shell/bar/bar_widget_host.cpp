@@ -412,6 +412,15 @@ void Bar::populateWidgets(BarInstance& instance) {
   for (LivePillWidget* pill : pills(LivePillWidget::Side::Ahead)) {
     pill->setAlone(pills(LivePillWidget::Side::Left).empty());
   }
+  const bool clock = std::ranges::any_of(instance.centerWidgets, [](const auto& widget) {
+    const auto* spacer = dynamic_cast<const SpacerWidget*>(widget.get());
+    return spacer != nullptr && spacer->keepsClockRoom();
+  });
+  for (const auto side : {LivePillWidget::Side::Left, LivePillWidget::Side::Ahead}) {
+    for (LivePillWidget* pill : pills(side)) {
+      pill->setClockPlays(clock);
+    }
+  }
   for (const auto* lane : {&instance.startWidgets, &instance.endWidgets}) {
     const bool stats = std::ranges::any_of(*lane, [](const auto& widget) {
       return dynamic_cast<const StatsWidget*>(widget.get()) != nullptr;

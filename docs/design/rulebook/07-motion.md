@@ -67,9 +67,10 @@ reduced motion.
   While the shape travels, the content covers its current bounds (uniform scale, at most 1:1, pinned to the edge that
   faces the bar); the compositor derives it from the clip of the same frame.
 - **Exits overlap.** On Return, content `fade_out` and the shape's `close` start on the same frame. Nothing waits. A card
-  of the center island fades and shrinks its content along the travel, until 70 % of it: no empty glass moves (user, 2026-12-27).
+  of the center island fades and shrinks its content along the travel, until 85 % of it: no empty glass moves (user, 2026-12-27).
 - **Cross the faces.** In a Morph the outgoing face fades out (fade_out), scales to 0.92 and blurs to 8 px; the
-  incoming face fades in from 50 % of travel, from scale 0.92 and blur 8 px to 1 and 0. Both stay inside the clip.
+  incoming face fades in from 50 % of travel, from scale 0.92 and blur 8 px to 1 and 0. Both stay inside the clip. In
+  the center island the two overlap by 15 % of the travel on either side of that point, so the pill is never empty.
 - **Stagger entries only.** Children of a growing surface start 8 ms apart; the sixth starts at 40 ms and the rest
   start with it. This is the one time offset in the system. Exits never stagger.
 - **Source hand-off.** A source that becomes the surface (the center island, a dock icon that opens a window, a banner
