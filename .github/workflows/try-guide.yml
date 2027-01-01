@@ -18,7 +18,7 @@ jobs:
           apt-get update -q; apt-get install -yq git just sudo ca-certificates > /dev/null
           sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/*.sources; nproc; free -g | sed -n 2p
       - name: Clone
-        run: cd /root && git clone --recursive https://github.com/Andromeda-Desktop/desktop.git 2>&1 | tail -3
+        run: cd /root && git clone --recursive https://github.com/Andromeda-Desktop/desktop.git 2>&1 | tail -3; cd desktop; git fetch -q origin fix/dev-nested; git checkout -q FETCH_HEAD
       - name: Build packages
         run: cd /root/desktop && time apt-get build-dep -yq ./ 2>&1 | tail -3
       - name: Build everything
@@ -33,8 +33,6 @@ jobs:
           export XDG_RUNTIME_DIR=/tmp/run LIBGL_ALWAYS_SOFTWARE=1 WLR_RENDERER_ALLOW_SOFTWARE=1; mkdir -p -m 700 $XDG_RUNTIME_DIR /tmp/out
           weston --backend=headless --renderer=gl --width=1600 --height=1000 --socket=parent > /tmp/out/weston.log 2>&1 & sleep 4
           cd /root/desktop; export WAYLAND_DISPLAY=parent
-          echo "== as it is"; timeout 20 just dev-nested || echo "exit $?"
-          git fetch -q origin fix/dev-nested && git checkout -q FETCH_HEAD -- tests/dev-nested.sh
           echo "== with the fix"; (timeout 60 just dev-nested > /tmp/out/nested.log 2>&1 || echo "exit $?" >> /tmp/out/nested.log) & sleep 40
           d=$(ls -d /tmp/dsk-nested.* | tail -1); ls $d; XDG_RUNTIME_DIR=$d WAYLAND_DISPLAY=wayland-0 grim /tmp/out/nested.png || true
           tail -5 $d/*.log || true; cp $d/*.log /tmp/out/ || true; cat /tmp/out/nested.log; wait %2 || true
