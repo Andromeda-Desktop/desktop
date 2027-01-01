@@ -33,6 +33,13 @@ namespace {
     if (state.currentIndex < 0 || state.currentIndex >= static_cast<int>(state.names.size())) {
       return std::nullopt;
     }
+    const auto passwordIt = response.find("password_index");
+    if (passwordIt != response.end() && passwordIt->is_number_integer()) {
+      const int index = passwordIt->get<int>();
+      if (index >= 0 && index < static_cast<int>(state.names.size())) {
+        state.passwordIndex = index;
+      }
+    }
     return state;
   }
 

@@ -1995,6 +1995,7 @@ if build_tests
       'panel_edge_placement',
       'panel_lifecycle',
       'panel_slot',
+      'password_layout',
       'settings_color_profiles',
       'settings_display_models',
       'settings_displays',
