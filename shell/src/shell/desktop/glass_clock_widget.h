@@ -59,9 +59,6 @@ public:
   [[nodiscard]] float clockGlassFrost() const noexcept override { return static_cast<float>(m_settings.frost) / 100.0F; }
   [[nodiscard]] GlassCoverage clockGlassMask(Renderer& renderer) const override;
   [[nodiscard]] GlassShape clockGlassShape(const GlassCoverage& mask) const override;
-  [[nodiscard]] std::string clockPlace() const override;
-  [[nodiscard]] ClockFacesJob clockGlassFaces(Renderer& renderer) const override;
-  [[nodiscard]] bool clockIsWords() const noexcept override { return m_settings.words; }
   void setClockGlassDrawn(bool drawn) override;
   void setClockGlassInk(glass::Ink ink, bool animate) override;
 

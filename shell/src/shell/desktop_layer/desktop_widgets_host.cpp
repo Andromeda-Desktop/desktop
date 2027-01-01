@@ -596,7 +596,6 @@ void DesktopWidgetsHost::setEditing(bool editing) {
 }
 
 void DesktopWidgetsHost::lift(const std::string& id, const std::string& screen, float x, float y) {
-  const bool picked = !m_lift || m_lift->id != id;
   m_lift = Lift{id, screen, x, y};
   DesktopWidgetInstance* instance = findInstance(id);
   if (instance == nullptr || instance->placed.screen != screen) {
@@ -612,8 +611,8 @@ void DesktopWidgetsHost::lift(const std::string& id, const std::string& screen, 
   instance->placed.box.y = y - instance->placed.box.height * 0.5F;
   const auto geometry =
       fitInBox(instance->placed.box, instance->intrinsicWidth, instance->intrinsicHeight, *output).geometry;
-  // A held clock is whole: what stands in front of it is cut for one place.
-  if (picked && instance->clock != nullptr) {
+  // What stands in front of a clock is cut for where it is now.
+  if (instance->clock != nullptr && instance->clock->settings().behind) {
     instance->surface->requestLayout();
   }
   // Only the margins move, unless the screen's edge cuts the surface.
@@ -1061,7 +1060,6 @@ void DesktopWidgetsHost::syncClockGlass(
   const desktop_clock::Settings& settings = instance.clock->settings();
   ClockBackdrop backdrop;
   if (m_wallpaper != nullptr
-      && (!m_lift || m_lift->id != instance.placed.widget.id)
       && settings.behind
       && !Style::reduceTransparency()) {
     if (ShownWallpaper shown = m_wallpaper->shownOn(output.connectorName); !shown.picture.empty()) {
@@ -1074,6 +1072,7 @@ void DesktopWidgetsHost::syncClockGlass(
                .span = shown.span},
           .originX = instance.surface->marginLeft(),
           .originY = instance.surface->marginTop(),
+          .pixelScale = instance.surface->effectiveBufferScale(),
       };
     }
   }
@@ -1084,12 +1083,7 @@ void DesktopWidgetsHost::syncClockGlass(
     instance.clock->setInkFront(renderer, {});
     return;
   }
-  if (auto front = instance.clockDepth->front(
-          backdrop, ink,
-          {.place = instance.clock->clockPlace(),
-           .draw = [&] { return instance.clock->clockGlassFaces(renderer); },
-           .words = settings.words}
-      )) {
+  if (auto front = instance.clockDepth->front(backdrop, ink)) {
     instance.clock->setInkFront(renderer, std::move(*front));
   }
 }

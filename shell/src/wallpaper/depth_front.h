@@ -75,6 +75,24 @@ struct DepthSample {
 [[nodiscard]] std::vector<std::uint8_t>
 cropDepthFront(const DepthMask& mask, const DepthView& view, const DepthBox& box);
 
+// What stands in front over the whole screen, found once: any box of it is cut on the spot, for a clock that moves.
+struct DepthScreen {
+  // One byte per pixel; empty when nothing stands in front.
+  std::vector<std::uint8_t> front;
+  int width = 0;
+  int height = 0;
+  // Pixels of it per surface px.
+  float scale = 1.0F;
+  // What stands in front inside `box`, one byte per pixel; empty when nothing does.
+  [[nodiscard]] std::vector<std::uint8_t> crop(const DepthBox& box) const;
+};
+
+// `scale`: pixels per surface px; fewer on a screen that would take more than a clock's edge can show.
+[[nodiscard]] DepthScreen depthScreen(const DepthMask& mask, const DepthView& view, float scale);
+
+// The share of `coverage`'s ink that `front`, its size, hides.
+[[nodiscard]] float hiddenShare(const GlassCoverage& coverage, std::span<const std::uint8_t> front);
+
 // The time stays readable and the depth looks right behind `front`. `every`: the clock's glass with each digit place
 // showing 0, then 1 to 9, all the size of `front`, so the answer holds at every minute. A digit is connected ink; a mark
 // of the time, much lower than the digits, may go behind the scene whole. `front` hides at most 45 % of the digits and

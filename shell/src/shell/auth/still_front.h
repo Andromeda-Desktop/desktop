@@ -20,14 +20,11 @@ public:
   [[nodiscard]] const DepthMask* mask() const noexcept { return m_mask ? &*m_mask : nullptr; }
 
   [[nodiscard]] std::optional<std::vector<std::uint8_t>>
-  front(const ClockBackdrop& backdrop, const GlassCoverage& coverage, const ClockFaces& faces) override;
+  front(const ClockBackdrop& backdrop, const GlassCoverage& coverage) override;
 
 private:
   std::optional<DepthMask> m_mask;
   bool m_flat = true;
   std::optional<DepthBox> m_box;
   std::vector<std::uint8_t> m_cut;
-  // The clock's place that was judged, and what came of it: one answer whatever the minute.
-  std::optional<std::string> m_place;
-  bool m_readable = false;
 };

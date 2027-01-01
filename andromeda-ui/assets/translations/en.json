@@ -2046,10 +2046,9 @@
       "depth": "Depth effect",
       "depth-notes": {
         "beside": "Drag it over something in front.",
-        "crowded": "Too much of the text would be hidden here. Move it a little.",
+        "crowded": "Much of it is hidden here.",
         "flat": "Nothing in this wallpaper stands out in front.",
         "glass": "Here only glass can stand behind things.",
-        "hides": "Too much of the time would be hidden here. Move the clock a little.",
         "making": "Finding what stands in front…",
         "memory": "Waits for free memory.",
         "missing": "The depth model is not installed.",

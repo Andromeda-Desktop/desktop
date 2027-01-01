@@ -200,7 +200,6 @@ void LockEditorFree::layout(
             .clock = live.glass,
             .depth = live.depth.get(),
             .node = live.node,
-            .whole = dragging() && item - m_state.items.begin() == m_drag.index,
         });
       }
     }

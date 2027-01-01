@@ -1229,6 +1229,7 @@ ClockBackdrop LockSurface::clockBackdrop(float screenWidth, float screenHeight) 
            .screenHeight = screenHeight,
            .fillMode = m_wallpaperFillMode,
            .span = art ? WallpaperSpanParams{} : m_wallpaperSpan},
+      .pixelScale = effectiveBufferScale(),
   };
 }
 

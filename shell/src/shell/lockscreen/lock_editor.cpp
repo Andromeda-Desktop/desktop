@@ -641,12 +641,20 @@ void LockEditor::layoutScene(float width, float height) {
             .fillMode = wallpaperSettings(config).fillMode,
             .span = m_wallpaper->spanParams()
         },
+        .pixelScale = m_surface->effectiveBufferScale(),
     };
   }
   const bool picture = !ryoku && input.layout == AuthLayout::Picture;
   // As on the lock: no place is looked for while the picture is still being read.
   const bool pictureComing = !plain && sharp.id == 0 && !m_sharpLease.empty() && !m_sharpLease.failed();
-  if (picture && !pictureComing) {
+  const bool held = m_clockHold || (m_moveDrag && m_moveDrag->moved);
+  if (picture && m_clockHold) {
+    m_moved = heldSpot(*m_clockHold, input.clockSize * scale, m_clockHold->spot.x, m_clockHold->middle);
+  }
+  if (picture && held && m_moved) {
+    m_handSpot.reset();
+    input.spot = *m_moved;
+  } else if (picture && !pictureComing) {
     input.spot = m_clockPlacer.spot(
         renderer, state, clockOptions,
         {.backdrop = backdrop,
@@ -658,6 +666,7 @@ void LockEditor::layoutScene(float width, float height) {
          .at = clockPlaceFor(lock.clockPlace),
          .depth = lock.clockDepth}
     );
+    m_clockLook = {state.clockWeight, state.clockVariations};
     if (m_moved && !m_moveDrag && input.spot && !m_clockPlacer.looking()) {
       // Where it was let go, give or take what rounding moves it by: a second cut for a pixel would show.
       constexpr float kSame = 3.0F;
@@ -688,10 +697,7 @@ void LockEditor::layoutScene(float width, float height) {
   reportDepthWallpaper(backdrop.wallpaper);
   // As on the lock: the clock is whole over a blurred picture.
   m_clockGlass.setWhole(*m_wayland, *m_surface, m_auth, m_restsSharp && !m_showSharp && lock.blurIntensity > 0.0F);
-  // Whole while it is moved: what stands in front is cut where it is let go.
-  m_clockGlass.sync(
-      *m_wayland, *m_surface, renderer, m_auth, backdrop, !lock.clockDepth || (m_moveDrag && m_moveDrag->moved)
-  );
+  m_clockGlass.sync(*m_wayland, *m_surface, renderer, m_auth, backdrop, !lock.clockDepth);
   m_auth.setClockWaiting(
       picture
       && !m_moved
@@ -804,6 +810,7 @@ void LockEditor::layoutFrame(const AuthPlacement& place, float scale) {
   if (!block.empty()) {
     m_clockMiddle = block.y + block.h * 0.5F - place.clockY;
     m_clockHalf = {block.w * 0.5F, block.h * 0.5F};
+    m_dateHeight = place.date.h;
     m_clockSpot = {
         .kind = ClockSpot::Kind::Open,
         .x = block.x + block.w * 0.5F,
@@ -1095,10 +1102,7 @@ editor::ClockTools LockEditor::clockTools() const {
   }
   // The width a style has without one of its own, from its axes text ("wdth=75,ROND=100").
   const auto own = [&style](std::string_view tag, float fallback) {
-    const std::size_t at = style.variations.find(tag);
-    return at == std::string_view::npos
-        ? fallback
-        : std::strtof(std::string(style.variations.substr(at + tag.size() + 1)).c_str(), nullptr);
+    return clockAxisIn(style.variations, tag, fallback);
   };
   if (axes.width()) {
     set(editor::ClockSlider::Width, axes.widthMin, axes.widthMax,
@@ -1112,7 +1116,9 @@ editor::ClockTools LockEditor::clockTools() const {
     set(editor::ClockSlider::Slant, 0.0F, -axes.slantMin,
         lock.clockSlant != 0 ? static_cast<float>(std::abs(lock.clockSlant)) : std::abs(own("slnt", 0.0F)));
   }
-  set(editor::ClockSlider::Size, static_cast<float>(kClockSizeMin), static_cast<float>(kClockSizeMax),
+  // Up to the height of the screen; the handle goes further.
+  set(editor::ClockSlider::Size, static_cast<float>(kClockSizeMin),
+      std::clamp(m_height / std::max(0.1F, m_scale), 200.0F, static_cast<float>(kClockSizeMax)),
       clockSizeFor(lock.clockSize) > 0.0F ? clockSizeFor(lock.clockSize) : m_clockPx);
   if (lock.clockMaterial == "glass") {
     set(editor::ClockSlider::Frost, 0.0F, 100.0F, static_cast<float>(lock.clockFrost));
@@ -1220,6 +1226,7 @@ editor::WidgetTools LockEditor::widgetTools() const {
 
 void LockEditor::change(std::string_view run) {
   if (run.empty() || run != m_run) {
+    m_clockHold.reset();
     m_undo.push_back(m_draft);
     if (m_undo.size() > kMaxUndo) {
       m_undo.erase(m_undo.begin());
@@ -1230,8 +1237,75 @@ void LockEditor::change(std::string_view run) {
   refresh();
 }
 
+void LockEditor::keepClockLook() {
+  LockscreenConfig& lock = m_draft.lock;
+  const ClockStyle& style = clockStyleById(lock.clockStyle);
+  const AuthClockOptions options = lockClockOptions(lock, m_draft.hour24);
+  const auto widths = clockWidths(style, options.axes);
+  const auto shown = std::ranges::find_if(widths, [this](const ClockWidth& width) {
+    return width.weight == m_clockLook.first && width.variations == m_clockLook.second;
+  });
+  if (shown == widths.end()) {
+    return;
+  }
+  lock.clockWeight = shown->weight;
+  lock.clockWidth = static_cast<int>(std::lround(clockAxisIn(shown->variations, "wdth", 100.0F)));
+}
+
+void LockEditor::holdClock(bool pin) {
+  if (layout() != AuthLayout::Picture || m_clockSpot.size <= 0.0F || m_width <= 0.0F || m_height <= 0.0F) {
+    return;
+  }
+  if (!m_clockHold) {
+    keepClockLook();
+    m_clockHold = clockNow();
+  }
+  if (pin && !clockPlaceFor(m_draft.lock.clockPlace)) {
+    pinClock(m_clockHold->spot.x, m_clockHold->middle);
+  }
+}
+
+void LockEditor::pinClock(float x, float middle) {
+  const auto share = [](float at, float of) {
+    return std::clamp(static_cast<int>(std::lround(at / of * 1000.0F)), 0, 1000);
+  };
+  m_draft.lock.clockPlace = clockPlaceText({.x = share(x, m_width), .y = share(middle, m_height)});
+  m_handPlace = m_draft.lock.clockPlace;
+}
+
+LockEditor::ClockHold LockEditor::clockNow() const {
+  return {
+      .spot = m_clockSpot,
+      .middle = m_clockSpot.y + m_clockMiddle,
+      .half = m_clockHalf.second,
+      .dateHeight = m_dateHeight,
+  };
+}
+
+ClockSpot LockEditor::heldSpot(const ClockHold& hold, float size, float x, float middle) const {
+  ClockSpot spot = hold.spot;
+  spot.size = size > 0.0F ? std::floor(size) : hold.spot.size;
+  const float grown = spot.size / hold.spot.size;
+  spot.x = std::round(x);
+  spot.y = std::round(middle - (hold.middle - hold.spot.y) * grown);
+  // The date keeps its distance from the digits: above them, or below where the screen ends.
+  const float gap = hold.spot.dateY < hold.middle
+      ? hold.middle - hold.half - hold.spot.dateY - hold.dateHeight
+      : hold.spot.dateY - hold.middle - hold.half;
+  const float above = middle - hold.half * grown - gap - hold.dateHeight;
+  const float below = middle + hold.half * grown + gap;
+  const bool fitsBelow = below + hold.dateHeight <= m_height * kClockDateLowest;
+  spot.dateX = std::round(x);
+  spot.dateY = std::round(above < hold.dateHeight && fitsBelow ? below : above);
+  return spot;
+}
+
 void LockEditor::settled() {
   m_run.clear();
+  if (m_clockHold) {
+    m_clockHold.reset();
+    refresh();
+  }
   if (std::exchange(m_blurChanging, false)) {
     refresh();
   }
@@ -1463,6 +1537,7 @@ void LockEditor::setClockShape(float weight, float width) {
     return;
   }
   change("shape");
+  holdClock(false);
   const ClockFontAxes axes = clockFontAxes(clockStyleById(m_draft.lock.clockStyle));
   if (axes.weight()) {
     m_draft.lock.clockWeight = static_cast<int>(std::lround(weight));
@@ -1479,6 +1554,9 @@ void LockEditor::setClockSlider(editor::ClockSlider slider, float value) {
     return;
   }
   change(run);
+  if (slider != editor::ClockSlider::Frost) {
+    holdClock(slider == editor::ClockSlider::Size);
+  }
   LockscreenConfig& lock = m_draft.lock;
   const int whole = static_cast<int>(std::lround(value));
   switch (slider) {
@@ -2062,7 +2140,7 @@ void LockEditor::canvasPointer(const PointerEvent& event) {
   }
   if (handle) {
     m_stretchDrag = true;
-    m_stretchFrom = std::hypot(x - (m_frameRect.x + m_frameRect.w * 0.5F), y - (m_frameRect.y + m_frameRect.h * 0.5F));
+    m_stretchFrom = std::hypot(x - m_clockSpot.x, y - m_clockSpot.y - m_clockMiddle);
     m_stretchBase = m_clockPx;
     refresh();
     return;
@@ -2104,7 +2182,7 @@ void LockEditor::canvasPointer(const PointerEvent& event) {
   m_freeState.selected = -1;
   if (clock) {
     m_moveDrag = ClockMove{.x = x, .y = y};
-    m_moveFrom = m_clockSpot;
+    m_moveFrom = clockNow();
     if (m_tab != editor::Tab::Clock) {
       showTab(editor::Tab::Clock);
     }
@@ -2119,11 +2197,12 @@ void LockEditor::stretchClock(float x, float y) {
   if (m_stretchFrom < 1.0F || m_stretchBase <= 0.0F) {
     return;
   }
-  const float now = std::hypot(x - (m_frameRect.x + m_frameRect.w * 0.5F), y - (m_frameRect.y + m_frameRect.h * 0.5F));
+  const float now = std::hypot(x - m_clockSpot.x, y - m_clockSpot.y - m_clockMiddle);
   const float px = std::clamp(m_stretchBase * now / m_stretchFrom, static_cast<float>(kClockSizeMin), static_cast<float>(kClockSizeMax));
   const std::string size = std::to_string(static_cast<int>(std::lround(px)));
   if (size != m_draft.lock.clockSize) {
     change("stretch");
+    holdClock(true);
     m_draft.lock.clockSize = size;
   }
 }
@@ -2142,34 +2221,21 @@ void LockEditor::moveClock(float dx, float dy, bool snap) {
     lock.clockSize = std::to_string(std::clamp(static_cast<int>(std::lround(m_clockPx)), kClockSizeMin, kClockSizeMax));
   }
   constexpr float kSnap = 8.0F;
-  float x = m_moveFrom.x + dx;
+  float x = m_moveFrom.spot.x + dx;
   m_moveSnapped = snap && std::abs(x - m_width * 0.5F) < kSnap * m_scale;
   x = m_moveSnapped ? m_width * 0.5F : x;
-  // The middle of the digits stays on the screen and over the password field, as their place will.
-  const AuthClockBand band = pictureClockBand(m_height, m_scale, false);
-  const float halfH = std::max(1.0F, m_clockHalf.second);
-  const float halfW = std::max(1.0F, m_clockHalf.first);
-  const float margin = m_width * 0.045F;
-  x = std::clamp(x, margin + halfW, std::max(margin + halfW, m_width - margin - halfW));
-  const float middle = std::clamp(
-      m_moveFrom.y + m_clockMiddle + dy, band.top + halfH, std::max(band.top + halfH, band.bottom - halfH)
-  );
-  lock.clockPlace = clockPlaceText({
-      .x = static_cast<int>(std::lround(x / m_width * 1000.0F)),
-      .y = static_cast<int>(std::lround(middle / m_height * 1000.0F)),
-  });
-  m_handPlace = lock.clockPlace;
-  m_moved = m_moveFrom;
-  m_moved->x = std::round(x);
-  m_moved->y = std::round(middle - m_clockMiddle);
-  m_moved->dateX += x - m_moveFrom.x;
-  m_moved->dateY += m_moved->y - m_moveFrom.y;
+  // The middle of the digits stays on the screen, so the clock can always be reached.
+  x = std::clamp(x, 0.0F, m_width);
+  const float middle = std::clamp(m_moveFrom.middle + dy, 0.0F, m_height);
+  keepClockLook();
+  pinClock(x, middle);
+  m_moved = heldSpot(m_moveFrom, 0.0F, x, middle);
   refresh();
 }
 
 std::string LockEditor::depthNote() const {
   const LockscreenConfig& lock = m_draft.lock;
-  if (lock.theme == kRyoku || !lock.clockDepth || m_moved) {
+  if (lock.theme == kRyoku || !lock.clockDepth) {
     return {};
   }
   return depthNoteOf(
@@ -2244,7 +2310,7 @@ void LockEditor::onKeyboardEvent(const KeyboardEvent& event) {
     const float dx = event.sym == XKB_KEY_Left ? -step : event.sym == XKB_KEY_Right ? step : 0.0F;
     const float dy = event.sym == XKB_KEY_Up ? -step : event.sym == XKB_KEY_Down ? step : 0.0F;
     if (dx != 0.0F || dy != 0.0F) {
-      m_moveFrom = m_clockSpot;
+      m_moveFrom = clockNow();
       moveClock(dx, dy, false);
     }
     return;

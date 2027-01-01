@@ -25,6 +25,9 @@ struct AuthRect {
   [[nodiscard]] float bottom() const noexcept { return y + h; }
   [[nodiscard]] float right() const noexcept { return x + w; }
   [[nodiscard]] bool contains(float px, float py) const noexcept { return px >= x && px < x + w && py >= y && py < y + h; }
+  [[nodiscard]] bool meets(const AuthRect& other) const noexcept {
+    return !empty() && !other.empty() && x < other.right() && right() > other.x && y < other.bottom() && bottom() > other.y;
+  }
   bool operator==(const AuthRect&) const = default;
 };
 
@@ -111,6 +114,8 @@ struct AuthPlacement {
   float footShade = 0.0F;
   float columnCx = 0.0F;
   AuthRect capsule;
+  // Picture: the capsule with the name over it and the hint under it; empty in the other layouts.
+  AuthRect field;
   // Bottom of the reason or call card: 32 above the avatar (or the capsule in Minimal).
   float cardBottom = 0.0F;
   // Glance: the auth sheet behind the column (thick glass, r 28); empty in the other layouts.

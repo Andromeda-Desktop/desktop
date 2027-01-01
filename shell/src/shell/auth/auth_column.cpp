@@ -150,19 +150,6 @@ GlassCoverage AuthColumn::clockGlassMask(Renderer& renderer) const {
   return clockShows() ? m_clock.mask(renderer, m_state, covering()) : GlassCoverage{};
 }
 
-ClockFacesJob AuthColumn::clockGlassFaces(Renderer& renderer) const {
-  ClockState covered = m_state;
-  covered.clockGlass = true;
-  std::vector<GlassCoverage> faces =
-      clockShows() ? m_clock.faces(renderer, covered, covering()) : std::vector<GlassCoverage>{};
-  return [faces = std::move(faces)]() mutable { return std::move(faces); };
-}
-
-std::string AuthColumn::clockPlace() const {
-  // Where it stands counts: what is in front there is another thing.
-  return m_clock.placeName(m_state, std::format("{} {}", static_cast<int>(m_place.layout), m_place.clockX));
-}
-
 void AuthColumn::setClockGlassDrawn(bool drawn) {
   m_glassDrawn = drawn;
   m_clock.setGlassDrawn(drawn || m_cutInk.shown());
@@ -598,6 +585,15 @@ void AuthColumn::layout(
   }
 
   m_shakeAmplitude = 8.0F * s;
+  m_clockOverField = false;
+  if (!place.field.empty() && place.clock) {
+    AuthRect digits = m_clock.digitsBounds(renderer);
+    if (digits.empty()) {
+      const float w = 3.0F * place.clockSize;
+      digits = {place.clockX - w * 0.5F, place.clockY, w, place.clockHeight()};
+    }
+    m_clockOverField = digits.meets(place.field) || (!place.date.empty() && m_clock.dateBounds().meets(place.field));
+  }
   applySheet();
 }
 
@@ -614,9 +610,11 @@ float AuthColumn::clockGlassOpacity() const noexcept {
   return m_clockApart ? m_clockGroup->opacity() : m_glanceGroup->opacity() * m_clockGroup->opacity();
 }
 
-// A clock that stands apart from the glance layer recedes and hides with it all the same.
+// A clock that stands apart from the glance layer recedes and hides with it all the same. One that the user put where
+// the field comes makes room for it: its glass is drawn over the field.
 void AuthColumn::applyClock() {
-  const float shown = m_clockReady * (1.0F - m_clockGone);
+  const float room = m_clockOverField ? 1.0F - std::clamp(2.0F * m_sheetT, 0.0F, 1.0F) : 1.0F;
+  const float shown = m_clockReady * (1.0F - m_clockGone) * room;
   m_clockGroup->setOpacity(m_clockApart ? shown * m_glanceGroup->opacity() : shown);
   m_clockGroup->setVisible(m_clockGone < 1.0F && (!m_clockApart || clockShows()));
 }

@@ -21,8 +21,6 @@ public:
     DesktopGlassClock* clock = nullptr;
     ClockDepth* depth = nullptr;
     Node* node = nullptr;
-    // Whole, as while it is held.
-    bool whole = false;
     bool operator==(const Text&) const = default;
   };
 

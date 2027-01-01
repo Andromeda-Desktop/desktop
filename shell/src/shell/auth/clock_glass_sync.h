@@ -103,9 +103,7 @@ public:
     }
     std::optional<std::vector<std::uint8_t>> front = std::vector<std::uint8_t>{};
     if (m_depth != nullptr) {
-      front = m_depth->front(over, mask, {.place = clock.clockPlace(),
-                                          .draw = [&] { return clock.clockGlassFaces(renderer); },
-                                          .words = clock.clockIsWords()});
+      front = m_depth->front(over, mask);
     }
     m_waiting = !front;
     // The shown front fits the glass shown now: both stay until the cut for the new box is there.

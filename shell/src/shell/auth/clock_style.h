@@ -87,6 +87,8 @@ struct ClockAxisValues {
 [[nodiscard]] int clockWeightFor(const ClockStyle& style, const ClockAxisValues& values, int second) noexcept;
 // Pango axis string: the style's own axes, then the overrides the font has ("wdth=75,ROND=100").
 [[nodiscard]] std::string clockVariationsFor(const ClockStyle& style, const ClockAxisValues& values);
+// The value of one axis in such a string; `fallback` where it has none.
+[[nodiscard]] float clockAxisIn(std::string_view variations, std::string_view tag, float fallback);
 
 // Another width of a style that suits itself to the picture (the Picture layout), from narrow and tall to wide and low.
 struct ClockWidth {
@@ -104,7 +106,7 @@ struct ClockWidth {
 // lockscreen.clock.size: s 64, m 80, l 96, xl 120, or a number of px from kClockSizeMin to kClockSizeMax; anything else
 // = 0 (the layout's own size). "fill" is placed by the layout (clockFillsSpace).
 inline constexpr int kClockSizeMin = 40;
-inline constexpr int kClockSizeMax = 600;
+inline constexpr int kClockSizeMax = 1600;
 [[nodiscard]] float clockSizeFor(std::string_view size) noexcept;
 [[nodiscard]] bool clockFillsSpace(std::string_view size) noexcept;
 // lockscreen.clock_place: where the user put the clock in the picture (Picture layout), the middle of its digits in

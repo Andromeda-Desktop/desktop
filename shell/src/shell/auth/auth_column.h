@@ -131,8 +131,6 @@ public:
   [[nodiscard]] AuthRect digitsBounds(Renderer& renderer) const { return m_clock.digitsBounds(renderer); }
   // GlassClock, after layout(). No mask where an open sheet reaches the clock.
   [[nodiscard]] GlassCoverage clockGlassMask(Renderer& renderer) const override;
-  [[nodiscard]] std::string clockPlace() const override;
-  [[nodiscard]] ClockFacesJob clockGlassFaces(Renderer& renderer) const override;
   void setClockGlassDrawn(bool drawn) override;
   void setClockGlassInk(glass::Ink ink, bool animate) override;
   // Tinted and solid digits that something may stand in front of: their coverage, like clockGlassMask(), which is empty
@@ -217,6 +215,7 @@ private:
   bool m_clockApart = false; // in a parent of its own
   float m_clockReady = 1.0F;
   float m_clockGone = 0.0F;
+  bool m_clockOverField = false;
   bool m_clockWaiting = false;
   AnimationManager::Id m_clockAnim = 0;
   AuthRect m_cardOver;

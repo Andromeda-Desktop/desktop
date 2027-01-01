@@ -137,15 +137,8 @@ public:
   // The visible lines of the layout() of `state`. Empty unless it asks for glass and a line shows, and empty where
   // their box reaches `covered`.
   [[nodiscard]] GlassCoverage mask(Renderer& renderer, const ClockState& state, const AuthRect* covered) const;
-  // mask() with each digit place showing 0, then 1 to 9, in the same box; none for a time written in words, and mask()
-  // alone for the user's own words.
-  [[nodiscard]] std::vector<GlassCoverage>
-  faces(Renderer& renderer, const ClockState& state, const AuthRect* covered) const;
-  // The same two with the text shaped here and everything else done by the returned job, on any thread.
+  // The same with the text shaped here and everything else done by the returned job, on any thread.
   [[nodiscard]] std::function<GlassCoverage()> maskJob(Renderer& renderer, const ClockState& state) const;
-  [[nodiscard]] ClockFacesJob facesJob(Renderer& renderer, const ClockState& state) const;
-  // Names the digits' look and place at `where`, whatever time they show.
-  [[nodiscard]] std::string placeName(const ClockState& state, std::string_view where) const;
   // The visible lines as laid out: across their boxes, down the ink of the digits. Empty when none shows.
   [[nodiscard]] AuthRect digitsBounds(Renderer& renderer) const;
   // The date's box as laid out; empty when it does not show.
@@ -179,11 +172,8 @@ private:
   };
   [[nodiscard]] std::vector<Line> shownLines(Renderer& renderer, const ClockState& state) const;
   [[nodiscard]] static GlassCoverage compose(
-      const std::vector<Line>& lines, std::vector<TextAlphaRaster> rasters, float stretch, const AuthRect* covered,
-      const GlassCoverage* box
+      const std::vector<Line>& lines, std::vector<TextAlphaRaster> rasters, float stretch, const AuthRect* covered
   );
-  [[nodiscard]] static std::string withDigit(std::string text, char digit);
-  [[nodiscard]] bool counts() const;
   // The text whose ink a line of `label` lies by.
   [[nodiscard]] std::string_view inkText(const Label& label) const;
   void moveDateTone(bool animate);

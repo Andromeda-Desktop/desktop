@@ -178,6 +178,22 @@ private:
   void stretchClock(float x, float y);
   // Moves the clock by that much from where it was as the move began; in a layout of its own it goes into the picture.
   void moveClock(float dx, float dy, bool snap);
+  // While one of its controls is held the clock stays about the same middle, and no place is looked for. `pin`: it
+  // stays there afterwards too.
+  void holdClock(bool pin);
+  void pinClock(float x, float middle);
+  // The width that the automatic place chose becomes the user's own, so that the letters stay as they are.
+  void keepClockLook();
+  struct ClockHold {
+    ClockSpot spot;
+    // Of the digits on the screen, and half their height.
+    float middle = 0.0F;
+    float half = 0.0F;
+    float dateHeight = 0.0F;
+  };
+  [[nodiscard]] ClockHold clockNow() const;
+  // The clock of `hold` with its digits' middle at x, middle; `size` 0: as large as it was.
+  [[nodiscard]] ClockSpot heldSpot(const ClockHold& hold, float size, float x, float middle) const;
   // Why nothing stands in front of the clock.
   [[nodiscard]] std::string depthNote() const;
   // The same for digits or letters of glass or of ink that can be cut; `answer`: what the cut came to.
@@ -291,12 +307,16 @@ private:
   std::optional<ClockMove> m_moveDrag;
   // The clock as the last layout placed it, and as it is moved: it stays there until its place is found.
   ClockSpot m_clockSpot;
-  ClockSpot m_moveFrom;
+  ClockHold m_moveFrom;
+  float m_dateHeight = 0.0F;
   // The middle of its digits below ClockSpot::y.
   float m_clockMiddle = 0.0F;
   // Half of their width and height.
   std::pair<float, float> m_clockHalf;
   std::optional<ClockSpot> m_moved;
+  std::optional<ClockHold> m_clockHold;
+  // The weight and the axes that the last place was drawn with.
+  std::pair<int, std::string> m_clockLook;
   // Where it was let go, for LockscreenConfig::clockPlace as it was saved then.
   std::optional<ClockSpot> m_handSpot;
   std::string m_handPlace;

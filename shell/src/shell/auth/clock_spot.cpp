@@ -555,8 +555,13 @@ namespace {
     constexpr int kPlaces = 8;
     for (const bool below : {false, true}) {
       const float y = below ? inkBottom + input.dateGap : inkTop - input.dateGap - input.dateHeight;
-      if (y < input.dateHeight || y + input.dateHeight > input.sh * 0.76F) {
+      if (y < input.dateHeight || y + input.dateHeight > input.sh * kClockDateLowest) {
         continue;
+      }
+      // A clock that the user put somewhere keeps its date at its middle.
+      if (input.at) {
+        spot.dateY = y;
+        break;
       }
       for (int i = -kPlaces; i <= kPlaces; ++i) {
         const float share = static_cast<float>(i) / static_cast<float>(kPlaces);
@@ -577,22 +582,25 @@ namespace {
     spot.dateDetail = mean(sums.detail, spot.dateX, spot.dateY);
   }
 
-  // The clock where the user put it, moved no further than it takes to keep it on the screen and clear of the field.
+  // The clock where the user put it, at the size that the user gave it; one without a size fits the screen.
   ClockSpot fixedSpot(const SpotScene& scene, const Sums& sums, const ClockSpotInput& input, float shortSide, float cell) {
     const ClockCut& cut = input.cuts.front();
     const float ink = std::max(0.1F, cut.inkBottom - cut.inkTop);
     const float margin = kSideMargin * input.sw;
     const float rows = cut.lines.size() > 1 || cut.lines.empty() ? kStacked : 1.0F;
     ClockSpot spot{.kind = ClockSpot::Kind::Open};
-    spot.size = std::floor(std::min({
-        input.size > 0.0F ? input.size : kHeights[2] * rows * shortSide / ink,
-        (input.bottom - input.top) / ink,
-        (input.sw - 2.0F * margin) / std::max(0.1F, cut.width),
-    }));
+    spot.size = std::floor(
+        input.size > 0.0F ? input.size
+                          : std::min({
+                                kHeights[2] * rows * shortSide / ink,
+                                (input.bottom - input.top) / ink,
+                                (input.sw - 2.0F * margin) / std::max(0.1F, cut.width),
+                            })
+    );
     const float halfW = cut.width * spot.size * 0.5F;
     const float halfH = ink * spot.size * 0.5F;
-    spot.x = std::round(std::clamp(input.at->first, margin + halfW, std::max(margin + halfW, input.sw - margin - halfW)));
-    const float middle = std::clamp(input.at->second, input.top + halfH, std::max(input.top + halfH, input.bottom - halfH));
+    spot.x = std::round(std::clamp(input.at->first, 0.0F, input.sw));
+    const float middle = std::clamp(input.at->second, 0.0F, input.sh);
     spot.y = std::round(middle - halfH - cut.inkTop * spot.size);
     if (!sums.anyFront) {
       return spot;
@@ -604,8 +612,8 @@ namespace {
         ? sums.front.mean(x, y + sized.inkTop, x + sized.width, y + sized.inkBottom)
         : HiddenMaps(sums, sized, scene.columns, scene.rows).at(x, y).mean;
     if (hidden > 0.0F) {
-      const bool reads = input.behind && !sized.slots.empty() && (!input.reads || input.reads(facesAt(cut, spot, 1.0F)));
-      spot.kind = reads ? ClockSpot::Kind::Behind : ClockSpot::Kind::Over;
+      // The user's own place: what hides part of it there is theirs to choose.
+      spot.kind = input.behind ? ClockSpot::Kind::Behind : ClockSpot::Kind::Over;
     }
     return spot;
   }

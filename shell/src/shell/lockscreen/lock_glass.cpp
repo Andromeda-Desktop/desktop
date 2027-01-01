@@ -60,7 +60,7 @@ void LockGlass::sync(
   if (std::exchange(m_clockWhole, clockWhole) != clockWhole) {
     m_glass.depthChanged();
   }
-  const auto behind = [](const Text& text) { return !text.whole && text.clock->settings().behind; };
+  const auto behind = [](const Text& text) { return text.clock->settings().behind; };
   // Hidden with the layer that holds it.
   const auto hidden = [](const Text& text) {
     return text.node != nullptr && text.node->parent() != nullptr && !text.node->parent()->visible();
@@ -79,25 +79,20 @@ void LockGlass::sync(
   // Ink is cut here, and not for every frame of a picture that moves.
   const bool still = !backdrop.wallpaper.empty() && !wallpaper_library::isArt(backdrop.wallpaper);
   m_inkWaits = false;
-  const auto frontOf = [&](GlassClock& clock, ClockDepth& depth, const GlassCoverage& ink, bool cut) {
+  const auto frontOf = [&](ClockDepth& depth, const GlassCoverage& ink, bool cut) {
     if (!still || !cut || ink.alpha.empty()) {
       return std::optional(std::vector<std::uint8_t>{});
     }
-    return depth.front(
-        backdrop, ink,
-        {.place = clock.clockPlace(),
-         .draw = [&] { return clock.clockGlassFaces(renderer); },
-         .words = clock.clockIsWords()}
-    );
+    return depth.front(backdrop, ink);
   };
   const GlassCoverage digits = column.clockInkMask(renderer);
-  if (auto front = frontOf(column, m_depth, digits, !clockWhole)) {
+  if (auto front = frontOf(m_depth, digits, !clockWhole)) {
     column.setClockInkFront(renderer, digits, std::move(*front));
   } else {
     m_inkWaits = true;
   }
   for (const Text& text : m_texts) {
-    if (auto front = frontOf(*text.clock, *text.depth, text.clock->inkMask(), behind(text))) {
+    if (auto front = frontOf(*text.depth, text.clock->inkMask(), behind(text))) {
       text.clock->setInkFront(renderer, std::move(*front));
     }
   }

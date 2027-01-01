@@ -102,12 +102,19 @@ float GlassGroup::clockGlassFrost() const noexcept {
 }
 
 GlassCoverage GlassGroup::clockGlassMask(Renderer& renderer) const {
-  m_renderer = &renderer;
   std::vector<const GlassCoverage*> masks;
   for (Piece& piece : m_pieces) {
     if (GlassCoverage mask = piece.part.clock->clockGlassMask(renderer); mask != piece.mask) {
-      piece.mask = std::move(mask);
-      piece.shape.reset();
+      piece.mask.x = mask.x;
+      piece.mask.y = mask.y;
+      // What only moved keeps its shape.
+      if (piece.shape && mask == piece.mask) {
+        piece.shape->x = mask.x;
+        piece.shape->y = mask.y;
+      } else {
+        piece.mask = std::move(mask);
+        piece.shape.reset();
+      }
     }
     masks.push_back(&piece.mask);
   }
@@ -164,14 +171,6 @@ GlassShape GlassGroup::clockGlassShape(const GlassCoverage& mask) const {
   return whole;
 }
 
-std::string GlassGroup::clockPlace() const {
-  std::string place;
-  for (const Piece& piece : m_pieces) {
-    place += piece.part.clock->clockPlace() + "\n";
-  }
-  return place;
-}
-
 void GlassGroup::setClockGlassDrawn(bool drawn) {
   for (const Piece& piece : m_pieces) {
     piece.part.clock->setClockGlassDrawn(drawn && !piece.mask.alpha.empty());
@@ -185,7 +184,7 @@ void GlassGroup::setClockGlassInk(glass::Ink ink, bool animate) {
 }
 
 std::optional<std::vector<std::uint8_t>>
-GlassGroup::front(const ClockBackdrop& backdrop, const GlassCoverage& coverage, const ClockFaces& /*faces*/) {
+GlassGroup::front(const ClockBackdrop& backdrop, const GlassCoverage& coverage) {
   std::vector<std::uint8_t> whole;
   bool waits = false;
   for (Piece& piece : m_pieces) {
@@ -193,12 +192,7 @@ GlassGroup::front(const ClockBackdrop& backdrop, const GlassCoverage& coverage, 
     if (piece.part.front == nullptr || !piece.part.behind) {
       continue;
     }
-    const auto front = piece.part.front->front(
-        backdrop, piece.mask,
-        {.place = piece.part.clock->clockPlace(),
-         .draw = [&] { return piece.part.clock->clockGlassFaces(*m_renderer); },
-         .words = piece.part.clock->clockIsWords()}
-    );
+    const auto front = piece.part.front->front(backdrop, piece.mask);
     if (!front) {
       waits = true;
       continue;

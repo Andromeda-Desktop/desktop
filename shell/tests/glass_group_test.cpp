@@ -58,10 +58,13 @@ namespace {
     explicit Clock(GlassCoverage mask) : m_mask(std::move(mask)) {}
     [[nodiscard]] float clockGlassOpacity() const noexcept override { return 1.0F; }
     [[nodiscard]] GlassCoverage clockGlassMask(Renderer& /*renderer*/) const override { return m_mask; }
-    [[nodiscard]] std::string clockPlace() const override { return std::to_string(m_mask.x); }
-    [[nodiscard]] ClockFacesJob clockGlassFaces(Renderer& /*renderer*/) const override { return {}; }
     void setClockGlassDrawn(bool drawn) override { glass = drawn; }
     void setClockGlassInk(glass::Ink /*ink*/, bool /*animate*/) override {}
+
+    void move(int x, int y) {
+      m_mask.x = x;
+      m_mask.y = y;
+    }
 
     bool glass = false;
 
@@ -74,7 +77,7 @@ namespace {
   public:
     explicit Front(bool all) : m_all(all) {}
     [[nodiscard]] std::optional<std::vector<std::uint8_t>>
-    front(const ClockBackdrop& /*backdrop*/, const GlassCoverage& coverage, const ClockFaces& /*faces*/) override {
+    front(const ClockBackdrop& /*backdrop*/, const GlassCoverage& coverage) override {
       return m_all ? std::vector<std::uint8_t>(coverage.alpha.size(), 255) : std::vector<std::uint8_t>{};
     }
 
@@ -112,7 +115,7 @@ namespace {
     TEST_CHECK(whole.pixels[(225U - 50U) * 290U + (313U - 100U)] == alone.pixels[25U * 90U + 13U]);
 
     // What stands in front of one is not in front of the other.
-    std::optional<std::vector<std::uint8_t>> front = group.front({}, mask, {});
+    std::optional<std::vector<std::uint8_t>> front = group.front({}, mask);
     TEST_CHECK(front && at(*front, mask, 345, 225) == 255 && at(*front, mask, 140, 80) == 0);
     std::vector<std::uint8_t> moving(145U * 100U, 200);
     group.keepWhole(145, 100, moving);
@@ -121,10 +124,17 @@ namespace {
     group.setClockGlassDrawn(true);
     TEST_CHECK(clock.glass && text.glass && !ink.glass);
 
-    // Held, a text is whole.
+    // With its depth off, a text is whole.
     group.set({.clock = &clock, .front = &none}, {{.clock = &text, .front = &all, .behind = false}});
-    front = group.front({}, group.clockGlassMask(renderer), {});
+    front = group.front({}, group.clockGlassMask(renderer));
     TEST_CHECK(front && front->empty());
+
+    // One that only moved takes its outline along.
+    text.move(320, 210);
+    const GlassCoverage after = group.clockGlassMask(renderer);
+    const GlassShape moved = group.clockGlassShape(after);
+    TEST_CHECK(after.width == 310 && moved.pixels.size() == after.alpha.size());
+    TEST_CHECK(moved.pixels[(235U - 50U) * 310U + (333U - 100U)] == alone.pixels[25U * 90U + 13U]);
   }
 
   void theHaloHasRoom() {

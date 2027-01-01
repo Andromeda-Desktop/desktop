@@ -344,6 +344,9 @@ namespace {
         : in.sh * kFieldCentre - (kFieldH * 0.5F + (in.ownerMessage ? kOwnerRoom : 0.0F)) * s;
     p.capsule = rect(cx - kFieldW * 0.5F * s, capsuleY, kFieldW * s, kFieldH * s);
     p.cardBottom = p.capsule.y - (kFieldHead + 16.0F) * s;
+    p.field = {
+        p.capsule.x, p.capsule.y - kFieldHead * s, p.capsule.w, p.capsule.h + (kFieldHead + 12.0F + kFootLine) * s
+    };
 
     p.clockLines = std::max(1, in.clockLines);
     p.clock = in.spot && in.spot->kind != ClockSpot::Kind::None;

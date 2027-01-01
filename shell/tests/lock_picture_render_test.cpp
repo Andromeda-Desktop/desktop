@@ -55,9 +55,17 @@ namespace {
   }
 
   // The most that `front` covers of a digit of the drawn clock, over all ten digits.
-  float mostHidden(Renderer& renderer, AuthColumn& column, const SpotScene& on, float sw, float sh) {
+  float mostHidden(
+      Renderer& renderer, AuthColumn& column, const AuthColumn::State& state, const AuthPlacement& place,
+      const SpotScene& on, float sw, float sh
+  ) {
     float most = 0.0F;
-    for (const GlassCoverage& face : column.clockGlassFaces(renderer)()) {
+    for (char digit = '0'; digit <= '9'; ++digit) {
+      AuthColumn::State shown = state;
+      shown.clockLines = {std::string{digit, digit, ':', digit, digit}};
+      column.setState(shown);
+      column.layout(renderer, place, sw, 1.0F);
+      const GlassCoverage face = column.clockGlassMask(renderer);
       float ink = 0.0F;
       float hidden = 0.0F;
       for (int y = 0; y < face.pixelHeight; ++y) {
@@ -77,6 +85,8 @@ namespace {
       }
       most = std::max(most, hidden / std::max(1.0F, ink));
     }
+    column.setState(state);
+    column.layout(renderer, place, sw, 1.0F);
     return most;
   }
 
@@ -153,20 +163,19 @@ TEST_MAIN(lock_picture_render) {
       TEST_CHECK(search.run(on, [](std::span<const GlassCoverage>) { return false; }).kind != ClockSpot::Kind::Behind);
     }
 
-    // Where the user put it: there, in the look they gave it, and no nearer to an edge than it fits.
-    const auto put = [&](ClockAt at, bool reads) {
-      const ClockSearch fixed = clockSearch(renderer, look, kClock, {.sw = one.sw, .sh = one.sh, .size = 160.0F, .at = at});
+    // Where the user put it: there, in the look and the size they gave it, whatever hides it and however near an edge.
+    const auto put = [&](ClockAt at, float size) {
+      const ClockSearch fixed = clockSearch(renderer, look, kClock, {.sw = one.sw, .sh = one.sh, .size = size, .at = at});
       TEST_CHECK(fixed.looks.size() == 1);
-      return fixed.run(on, [reads](std::span<const GlassCoverage>) { return reads; });
+      return fixed.run(on, [](std::span<const GlassCoverage>) { return false; });
     };
-    const ClockSpot put1 = put({.x = 400, .y = 450}, true);
+    const ClockSpot put1 = put({.x = 400, .y = 450}, 160.0F);
     TEST_CHECK(put1.cut == 0 && std::abs(put1.x - one.sw * 0.4F) <= 1.0F && put1.size == 160.0F);
     TEST_CHECK(put1.y < one.sh * 0.45F && put1.y + put1.size > one.sh * 0.45F);
-    const ClockSpot corner = put({.x = 0, .y = 0}, true);
-    TEST_CHECK(corner.x > one.sw * 0.05F && corner.x < one.sw * 0.5F && corner.y > 0.0F);
+    const ClockSpot corner = put({.x = 0, .y = 1000}, 900.0F);
+    TEST_CHECK(corner.x == 0.0F && corner.y < one.sh && corner.y + corner.size > one.sh && corner.size == 900.0F);
     const bool covered = one.kind == ClockSpot::Kind::Over;
     TEST_CHECK(!covered || put1.kind == ClockSpot::Kind::Behind);
-    TEST_CHECK(put({.x = 400, .y = 450}, false).kind != ClockSpot::Kind::Behind);
 
     Node root;
     root.setSize(one.sw, one.sh);
@@ -195,7 +204,7 @@ TEST_MAIN(lock_picture_render) {
     TEST_CHECK(static_cast<float>(mask.y) + kEdge >= band.top);
     TEST_CHECK(static_cast<float>(mask.y + mask.height) - kEdge <= band.bottom);
     TEST_CHECK(mask.x >= 0 && static_cast<float>(mask.x + mask.width) <= one.sw);
-    const float hidden = mostHidden(renderer, column, on, one.sw, one.sh);
+    const float hidden = mostHidden(renderer, column, state, place, on, one.sw, one.sh);
     if (spot.kind == ClockSpot::Kind::Behind) {
       TEST_CHECK(hidden > 0.02F && hidden < 0.30F);
     } else if (spot.kind == ClockSpot::Kind::Open) {
@@ -208,6 +217,15 @@ TEST_MAIN(lock_picture_render) {
     TEST_CHECK(column.capsuleHit(place.capsule.x + 100.0F, place.capsule.y + 10.0F));
     TEST_CHECK(!column.restLayer().visible());
     TEST_CHECK(column.clockGlassOpacity() == 1.0F && column.clockGlassMask(renderer) == mask);
+    // A clock put where the field comes makes room for it, and is back at rest.
+    AuthPlacementInput low = input;
+    low.spot = put({.x = 500, .y = 815}, 160.0F);
+    column.layout(renderer, placeAuth(low), one.sw, 1.0F);
+    TEST_CHECK(column.clockGlassOpacity() == 0.0F);
+    column.setUnlocking(false, true);
+    TEST_CHECK(column.clockGlassOpacity() == 1.0F);
+    column.setUnlocking(true, true);
+    column.layout(renderer, place, one.sw, 1.0F);
     // A ringing call's card over the digits: no glass, which the compositor would draw over the card.
     column.setCardOver({static_cast<float>(mask.x), static_cast<float>(mask.y), 200.0F, 200.0F});
     TEST_CHECK(column.clockGlassMask(renderer).alpha.empty());

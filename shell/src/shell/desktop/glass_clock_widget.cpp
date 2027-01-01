@@ -718,36 +718,6 @@ GlassShape DesktopGlassClock::clockGlassShape(const GlassCoverage& mask) const {
   return shape;
 }
 
-std::string DesktopGlassClock::clockPlace() const {
-  return m_shown ? m_view->placeName(m_shown->frame.state, std::format("desktop {}", m_shown->frame.tilt))
-                 : std::string("desktop");
-}
-
-ClockFacesJob DesktopGlassClock::clockGlassFaces(Renderer& renderer) const {
-  if (!m_shown) {
-    return [] { return std::vector<GlassCoverage>{}; };
-  }
-  m_probeRoot->rebindRenderer(renderer);
-  if (m_shown->frame.state.clockWords) {
-    return [mask = m_shown->mask] { return std::vector<GlassCoverage>{mask}; };
-  }
-  m_probe.layout(renderer, m_shown->frame.state, m_shown->frame.place);
-  ClockState covered = m_shown->frame.state;
-  covered.clockGlass = true;
-  ClockFacesJob faces = m_probe.facesJob(renderer, covered);
-  if (m_shown->frame.state.clockGlass) {
-    return faces;
-  }
-  // In the box of inkMask().
-  return [faces = std::move(faces), scale = m_shown->frame.place.scale] {
-    std::vector<GlassCoverage> all = faces();
-    for (GlassCoverage& face : all) {
-      face = CutInk::padded(face, scale);
-    }
-    return all;
-  };
-}
-
 void DesktopGlassClock::setClockGlassDrawn(bool drawn) {
   if (drawn == m_drawn) {
     return;

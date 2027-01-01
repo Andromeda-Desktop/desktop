@@ -37,17 +37,13 @@ bool StillFront::load(const std::filesystem::path& wallpaper) {
 }
 
 std::optional<std::vector<std::uint8_t>>
-StillFront::front(const ClockBackdrop& backdrop, const GlassCoverage& coverage, const ClockFaces& faces) {
+StillFront::front(const ClockBackdrop& backdrop, const GlassCoverage& coverage) {
   if (!m_mask || m_flat || backdrop.wallpaper.empty() || coverage.alpha.empty()) {
     return std::vector<std::uint8_t>{};
   }
-  if (const DepthBox box = depthBox(coverage); m_box != box || m_place != faces.place) {
+  if (const DepthBox box = depthBox(coverage); m_box != box) {
     m_box = box;
     m_cut = cropDepthFront(*m_mask, backdrop.view, box);
-    if (m_place != faces.place && !m_cut.empty()) {
-      m_place = faces.place;
-      m_readable = depthFrontReadable(faces.draw()(), m_cut);
-    }
   }
-  return m_readable ? m_cut : std::vector<std::uint8_t>{};
+  return m_cut;
 }

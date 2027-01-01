@@ -1045,9 +1045,7 @@ namespace {
       view.clockGlass.sync(m_wayland, *view.surface, renderer, view.auth, behind);
       // Tinted and solid digits are cut here, as on the lock screen.
       const GlassCoverage ink = view.auth.clockInkMask(renderer);
-      auto front = view.front.front(
-          behind, ink, {.place = view.auth.clockPlace(), .draw = [&] { return view.auth.clockGlassFaces(renderer); }}
-      );
+      auto front = view.front.front(behind, ink);
       view.auth.setClockInkFront(renderer, ink, std::move(front).value_or(std::vector<std::uint8_t>{}));
       view.chrome.setVisible(place.chrome);
       view.chrome.setState(chromeState(view));
