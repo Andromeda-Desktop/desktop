@@ -1142,6 +1142,19 @@ namespace settings {
           ),
           scale
       ));
+      if (app.sharpness) {
+        rows.push_back(row(
+            "photo", text("sharpness"),
+            choose(
+                {{.value = "default", .label = text("sharpness-normal")},
+                 {.value = "1.5", .label = text("sharpness-sharper")},
+                 {.value = "2", .label = text("sharpness-sharpest")}},
+                *app.sharpness > 1.0 ? std::format("{:g}", *app.sharpness) : "default", scale,
+                [model, package = app.package](const std::string& value) { model->set(package, "sharpness", value); }
+            ),
+            scale
+        ));
+      }
       const auto flip = [model, package = app.package](std::string key) {
         return [model, package, key = std::move(key)](bool on) { model->set(package, key, on ? "yes" : "no"); };
       };

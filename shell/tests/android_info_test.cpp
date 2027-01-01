@@ -13,7 +13,7 @@ namespace {
       {"package": "org.fossify.notes", "name": "Notes", "version": "1.6.0", "app_id": "droiduin-org.fossify.notes",
        "running": true, "app_bytes": 49283072, "data_bytes": 1024, "cache_bytes": 0,
        "may_use": [{"key": "notifications", "value": "ask", "choices": ["allow", "ask", "no"]}, {"value": "ask"}, 7],
-       "window": "auto", "keep_size": false, "size": 1.15, "keep_running": true, "language": null,
+       "window": "auto", "keep_size": false, "size": 1.15, "sharpness": 1.5, "keep_running": true, "language": null,
        "languages": [{"tag": "ne", "name": "नेपाली"}, {"name": "?"}], "look": "dark", "open_links": false,
        "finger_mouse": true, "keys": true, "keys_bound": 4, "memory": 512, "memory_choices": [256, 512, "x"],
        "trouble": {"why": "It stopped answering", "started": true, "time": 1767000000, "log": null}},
@@ -35,13 +35,14 @@ namespace {
     const android::App* notes = runner->find("org.fossify.notes");
     TEST_CHECK(notes != nullptr && notes->running && !notes->keepSize && notes->size == 1.15);
     TEST_CHECK(notes->mayUse.size() == 1 && notes->mayUse[0].choices.size() == 3);
+    TEST_CHECK(notes->sharpness == 1.5);
     TEST_CHECK(notes->language.empty() && notes->languages.size() == 1 && notes->languages[0].first == "ne");
     TEST_CHECK(!notes->internet.has_value()); // it never asks for it
     TEST_CHECK(notes->memoryChoices.size() == 2 && notes->keysBound == 4);
     TEST_CHECK(notes->trouble.has_value() && notes->trouble->log.empty());
     const android::App* plain = runner->find("org.example.plain");
     TEST_CHECK(plain != nullptr && plain->name == "org.example.plain" && plain->internet == false);
-    TEST_CHECK(!plain->trouble.has_value() && !plain->size.has_value());
+    TEST_CHECK(!plain->trouble.has_value() && !plain->size.has_value() && !plain->sharpness.has_value());
     TEST_CHECK(runner->every.place == "Kathmandu" && !runner->every.keepRunning && runner->every.backSwipe);
     TEST_CHECK(runner->every.keepClosed == false && !runner->every.ownRoot); // the second: an older runner
     TEST_CHECK(runner->every.folders.size() == 2 && !runner->every.folders.at("movies"));

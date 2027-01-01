@@ -94,6 +94,9 @@ namespace android {
       if (const auto it = object.find("size"); it != object.end() && it->is_number()) {
         app.size = it->get<double>();
       }
+      if (const auto it = object.find("sharpness"); it != object.end()) {
+        app.sharpness = it->is_number() ? it->get<double>() : 0.0;
+      }
       if (const auto it = object.find("internet"); it != object.end() && it->is_boolean()) {
         app.internet = it->get<bool>();
       }
@@ -311,6 +314,10 @@ namespace android {
         number(size);
         app.size = size;
       }
+    } else if (key == "sharpness") {
+      double times = 0.0;
+      number(times);
+      app.sharpness = times;
     } else if (key == "internet") {
       app.internet = on;
     } else if (key == "install_apps") {

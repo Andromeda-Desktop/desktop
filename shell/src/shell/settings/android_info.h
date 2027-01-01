@@ -51,8 +51,9 @@ namespace android {
     std::vector<MayUse> mayUse;
     std::string window; // auto, resizable, ratio:<w>:<h> or size:<w>x<h>
     bool keepSize = true;
-    std::optional<double> size;   // of text and buttons; unset: like the desktop
-    std::optional<bool> internet; // unset: it never asks for it
+    std::optional<double> size;      // of text and buttons; unset: like the desktop
+    std::optional<double> sharpness; // times the window's pixels it draws; 0: as every app, unset: an older runner
+    std::optional<bool> internet;    // unset: it never asks for it
     bool keepRunning = false;
     std::string language;                                       // empty: like the desktop
     std::vector<std::pair<std::string, std::string>> languages; // tag, name
@@ -64,9 +65,9 @@ namespace android {
     std::uint32_t memory = 0; // MB
     std::vector<std::uint32_t> memoryChoices;
     std::optional<Trouble> trouble;
-    std::string cgroup;                         // of its own scope while it runs in one, else empty
-    std::optional<std::vector<Place>> reached;  // in the last day, latest first; unset: an older runner
-    std::optional<bool> installApps;            // these four are unset with an older runner
+    std::string cgroup;                        // of its own scope while it runs in one, else empty
+    std::optional<std::vector<Place>> reached; // in the last day, latest first; unset: an older runner
+    std::optional<bool> installApps;           // these four are unset with an older runner
     std::optional<bool> fullAccess;
     std::optional<std::string> device; // a key of EveryApp::devices, or empty: as for every app
     bool vpn = false;
@@ -106,7 +107,7 @@ namespace android {
     std::string drawWith;                                     // auto, vulkan, gl or raster; empty: an older runner
 
     std::optional<bool> keepClosed; // a closed app sleeps where the user left it; unset: an older runner
-    std::optional<bool> ownRoot; // apps that look for root find one of their own; unset: an older runner
+    std::optional<bool> ownRoot;    // apps that look for root find one of their own; unset: an older runner
 
     bool operator==(const EveryApp&) const = default;
   };
