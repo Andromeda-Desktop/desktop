@@ -50,6 +50,33 @@ namespace {
     TEST_CHECK(!android::parseRunner("[]").has_value());
   }
 
+  void accessAndConnectionsAreRead() {
+    auto runner = android::parseRunner(R"({
+      "apps": [
+        {"package": "org.example.maps", "cgroup": "/user.slice/maps", "connects_to": [
+           {"name": "tiles.example.com", "time": 1767000000, "blocked": true}, {"time": 5}, "odd"],
+         "install_apps": false, "full_access": true, "device": "pixel_9", "vpn": true},
+        {"package": "org.example.offline"}],
+      "helpers": [{"package": "org.example.signin", "name": "Sign-in", "cgroup": null}, {"package": "../x"}],
+      "every_app": {"record_connections": true, "http_proxy": null, "socks_proxy": "127.0.0.1:1080",
+        "only_proxy": false, "device": "pixel_9", "devices": [{"key": "pixel_9", "name": "Pixel 9"}, {"name": "?"}],
+        "draw_with": "gl"}})");
+    TEST_CHECK(runner.has_value() && runner->helpers.size() == 1 && runner->helpers[0].cgroup.empty());
+    const android::App* maps = runner->find("org.example.maps");
+    TEST_CHECK(maps->reached.has_value() && maps->reached->size() == 1 && maps->reached->front().blocked);
+    TEST_CHECK(maps->installApps == false && maps->fullAccess == true && maps->device == "pixel_9" && maps->vpn);
+    const android::App* offline = runner->find("org.example.offline");
+    TEST_CHECK(!offline->reached.has_value() && !offline->fullAccess.has_value() && !offline->device.has_value());
+    TEST_CHECK(runner->every.recordConnections && !runner->every.onlyProxy && runner->every.httpProxy.empty());
+    TEST_CHECK(runner->every.devices.size() == 1 && runner->every.drawWith == "gl");
+
+    android::choose(*runner, "", "socks_proxy", "default");
+    android::choose(*runner, "org.example.maps", "device", "default");
+    android::choose(*runner, "org.example.maps", "full_access", "no");
+    TEST_CHECK(runner->every.socksProxy.empty());
+    TEST_CHECK(maps->device == "" && maps->fullAccess == false);
+  }
+
   void phoneIsRead() {
     const auto apps = android::parsePhoneApps(R"({"format": 1, "apps": [
       {"package": "org.b", "name": "beta", "version": "2", "version_code": 9, "bytes": 5,
@@ -110,6 +137,7 @@ namespace {
 
 TEST_MAIN(android_info) {
   runnerIsRead();
+  accessAndConnectionsAreRead();
   phoneIsRead();
   namesStayInTheirFolder();
   fileIsInspected();

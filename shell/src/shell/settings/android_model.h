@@ -4,6 +4,7 @@
 #include "core/timer_manager.h"
 #include "shell/settings/android_info.h"
 
+#include <chrono>
 #include <cstdint>
 #include <deque>
 #include <filesystem>
@@ -44,6 +45,28 @@ public:
   void set(const std::string& package, const std::string& key, const std::string& value);
   void reset(const std::string& package);
   static void open(const std::string& package);
+  void stop(const std::string& package);
+  // What a running app takes; unset until two looks at it.
+  struct Use {
+    std::optional<double> processor; // percent of the whole processor
+    std::uint64_t memory = 0;        // bytes
+  };
+  // Looks at what runs every two seconds from now until the page that shows it is gone.
+  void watchUse(bool on);
+  [[nodiscard]] const Use* use(const std::string& package) const;
+
+  // The Google accounts apps here can use; unset until they are read, which each refresh does while `on`.
+  struct Account {
+    std::string type;
+    std::string name;
+
+    bool operator==(const Account&) const = default;
+  };
+  void watchAccounts(bool on);
+  [[nodiscard]] const std::optional<std::vector<Account>>& accounts() const noexcept { return m_accounts; }
+  // Opens Google's own sign-in.
+  static void addAccount();
+  void removeAccount(const Account& account);
   void remove(const std::string& package, bool keepFiles, std::function<void()> done);
   void clearCache(const std::string& package);
   void clearFiles(const std::string& package);
@@ -115,6 +138,8 @@ private:
   void actNext();
   void showChoices();
   void refresh();
+  void readUse();
+  void readAccounts();
   void readPhone();
   void readIndex(std::uint64_t offset, std::string text);
   void copyNext(const std::shared_ptr<Copy>& copy);
@@ -124,6 +149,18 @@ private:
   std::function<bool()> m_visible;
   std::function<LinkService*()> m_link;
   Timer m_timer;
+  Timer m_useTimer;
+  bool m_readingUse = false;
+  struct Looked {
+    std::string cgroup;
+    std::uint64_t processorUsec = 0;
+    std::chrono::steady_clock::time_point at;
+    Use use;
+  };
+  std::map<std::string, Looked> m_use; // by package
+  bool m_watchAccounts = false;
+  bool m_readingAccounts = false;
+  std::optional<std::vector<Account>> m_accounts;
   enum class Refresh : std::uint8_t { Idle, Running, Stale } m_refresh = Refresh::Idle;
   State m_state = State::Loading;
   bool m_updated = false; // looked for a newer web engine this session

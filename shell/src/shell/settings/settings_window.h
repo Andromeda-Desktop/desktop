@@ -629,6 +629,8 @@ private:
       bool rebuildWhenUnchanged = false
   );
   void openActionsMenu();
+  // A menu under `anchor`, or closes the one that is open; `chosen` gets the entry's id once the menu is gone.
+  void openMenu(const Node* anchor, std::vector<ContextMenuControlEntry> entries, std::function<void(int)> chosen);
   void openConfigExportDialog();
   void showDeleteAlert(std::string title, std::string body, std::string action, std::function<void()> onConfirm);
   void openBarWidgetAddPopup(const std::vector<std::string>& lanePath);

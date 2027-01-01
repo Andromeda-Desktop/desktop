@@ -223,52 +223,7 @@ namespace {
 } // namespace
 
 void SettingsWindow::openActionsMenu() {
-  if (m_wayland == nullptr
-      || m_renderContext == nullptr
-      || m_surface == nullptr
-      || m_actionsMenuButton == nullptr
-      || m_surface->xdgSurface() == nullptr) {
-    return;
-  }
-
-  if (m_actionsMenuPopup == nullptr) {
-    m_actionsMenuPopup = std::make_unique<ContextMenuPopup>(*m_wayland, *m_renderContext);
-    m_actionsMenuPopup->setOnActivate([this](const ContextMenuControlEntry& entry) {
-      switch (entry.id) {
-      case kActionSupportReport:
-        if (m_actionsMenuPopup != nullptr) {
-          m_actionsMenuPopup->close();
-        }
-        DeferredCall::callLaterIfAlive(m_aliveGuard, [this] { saveSupportReport(); });
-        break;
-      case kActionExportConfig:
-        if (m_actionsMenuPopup != nullptr) {
-          m_actionsMenuPopup->close();
-        }
-        DeferredCall::callLaterIfAlive(m_aliveGuard, [this] { openConfigExportDialog(); });
-        break;
-      case kActionResetPage:
-        if (m_actionsMenuPopup != nullptr) {
-          m_actionsMenuPopup->close();
-        }
-        requestResetPageConfirmation();
-        break;
-      case kActionToggleSidebar:
-        if (m_actionsMenuPopup != nullptr) {
-          m_actionsMenuPopup->close();
-        }
-        // The rebuild takes the menu's button away: not under the menu's own callback.
-        DeferredCall::callLaterIfAlive(m_aliveGuard, [this] {
-          m_sidebarHidden = !m_sidebarHidden;
-          requestSceneRebuild();
-        });
-        break;
-      default:
-        break;
-      }
-    });
-  } else if (m_actionsMenuPopup->isOpen()) {
-    m_actionsMenuPopup->close();
+  if (m_surface == nullptr || m_actionsMenuButton == nullptr) {
     return;
   }
 
@@ -303,10 +258,52 @@ void SettingsWindow::openActionsMenu() {
        .separator = false,
        .hasSubmenu = false}
   );
+  openMenu(m_actionsMenuButton, std::move(entries), [this](int id) {
+    switch (id) {
+    case kActionSupportReport:
+      saveSupportReport();
+      break;
+    case kActionExportConfig:
+      openConfigExportDialog();
+      break;
+    case kActionResetPage:
+      requestResetPageConfirmation();
+      break;
+    case kActionToggleSidebar:
+      m_sidebarHidden = !m_sidebarHidden;
+      requestSceneRebuild();
+      break;
+    default:
+      break;
+    }
+  });
+}
+
+void SettingsWindow::openMenu(
+    const Node* anchor, std::vector<ContextMenuControlEntry> entries, std::function<void(int)> chosen
+) {
+  if (m_wayland == nullptr
+      || m_renderContext == nullptr
+      || m_surface == nullptr
+      || anchor == nullptr
+      || m_surface->xdgSurface() == nullptr) {
+    return;
+  }
+  if (m_actionsMenuPopup == nullptr) {
+    m_actionsMenuPopup = std::make_unique<ContextMenuPopup>(*m_wayland, *m_renderContext);
+  } else if (m_actionsMenuPopup->isOpen()) {
+    m_actionsMenuPopup->close();
+    return;
+  }
+  m_actionsMenuPopup->setOnActivate([this, chosen = std::move(chosen)](const ContextMenuControlEntry& entry) {
+    // What is chosen may rebuild the page under the menu's button: not under the menu's own callback.
+    DeferredCall::callLaterIfAlive(m_aliveGuard, [chosen, id = entry.id] { chosen(id); });
+    m_actionsMenuPopup->close();
+  });
 
   float anchorAbsX = 0.0F;
   float anchorAbsY = 0.0F;
-  Node::absolutePosition(m_actionsMenuButton, anchorAbsX, anchorAbsY);
+  Node::absolutePosition(anchor, anchorAbsX, anchorAbsY);
 
   const float scale = uiScale();
   wl_output* output = m_wayland->lastPointerOutput();
@@ -328,8 +325,8 @@ void SettingsWindow::openActionsMenu() {
               PopupAnchorRect{
                   .x = static_cast<std::int32_t>(anchorAbsX),
                   .y = static_cast<std::int32_t>(anchorAbsY),
-                  .width = static_cast<std::int32_t>(m_actionsMenuButton->width()),
-                  .height = static_cast<std::int32_t>(m_actionsMenuButton->height()),
+                  .width = static_cast<std::int32_t>(anchor->width()),
+                  .height = static_cast<std::int32_t>(anchor->height()),
               },
           .parent = PopupParent{.surface = m_surface.get(), .output = m_wayland->outputId(output)},
       }

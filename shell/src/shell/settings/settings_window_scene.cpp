@@ -1184,6 +1184,11 @@ void SettingsWindow::addPageTitle(float scale) {
   row->addChild(makeLabel(
       pageTitle(), Tokens::typeTitle1.size * scale, colorSpecFromRole(ColorRole::Label1), FontWeight::SemiBold
   ));
+  if (android) {
+    if (auto state = settings::androidTitleState(androidContext(scale)); state != nullptr) {
+      row->addChild(std::move(state));
+    }
+  }
   if (const auto shown = pageSwitch(); shown.has_value() && m_detail.empty()) {
     row->addChild(ui::spacer());
     row->addChild(
@@ -1966,7 +1971,7 @@ std::unique_ptr<Flex> SettingsWindow::buildHeaderRow(float scale) {
     const std::string target = searching      ? i18n::tr("settings.window.back")
         : m_detail.empty() && parent != nullptr ? i18n::tr(settings::settingsPageLabelKey(*parent))
         : m_detail.empty() || page == nullptr ? i18n::tr("settings.window.all-settings")
-        : !settings::android_page::parentOf(m_detail).empty() ? i18n::tr("settings.android.title")
+        : !settings::android_page::parentOf(m_detail).empty() ? settings::android_page::parentTitle(m_detail)
                                               : i18n::tr(settings::settingsPageLabelKey(*page));
     if (narrow && field) {
       row->addChild(iconButton(Style::rtl() ? "chevron-right" : "chevron-left", "settings.window.back", [this] {

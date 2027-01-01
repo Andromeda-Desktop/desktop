@@ -109,6 +109,29 @@ namespace android {
             .log = text(*it, "log"),
         };
       }
+      app.cgroup = text(object, "cgroup");
+      if (object.contains("connects_to")) {
+        app.reached.emplace();
+        for (const json& place : list(object, "connects_to")) {
+          if (place.is_object() && !text(place, "name").empty()) {
+            app.reached->push_back({
+                .name = text(place, "name"),
+                .time = static_cast<std::int64_t>(number(place, "time")),
+                .blocked = flag(place, "blocked", false),
+            });
+          }
+        }
+      }
+      if (object.contains("install_apps")) {
+        app.installApps = flag(object, "install_apps", false);
+      }
+      if (object.contains("full_access")) {
+        app.fullAccess = flag(object, "full_access", false);
+      }
+      if (object.contains("device")) {
+        app.device = text(object, "device");
+      }
+      app.vpn = flag(object, "vpn", false);
       return app;
     }
 
@@ -124,6 +147,13 @@ namespace android {
           .passwordApps = named(list(object, "password_apps"), "id"),
           .blocked = texts(list(object, "blocked")),
           .fullLogs = flag(object, "full_logs", false),
+          .recordConnections = flag(object, "record_connections", false),
+          .httpProxy = text(object, "http_proxy"),
+          .socksProxy = text(object, "socks_proxy"),
+          .onlyProxy = flag(object, "only_proxy", true),
+          .device = text(object, "device"),
+          .devices = named(list(object, "devices"), "key"),
+          .drawWith = text(object, "draw_with"),
       };
       if (const auto it = object.find("folders"); it != object.end() && it->is_object()) {
         for (const auto& [key, seen] : it->items()) {
@@ -169,6 +199,15 @@ namespace android {
         runner.apps.push_back(readApp(app));
       }
     }
+    for (const json& helper : list(root, "helpers")) {
+      if (helper.is_object() && validPackage(text(helper, "package"))) {
+        runner.helpers.push_back({
+            .package = text(helper, "package"),
+            .name = text(helper, "name"),
+            .cgroup = text(helper, "cgroup"),
+        });
+      }
+    }
     if (const auto it = root.find("every_app"); it != root.end() && it->is_object()) {
       runner.every = readEvery(*it);
     }
@@ -201,6 +240,18 @@ namespace android {
         every.backSwipe = on;
       } else if (key == "full_logs") {
         every.fullLogs = on;
+      } else if (key == "record_connections") {
+        every.recordConnections = on;
+      } else if (key == "http_proxy") {
+        every.httpProxy = chosen;
+      } else if (key == "socks_proxy") {
+        every.socksProxy = chosen;
+      } else if (key == "only_proxy") {
+        every.onlyProxy = on;
+      } else if (key == "device") {
+        every.device = value;
+      } else if (key == "draw_with") {
+        every.drawWith = value;
       } else if (key == "password_app") {
         every.passwordApp = chosen;
       } else if (key == "blocked") {
@@ -238,6 +289,14 @@ namespace android {
       }
     } else if (key == "internet") {
       app.internet = on;
+    } else if (key == "install_apps") {
+      app.installApps = on;
+    } else if (key == "full_access") {
+      app.fullAccess = on;
+    } else if (key == "vpn") {
+      app.vpn = on;
+    } else if (key == "device") {
+      app.device = chosen;
     } else if (key == "keep_running") {
       app.keepRunning = on;
     } else if (key == "language") {

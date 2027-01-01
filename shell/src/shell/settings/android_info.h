@@ -30,6 +30,15 @@ namespace android {
     bool operator==(const Trouble&) const = default;
   };
 
+  // Somewhere an app connected to.
+  struct Place {
+    std::string name;
+    std::int64_t time = 0;
+    bool blocked = false;
+
+    bool operator==(const Place&) const = default;
+  };
+
   struct App {
     std::string package;
     std::string name;
@@ -55,8 +64,23 @@ namespace android {
     std::uint32_t memory = 0; // MB
     std::vector<std::uint32_t> memoryChoices;
     std::optional<Trouble> trouble;
+    std::string cgroup;                         // of its own scope while it runs in one, else empty
+    std::optional<std::vector<Place>> reached;  // in the last day, latest first; unset: an older runner
+    std::optional<bool> installApps;            // these four are unset with an older runner
+    std::optional<bool> fullAccess;
+    std::optional<std::string> device; // a key of EveryApp::devices, or empty: as for every app
+    bool vpn = false;
 
     bool operator==(const App&) const = default;
+  };
+
+  // One of the runner's own apps that runs now, such as Google sign-in.
+  struct Helper {
+    std::string package;
+    std::string name;
+    std::string cgroup;
+
+    bool operator==(const Helper&) const = default;
   };
 
   struct EveryApp {
@@ -71,6 +95,13 @@ namespace android {
     std::vector<std::pair<std::string, std::string>> passwordApps; // id, name
     std::vector<std::string> blocked;
     bool fullLogs = false;
+    bool recordConnections = false;
+    std::string httpProxy;  // host:port, or empty
+    std::string socksProxy; // host:port, or empty
+    bool onlyProxy = true;
+    std::string device;                                       // a key of `devices`
+    std::vector<std::pair<std::string, std::string>> devices; // key, name; empty: an older runner
+    std::string drawWith;                                     // auto, vulkan, gl or raster; empty: an older runner
 
     bool operator==(const EveryApp&) const = default;
   };
@@ -85,6 +116,7 @@ namespace android {
 
   struct Runner {
     std::vector<App> apps;
+    std::vector<Helper> helpers;
     EveryApp every;
     std::vector<Part> parts;
 

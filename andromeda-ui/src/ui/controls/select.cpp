@@ -215,6 +215,15 @@ void Select::setPlain() {
   markLayoutDirty();
 }
 
+void Select::setAccent(bool accent) {
+  if (m_accent == accent) {
+    return;
+  }
+  m_accent = accent;
+  applyVisualState();
+  markPaintDirty();
+}
+
 void Select::setOptionIndicators(std::vector<ColorSpec> colors) {
   m_indicatorColors = std::move(colors);
   if (m_triggerIndicator != nullptr && m_selectedIndex < m_indicatorColors.size()) {
@@ -383,6 +392,10 @@ void Select::applyVisualState() {
   if (m_plain) {
     m_triggerLabel->setColor(colorSpecFromRole(ColorRole::Label2));
     triggerBg = triggerHovered || triggerPressed || m_open ? resolved(this, ColorRole::Fill1) : clearColor();
+  } else if (m_accent) {
+    m_triggerLabel->setColor(colorSpecFromRole(ColorRole::OnAccent));
+    m_triggerGlyph->setColor(colorSpecFromRole(ColorRole::OnAccent));
+    triggerBg = resolved(this, ColorRole::Accent);
   }
 
   m_triggerBackground->setStyle(

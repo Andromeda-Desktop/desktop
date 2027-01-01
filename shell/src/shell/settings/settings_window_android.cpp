@@ -49,6 +49,31 @@ AndroidModel& SettingsWindow::androidModel() {
 settings::SettingsAndroidContext SettingsWindow::androidContext(float scale) {
   AndroidModel* model = &androidModel();
   const auto entries = desktopEntriesSnapshot();
+  const auto remove = [this, model](const android::App& app) {
+    const auto away = [this, model, package = app.package](bool keepFiles) {
+      model->remove(package, keepFiles, [this] { (void)navigateUp(); });
+    };
+    settings::showSettingsAlert(
+        m_modalHost,
+        {.title = i18n::tr("settings.android.remove-title", "name", app.name),
+         .body = text("remove-body"),
+         .buttons =
+             {{.text = i18n::tr("common.actions.cancel")},
+              {.text = text("remove-keep"), .onClick = [away] { away(true); }},
+              {.text = text("remove-all"),
+               .variant = ButtonVariant::Destructive,
+               .onClick = [away] { away(false); }}},
+         .scale = uiScale()}
+    );
+  };
+  const auto reset = [this, model] {
+    const std::string package(page::packageOf(m_detail));
+    showDeleteAlert(
+        text(package.empty() ? "reset-title" : "reset-app-title"),
+        text(package.empty() ? "reset-body" : "reset-app-body"), text("reset-do"),
+        [model, package] { model->reset(package); }
+    );
+  };
   return {
       .scale = scale,
       .model = model,
@@ -92,24 +117,6 @@ settings::SettingsAndroidContext SettingsWindow::androidContext(float scale) {
       },
       .chooseFile = [this] { chooseAndroidFile(); },
       .openLink = [] { LinkService::openApp(); },
-      .remove =
-          [this, model](const android::App& app) {
-            const auto away = [this, model, package = app.package](bool keepFiles) {
-              model->remove(package, keepFiles, [this] { (void)navigateUp(); });
-            };
-            settings::showSettingsAlert(
-                m_modalHost,
-                {.title = i18n::tr("settings.android.remove-title", "name", app.name),
-                 .body = text("remove-body"),
-                 .buttons =
-                     {{.text = i18n::tr("common.actions.cancel")},
-                      {.text = text("remove-keep"), .onClick = [away] { away(true); }},
-                      {.text = text("remove-all"),
-                       .variant = ButtonVariant::Destructive,
-                       .onClick = [away] { away(false); }}},
-                 .scale = uiScale()}
-            );
-          },
       .clearFiles =
           [this, model](const android::App& app) {
             showDeleteAlert(
@@ -133,15 +140,15 @@ settings::SettingsAndroidContext SettingsWindow::androidContext(float scale) {
                  .scale = uiScale()}
             );
           },
-      .reset =
-          [this, model] {
-            const std::string package(page::packageOf(m_detail));
-            showDeleteAlert(
-                text(package.empty() ? "reset-title" : "reset-app-title"),
-                text(package.empty() ? "reset-body" : "reset-app-body"), text("reset-do"),
-                [model, package] { model->reset(package); }
+      .appMenu =
+          [this, remove, reset](const Node* button, const android::App& app) {
+            enum : int { kReset, kRemove };
+            openMenu(
+                button, {{.id = kReset, .label = text("reset-app")}, {.id = kRemove, .label = text("remove")}},
+                [remove, reset, app](int id) { id == kRemove ? remove(app) : reset(); }
             );
           },
+      .reset = reset,
       .filter = m_androidFilter,
       .filterChanged = [this] { requestContentRebuild(); },
   };

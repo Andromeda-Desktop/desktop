@@ -8,6 +8,7 @@
 #include "dbus/link/link_service.h"
 #include "i18n/i18n.h"
 #include "protocols/xdg_dirs.h"
+#include "system/cgroup_stats.h"
 
 #include <algorithm>
 #include <chrono>
@@ -15,6 +16,7 @@
 #include <mutex>
 #include <ranges>
 #include <system_error>
+#include <thread>
 #include <utility>
 
 namespace fs = std::filesystem;
@@ -22,7 +24,9 @@ namespace fs = std::filesystem;
 namespace {
   constexpr const char* kRunner = "droiduin";
   constexpr auto kRefreshInterval = std::chrono::seconds(4);
+  constexpr auto kUseInterval = std::chrono::seconds(2);
   constexpr auto kAnswerTime = std::chrono::minutes(2);
+  constexpr std::string_view kGoogleAccount = "com.google"; // and com.google.work
   constexpr std::string_view kFeature = "apps";
   constexpr std::string_view kIndex = "/Apps/.index.json";
   constexpr std::uint32_t kChunk = 1024 * 1024; // the most ReadFile gives
@@ -167,6 +171,9 @@ void AndroidModel::refresh() {
     if (std::exchange(m_entries, entries) != entries || changed || ended) {
       m_changed();
     }
+    if (m_watchAccounts) {
+      readAccounts();
+    }
     if (again) {
       refresh();
     }
@@ -254,6 +261,127 @@ void AndroidModel::reset(const std::string& package) {
 }
 
 void AndroidModel::open(const std::string& package) { (void)process::runAsync({kRunner, "run", package}); }
+
+void AndroidModel::stop(const std::string& package) { act(package, {"stop", package}); }
+
+void AndroidModel::watchUse(bool on) {
+  if (!on) {
+    m_useTimer.stop();
+    m_use.clear();
+  } else if (!m_useTimer.active()) {
+    m_useTimer.startRepeating(kUseInterval, [this] {
+      if (!m_visible()) {
+        watchUse(false);
+        return;
+      }
+      readUse();
+    });
+    readUse();
+  }
+}
+
+const AndroidModel::Use* AndroidModel::use(const std::string& package) const {
+  const auto it = m_use.find(package);
+  return it == m_use.end() ? nullptr : &it->second.use;
+}
+
+void AndroidModel::readUse() {
+  std::map<std::string, std::string> cgroups;
+  for (const auto& app : m_runner.apps) {
+    if (app.running && !app.cgroup.empty()) {
+      cgroups.emplace(app.package, app.cgroup);
+    }
+  }
+  for (const auto& helper : m_runner.helpers) {
+    if (!helper.cgroup.empty()) {
+      cgroups.emplace(helper.package, helper.cgroup);
+    }
+  }
+  if (m_readingUse || (cgroups.empty() && m_use.empty())) {
+    return;
+  }
+  m_readingUse = true;
+  BlockingPool::instance().run<std::map<std::string, Looked>>(
+      m_alive,
+      [cgroups = std::move(cgroups)] {
+        std::map<std::string, Looked> now;
+        for (const auto& [package, cgroup] : cgroups) {
+          const CgroupSample sample = readCgroupSample("/sys/fs/cgroup", cgroup);
+          if (sample.valid) {
+            now[package] = {
+                .cgroup = cgroup,
+                .processorUsec = sample.cpuUsageUsec,
+                .at = std::chrono::steady_clock::now(),
+                .use = {.processor = std::nullopt, .memory = sample.memoryBytes},
+            };
+          }
+        }
+        return now;
+      },
+      [this](std::map<std::string, Looked> now) {
+        m_readingUse = false;
+        if (!m_useTimer.active()) {
+          return;
+        }
+        const double processors = std::max(1U, std::thread::hardware_concurrency());
+        for (auto& [package, looked] : now) {
+          const auto before = m_use.find(package);
+          if (before == m_use.end() || before->second.cgroup != looked.cgroup
+              || looked.processorUsec < before->second.processorUsec) {
+            continue;
+          }
+          const double passed = std::chrono::duration<double, std::micro>(looked.at - before->second.at).count();
+          if (passed > 0.0) {
+            looked.use.processor =
+                static_cast<double>(looked.processorUsec - before->second.processorUsec) / passed / processors * 100.0;
+          }
+        }
+        m_use = std::move(now);
+        m_changed();
+      }
+  );
+}
+
+void AndroidModel::watchAccounts(bool on) {
+  if (std::exchange(m_watchAccounts, on) != on && on) {
+    readAccounts();
+  }
+}
+
+void AndroidModel::readAccounts() {
+  if (m_readingAccounts || !m_runner.hasPart("google")) {
+    return;
+  }
+  m_readingAccounts = true;
+  run({"accounts", "list"}, [this](const Answer& answer) {
+    m_readingAccounts = false;
+    if (!answer.ok) {
+      return;
+    }
+    std::vector<Account> accounts;
+    for (const auto part : std::views::split(answer.text, '\n')) {
+      const std::string_view line(part);
+      const auto tab = line.find('\t');
+      if (tab != std::string_view::npos && line.starts_with(kGoogleAccount)) {
+        accounts.push_back({.type = std::string(line.substr(0, tab)), .name = std::string(line.substr(tab + 1))});
+      }
+    }
+    if (m_accounts != accounts) {
+      m_accounts = std::move(accounts);
+      m_changed();
+    }
+  });
+}
+
+void AndroidModel::addAccount() {
+  (void)process::runAsync(
+      {kRunner, "run", "com.google.android.gms", "--component", "org.microg.gms.auth.login.LoginActivity"}
+  );
+}
+
+void AndroidModel::removeAccount(const Account& account) {
+  act("google", {"accounts", "remove", account.type, account.name}, [this] { readAccounts(); });
+}
 
 void AndroidModel::remove(const std::string& package, bool keepFiles, std::function<void()> done) {
   std::vector<std::string> args{"uninstall"};
