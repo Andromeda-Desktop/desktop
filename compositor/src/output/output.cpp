@@ -62,6 +62,7 @@ extern "C" {
 }
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <chrono>
 #include <cstdio>
@@ -1791,17 +1792,66 @@ namespace andromeda {
   }
 
 #ifdef ANDROMEDA_TEST_IPC
-  bool Output::holdLoginPictureForTest(std::optional<LoginPointer> pointer) {
+  bool Output::holdLoginPictureForTest(std::optional<LoginPointer> pointer, bool onPlanes) {
     dropHeldFrame();
     if (m_output->swapchain == nullptr) {
       return false;
     }
-    wlr_buffer* picture = wlr_swapchain_acquire(m_output->swapchain);
-    if (picture == nullptr) {
-      return false;
+    if (onPlanes) {
+      const int width = m_output->width;
+      const int height = m_output->height;
+      const int strip = height / 4;
+      const auto painted = [this](int w, int h, int top, const wlr_render_color& above, const wlr_render_color& below) {
+        wlr_buffer* buffer = wlr_allocator_create_buffer(m_output->allocator, w, h, &m_output->swapchain->format);
+        wlr_render_pass* pass =
+            buffer != nullptr ? wlr_renderer_begin_buffer_pass(m_model.device.renderer(), buffer, nullptr) : nullptr;
+        if (pass != nullptr) {
+          wlr_render_rect_options rect{};
+          rect.box = {.x = 0, .y = 0, .width = w, .height = h};
+          rect.color = below;
+          wlr_render_pass_add_rect(pass, &rect);
+          if (top > 0) {
+            rect.box.height = top;
+            rect.color = above;
+            wlr_render_pass_add_rect(pass, &rect);
+          }
+          wlr_render_pass_submit(pass);
+        }
+        return buffer;
+      };
+      constexpr wlr_render_color kRed{.r = 1.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F};
+      constexpr wlr_render_color kGreen{.r = 0.0F, .g = 1.0F, .b = 0.0F, .a = 1.0F};
+      constexpr wlr_render_color kBlack{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F};
+      wlr_buffer* picture = painted(width, height, strip, kRed, kBlack);
+      // As the scene does it: the plane shows a part of the whole window's buffer.
+      wlr_buffer* window = painted(width, height, strip, kBlack, kGreen);
+      if (picture != nullptr && window != nullptr) {
+        const wlr_box below{.x = 0, .y = strip, .width = width, .height = height - strip};
+        const wlr_fbox part{
+            .x = 0.0,
+            .y = static_cast<double>(strip),
+            .width = static_cast<double>(below.width),
+            .height = static_cast<double>(below.height),
+        };
+        const std::array layers{
+            HeldLayer{.buffer = picture, .src = {}, .box = {.x = 0, .y = 0, .width = width, .height = height}},
+            HeldLayer{.buffer = window, .src = part, .box = below},
+        };
+        m_heldFrame = HeldFrame::join(m_output, layers, width, height, m_model.layers.heldFrame());
+      }
+      for (wlr_buffer* buffer : {picture, window}) {
+        if (buffer != nullptr) {
+          wlr_buffer_drop(buffer);
+        }
+      }
+    } else {
+      wlr_buffer* picture = wlr_swapchain_acquire(m_output->swapchain);
+      if (picture == nullptr) {
+        return false;
+      }
+      m_heldFrame = HeldFrame::copy(m_output, m_model.device.renderer(), picture, m_model.layers.heldFrame());
+      wlr_buffer_unlock(picture);
     }
-    m_heldFrame = HeldFrame::copy(m_output, m_model.device.renderer(), picture, m_model.layers.heldFrame());
-    wlr_buffer_unlock(picture);
     if (m_heldFrame == nullptr) {
       return false;
     }

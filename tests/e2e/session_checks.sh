@@ -11,4 +11,4 @@ export ANDROMEDA_TEST_USER_BUS=${bus%%,*}
 cd "$(dirname "$0")/../../compositor"
 exec bash tests/harness/check.sh build-debug/andromeda \
   session_lock sleep_hold dsk_shell_relock dsk_shell_locked dsk_shell_v2_client lock_capture settings_chord_locked \
-  suspended_locked session/greeter_mode session/restart_lock session/resume_lock -v
+  suspended_locked session/greeter_mode session/login_picture_planes session/restart_lock session/resume_lock -v
