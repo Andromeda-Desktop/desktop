@@ -163,6 +163,13 @@ AuthRect AuthColumn::clockArea(Renderer& renderer) const {
   return area;
 }
 
+AuthRect AuthColumn::clockInkArea(Renderer& renderer) const {
+  if (!m_glassDrawn) {
+    return clockArea(renderer);
+  }
+  return m_place.clock && clockShows() && !m_place.date.empty() ? m_clock.dateBounds() : AuthRect{};
+}
+
 bool AuthColumn::meetsAccount(const GlassCoverage& glass) const noexcept {
   if (!m_group->visible() || (!m_unlocking && !m_columnGroup->visible())) {
     return false;

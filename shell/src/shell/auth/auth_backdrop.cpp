@@ -7,7 +7,9 @@
 #include "wayland/surface.h"
 #include "wayland/wayland_connection.h"
 
+#include <algorithm>
 #include <utility>
+#include <vector>
 
 AuthBackdrop::AuthBackdrop() = default;
 AuthBackdrop::~AuthBackdrop() = default;
@@ -53,30 +55,40 @@ void AuthBackdrop::sync(
 
 bool AuthBackdrop::takesGlass() const { return m_surface != nullptr && !Style::reduceTransparency(); }
 
-bool AuthBackdrop::present(WaylandSurface& front, const Node* pill) {
+bool AuthBackdrop::present(WaylandSurface& front, const Node* pill, std::span<const Card> cards) {
   if (m_surface == nullptr) {
     return false;
   }
-  float opacity = pill != nullptr && takesGlass() ? 1.0F : 0.0F;
-  for (const Node* node = pill; node != nullptr; node = node->parent()) {
-    opacity *= node->visible() ? node->opacity() : 0.0F;
-  }
-  if (opacity > 0.0F) {
+  std::vector<GlassCard> glass;
+  const auto add = [&glass](const Card& card) {
+    float opacity = card.node->width() > 0.0F ? 1.0F : 0.0F;
+    for (const Node* node = card.node; node != nullptr; node = node->parent()) {
+      opacity *= node->visible() ? node->opacity() : 0.0F;
+    }
+    if (opacity <= 0.0F) {
+      return;
+    }
     float left = 0.0F;
     float top = 0.0F;
     float right = 0.0F;
     float bottom = 0.0F;
-    Node::transformedBounds(pill, left, top, right, bottom);
-    (void)front.setGlassCard(
-        {.rect = {left, top, right - left, bottom - top},
-         .radius = (bottom - top) * 0.5F,
+    Node::transformedBounds(card.node, left, top, right, bottom);
+    const float scale = (right - left) / card.node->width();
+    glass.push_back(
+        {.rect = {left + card.part.x * scale, top + card.part.y * scale, card.part.w * scale, card.part.h * scale},
+         .radius = card.radius * scale,
          .opacity = opacity,
          // White ink over any picture, as the lock's own.
          .role = glass::Role::Module}
     );
-  } else {
-    (void)front.setGlassCards({});
+  };
+  if (takesGlass()) {
+    std::ranges::for_each(cards, add);
+    if (pill != nullptr) {
+      add({.node = pill, .part = {0.0F, 0.0F, pill->width(), pill->height()}, .radius = pill->height() * 0.5F});
+    }
   }
+  (void)front.setGlassCards(glass);
   // The whole screen fades as one.
   if (const Node* whole = front.sceneRoot(); whole != nullptr) {
     m_root->setOpacity(whole->opacity());

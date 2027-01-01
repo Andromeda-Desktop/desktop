@@ -58,6 +58,9 @@ public:
   void setClockGlassDrawn(bool drawn) override;
   void setClockGlassInk(glass::Ink ink, bool animate) override;
 
+  // Of drawnRects(), what is drawn here: the compositor draws digits of glass.
+  [[nodiscard]] std::vector<BackgroundRect> inkRects() const;
+
   // Solid and tinted digits that something may stand in front of: their coverage, like clockGlassMask(), which is empty
   // for them. Empty for glass.
   [[nodiscard]] GlassCoverage inkMask() const;

@@ -639,7 +639,10 @@ LockSurface::LockSurface(WaylandConnection& connection, ConfigService* config) :
   setSceneRoot(&m_root);
   setBeforePresentCallback([this] {
     const auto* andromeda = std::get_if<AndromedaScene>(&m_scene);
-    return m_backdropSurface.present(*this, andromeda != nullptr && !m_blackout ? andromeda->column.field() : nullptr);
+    if (andromeda == nullptr || m_blackout) {
+      return m_backdropSurface.present(*this, nullptr);
+    }
+    return m_backdropSurface.present(*this, andromeda->column.field(), m_clockGlass.cards());
   });
   setAnimationManager(&m_animations);
   m_root.setAnimationManager(&m_animations);
@@ -2462,6 +2465,7 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
   }
   m_clockGlass.sync(
       m_connection, *this, renderer, andromeda.column, clockBackdrop(sw, sh),
+      {.glass = m_backdropSurface.takesGlass(), .luma = wallpaperLuma(sw, sh), .width = sw, .height = sh},
       m_config != nullptr && !lockscreenSettings(m_config->config()).clockDepth
   );
   m_clockUnplaced =

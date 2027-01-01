@@ -1,7 +1,10 @@
 #pragma once
 
+#include "shell/auth/auth_layout.h"
+
 #include <memory>
 #include <source_location>
+#include <span>
 
 class Node;
 class Subsurface;
@@ -28,9 +31,17 @@ public:
   // `pill` can have glass: the picture is on its own surface and transparency is not reduced.
   [[nodiscard]] bool takesGlass() const;
 
+  // A node with glass under a part of it; that part and its corners are in the node's own px, as laid out.
+  struct Card {
+    const Node* node = nullptr;
+    AuthRect part;
+    float radius = 0.0F;
+  };
+
   // For Surface::setBeforePresentCallback of `front`: draws what changed in the picture, and puts glass behind `pill`, a
-  // node with round ends, where and as opaque as it is drawn now; null for none. True when `front` has to commit.
-  bool present(WaylandSurface& front, const Node* pill);
+  // node with round ends, and behind `cards`, where and as opaque as they are drawn now; null for no pill. True when
+  // `front` has to commit.
+  bool present(WaylandSurface& front, const Node* pill, std::span<const Card> cards = {});
 
 private:
   std::unique_ptr<Node> m_root;

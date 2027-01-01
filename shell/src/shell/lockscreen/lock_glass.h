@@ -1,5 +1,6 @@
 #pragma once
 
+#include "shell/auth/auth_backdrop.h"
 #include "shell/auth/clock_depth.h"
 #include "shell/auth/clock_glass_sync.h"
 #include "shell/auth/glass_group.h"
@@ -53,11 +54,20 @@ public:
   // taken out here first.
   void setPlaced(std::vector<Placed> placed);
   [[nodiscard]] std::size_t texts() const noexcept { return m_texts.size(); }
+  // What the widgets' cards lie on: the picture, and whether the compositor draws them as glass (AuthBackdrop).
+  struct Ground {
+    bool glass = false;
+    LumaGrid luma;
+    float width = 0.0F;
+    float height = 0.0F;
+  };
   // After the column's and the texts' layout. `clockWhole`: nothing stands in front of the clock, as while it is held.
   void sync(
       WaylandConnection& connection, WaylandSurface& surface, Renderer& renderer, AuthColumn& column,
-      const ClockBackdrop& backdrop, bool clockWhole = false
+      const ClockBackdrop& backdrop, const Ground& ground, bool clockWhole = false
   );
+  // The widgets with glass under them, for AuthBackdrop::present().
+  [[nodiscard]] const std::vector<AuthBackdrop::Card>& cards() const noexcept { return m_cards; }
   // The front of the picture that is being drawn, over `mask`.
   void setLive(ClockGlassSync::LiveFront live);
   void follow(WaylandConnection& connection, WaylandSurface& surface) { m_glass.follow(connection, surface); }
@@ -69,6 +79,8 @@ public:
 
 private:
   void depthReady();
+  // A card that lies over nothing drawn on this surface is glass; over something its background lets nothing through.
+  void groundCards(Renderer& renderer, const AuthColumn& column, const Ground& ground);
 
   std::function<void()> m_ready;
   FileWatcher* m_files = nullptr;
@@ -78,6 +90,7 @@ private:
   ClockGlassSync m_glass{&m_group};
   std::vector<Placed> m_placed;
   std::vector<Text> m_texts;
+  std::vector<AuthBackdrop::Card> m_cards;
   bool m_clockWhole = false;
   bool m_blurred = false;
   bool m_inkWaits = false;

@@ -3,11 +3,21 @@
 #include "core/files/wallpaper_library.h"
 #include "render/scene/node.h"
 #include "shell/auth/auth_column.h"
+#include "shell/desktop/cards/widget_card.h"
 #include "shell/desktop/glass_clock_widget.h"
 #include "wallpaper/wallpaper_depth.h"
 
 #include <algorithm>
 #include <utility>
+
+namespace {
+
+  // Hidden with the layer that holds it.
+  bool hidden(const LockGlass::Placed& placed) {
+    return placed.node != nullptr && placed.node->parent() != nullptr && !placed.node->parent()->visible();
+  }
+
+} // namespace
 
 LockGlass::LockGlass() : m_depth(WallpaperDepth::defaultCacheDir()) {}
 
@@ -49,6 +59,8 @@ void LockGlass::setPlaced(std::vector<Placed> placed) {
     return;
   }
   m_placed = std::move(placed);
+  // The next sync() finds them again.
+  m_cards.clear();
   std::vector<Text> texts;
   for (const Placed& each : m_placed) {
     if (each.text.clock != nullptr) {
@@ -65,46 +77,80 @@ void LockGlass::setPlaced(std::vector<Placed> placed) {
   m_glass.depthChanged();
 }
 
-void LockGlass::sync(
-    WaylandConnection& connection, WaylandSurface& surface, Renderer& renderer, AuthColumn& column,
-    const ClockBackdrop& backdrop, bool clockWhole
-) {
-  if (std::exchange(m_clockWhole, clockWhole) != clockWhole) {
-    m_glass.depthChanged();
+void LockGlass::groundCards(Renderer& renderer, const AuthColumn& column, const Ground& ground) {
+  m_cards.clear();
+  if (m_placed.empty()) {
+    return;
   }
-  const auto behind = [](const Text& text) { return text.clock->settings().behind; };
-  // Hidden with the layer that holds it.
-  const auto hidden = [](const Placed& placed) {
-    return placed.node != nullptr && placed.node->parent() != nullptr && !placed.node->parent()->visible();
-  };
-  std::vector<GlassGroup::Part> parts;
-  parts.reserve(m_texts.size());
-  std::vector<GlassGroup::Card> cards;
-  // What a card may lie over: the clock and every widget before it.
-  std::vector<AuthRect> under;
-  if (!m_placed.empty()) {
-    under.push_back(column.clockArea(renderer));
-  }
+  std::vector<AuthRect> under{column.clockInkArea(renderer)};
   for (const Placed& placed : m_placed) {
-    if (placed.node == nullptr || hidden(placed)) {
+    if (placed.node == nullptr || placed.widget == nullptr || hidden(placed)) {
       continue;
     }
     float x = 0.0F;
     float y = 0.0F;
     Node::absolutePosition(placed.node, x, y);
-    AuthRect box{x, y, placed.node->width(), placed.node->height()};
-    const Text& text = placed.text;
-    if (text.clock == nullptr) {
-      if (placed.widget != nullptr && placed.widget->hasVisibleBackground()) {
-        const DesktopWidget::BackgroundRect card = placed.widget->backgroundRect();
-        box = {x + card.x, y + card.y, card.width, card.height};
-        cards.push_back({.box = box, .radius = placed.widget->backgroundRadius(), .parts = parts.size() + 1});
-        placed.widget->setCovers(std::ranges::any_of(under, [&](const AuthRect& each) { return each.meets(box); }));
+    const auto onSurface = [&](const DesktopWidget::BackgroundRect& part) {
+      return AuthRect{x + part.x, y + part.y, part.width, part.height};
+    };
+    if (placed.text.clock == nullptr && placed.widget->hasVisibleBackground()) {
+      const DesktopWidget::BackgroundRect part = placed.widget->backgroundRect();
+      const AuthRect box = onSurface(part);
+      const bool covers = std::ranges::any_of(under, [&](const AuthRect& each) { return each.meets(box); });
+      // A background in a colour of the user's own stays as it is.
+      const bool glass = ground.glass && !covers && placed.widget->themedGlassTint().has_value();
+      placed.widget->setCovers(covers);
+      placed.widget->setGlassDrawn(glass);
+      if (glass) {
+        m_cards.push_back(
+            {.node = placed.node,
+             .part = {part.x, part.y, part.width, part.height},
+             .radius = placed.widget->backgroundRadius()}
+        );
+      }
+      if (auto* card = dynamic_cast<desktop_cards::WidgetCard*>(placed.widget); card != nullptr) {
+        card->setBackdrop(renderer, ground.luma, ground.width, ground.height, {box.x, box.y, box.w, box.h});
       }
       under.push_back(box);
       continue;
     }
-    under.push_back(box);
+    for (const DesktopWidget::BackgroundRect& part :
+         placed.text.clock != nullptr ? placed.text.clock->inkRects() : placed.widget->drawnRects()) {
+      under.push_back(onSurface(part));
+    }
+  }
+}
+
+void LockGlass::sync(
+    WaylandConnection& connection, WaylandSurface& surface, Renderer& renderer, AuthColumn& column,
+    const ClockBackdrop& backdrop, const Ground& ground, bool clockWhole
+) {
+  if (std::exchange(m_clockWhole, clockWhole) != clockWhole) {
+    m_glass.depthChanged();
+  }
+  const auto behind = [](const Text& text) { return text.clock->settings().behind; };
+  std::vector<GlassGroup::Part> parts;
+  parts.reserve(m_texts.size());
+  std::vector<GlassGroup::Card> cards;
+  for (const Placed& placed : m_placed) {
+    if (placed.node == nullptr || hidden(placed)) {
+      continue;
+    }
+    const Text& text = placed.text;
+    if (text.clock == nullptr) {
+      if (placed.widget != nullptr && placed.widget->hasVisibleBackground()) {
+        float x = 0.0F;
+        float y = 0.0F;
+        Node::absolutePosition(placed.node, x, y);
+        const DesktopWidget::BackgroundRect card = placed.widget->backgroundRect();
+        cards.push_back(
+            {.box = {x + card.x, y + card.y, card.width, card.height},
+             .radius = placed.widget->backgroundRadius(),
+             .parts = parts.size() + 1}
+        );
+      }
+      continue;
+    }
     if (column.meetsAccount(text.clock->clockGlassMask(renderer))) {
       text.clock->setClockGlassDrawn(false);
       continue;
@@ -117,6 +163,8 @@ void LockGlass::sync(
     m_glass.coverChanged();
   }
   m_glass.sync(connection, surface, renderer, m_group, backdrop);
+  // Now it is known which digits the compositor draws.
+  groundCards(renderer, column, ground);
 
   // Ink is cut here, and not for every frame of a picture that moves.
   const bool still = !backdrop.wallpaper.empty() && !wallpaper_library::isArt(backdrop.wallpaper);

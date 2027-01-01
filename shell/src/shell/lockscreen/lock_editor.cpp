@@ -469,7 +469,9 @@ void LockEditor::buildScene(float width, float height) {
   m_frame = rect(10);
   m_handle = rect(10);
   m_surface->setSceneRoot(m_root.get());
-  m_surface->setBeforePresentCallback([this] { return m_backdrop->present(*m_surface, m_auth.field()); });
+  m_surface->setBeforePresentCallback([this] { 
+    return m_backdrop->present(*m_surface, m_auth.field(), m_clockGlass.cards());
+  });
 }
 
 AuthLayout LockEditor::layout() const { return authLayoutFromName(m_draft.lock.layout); }
@@ -743,7 +745,10 @@ void LockEditor::layoutScene(float width, float height) {
 
   // As on the lock: the clock is whole over a blurred picture.
   m_clockGlass.setWhole(*m_wayland, *m_surface, m_auth, m_restsSharp && !m_showSharp && lock.blurIntensity > 0.0F);
-  m_clockGlass.sync(*m_wayland, *m_surface, renderer, m_auth, backdrop, !lock.clockDepth);
+  m_clockGlass.sync(
+      *m_wayland, *m_surface, renderer, m_auth, backdrop,
+      {.glass = m_backdrop->takesGlass(), .luma = sharpLuma, .width = width, .height = height}, !lock.clockDepth
+  );
   m_auth.setClockWaiting(
       picture
       && !m_moved

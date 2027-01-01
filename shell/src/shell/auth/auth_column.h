@@ -131,6 +131,8 @@ public:
   [[nodiscard]] AuthRect digitsBounds(Renderer& renderer) const { return m_clock.digitsBounds(renderer); }
   // The clock with its date, a dial or words too; empty while it does not show.
   [[nodiscard]] AuthRect clockArea(Renderer& renderer) const;
+  // What of it is drawn here: the date alone while the compositor draws the digits.
+  [[nodiscard]] AuthRect clockInkArea(Renderer& renderer) const;
   // GlassClock, after layout(). No mask where an open sheet reaches the clock.
   [[nodiscard]] GlassCoverage clockGlassMask(Renderer& renderer) const override;
   void setClockGlassDrawn(bool drawn) override;

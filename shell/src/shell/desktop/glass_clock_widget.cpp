@@ -751,6 +751,14 @@ GlassShape DesktopGlassClock::clockGlassShape(const GlassCoverage& mask) const {
   return shape;
 }
 
+std::vector<DesktopWidget::BackgroundRect> DesktopGlassClock::inkRects() const {
+  std::vector<BackgroundRect> parts = drawnRects();
+  if (m_drawn && !m_digits.empty() && !parts.empty()) {
+    parts.erase(parts.begin());
+  }
+  return parts;
+}
+
 void DesktopGlassClock::setClockGlassDrawn(bool drawn) {
   if (drawn == m_drawn) {
     return;
