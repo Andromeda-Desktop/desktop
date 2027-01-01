@@ -1,5 +1,5 @@
 diff --git a/backend/libinput/backend.c b/backend/libinput/backend.c
-index 121731b..635d280 100644
+index 121731b..3ff8b5d 100644
 --- a/backend/libinput/backend.c
 +++ b/backend/libinput/backend.c
 @@ -1,5 +1,7 @@
@@ -10,7 +10,7 @@ index 121731b..635d280 100644
  #include <stdlib.h>
  #include <stdio.h>
  #include <wlr/backend/interface.h>
-@@ -82,43 +84,233 @@ static void log_libinput(struct libinput *libinput_context,
+@@ -82,43 +84,240 @@ static void log_libinput(struct libinput *libinput_context,
  	_wlr_vlog(importance, wlr_fmt, args);
  }
  
@@ -177,6 +177,28 @@ index 121731b..635d280 100644
 +	return 1;
 +}
 +
++static bool queue_present_devices(struct wlr_libinput_backend *backend) {
++	struct udev_enumerate *enumerate = udev_enumerate_new(backend->session->udev);
++	if (!enumerate) {
++		wlr_log(WLR_ERROR, "Failed to enumerate input devices");
++		return false;
++	}
++	udev_enumerate_add_match_subsystem(enumerate, "input");
++	udev_enumerate_add_match_sysname(enumerate, "event*");
++	udev_enumerate_scan_devices(enumerate);
++	struct udev_list_entry *entry;
++	udev_list_entry_foreach(entry, udev_enumerate_get_list_entry(enumerate)) {
++		struct udev_device *dev = udev_device_new_from_syspath(backend->session->udev,
++			udev_list_entry_get_name(entry));
++		if (dev != NULL && device_on_seat(backend, dev)) {
++			queue_device(backend, dev);
++		}
++		udev_device_unref(dev);
++	}
++	udev_enumerate_unref(enumerate);
++	return true;
++}
++
 +// A path context with our own enumeration instead of libinput_udev_assign_seat(), which opens and sets up every
 +// device in one call (~430 ms with a touchscreen and pen). The devices are added one per event loop turn.
  static bool backend_start(struct wlr_backend *wlr_backend) {
@@ -217,24 +239,9 @@ index 121731b..635d280 100644
  
 -	handle_libinput_readable(libinput_fd, WL_EVENT_READABLE, backend);
 -	if (!env_parse_bool("WLR_LIBINPUT_NO_DEVICES") && wl_list_empty(&backend->devices)) {
-+	struct udev_enumerate *enumerate = udev_enumerate_new(backend->session->udev);
-+	if (!enumerate) {
-+		wlr_log(WLR_ERROR, "Failed to enumerate input devices");
++	if (!queue_present_devices(backend)) {
 +		return false;
 +	}
-+	udev_enumerate_add_match_subsystem(enumerate, "input");
-+	udev_enumerate_add_match_sysname(enumerate, "event*");
-+	udev_enumerate_scan_devices(enumerate);
-+	struct udev_list_entry *entry;
-+	udev_list_entry_foreach(entry, udev_enumerate_get_list_entry(enumerate)) {
-+		struct udev_device *dev = udev_device_new_from_syspath(backend->session->udev,
-+			udev_list_entry_get_name(entry));
-+		if (dev != NULL && device_on_seat(backend, dev)) {
-+			queue_device(backend, dev);
-+		}
-+		udev_device_unref(dev);
-+	}
-+	udev_enumerate_unref(enumerate);
 +
 +	if (!env_parse_bool("WLR_LIBINPUT_NO_DEVICES") && wl_list_empty(&backend->pending)) {
  		wlr_log(WLR_ERROR, "libinput initialization failed, no input devices");
@@ -257,7 +264,7 @@ index 121731b..635d280 100644
  		wlr_log(WLR_ERROR, "Failed to create input event on event loop");
  		return false;
  	}
-@@ -126,6 +318,24 @@ static bool backend_start(struct wlr_backend *wlr_backend) {
+@@ -126,6 +325,24 @@ static bool backend_start(struct wlr_backend *wlr_backend) {
  	return true;
  }
  
@@ -282,7 +289,7 @@ index 121731b..635d280 100644
  static void backend_destroy(struct wlr_backend *wlr_backend) {
  	if (!wlr_backend) {
  		return;
-@@ -146,6 +356,17 @@ static void backend_destroy(struct wlr_backend *wlr_backend) {
+@@ -146,6 +363,17 @@ static void backend_destroy(struct wlr_backend *wlr_backend) {
  	if (backend->input_event) {
  		wl_event_source_remove(backend->input_event);
  	}
@@ -300,17 +307,22 @@ index 121731b..635d280 100644
  	libinput_unref(backend->libinput_context);
  	free(backend);
  }
-@@ -170,6 +391,9 @@ static void session_signal(struct wl_listener *listener, void *data) {
+@@ -169,7 +397,13 @@ static void session_signal(struct wl_listener *listener, void *data) {
+ 	}
  
  	if (session->active) {
- 		libinput_resume(backend->libinput_context);
+-		libinput_resume(backend->libinput_context);
++		// Not libinput_resume(): it reopens the devices of before, and when one of them is gone it gives up all of them.
++		// The removals that the suspend queued go first, so no device of before counts as added.
++		handle_libinput_readable(libinput_get_fd(backend->libinput_context), WL_EVENT_READABLE, backend);
++		queue_present_devices(backend);
 +		if (!backend->settled || !wl_list_empty(&backend->pending)) {
 +			wl_event_source_timer_update(backend->add_timer, 1);
 +		}
  	} else {
  		libinput_suspend(backend->libinput_context);
  	}
-@@ -190,6 +414,8 @@ struct wlr_backend *wlr_libinput_backend_create(struct wlr_session *session) {
+@@ -190,6 +424,8 @@ struct wlr_backend *wlr_libinput_backend_create(struct wlr_session *session) {
  	wlr_backend_init(&backend->backend, &backend_impl);
  
  	wl_list_init(&backend->devices);
@@ -319,8 +331,21 @@ index 121731b..635d280 100644
  
  	backend->session = session;
  
+diff --git a/backend/libinput/events.c b/backend/libinput/events.c
+index 9be5def..8c26b90 100644
+--- a/backend/libinput/events.c
++++ b/backend/libinput/events.c
+@@ -132,6 +132,8 @@ static void handle_device_removed(struct wlr_libinput_backend *backend,
+ 	const char *name = libinput_device_get_name(dev->handle);
+ 	wlr_log(WLR_DEBUG, "Removing %s [%d:%d]", name, vendor, product);
+ 
++	// The path context keeps a device that left by itself (unplugged, suspended) until it is told.
++	libinput_path_remove_device(dev->handle);
+ 	destroy_libinput_input_device(dev);
+ }
+ 
 diff --git a/include/backend/libinput.h b/include/backend/libinput.h
-index e712388..20fe818 100644
+index e712388..560a073 100644
 --- a/include/backend/libinput.h
 +++ b/include/backend/libinput.h
 @@ -24,6 +24,15 @@ struct wlr_libinput_backend {
@@ -340,7 +365,7 @@ index e712388..20fe818 100644
  
  struct wlr_libinput_input_device {
 diff --git a/include/wlr/backend/libinput.h b/include/wlr/backend/libinput.h
-index 2a4e199..bcdac74 100644
+index 2a4e199..4b77385 100644
 --- a/include/wlr/backend/libinput.h
 +++ b/include/wlr/backend/libinput.h
 @@ -30,6 +30,16 @@ struct libinput_tablet_tool *wlr_libinput_get_tablet_tool_handle(
