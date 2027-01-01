@@ -5,15 +5,20 @@
 #include "software_vulkan.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <fcntl.h>
 #include <filesystem>
 #include <format>
 #include <memory>
 #include <span>
 #include <optional>
 #include <string_view>
+#include <unistd.h>
 #include <utility>
 #include <vector>
 #if !defined(__APPLE__)
@@ -26,9 +31,9 @@ namespace {
   constexpr std::uint64_t kDecoderHook = 1;
   constexpr const char* kPlaylistStart = "playlist-start";
 
-  // `paths` as one playlist for loadlist: mpv holds 1000 commands without a reply, so a long queue goes in as a single one.
+  // `paths` as one playlist for loadlist.
   std::string playlistText(std::span<const std::string> paths) {
-    std::string text = "memory://#EXTM3U\n";
+    std::string text = "#EXTM3U\n";
     for (const std::string& path : paths) {
       const std::string entry =
           path.starts_with('/') || path.contains("://") ? path : std::filesystem::absolute(path).string();
@@ -1056,7 +1061,7 @@ bool MpvPlayer::append(std::span<const std::string> paths) {
   if (paths.empty()) {
     return true;
   }
-  if (m_mpv == nullptr || !command({"loadlist", playlistText(paths).c_str(), "append"})) {
+  if (m_mpv == nullptr || !loadQueue(paths, "append")) {
     return false;
   }
   m_submittedMedia = true;
@@ -1179,11 +1184,40 @@ bool MpvPlayer::startList(const std::vector<std::string>& paths, bool albumGain,
   m_lib->setPropertyString(m_mpv, "replaygain", albumGain ? "album" : "track");
   // The whole list goes in, so Previous reaches the tracks before `start`.
   m_lib->setPropertyString(m_mpv, kPlaylistStart, start < paths.size() ? std::to_string(start).c_str() : "auto");
-  if (!command({"loadlist", playlistText(paths).c_str(), "replace"})) {
+  if (!loadQueue(paths, "replace")) {
     return false;
   }
   m_handoff = Handoff::None;
   m_submittedMedia = true;
+  return true;
+}
+
+// mpv holds 1000 commands without a reply, so a long queue goes in as a single one. Each entry carries the playlist's
+// address, and every read of the queue copies it per entry: the address is a descriptor, never the text (memory://).
+bool MpvPlayer::loadQueue(std::span<const std::string> paths, const char* mode, bool wait) {
+  const std::string text = playlistText(paths);
+  std::FILE* file = std::tmpfile();
+  const int fd = file != nullptr && std::fwrite(text.data(), 1, text.size(), file) == text.size() && std::fflush(file) == 0
+      ? ::fcntl(::fileno(file), F_DUPFD_CLOEXEC, 0)
+      : -1;
+  if (file != nullptr) {
+    std::fclose(file);
+  }
+  if (fd < 0 || ::lseek(fd, 0, SEEK_SET) != 0) {
+    kLog.warn("no file for a queue of {}: {}", paths.size(), std::strerror(errno));
+    if (fd >= 0) {
+      ::close(fd);
+    }
+    return false;
+  }
+  const std::string address = std::format("fdclose://{}", fd); // mpv closes it
+  if (wait) {
+    return syncCommand({"loadlist", address.c_str(), mode});
+  }
+  if (!command({"loadlist", address.c_str(), mode})) {
+    ::close(fd); // never reached mpv
+    return false;
+  }
   return true;
 }
 
@@ -1206,7 +1240,7 @@ void MpvPlayer::reorder(const std::vector<std::string>& paths, std::size_t curre
   m_state.shuffled = shuffled;
   std::vector<std::string> others(paths);
   others.erase(others.begin() + static_cast<std::ptrdiff_t>(current));
-  if (!syncCommand({"playlist-clear"}) || others.empty() || !syncCommand({"loadlist", playlistText(others).c_str(), "append"})) {
+  if (!syncCommand({"playlist-clear"}) || others.empty() || !loadQueue(others, "append", true)) {
     return;
   }
   if (current > 0) {
@@ -1221,7 +1255,7 @@ void MpvPlayer::insert(const std::vector<std::string>& paths, std::size_t at) {
   std::int64_t count = 0;
   m_lib->getProperty(m_mpv, "playlist-count", MPV_FORMAT_INT64, &count);
   setAutoAdvance(true);
-  if (!syncCommand({"loadlist", playlistText(paths).c_str(), "append"})) {
+  if (!loadQueue(paths, "append", true)) {
     return;
   }
   for (std::size_t i = 0; i < paths.size() && std::cmp_less(at, count); ++i) {
