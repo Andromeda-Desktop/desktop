@@ -2381,9 +2381,9 @@ notes = "The table of folders, sizes and ages is in cache_limits.cpp; one pass a
 
 [[feature]]
 name = "checks: runtime counts and growth"
-keywords = ["counts", "growth", "wake-ups", "draw calls", "frames per scene", "memory per panel"]
+keywords = ["counts", "growth", "wake-ups", "apps at rest", "hidden apps", "limits", "draw calls", "frames per scene", "memory per panel"]
 module = "shell"
-entry = ["tests/counts.sh", "tests/counts-limits.tsv", "tests/growth.sh", "shell/src/app/features/growth.cpp"]
+entry = ["tests/counts.sh", "tests/counts-limits.tsv", "tests/e2e/shell_counts.sh", "tests/e2e/app_rest.sh", "tests/app-rest-limits.tsv", "tests/growth.sh", "shell/src/app/features/growth.cpp"]
 test = "tests/counts.sh"
 build = "shell"
 
