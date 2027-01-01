@@ -433,10 +433,27 @@ void ThumbnailService::dispatch(const std::vector<pollfd>& fds, std::size_t star
   dropUnowned();
 
   bool hasResults = false;
+  std::vector<RequestKey> dropped;
   {
     std::scoped_lock lock(m_resultMutex);
-    std::erase_if(m_results, [this](const DecodedJob& job) { return !m_entries.contains(job.key); });
+    std::erase_if(m_results, [this, &dropped](const DecodedJob& job) {
+      if (m_entries.contains(job.key)) {
+        return false;
+      }
+      dropped.push_back(job.key);
+      return true;
+    });
     hasResults = !m_results.empty();
+  }
+  if (!dropped.empty()) {
+    // uploadPending() does this for the results it takes. Left as running, the picture would never be decoded again.
+    std::scoped_lock lock(m_queueMutex);
+    for (const RequestKey& key : dropped) {
+      forget(key);
+      m_running.erase(key);
+      m_rerun.erase(key);
+      m_canceled.erase(key);
+    }
   }
   if (hasResults || m_unannounced) {
     m_announced = hasResults;
