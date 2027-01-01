@@ -1377,7 +1377,7 @@ namespace andromeda {
     // A completed layout motion keeps its final logical size until the client commit for that configure arrives.
     bool m_layoutPresentationHeld = false;
     struct ContentCover {
-      const wlr_surface* surface = nullptr;
+      wlr_surface* surface = nullptr;
       bool covers = false;
     };
     // Whether subsurface `of` covers the window geometry; for nullptr, the largest one that does.
@@ -1391,6 +1391,8 @@ namespace andromeda {
       ClientSize baseBuffer;
       // The subsurface that draws the window's content, only ever compared; nullptr when the root draws it.
       const wlr_surface* contentSurface = nullptr;
+      // What clientFrames counted for it when the root took the size.
+      std::optional<uint64_t> contentFrames;
     };
     std::optional<TiledSizeRequest> m_tiledSizeRequest;
     // The last frame drawn before a resize, shown for the live surfaces; it exists only while m_layoutMotion is set.
