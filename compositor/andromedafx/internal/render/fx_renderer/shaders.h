@@ -411,6 +411,7 @@ struct probe_shader {
   _Atomic(enum program_state) state;
   GLint pos;
   GLint src;
+  GLint turned;
   GLint tex;
 };
 

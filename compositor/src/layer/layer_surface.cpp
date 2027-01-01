@@ -1008,9 +1008,12 @@ namespace andromeda {
     double weightedLower = 0.0;
     double weightedUpper = 0.0;
     double area = 0.0;
+    std::pair<float, float> range{1.0F, 0.0F};
     for (std::size_t i = 0; i < m_nodeLuminance.size() && i < m_nodeArea.size(); ++i) {
       if (m_nodeLuminance[i] && m_nodeArea[i] > 0) {
         const double nodeArea = m_nodeArea[i];
+        range.first = std::min(range.first, m_nodeLuminance[i]->darkest);
+        range.second = std::max(range.second, m_nodeLuminance[i]->brightest);
         weighted += static_cast<double>(m_nodeLuminance[i]->mean) * nodeArea;
         weightedLower += static_cast<double>(m_nodeLuminance[i]->lower) * nodeArea;
         weightedUpper += static_cast<double>(m_nodeLuminance[i]->upper) * nodeArea;
@@ -1019,6 +1022,7 @@ namespace andromeda {
     }
     if (sampled && area > 0.0) {
       m_backdropLuminance = static_cast<float>(weighted / area);
+      m_backdropRange = range;
       // One density covers every piece: it follows what lies behind most of the surface, so a dark sliver behind one
       // piece does not thicken them all.
       const auto darkest = static_cast<float>(weightedLower / area);
@@ -1190,10 +1194,17 @@ namespace andromeda {
     const WorkspaceGroup* group = out != nullptr ? out->workspaceGroup() : nullptr;
     const bool moving = state->motion.settling() || (group != nullptr && group->slideActive());
     int dueMs = 0;
-    if (adapt::due(
-            m_luminance, m_backdropLuminance, Tokens::componentBarScrimInkFlip, moving, std::chrono::steady_clock::now(),
-            dueMs
-        )) {
+    const auto now = std::chrono::steady_clock::now();
+    const bool luminanceDue =
+        adapt::due(m_luminance, m_backdropLuminance, Tokens::componentBarScrimInkFlip, moving, now, dueMs);
+    // A range that comes with a change of ink waits for it: the old ink would answer with a veil the new one never needs.
+    const bool inkWaits = !luminanceDue && m_luminance.flipSince.has_value();
+    const auto [darkest, brightest] = m_backdropRange;
+    if (!inkWaits && adapt::due(m_range, darkest, brightest, moving, now, dueMs)) {
+      m_range.deliver(darkest, brightest);
+      dsk->sendRange(m_layerSurface->surface, darkest, brightest);
+    }
+    if (luminanceDue) {
       m_luminance.deliver(m_backdropLuminance);
       dsk->sendLuminance(m_layerSurface->surface, m_backdropLuminance);
     }
@@ -1628,6 +1639,7 @@ namespace andromeda {
     }
     if (!probe) {
       m_luminance = {};
+      m_range = {};
     } else if (!options.enabled.value_or(false) && state->probeRect && clip) {
       // Clip the probe without changing the surface's drawing or input. First bound the
       // client rectangle in local space, using wide arithmetic for the far edges.
@@ -1837,6 +1849,7 @@ namespace andromeda {
     m_announced.reset();
     m_nodeShape.clear();
     m_luminance = {};
+    m_range = {};
     m_fade.snap(1.0);
     if (Output* out = output()) {
       out->markDirty(Dirty::LayerArrange);

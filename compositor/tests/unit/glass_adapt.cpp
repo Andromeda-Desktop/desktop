@@ -251,4 +251,43 @@ ANDROMEDA_TEST(inkFlipsOnlyAfterHoldAndRest) {
   CHECK(flips > 1000);
 }
 
+// The range a bare bar frosts by: the first at once, then at rest never further from what was measured than the step the
+// bar allows for, and nothing in motion.
+ANDROMEDA_TEST(rangeStaysWithinAStep) {
+  std::mt19937 rng(20270102);
+  std::uniform_real_distribution<float> unit(0.0F, 1.0F);
+  for (int run = 0; run < 2000; ++run) {
+    adapt::RangeStream stream;
+    int nowMs = 0;
+    float darkest = unit(rng);
+    for (int step = 0; step < 50; ++step) {
+      darkest = unit(rng) < 0.7F ? std::clamp(darkest + 0.03F * (unit(rng) - 0.5F), 0.0F, 1.0F) : unit(rng);
+      const float brightest = darkest + (1.0F - darkest) * unit(rng);
+      const bool moving = step > 0 && unit(rng) < 0.3F;
+      const auto before = stream.sent;
+      const auto look = [&](bool slides) {
+        int dueMs = 0;
+        if (adapt::due(stream, darkest, brightest, slides, adapt::Clock::time_point{} + Ms(nowMs), dueMs)) {
+          CHECK(!slides);
+          stream.deliver(darkest, brightest);
+        }
+        return dueMs;
+      };
+      int dueMs = look(moving);
+      const bool near = stream.sent && std::abs(stream.sent->first - darkest) <= adapt::kRangeStep + 0.004F
+          && std::abs(stream.sent->second - brightest) <= adapt::kRangeStep + 0.004F;
+      CHECK(near || (moving && dueMs > 0 && stream.sent == before));
+      if (unit(rng) < 0.3F) {
+        // What stays ends with the client exactly, after the looks the stream asks for.
+        for (int looks = 0; dueMs > 0 && looks < 4; ++looks) {
+          nowMs += dueMs;
+          dueMs = look(false);
+        }
+        CHECK(stream.sent == std::pair(adapt::onWire(darkest), adapt::onWire(brightest)));
+      }
+      nowMs += 16 + static_cast<int>(unit(rng) * 300.0F);
+    }
+  }
+}
+
 int main() { return RUN_TESTS(); }

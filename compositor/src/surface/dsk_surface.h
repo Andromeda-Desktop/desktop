@@ -178,6 +178,8 @@ namespace andromeda {
     void sendDensity(wlr_surface* surface, float density) const;
     // dsk_surface_v1.backdrop_luminance (v21), 0 to 1.
     void sendLuminance(wlr_surface* surface, float luminance) const;
+    // dsk_surface_v1.backdrop_range (v42), 0 to 1.
+    void sendRange(wlr_surface* surface, float darkest, float brightest) const;
     // dsk_surface_v1.ink (v32) of the shape `identity`, or of the surface's own glass as 0.
     void sendInk(wlr_surface* surface, uint64_t identity, glass::Ink ink, bool animate) const;
     // dsk_surface_v1.glass_mask_ink (v35).

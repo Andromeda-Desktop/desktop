@@ -3757,6 +3757,15 @@ void wlr_scene_blur_set_probe_only(struct wlr_scene_blur* blur, bool probe_only)
   scene_node_update(&blur->node, NULL);
 }
 
+void wlr_scene_blur_set_probe_long(struct wlr_scene_blur* blur, bool probe_long) {
+  if (blur->probe_long == probe_long) {
+    return;
+  }
+  blur->probe_long = probe_long;
+  fx_backdrop_probe_set_long(blur->backdrop_probe, probe_long);
+  scene_node_update(&blur->node, NULL);
+}
+
 int wlr_scene_blur_backdrop_poll_ms(const struct wlr_scene_blur* blur) {
   return fx_backdrop_probe_poll_ms(blur->backdrop_probe);
 }
@@ -6155,6 +6164,7 @@ static void scene_entry_render_joined(
       }
       if (blur->backdrop_probe == NULL) {
         blur->backdrop_probe = fx_backdrop_probe_create(renderer);
+        fx_backdrop_probe_set_long(blur->backdrop_probe, blur->probe_long);
       }
       blur_options.backdrop_probe = blur->backdrop_probe;
       blur_options.probe_only = blur->probe_only;

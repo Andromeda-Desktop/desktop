@@ -107,6 +107,10 @@ namespace {
       },
       .moving = [](void*, dsk_surface_v1*, uint32_t) {},
       .glass_mask_ink = [](void*, dsk_surface_v1*, uint32_t, uint32_t) {},
+      .backdrop_range = [](void* /*data*/, dsk_surface_v1* /*surface*/, wl_fixed_t darkest, wl_fixed_t brightest) {
+        std::println("dsk-range {:.2f} {:.2f}", wl_fixed_to_double(darkest), wl_fixed_to_double(brightest));
+        std::fflush(stdout);
+      },
   };
   const dsk_surface_manager_v1_listener kDskManagerListener = {
       .interface_scale = [](void* /*data*/, dsk_surface_manager_v1* /*manager*/, uint32_t scale) {

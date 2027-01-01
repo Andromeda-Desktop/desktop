@@ -179,6 +179,10 @@ public:
   void setOnMoving(std::function<void(bool moving)> callback) { m_onMoving = std::move(callback); }
   // dsk_surface_v1.backdrop_luminance (v21): the backdrop's mean luminance, 0 to 1, while the probe is on.
   void setOnLuminance(std::function<void(float luminance)> callback) { m_onLuminance = std::move(callback); }
+  // dsk_surface_v1.backdrop_range (v42): its darkest and brightest part, each time before the mean that goes with it.
+  void setOnBackdropRange(std::function<void(float darkest, float brightest)> callback) {
+    m_onBackdropRange = std::move(callback);
+  }
   // dsk_surface_v1.ink (v32) of the surface's own role glass; `animate` false on the first one: show it at once. An ink
   // told before the callback was set runs it now.
   void setOnInk(std::function<void(glass::Ink ink, bool animate)> callback);
@@ -210,6 +214,7 @@ private:
   static void handlePresence(void* data, dsk_surface_v1* surface, uint32_t presence);
   static void handleMoving(void* data, dsk_surface_v1* surface, uint32_t moving);
   static void handleBackdropLuminance(void* data, dsk_surface_v1* surface, int32_t luminance);
+  static void handleBackdropRange(void* data, dsk_surface_v1* surface, int32_t darkest, int32_t brightest);
   static void handleShapeLuminance(
       void* data, dsk_surface_v1* surface, dsk_shape_v1* shape, int32_t mean, int32_t darkest, int32_t brightest
   );
@@ -233,6 +238,7 @@ private:
   std::function<void(uint32_t)> m_onPresence;
   std::function<void(bool)> m_onMoving;
   std::function<void(float)> m_onLuminance;
+  std::function<void(float, float)> m_onBackdropRange;
   std::function<void(glass::Ink, bool)> m_onInk;
   std::optional<glass::Ink> m_ink;
   std::function<void(glass::Ink, bool)> m_onGlassMaskInk;

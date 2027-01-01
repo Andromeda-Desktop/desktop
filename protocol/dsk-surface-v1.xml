@@ -17,7 +17,7 @@
     Only unsandboxed clients see this global.
   </description>
 
-  <interface name="dsk_surface_manager_v1" version="41">
+  <interface name="dsk_surface_manager_v1" version="42">
     <request name="destroy" type="destructor"/>
 
     <request name="get_surface">
@@ -53,7 +53,7 @@
     </event>
   </interface>
 
-  <interface name="dsk_surface_v1" version="41">
+  <interface name="dsk_surface_v1" version="42">
     <description summary="shape, elevation and animations of one surface">
       Except for watch_frame and request_attention, requests are double-buffered and apply on the next wl_surface.commit,
       so new pixels and the motion that shows them start in the same frame.
@@ -665,6 +665,21 @@
         may leave the fade out, as when its animations are off.
       </description>
     </request>
+
+    <event name="backdrop_range" since="42">
+      <description summary="the darkest and the brightest part of the backdrop">
+        With set_backdrop_probe on: the luminance, on the scale of
+        backdrop_luminance, of the darkest and of the brightest of the patches
+        measured along the surface, each an average over what the blur reaches
+        around it. Sent before the first backdrop_luminance, then each time one
+        of the two moves by a visible step while nothing slides; a step that
+        comes with a change of ink waits and goes with that luminance. Content drawn
+        with no surface takes from it how much it needs behind itself to stay
+        readable everywhere.
+      </description>
+      <arg name="darkest" type="fixed"/>
+      <arg name="brightest" type="fixed"/>
+    </event>
   </interface>
 
   <interface name="dsk_shape_v1" version="12">
