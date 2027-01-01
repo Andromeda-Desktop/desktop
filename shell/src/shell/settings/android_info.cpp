@@ -164,6 +164,9 @@ namespace android {
           }
         }
       }
+      if (object.contains("keep_closed")) {
+        every.keepClosed = flag(object, "keep_closed", true);
+      }
       if (object.contains("own_root")) {
         every.ownRoot = flag(object, "own_root", false);
       }
@@ -253,6 +256,8 @@ namespace android {
         every.backSwipe = on;
       } else if (key == "full_logs") {
         every.fullLogs = on;
+      } else if (key == "keep_closed") {
+        every.keepClosed = on;
       } else if (key == "own_root") {
         every.ownRoot = on;
       } else if (key == "record_connections") {

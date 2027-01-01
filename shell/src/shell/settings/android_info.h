@@ -105,6 +105,7 @@ namespace android {
     std::vector<std::pair<std::string, std::string>> devices; // key, name; empty: an older runner
     std::string drawWith;                                     // auto, vulkan, gl or raster; empty: an older runner
 
+    std::optional<bool> keepClosed; // a closed app sleeps where the user left it; unset: an older runner
     std::optional<bool> ownRoot; // apps that look for root find one of their own; unset: an older runner
 
     bool operator==(const EveryApp&) const = default;

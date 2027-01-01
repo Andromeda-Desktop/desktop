@@ -462,6 +462,10 @@ namespace settings {
         }));
       }
       content.addChild(std::move(grid));
+      if (every.keepClosed) {
+        content.addChild(switchLine("bolt", "keep-closed", *every.keepClosed, scale, flip("keep_closed")));
+        content.addChild(pieces::note(text("keep-closed-hint"), scale));
+      }
 
       std::vector<pieces::Chip> folders;
       for (const char* folder : {"download", "pictures", "music", "movies", "documents"}) {

@@ -21,7 +21,7 @@ namespace {
       {"package": "org.example.plain", "internet": false, "name": ""},
       "nothing"
     ],
-    "every_app": {"first_answer": "ask", "place": "Kathmandu", "places": ["Kathmandu", "Paris"], "keep_size": true,
+    "every_app": {"first_answer": "ask", "place": "Kathmandu", "places": ["Kathmandu", "Paris"], "keep_size": true, "keep_closed": false,
       "keep_running": false, "folders": {"music": true, "movies": false, "odd": 3}, "back_swipe": true,
       "password_app": null, "password_apps": [{"id": "a.b/a.b.Fill", "name": "Vault"}],
       "blocked": ["ads.example.com"], "full_logs": false},
@@ -43,6 +43,7 @@ namespace {
     TEST_CHECK(plain != nullptr && plain->name == "org.example.plain" && plain->internet == false);
     TEST_CHECK(!plain->trouble.has_value() && !plain->size.has_value());
     TEST_CHECK(runner->every.place == "Kathmandu" && !runner->every.keepRunning && runner->every.backSwipe);
+    TEST_CHECK(runner->every.keepClosed == false && !runner->every.ownRoot); // the second: an older runner
     TEST_CHECK(runner->every.folders.size() == 2 && !runner->every.folders.at("movies"));
     TEST_CHECK(runner->every.passwordApp.empty() && runner->every.passwordApps.size() == 1);
     TEST_CHECK(runner->hasPart("web") && !runner->hasPart("google") && !runner->hasPart("voices"));

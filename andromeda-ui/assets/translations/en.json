@@ -3476,6 +3476,8 @@
       "stand-in-place": "Stand-in place",
       "keep-size-all": "Windows keep their size",
       "keep-running-all": "Keep running after you close them",
+      "keep-closed": "Open closed apps where you left them",
+      "keep-closed-hint": "The last four sleep for up to an hour. They take memory, no processor time, and go when memory runs short.",
       "one-alert": "One alert when the phone has the app too",
       "alerts": "Alerts",
       "notifications-page": "Notifications page",
