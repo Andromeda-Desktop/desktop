@@ -7677,7 +7677,7 @@
         },
         "appearance-title-bar-mode": {
           "label": "Show Title Bars",
-          "description": "Title bars on windows that do not draw their own; “When an app needs them” shows them on Free desktops only",
+          "description": "Title bars on windows that do not draw their own",
           "options": {
             "auto": "Automatic",
             "on": "On",
@@ -9666,7 +9666,7 @@
       "title-bars": "Title bars",
       "buttons-side": "Side",
       "title-bars-show": "Show them",
-      "title-bars-note": "For windows that draw none. “When an app needs them” shows them on Free desktops.",
+      "title-bars-note": "Apps that draw their own title bar keep only that one. “Always” also adds one to apps that don’t say which they want.",
       "focus-follows": "Follows the pointer",
       "focus-floating": "Also on Free desktops",
       "dim": "Dim the other windows",

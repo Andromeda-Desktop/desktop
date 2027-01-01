@@ -348,6 +348,10 @@ namespace andromeda {
     // Border widths and corner_radius after this window's rule overrides; overview cards draw with the same ones.
     void setXdgDecorationPreference(std::optional<bool> serverSide);
     void setLegacyDecorationPreference(std::optional<bool> serverSide);
+    // The client dropped its decoration object. Its preference holds until the next commit, as xdg-decoration asks: a
+    // closing window drops the object first and must not gain or lose its bar on the way out.
+    void releaseXdgDecoration() { m_xdgDecorationReleased = true; }
+    void releaseLegacyDecoration() { m_legacyDecorationReleased = true; }
     [[nodiscard]] int titleBarHeight() const;
     void syncSsdFrame();
     [[nodiscard]] SsdFramePoint ssdFramePointAt(double lx, double ly) const;
@@ -1295,10 +1299,13 @@ namespace andromeda {
     std::unique_ptr<AgentMark> m_agentMark;
     std::optional<bool> m_xdgDecorationPreference;
     std::optional<bool> m_legacyDecorationPreference;
+    bool m_xdgDecorationReleased = false;
+    bool m_legacyDecorationReleased = false;
+    void dropReleasedDecorations();
     std::optional<TitleBarMode> m_titleBarMode;
     [[nodiscard]] bool wantsTitleBar(TitleBarMode mode) const;
     // A window rule's mode, else the global one, with Auto resolved for `workspace`.
-    [[nodiscard]] static TitleBarMode titleBarModeFor(std::optional<TitleBarMode> rule, const Workspace* workspace);
+    [[nodiscard]] static TitleBarMode titleBarModeFor(std::optional<TitleBarMode> rule);
     void refreshTitleBar();
     // A window rule's title_bar_buttons, which replaces [appearance.title_bar] buttons.
     std::optional<std::vector<TitleBarButton>> m_titleBarButtons;

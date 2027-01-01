@@ -39,8 +39,6 @@ button_position = "right"
 [colors.title_bar]
 background = "#000000FF"
 background_unfocused = "#000000FF"
-close = "#663319FF"
-maximize = "#663319FF"
 [input.focus]
 follows_mouse = false
 [output.HEADLESS-1]
@@ -64,11 +62,11 @@ cursor_at() {
     exit 1
   }
 }
-# Red at the close button's centre (where the hover glyph draws) or `$1` pixels above it (dot only, no glyph).
-button_red() {
+# The summed channels of a button's wash at `$1`, 8 px above its centre and clear of its mark.
+wash() {
   # One logical pixel; its top left image pixel is the one at the point, at any scale.
-  grim -l 0 -g "$close_x,$((button_y - ${1:-0})) 1x1" "$image"
-  "$ANDROMEDA_PIXEL_PROBE" "$image" pixel 0 0 | awk '{print $1}'
+  grim -l 0 -g "$1,$((button_y - 8)) 1x1" "$image"
+  "$ANDROMEDA_PIXEL_PROBE" "$image" pixel 0 0 | awk '{print $1 + $2 + $3}'
 }
 
 for scale in 1 2; do
@@ -93,39 +91,42 @@ for scale in 1 2; do
         read -r x y w < <(title_bar_window "$title" | jq -r '"\(.x) \(.y) \(.w)"')
         empty_x=$((x + w / 2))
         button_y=$((y - 14))
-        close_x=$((x + w - 18)) maximize_x=$((x + w - 38))
+        close_x=$((x + w - 24)) maximize_x=$((x + w - 56))
         if [[ $side == left ]]; then
-          close_x=$((x + 18)) maximize_x=$((x + 38))
+          close_x=$((x + 24)) maximize_x=$((x + 56))
         fi
         cursor_at "$empty_x" "$button_y" 3 "empty title bar"
-        normal=$(button_red)
+        normal=$(wash "$close_x")
         cursor_at "$close_x" "$button_y" 7 "close button"
-        hovered=$(button_red)
-        ((hovered < normal - 30)) || {
-          echo "dark title bar hover showed no glyph: $normal to $hovered"
+        hovered=$(wash "$close_x")
+        ((hovered > normal + 30)) || {
+          echo "dark title bar hover showed no wash: $normal to $hovered"
           exit 1
         }
         cursor_at "$maximize_x" "$button_y" "$([[ $kind == fixed ]] && echo 3 || echo 7)" "$kind maximize"
+        if [[ $kind == normal ]]; then
+          cursor_at "$maximize_x" "$button_y" 7 "maximize before a press"
+          hovered=$(wash "$maximize_x")
+          pointer_hold "$output_w" "$output_h" press 272 -- move "$empty_x" "$button_y" release 272
+          pressed=$(wash "$maximize_x")
+          ((pressed != hovered)) || {
+            echo "pressed button was indistinguishable from hover"
+            exit 1
+          }
+          pointer_release
+        fi
         cursor_at "$empty_x" "$button_y" 3 "leaving the buttons"
 
-        # The glyph shows on a light bar too; a press darkens the dot itself.
+        # The wash shows on a light bar too.
         sed -i 's/#000000FF/#FFFFFFFF/g' "$ANDROMEDA_CONFIG"
         "$ANDROMEDA" msg config-reload >/dev/null
-        normal=$(button_red)
+        normal=$(wash "$close_x")
         cursor_at "$close_x" "$button_y" 7 "close button on a light bar"
-        hovered=$(button_red)
+        hovered=$(wash "$close_x")
         ((hovered < normal - 30)) || {
-          echo "light title bar hover showed no glyph: $normal to $hovered"
+          echo "light title bar hover showed no wash: $normal to $hovered"
           exit 1
         }
-        hovered=$(button_red 4)
-        pointer_hold "$output_w" "$output_h" press 272 -- move "$empty_x" "$button_y" release 272
-        pressed=$(button_red 4)
-        ((pressed < hovered - 10)) || {
-          echo "pressed button was indistinguishable from hover"
-          exit 1
-        }
-        pointer_release
         cursor_at "$empty_x" "$button_y" 3 "cancelled button press"
         title_bar_wait_field "$title" title_bar true
         sed -i 's/#FFFFFFFF/#000000FF/g' "$ANDROMEDA_CONFIG"

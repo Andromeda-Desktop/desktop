@@ -12,7 +12,7 @@ extern "C" {
 
 namespace andromeda {
   enum class TitleBarButtonSide : uint8_t { Left, Right };
-  // Andromeda: round buttons, title at the start. Macos: round buttons, centred title. Windows: full-height 40:36
+  // Andromeda: line marks in round buttons, title at the start. Macos: round lights, centred title. Windows: full-height 40:36
   // button cells flush to the edge, the round mark centred in each, the cell filled on hover.
   enum class TitleBarStyle : uint8_t { Andromeda, Macos, Windows };
   enum class TitleBarButton : uint8_t { Minimize, Maximize, Close };

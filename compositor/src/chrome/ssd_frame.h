@@ -99,12 +99,13 @@ namespace andromeda {
     wlr_scene_rect* m_minimize = nullptr;
     // Windows style: the hovered button's cell fill, under the marks.
     wlr_scene_rect* m_hoverCell = nullptr;
-    // Line glyphs over the buttons (Windows always, macOS on hover); indexed by TitleBarButton.
+    // Line glyphs over the buttons (macOS only on hover); indexed by TitleBarButton.
     std::array<wlr_scene_buffer*, kTitleBarButtonCount> m_glyphs{};
     struct GlyphKey {
       int px = 0;
       int mark = 0;
-      bool mac = false;
+      TitleBarStyle style = TitleBarStyle::Andromeda;
+      bool maximized = false;
       std::array<float, 4> ink{};
       double lineScale = 0.0;
       bool operator==(const GlyphKey&) const = default;
