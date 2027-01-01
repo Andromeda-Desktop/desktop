@@ -662,7 +662,7 @@ void ActivityWindow::bindTableSlot(Renderer& renderer, TableSlot& slot, const Ta
       slot.values[i]->setText(
           group == nullptr ? std::string()
               : kind == 'c' ? cpuText(group->cpuPercent)
-              : kind == 'm' ? memoryText(group->ownBytes)
+              : kind == 'm' ? (group->own.upperBound ? "≤ " : "") + memoryText(group->own.bytes)
                             : std::string()
       );
     }
