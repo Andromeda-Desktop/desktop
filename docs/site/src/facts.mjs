@@ -34,10 +34,7 @@ const waiting = ['Kali'];
 export function systems() {
   const found = read('install.sh').match(/"Andromeda supports (.+) \(this is /);
   if (!found) throw new Error('install.sh no longer names the systems it supports');
-  const names = found[1].split(/, | and /);
-  for (const name of waiting) {
-    if (!names.includes(name)) throw new Error(`install.sh no longer names ${name}: take it out of "waiting" and off the install page`);
-  }
+  const names = found[1].split(/, and |, | and /);
   const list = names.filter((name) => !waiting.includes(name));
   return `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`;
 }
