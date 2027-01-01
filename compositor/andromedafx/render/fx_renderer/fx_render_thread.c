@@ -27,7 +27,7 @@ struct queued_op {
   struct fx_submit_op op;
   struct wlr_dmabuf_attributes dmabuf; // FX_SUBMIT_IMPLICIT: read on the main thread, fds owned by the locked buffer
   bool has_dmabuf;
-  EGLSyncKHR probe_sync; // FX_SUBMIT_PROBE_FENCE: made on the render thread, handed to the probes on the main thread
+  EGLSyncKHR probe_sync; // the op's render fence, made on the render thread, handed to the probes on the main thread
   GLuint shadow;         // FX_SUBMIT_SHADOW_COPY: likewise, handed to the buffer; 0 = no copy
 };
 
@@ -171,8 +171,8 @@ static bool run_op(struct fx_renderer* renderer, struct queued_op* queued) {
     if (sync == EGL_NO_SYNC_KHR) {
       return false;
     }
+    queued->probe_sync = sync;
     int fd = wlr_egl_dup_fence_fd(egl, sync);
-    wlr_egl_destroy_sync(egl, sync);
     if (fd < 0) {
       return false;
     }
@@ -183,16 +183,17 @@ static bool run_op(struct fx_renderer* renderer, struct queued_op* queued) {
   case FX_SUBMIT_IMPLICIT: {
     EGLSyncKHR sync = wlr_egl_create_sync(egl, -1);
     if (sync == EGL_NO_SYNC_KHR) {
+      queued->probe_sync = wlr_egl_create_fence(egl);
       glFinish();
       return true;
     }
+    queued->probe_sync = sync;
     // The native fence has no fd until flushed.
     glFlush();
     bool ok = attach_implicit_fence(egl, queued, sync) && !egl->ignores_implicit_fences;
     if (!ok && egl->eglClientWaitSyncKHR != NULL) {
       ok = egl->eglClientWaitSyncKHR(egl->display, sync, 0, EGL_FOREVER_KHR) == EGL_CONDITION_SATISFIED_KHR;
     }
-    wlr_egl_destroy_sync(egl, sync);
     if (!ok) {
       glFinish();
     }
@@ -263,7 +264,7 @@ static void* thread_main(void* data) {
 static void release_ops(struct fx_render_thread* thread, struct op_list* list) {
   for (size_t i = 0; i < list->len; i++) {
     struct fx_submit_op* op = &list->ops[i].op;
-    if (op->kind == FX_SUBMIT_PROBE_FENCE && list->ops[i].probe_sync != EGL_NO_SYNC_KHR) {
+    if (list->ops[i].probe_sync != EGL_NO_SYNC_KHR) {
       fx_backdrop_probes_attach_fence(thread->renderer, list->ops[i].probe_sync);
     }
     if (op->kind == FX_SUBMIT_SHADOW_COPY) {

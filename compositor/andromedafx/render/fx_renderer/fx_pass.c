@@ -483,6 +483,7 @@ static bool sync_implicit_target(struct fx_renderer* renderer, struct wlr_buffer
   struct wlr_egl* egl = renderer->egl;
   EGLSyncKHR sync = wlr_egl_create_sync(egl, -1);
   if (sync == EGL_NO_SYNC_KHR) {
+    fx_backdrop_probes_fence(renderer);
     return false;
   }
   // The native fence has no fd until flushed.
@@ -519,7 +520,7 @@ static bool sync_implicit_target(struct fx_renderer* renderer, struct wlr_buffer
     clock_gettime(CLOCK_MONOTONIC, &end);
     fence_wait_ns += (uint64_t)(timespec_to_nsec(&end) - timespec_to_nsec(&start));
   }
-  wlr_egl_destroy_sync(egl, sync);
+  fx_backdrop_probes_attach_fence(renderer, sync);
   return ok;
 }
 
@@ -577,7 +578,7 @@ static bool render_pass_submit(struct wlr_render_pass* wlr_pass) {
 
   if (renderer->render_thread != NULL) {
     struct fx_render_thread* thread = renderer->render_thread;
-    fx_render_thread_queue(thread, &(struct fx_submit_op){.kind = FX_SUBMIT_PROBE_FENCE});
+    // The probes of this pass wait on its render fence: a fence of their own would be a second submit to the GPU.
     if (pass->signal_timeline != NULL) {
       fx_render_thread_queue(
           thread, &(struct fx_submit_op){
@@ -588,6 +589,7 @@ static bool render_pass_submit(struct wlr_render_pass* wlr_pass) {
           thread, &(struct fx_submit_op){.kind = FX_SUBMIT_IMPLICIT, .buffer = pass->output_buffer->buffer}
       );
     } else {
+      fx_render_thread_queue(thread, &(struct fx_submit_op){.kind = FX_SUBMIT_PROBE_FENCE});
       fx_render_thread_queue(thread, &(struct fx_submit_op){.kind = FX_SUBMIT_FLUSH});
     }
     if (renderer->defer_submits) {
@@ -599,7 +601,6 @@ static bool render_pass_submit(struct wlr_render_pass* wlr_pass) {
     goto out;
   }
 
-  fx_backdrop_probes_fence(renderer);
   if (pass->signal_timeline != NULL) {
     EGLSyncKHR sync = wlr_egl_create_sync(renderer->egl, -1);
     if (sync == EGL_NO_SYNC_KHR) {
@@ -607,7 +608,7 @@ static bool render_pass_submit(struct wlr_render_pass* wlr_pass) {
     }
 
     int sync_file_fd = wlr_egl_dup_fence_fd(renderer->egl, sync);
-    wlr_egl_destroy_sync(renderer->egl, sync);
+    fx_backdrop_probes_attach_fence(renderer, sync);
     if (sync_file_fd < 0) {
       goto out;
     }
@@ -626,6 +627,7 @@ static bool render_pass_submit(struct wlr_render_pass* wlr_pass) {
       fence_wait_ns += (uint64_t)(timespec_to_nsec(&end) - timespec_to_nsec(&start));
     }
   } else {
+    fx_backdrop_probes_fence(renderer);
     glFlush();
   }
 
