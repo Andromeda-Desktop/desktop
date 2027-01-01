@@ -360,6 +360,8 @@ static int trim_slots(void* data) {
 static void finish_job(struct fx_render_thread* thread, bool ok) {
   thread->location = FX_CONTEXT_HOME;
   wlr_egl_set_lent(thread->renderer->egl, false);
+  // Stays current until start_job lends it out, so the GL calls in between switch no context.
+  wlr_egl_make_current(thread->renderer->egl, NULL);
   fx_renderer_collect_gl_garbage(thread->renderer);
   fx_renderer_upload_pending_textures(thread->renderer);
   if (thread->slot_trim == NULL) {
