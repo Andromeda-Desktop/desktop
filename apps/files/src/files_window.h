@@ -538,6 +538,7 @@ private:
     std::filesystem::path dcim;
     std::optional<std::filesystem::path> looking; // the folder looked at now
     bool again = false;                           // it changed since
+    std::uint64_t names = 0;                      // FileBrowser::namesRevision of the last look
     LatestRequest request;
   };
   ImportLook m_import;
