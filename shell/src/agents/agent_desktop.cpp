@@ -77,19 +77,21 @@ struct AgentDesktop::Buffer {
     }
   }
 
-  inline static const zwp_linux_buffer_params_v1_listener kAsked{
-      .created =
-          [](void* data, zwp_linux_buffer_params_v1* /*params*/, wl_buffer* made) {
-            auto& buffer = *static_cast<Buffer*>(data);
-            drop(buffer.asked, zwp_linux_buffer_params_v1_destroy);
-            buffer.wire = made;
-            buffer.owner->m_hooks.changed();
-          },
-      .failed =
-          [](void* data, zwp_linux_buffer_params_v1* /*params*/) {
-            static_cast<Buffer*>(data)->owner->useMemory("its GPU takes none of this one's buffers");
-          },
-  };
+  static const zwp_linux_buffer_params_v1_listener kAsked;
+};
+
+const zwp_linux_buffer_params_v1_listener AgentDesktop::Buffer::kAsked{
+    .created =
+        [](void* data, zwp_linux_buffer_params_v1* /*params*/, wl_buffer* made) {
+          auto& buffer = *static_cast<Buffer*>(data);
+          drop(buffer.asked, zwp_linux_buffer_params_v1_destroy);
+          buffer.wire = made;
+          buffer.owner->m_hooks.changed();
+        },
+    .failed =
+        [](void* data, zwp_linux_buffer_params_v1* /*params*/) {
+          static_cast<Buffer*>(data)->owner->useMemory("its GPU takes none of this one's buffers");
+        },
 };
 
 struct AgentDesktop::Wire {
@@ -189,116 +191,128 @@ struct AgentDesktop::Wire {
     }
   }
 
-  inline static const wl_registry_listener kRegistry{
-      .global = [](void* data, wl_registry* /*registry*/, std::uint32_t name, const char* interface,
-                   std::uint32_t version) { of(data).global(name, interface, version); },
-      .global_remove = [](void* /*data*/, wl_registry* /*registry*/, std::uint32_t /*name*/) {},
-  };
-  inline static const wl_callback_listener kListed{
-      .done = [](void* data, wl_callback* /*callback*/, std::uint32_t /*serial*/) {
-        drop(of(data).listed, wl_callback_destroy);
-        of(data).owner->begin();
-      },
-  };
-  inline static const ext_image_copy_capture_session_v1_listener kSession{
-      .buffer_size =
-          [](void* data, ext_image_copy_capture_session_v1* /*session*/, std::uint32_t width, std::uint32_t height) {
-            of(data).renew();
-            of(data).width = width;
-            of(data).height = height;
-          },
-      .shm_format =
-          [](void* data, ext_image_copy_capture_session_v1* /*session*/, std::uint32_t format) {
-            of(data).renew();
-            if (!of(data).format && channels(format)) {
-              of(data).format = format;
-            }
-          },
-      .dmabuf_device = [](void* data, ext_image_copy_capture_session_v1* /*session*/,
-                          wl_array* /*device*/) { of(data).renew(); },
-      .dmabuf_format =
-          [](void* data, ext_image_copy_capture_session_v1* /*session*/, std::uint32_t /*format*/,
-             wl_array* /*modifiers*/) {
-            of(data).renew();
-            of(data).gpuFormats = true;
-          },
-      .done =
-          [](void* data, ext_image_copy_capture_session_v1* /*session*/) {
-            Wire& wire = of(data);
-            wire.renewed = false;
-            wire.known = true;
-            wire.owner->dropBuffers();
-            wire.owner->m_hooks.changed();
-          },
-      .stopped =
-          [](void* data, ext_image_copy_capture_session_v1* /*session*/) {
-            of(data).owner->lose("it shows nothing any more");
-          },
-  };
-  inline static const ext_image_copy_capture_frame_v1_listener kFrame{
-      .transform = [](void* /*data*/, ext_image_copy_capture_frame_v1* /*frame*/, std::uint32_t /*transform*/) {},
-      .damage = [](void* /*data*/, ext_image_copy_capture_frame_v1* /*frame*/, std::int32_t /*x*/, std::int32_t /*y*/,
-                   std::int32_t /*width*/, std::int32_t /*height*/) {},
-      .presentation_time = [](void* /*data*/, ext_image_copy_capture_frame_v1* /*frame*/, std::uint32_t /*high*/,
-                              std::uint32_t /*low*/, std::uint32_t /*nanoseconds*/) {},
-      .ready =
-          [](void* data, ext_image_copy_capture_frame_v1* /*frame*/) {
-            Wire& wire = of(data);
-            drop(wire.frame, ext_image_copy_capture_frame_v1_destroy);
-            wire.owner->m_fresh = std::exchange(wire.owner->m_filling, nullptr);
-            wire.owner->m_hooks.changed();
-          },
-      .failed =
-          [](void* data, ext_image_copy_capture_frame_v1* /*frame*/, std::uint32_t reason) {
-            Wire& wire = of(data);
-            AgentDesktop& owner = *wire.owner;
-            drop(wire.frame, ext_image_copy_capture_frame_v1_destroy);
-            owner.m_filling = nullptr;
-            if (reason == EXT_IMAGE_COPY_CAPTURE_FRAME_V1_FAILURE_REASON_BUFFER_CONSTRAINTS) {
-              // The desktop has another size now: its `done` comes next.
-              wire.known = false;
-              owner.dropBuffers();
-              return;
-            }
-            if (reason == EXT_IMAGE_COPY_CAPTURE_FRAME_V1_FAILURE_REASON_STOPPED || !owner.m_gpu) {
-              owner.lose("its picture cannot be taken");
-              return;
-            }
-            owner.useMemory("it cannot draw into this GPU's buffers");
-          },
-  };
-  inline static const ext_data_control_source_v1_listener kOffer{
-      .send =
-          [](void* data, ext_data_control_source_v1* /*source*/, const char* /*type*/, std::int32_t fd) {
-            (void)fcntl(fd, F_SETFL, O_NONBLOCK);
-            of(data).owner->m_pastes.push_back({.fd = ipc::Fd(fd), .text = of(data).owner->m_offered});
-          },
-      .cancelled =
-          [](void* data, ext_data_control_source_v1* source) {
-            if (of(data).offer == source) {
-              of(data).offer = nullptr;
-            }
-            ext_data_control_source_v1_destroy(source);
-          },
-  };
+  static const wl_registry_listener kRegistry;
+  static const wl_callback_listener kListed;
+  static const ext_image_copy_capture_session_v1_listener kSession;
+  static const ext_image_copy_capture_frame_v1_listener kFrame;
+  static const ext_data_control_source_v1_listener kOffer;
   // What is copied there stays there; an offer must still be taken and let go.
-  inline static const ext_data_control_device_v1_listener kClipboard{
-      .data_offer =
-          [](void* /*data*/, ext_data_control_device_v1* /*device*/, ext_data_control_offer_v1* offer) {
-            static constexpr ext_data_control_offer_v1_listener kIgnored{
-                .offer = [](void* /*data*/, ext_data_control_offer_v1* /*offer*/, const char* /*type*/) {},
-            };
-            ext_data_control_offer_v1_add_listener(offer, &kIgnored, nullptr);
-          },
-      .selection = [](void* /*data*/, ext_data_control_device_v1* /*device*/,
-                      ext_data_control_offer_v1* offer) { drop(offer, ext_data_control_offer_v1_destroy); },
-      .finished =
-          [](void* data, ext_data_control_device_v1* /*device*/) {
-            drop(of(data).clipboard, ext_data_control_device_v1_destroy);
-          },
-      .primary_selection = [](void* /*data*/, ext_data_control_device_v1* /*device*/,
-                              ext_data_control_offer_v1* offer) { drop(offer, ext_data_control_offer_v1_destroy); },
-  };
+  static const ext_data_control_device_v1_listener kClipboard;
+};
+
+const wl_registry_listener AgentDesktop::Wire::kRegistry{
+    .global = [](void* data, wl_registry* /*registry*/, std::uint32_t name, const char* interface,
+                 std::uint32_t version) { of(data).global(name, interface, version); },
+    .global_remove = [](void* /*data*/, wl_registry* /*registry*/, std::uint32_t /*name*/) {},
+};
+
+const wl_callback_listener AgentDesktop::Wire::kListed{
+    .done = [](void* data, wl_callback* /*callback*/, std::uint32_t /*serial*/) {
+      drop(of(data).listed, wl_callback_destroy);
+      of(data).owner->begin();
+    },
+};
+
+const ext_image_copy_capture_session_v1_listener AgentDesktop::Wire::kSession{
+    .buffer_size =
+        [](void* data, ext_image_copy_capture_session_v1* /*session*/, std::uint32_t width, std::uint32_t height) {
+          of(data).renew();
+          of(data).width = width;
+          of(data).height = height;
+        },
+    .shm_format =
+        [](void* data, ext_image_copy_capture_session_v1* /*session*/, std::uint32_t format) {
+          of(data).renew();
+          if (!of(data).format && channels(format)) {
+            of(data).format = format;
+          }
+        },
+    .dmabuf_device = [](void* data, ext_image_copy_capture_session_v1* /*session*/,
+                        wl_array* /*device*/) { of(data).renew(); },
+    .dmabuf_format =
+        [](void* data, ext_image_copy_capture_session_v1* /*session*/, std::uint32_t /*format*/,
+           wl_array* /*modifiers*/) {
+          of(data).renew();
+          of(data).gpuFormats = true;
+        },
+    .done =
+        [](void* data, ext_image_copy_capture_session_v1* /*session*/) {
+          Wire& wire = of(data);
+          wire.renewed = false;
+          wire.known = true;
+          wire.owner->dropBuffers();
+          wire.owner->m_hooks.changed();
+        },
+    .stopped =
+        [](void* data, ext_image_copy_capture_session_v1* /*session*/) {
+          of(data).owner->lose("it shows nothing any more");
+        },
+};
+
+const ext_image_copy_capture_frame_v1_listener AgentDesktop::Wire::kFrame{
+    .transform = [](void* /*data*/, ext_image_copy_capture_frame_v1* /*frame*/, std::uint32_t /*transform*/) {},
+    .damage = [](void* /*data*/, ext_image_copy_capture_frame_v1* /*frame*/, std::int32_t /*x*/, std::int32_t /*y*/,
+                 std::int32_t /*width*/, std::int32_t /*height*/) {},
+    .presentation_time = [](void* /*data*/, ext_image_copy_capture_frame_v1* /*frame*/, std::uint32_t /*high*/,
+                            std::uint32_t /*low*/, std::uint32_t /*nanoseconds*/) {},
+    .ready =
+        [](void* data, ext_image_copy_capture_frame_v1* /*frame*/) {
+          Wire& wire = of(data);
+          drop(wire.frame, ext_image_copy_capture_frame_v1_destroy);
+          wire.owner->m_fresh = std::exchange(wire.owner->m_filling, nullptr);
+          wire.owner->m_hooks.changed();
+        },
+    .failed =
+        [](void* data, ext_image_copy_capture_frame_v1* /*frame*/, std::uint32_t reason) {
+          Wire& wire = of(data);
+          AgentDesktop& owner = *wire.owner;
+          drop(wire.frame, ext_image_copy_capture_frame_v1_destroy);
+          owner.m_filling = nullptr;
+          if (reason == EXT_IMAGE_COPY_CAPTURE_FRAME_V1_FAILURE_REASON_BUFFER_CONSTRAINTS) {
+            // The desktop has another size now: its `done` comes next.
+            wire.known = false;
+            owner.dropBuffers();
+            return;
+          }
+          if (reason == EXT_IMAGE_COPY_CAPTURE_FRAME_V1_FAILURE_REASON_STOPPED || !owner.m_gpu) {
+            owner.lose("its picture cannot be taken");
+            return;
+          }
+          owner.useMemory("it cannot draw into this GPU's buffers");
+        },
+};
+
+const ext_data_control_source_v1_listener AgentDesktop::Wire::kOffer{
+    .send =
+        [](void* data, ext_data_control_source_v1* /*source*/, const char* /*type*/, std::int32_t fd) {
+          (void)fcntl(fd, F_SETFL, O_NONBLOCK);
+          of(data).owner->m_pastes.push_back({.fd = ipc::Fd(fd), .text = of(data).owner->m_offered});
+        },
+    .cancelled =
+        [](void* data, ext_data_control_source_v1* source) {
+          if (of(data).offer == source) {
+            of(data).offer = nullptr;
+          }
+          ext_data_control_source_v1_destroy(source);
+        },
+};
+
+const ext_data_control_device_v1_listener AgentDesktop::Wire::kClipboard{
+    .data_offer =
+        [](void* /*data*/, ext_data_control_device_v1* /*device*/, ext_data_control_offer_v1* offer) {
+          static constexpr ext_data_control_offer_v1_listener kIgnored{
+              .offer = [](void* /*data*/, ext_data_control_offer_v1* /*offer*/, const char* /*type*/) {},
+          };
+          ext_data_control_offer_v1_add_listener(offer, &kIgnored, nullptr);
+        },
+    .selection = [](void* /*data*/, ext_data_control_device_v1* /*device*/,
+                    ext_data_control_offer_v1* offer) { drop(offer, ext_data_control_offer_v1_destroy); },
+    .finished =
+        [](void* data, ext_data_control_device_v1* /*device*/) {
+          drop(of(data).clipboard, ext_data_control_device_v1_destroy);
+        },
+    .primary_selection = [](void* /*data*/, ext_data_control_device_v1* /*device*/,
+                            ext_data_control_offer_v1* offer) { drop(offer, ext_data_control_offer_v1_destroy); },
 };
 
 AgentDesktop::AgentDesktop(Hooks hooks) : m_hooks(std::move(hooks)) {}
