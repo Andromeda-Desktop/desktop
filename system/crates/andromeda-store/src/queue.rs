@@ -41,6 +41,8 @@ pub enum Source {
     /// The distribution's own packages.
     System,
     Snap,
+    /// Android apps. Its installs only: one that is here is removed as `File`, wherever it came from.
+    FDroid,
     /// A downloaded `AppImage`, Debian package or Android app.
     File,
 }
@@ -51,12 +53,13 @@ impl Source {
             Self::Flathub => "flathub",
             Self::System => "system",
             Self::Snap => "snap",
+            Self::FDroid => "f-droid",
             Self::File => "file",
         }
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
-        [Self::Flathub, Self::System, Self::Snap].into_iter().find(|s| s.name() == name)
+        [Self::Flathub, Self::System, Self::Snap, Self::FDroid].into_iter().find(|s| s.name() == name)
     }
 }
 

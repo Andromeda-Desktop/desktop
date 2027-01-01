@@ -65,6 +65,9 @@ pub fn reason(error: &anyhow::Error) -> &'static str {
         if let Some(e) = cause.downcast_ref::<glib::Error>() {
             return glib_reason(e);
         }
+        if cause.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == std::io::ErrorKind::StorageFull) {
+            return "space";
+        }
         if let Some(e) = cause.downcast_ref::<ureq::Error>() {
             return if matches!(e, ureq::Error::Timeout(_)) { "timeout" } else { "network" };
         }

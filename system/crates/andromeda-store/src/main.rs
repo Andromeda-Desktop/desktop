@@ -10,6 +10,7 @@ mod appimages;
 mod catalogue;
 mod data;
 mod debs;
+mod fdroid;
 mod flatpak;
 mod offers;
 mod opinions;
@@ -66,7 +67,7 @@ async fn serve(shutdown: Shutdown, started: Option<Relay>) -> Result<()> {
     let home = std::env::var_os("HOME").map(PathBuf::from).filter(|p| p.is_absolute()).context("no HOME")?;
     let store = service::Store::new(home.join(".var/app"));
     store.finish_updates().await;
-    store.load().await;
+    tokio::join!(store.load(), store.load_fdroid());
     let conn = zbus::connection::Builder::session().serve_at(service::PATH, store.clone()).name(NAME).build().await?;
     log::info!("serving {NAME}");
     tokio::spawn(service::Store::tidy_files());

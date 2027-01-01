@@ -1,6 +1,7 @@
 //! `org.andromeda.Store1` on the session bus at `/org/andromeda/Store1`: Flathub's catalogue, the apps on this
 //! computer, and one line of installs and removals that every window shows. Closing a window stops nothing.
 
+mod android;
 mod from_file;
 
 use std::collections::{HashMap, HashSet};
@@ -33,7 +34,7 @@ use crate::packages::{self, Distribution, Shelf};
 use crate::queue::{Cancel, Job, Kind, Queue, Row, Source, State};
 use crate::snap::{self, Snap};
 use crate::trials::{self, Step, Terms, Told, Trial, Trials};
-use crate::{access, opinions, pictures, shelves, stand_ins, updates};
+use crate::{access, fdroid, opinions, pictures, shelves, stand_ins, updates};
 
 pub const PATH: &str = "/org/andromeda/Store1";
 /// Flathub publishes new versions all day; a catalogue this old is fetched again when something asks for the store.
@@ -64,6 +65,10 @@ struct Stock {
     fetched: i64,
     /// (reason, message) of the last refresh that failed.
     error: Option<(String, String)>,
+    /// F-Droid's apps; none without droiduin.
+    android: Arc<fdroid::Apps>,
+    /// Set while F-Droid is asked.
+    android_busy: bool,
 }
 
 struct Shared {
@@ -73,6 +78,7 @@ struct Shared {
     /// A job joined the line.
     added: Notify,
     stock: Mutex<Stock>,
+    fdroid: fdroid::Repository,
     last_use: Mutex<Instant>,
     languages: Vec<String>,
     /// ~/.var/app
@@ -206,13 +212,15 @@ fn known(catalogue: &Catalogue, id: &str) -> Dict {
 
 impl Store {
     pub fn new(app_data: PathBuf) -> Self {
+        let languages = catalogue::user_languages();
         Self(Arc::new(Shared {
             queue: Mutex::default(),
             cancel: Mutex::new(Cancellable::new()),
             added: Notify::new(),
             stock: Mutex::default(),
+            fdroid: fdroid::Repository::new(&pictures::folder(), &languages),
             last_use: Mutex::new(Instant::now()),
-            languages: catalogue::user_languages(),
+            languages,
             app_data,
             distribution: packages::distribution(),
             shelf: Mutex::default(),
@@ -231,7 +239,11 @@ impl Store {
     /// How long nothing asked for anything; zero while a job is in line, the catalogue loads, or a notice is up whose app
     /// goes within the hour.
     pub fn idle(&self) -> Duration {
-        if lock(&self.0.queue).busy() || lock(&self.0.stock).busy || !lock(&self.0.told).is_empty() {
+        let busy = {
+            let stock = lock(&self.0.stock);
+            stock.busy || stock.android_busy
+        };
+        if busy || lock(&self.0.queue).busy() || !lock(&self.0.told).is_empty() {
             return Duration::ZERO;
         }
         lock(&self.0.last_use).elapsed()
@@ -255,8 +267,12 @@ impl Store {
         self.catalogue().get(id).cloned().ok_or_else(|| Error::UnknownApp(format!("{id} is not in the catalogue")))
     }
 
-    /// At start: a newer catalogue from Flathub when the one on disk is old.
+    /// At start: newer catalogues when the ones on disk are old.
     pub async fn keep_fresh(&self, conn: &Connection) {
+        tokio::join!(self.keep_flathub_fresh(conn), self.keep_fdroid_fresh(conn));
+    }
+
+    async fn keep_flathub_fresh(&self, conn: &Connection) {
         let age = now() - lock(&self.0.stock).fetched;
         if (0..FRESH).contains(&age) {
             return;
@@ -708,6 +724,9 @@ impl Store {
             let (this, job, stop) = (self.clone(), job.clone(), cancel.clone());
             let done = blocking(move || {
                 let cancel = stop;
+                if job.source == Source::FDroid {
+                    return this.install_android(&job.app, || cancel.is_cancelled(), progress).map(|()| true);
+                }
                 if job.source == Source::Snap {
                     let name = job.reference.strip_suffix(CLASSIC);
                     let sandboxed = name.is_none();
@@ -791,15 +810,18 @@ impl Store {
     fn refresh(&self, #[zbus(connection)] conn: &Connection) {
         self.used();
         let (this, conn) = (self.clone(), conn.clone());
-        tokio::spawn(async move { this.fetch(&conn).await });
+        tokio::spawn(async move { tokio::join!(this.fetch(&conn), this.fetch_fdroid(&conn)) });
     }
 
     /// Apps for a name, a word or a job like "edit photos", the best first.
     async fn search(&self, query: &str, limit: u32) -> Result<Vec<Dict>, Error> {
-        let (catalogue, query) = (self.catalogue(), query.to_owned());
+        let (catalogue, android, query) = (self.catalogue(), self.android(), query.to_owned());
         let limit = usize::try_from(limit.clamp(1, MAX_RESULTS)).unwrap_or(1);
         blocking(move || {
-            let describe = |app: &App| describe(app, catalogue::icon(catalogue.dir(), &app.id));
+            let describe = |app: &App| {
+                android::describe(&android, app)
+                    .unwrap_or_else(|| describe(app, catalogue::icon(catalogue.dir(), &app.id)))
+            };
             let (program, stand_ins) = catalogue.instead_of(&query).unwrap_or_default();
             let mut apps: Vec<Dict> = Vec::new();
             for app in stand_ins.iter().take(limit) {
@@ -807,7 +829,7 @@ impl Store {
                 put(&mut dict, "instead-of", program);
                 apps.push(dict);
             }
-            let found = catalogue.search(&query, limit);
+            let found = catalogue::search(catalogue.apps.iter().chain(&android.catalogue.apps), &query, limit);
             let rest = limit - apps.len();
             apps.extend(found.into_iter().filter(|a| stand_ins.iter().all(|s| s.id != a.id)).take(rest).map(describe));
             Ok(apps)
@@ -838,10 +860,13 @@ impl Store {
 
     /// Apps by id, with the keys of `Search`. One that is not in the catalogue is left out.
     async fn apps(&self, ids: Vec<String>) -> Result<Vec<Dict>, Error> {
-        let catalogue = self.catalogue();
+        let (catalogue, android) = (self.catalogue(), self.android());
         blocking(move || {
-            let found = ids.iter().take(MAX_RESULTS as usize).filter_map(|id| catalogue.get(id));
-            Ok(found.map(|app| describe(app, catalogue::icon(catalogue.dir(), &app.id))).collect())
+            let find = |id: &String| {
+                let linux = || catalogue.get(id).map(|app| describe(app, catalogue::icon(catalogue.dir(), &app.id)));
+                android.catalogue.get(id).and_then(|app| android::describe(&android, app)).or_else(linux)
+            };
+            Ok(ids.iter().take(MAX_RESULTS as usize).filter_map(find).collect())
         })
         .await
         .map_err(|e| failed(&e))
@@ -977,6 +1002,10 @@ impl Store {
 
     /// One app's page, from the disk: the keys of `Search` with description, release-notes, screenshots and links.
     async fn app_page(&self, id: &str) -> Result<Dict, Error> {
+        if self.android().offer(id).is_some() {
+            let (this, id) = (self.clone(), id.to_owned());
+            return blocking(move || this.android_page(&id)).await.map_err(|e| failed(&e));
+        }
         let (app, catalogue, languages) = (self.app(id)?, self.catalogue(), self.0.languages.clone());
         blocking(move || {
             let details = catalogue::read_details(catalogue.dir(), &app.id, &languages)?;
@@ -994,7 +1023,11 @@ impl Store {
     /// Asks Flathub what an install brings, with everything the app needs that is not here yet: (bytes to download,
     /// bytes on disk, the part of the download that other apps use too, permissions). The permissions are words like
     /// "files:home", "files:xdg-download:ro", "network", "sockets:pulseaudio"; none means fully sandboxed.
+    /// Of an Android app only the download is known.
     async fn offer(&self, id: &str) -> Result<(u64, u64, u64, Vec<String>), Error> {
+        if let Some(offer) = self.android().offer(id) {
+            return Ok((offer.file.size, 0, 0, Vec::new()));
+        }
         let app = self.app(id)?;
         let offer = blocking(move || flatpak::offer(&app.reference)).await.map_err(|e| failed(&e))?;
         lock(&self.0.offered).show(app.id, offer.permissions.clone());
@@ -1007,11 +1040,15 @@ impl Store {
         blocking(flatpak::installed).await.map_err(|e| failed(&e))
     }
 
-    /// Puts an install from Flathub in line and returns the job's number. Only apps of the catalogue; for this user,
-    /// so without a password.
+    /// Puts an install from Flathub, or of an Android app from F-Droid, in line and returns the job's number. Only apps
+    /// of the catalogues; for this user, so without a password.
     async fn install(&self, id: &str, #[zbus(connection)] conn: &Connection) -> Result<u32, Error> {
-        let app = self.app(id)?;
-        let number = self.enqueue_install(Source::Flathub, &app.id, &app.reference);
+        let number = if self.android().offer(id).is_some() {
+            self.enqueue_install(Source::FDroid, id, "")
+        } else {
+            let app = self.app(id)?;
+            self.enqueue_install(Source::Flathub, &app.id, &app.reference)
+        };
         self.emit_jobs(conn).await;
         Ok(number)
     }
@@ -1072,10 +1109,13 @@ impl Store {
         .map_err(|e| failed(&e))
     }
 
-    /// The places an app can come from, the first one is the store's pick: source (flathub | system | snap), name (what the
+    /// The places an app can come from, the first one is the store's pick: source (flathub | system | snap | f-droid), name (what the
     /// distribution calls itself), and what is known without asking anybody: version, download (bytes, with what the
     /// app needs), bytes (on disk), here (this one is installed). The Snap Store is only asked by `SnapOffer`.
     async fn sources(&self, id: &str) -> Result<Vec<Dict>, Error> {
+        if let Some(offer) = self.android().offer(id) {
+            return Ok(vec![android::source(offer)]);
+        }
         let (app, this) = (self.app(id)?, self.clone());
         blocking(move || {
             let here =
@@ -1147,10 +1187,15 @@ impl Store {
     /// Puts an install from one of the `Sources` in line. All but Flathub are for everyone on the computer and ask for the
     /// administrator's password.
     async fn install_from(&self, id: &str, source: &str, #[zbus(connection)] conn: &Connection) -> Result<u32, Error> {
+        if source == Source::FDroid.name() {
+            return self.install(id, conn).await;
+        }
         let app = self.app(id)?;
         let source = Source::from_name(source).ok_or_else(|| Error::Failed(format!("gone: no source {source}")))?;
         let reference = match source {
-            Source::File => return Err(Error::Failed("other: InstallFile takes files".to_owned())),
+            Source::File | Source::FDroid => {
+                return Err(Error::Failed("other: InstallFile takes files".to_owned()));
+            }
             Source::Flathub => app.reference.clone(),
             Source::System => {
                 let (this, id) = (self.clone(), app.id.clone());

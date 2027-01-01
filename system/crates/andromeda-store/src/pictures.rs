@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime};
 use andromeda_rt::proxy;
 use anyhow::{Context, Result, bail};
 
-use crate::web;
+use crate::{fdroid, web};
 
 const HOST: &str = "https://dl.flathub.org/";
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -28,6 +28,7 @@ pub fn folder() -> PathBuf {
 /// The tests serve pictures from this computer (see `flatpak::Flathub`).
 fn allowed(address: &str) -> bool {
     address.starts_with(HOST)
+        || fdroid::is_address(address)
         || (std::env::var_os("ANDROMEDA_STORE_REPO_FILE").is_some() && address.starts_with("http://127.0.0.1:"))
 }
 
@@ -53,7 +54,7 @@ fn agent() -> &'static ureq::Agent {
 /// The file of the picture at `address`, fetched when it is not on disk yet. Blocking.
 pub fn picture(folder: &Path, address: &str) -> Result<PathBuf> {
     if !allowed(address) {
-        bail!("not a picture of Flathub: {address}");
+        bail!("not a picture of Flathub or F-Droid: {address}");
     }
     let file = folder.join(name(address));
     if file.is_file() {
