@@ -8,11 +8,15 @@ permissions:
 jobs:
   source:
     runs-on: ubuntu-24.04
-    container: ubuntu:26.04
     timeout-minutes: 150
-    env: { DEBIAN_FRONTEND: noninteractive, LC_ALL: C.UTF-8 }
-    defaults: { run: { shell: bash } }
+    defaults: { run: { shell: "docker exec box bash -eo pipefail {0}" } }
     steps:
+      - name: A clean Ubuntu
+        shell: bash
+        run: |
+          sudo modprobe udmabuf 2> /dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" > /dev/null && sudo modprobe udmabuf; }
+          sudo chmod 666 /dev/udmabuf; mkdir -p /tmp/out; chmod 777 /tmp/out
+          docker run -d --name box --init --device /dev/udmabuf --security-opt seccomp=unconfined -e DEBIAN_FRONTEND=noninteractive -e LC_ALL=C.UTF-8 -e CI=1 -v "$RUNNER_TEMP:$RUNNER_TEMP" -v /tmp/out:/tmp/out ubuntu:26.04 sleep infinity
       - name: Get the tools
         run: |
           apt-get update -q; apt-get install -yq git just sudo ca-certificates > /dev/null
