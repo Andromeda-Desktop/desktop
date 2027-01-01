@@ -1,6 +1,7 @@
 #include "shell/settings/settings_content_lock.h"
 
 #include "auth/pam_authenticator.h"
+#include "dbus/accounts/account_files.h"
 #include "i18n/i18n.h"
 #include "shell/auth/auth_clock.h"
 #include "shell/auth/auth_column.h"
@@ -274,6 +275,26 @@ namespace settings {
       );
     }
 
+    // What plays once nobody uses the lock screen.
+    void addSaver(Flex& card, const SettingsLockContext& ctx, const RowPieces& page) {
+      const auto* play = page.row("lockscreen.screensaver.play");
+      const auto* minutes = page.row("lockscreen.screensaver.minutes");
+      const auto* picture = page.row("lockscreen.screensaver.picture");
+      const auto* clock = page.row("lockscreen.screensaver.clock");
+      const auto when = std::string(enumToKey(kLockSaverPlays, ctx.lock.screensaver.play));
+      page.part(
+          card, ctx.parts, "saver", text("saver"), i18n::tr("settings.options.lockscreen.screensaver." + when),
+          {play, minutes, picture, clock},
+          [&](Flex& into) {
+            page.control(into, play, text("saver-play"));
+            page.control(into, minutes, text("saver-minutes"));
+            page.control(into, picture, text("saver-picture"));
+            page.control(into, clock, text("saver-clock"));
+          },
+          "moon"
+      );
+    }
+
     // What stands behind the clock, and what shows on the screen as it unlocks or is lost.
     void addBehind(Flex& card, const SettingsLockContext& ctx, const RowPieces& page) {
       const float scale = page.scale();
@@ -361,6 +382,7 @@ namespace settings {
     page.words(*rest, page.row("lockscreen.notification_content"), text("notifications"));
     addWays(*rest, ctx, scale);
     addGreeting(*rest, ctx, page);
+    addSaver(*rest, ctx, page);
     addBehind(*rest, ctx, page);
     group::rule(*rest, scale);
     content.addChild(std::move(rest));

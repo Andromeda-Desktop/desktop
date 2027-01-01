@@ -996,8 +996,9 @@ bool AppWindow::open() {
   }
 
   const bool fixed = m_config.fixedSize;
-  const std::uint32_t minW = scaled(fixed ? m_config.width : m_config.minWidth);
-  const std::uint32_t minH = scaled(fixed ? m_config.height : m_config.minHeight);
+  m_minimum = fixed ? Size{m_config.width, m_config.height} : Size{m_config.minWidth, m_config.minHeight};
+  const std::uint32_t minW = scaled(m_minimum.width);
+  const std::uint32_t minH = scaled(m_minimum.height);
   const auto savedW = fixed ? 0 : m_state.get<std::uint32_t>(key("width"), 0);
   const auto savedH = fixed ? 0 : m_state.get<std::uint32_t>(key("height"), 0);
   const auto firstW = savedW == 0 && !fixed ? m_config.firstWidth : FirstSizeAxis{};
@@ -3261,6 +3262,7 @@ bool AppWindow::requestSize(std::uint32_t width, std::uint32_t height) {
     return true;
   }
   // The compositor sizes this window: a larger minimum makes it grow (it stays the floor afterwards).
+  m_minimum = {width, height};
   m_surface->setMinSize(scaled(width), scaled(height));
   m_surface->requestRedraw();
   return false;
@@ -3275,7 +3277,11 @@ void AppWindow::setUiScale(float scale) {
     return;
   }
   m_uiScale = scale;
-  if (!m_config.fixedSize || m_surface == nullptr) {
+  if (m_surface == nullptr) {
+    return;
+  }
+  if (!m_config.fixedSize) {
+    m_surface->setMinSize(scaled(m_minimum.width), scaled(m_minimum.height));
     return;
   }
   const std::uint32_t width = scaled(m_config.width);

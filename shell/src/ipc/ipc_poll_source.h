@@ -32,7 +32,7 @@ public:
 protected:
   void doAddPollFds(std::vector<pollfd>& fds) override {
     const std::size_t before = fds.size();
-    if (m_ipc.listenFd() >= 0) {
+    if (m_ipc.listenFd() >= 0 && !m_ipc.acceptResting()) {
       fds.push_back({.fd = m_ipc.listenFd(), .events = POLLIN, .revents = 0});
     }
     // No events asked: POLLHUP or POLLERR (always reported) means the peer is gone. A client half-closes its write

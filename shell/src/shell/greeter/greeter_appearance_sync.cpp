@@ -12,6 +12,7 @@
 #include "config/config_types.h"
 #include "config/theme_settings.h"
 #include "shell/greeter/greeter_sync_settings.h"
+#include "core/files/wallpaper_library.h"
 #include "core/log.h"
 #include "core/process/process.h"
 #include "core/shared_worker.h"
@@ -392,7 +393,8 @@ namespace {
     localtime_r(&now, &local);
     const auto lines = clockLines(
         clockStyleById(lock.clockStyle), local,
-        {.h24 = formatIs24Hour(snapshot.shell.features.get<LocaleSettings>().timeFormat), .seconds = lock.clockSeconds}
+        {.h24 = formatIs24Hour(snapshot.shell.features.get<LocaleSettings>().timeFormat), .seconds = lock.clockSeconds,
+         .stacked = lock.clockStacked}
     );
     const bool greeting = lock.greeting && !greetingTextClean(lock.greetingText).empty();
     // The Picture layout shows its picture sharp, at half the dim, as the lock screen does at rest. The greeter's own
@@ -938,14 +940,18 @@ namespace {
     lockscreen.insert_or_assign("theme", ls.theme);
     lockscreen.insert_or_assign("layout", ls.layout);
     lockscreen.insert_or_assign("clock_style", ls.clockStyle);
-    lockscreen.insert_or_assign("clock_size", ls.clockSize);
+    const bool sized = ls.clockSize.empty() || clockFillsSpace(ls.clockSize) || clockSizeFor(ls.clockSize) > 0.0F;
+    lockscreen.insert_or_assign("clock_size", sized ? ls.clockSize : std::string{});
+    lockscreen.insert_or_assign("clock_place", clockPlaceFor(ls.clockPlace) ? ls.clockPlace : std::string{});
     lockscreen.insert_or_assign(
         "clock_format_24h", formatIs24Hour(config.shell.features.get<LocaleSettings>().timeFormat)
     );
     lockscreen.insert_or_assign("clock_seconds", ls.clockSeconds);
+    lockscreen.insert_or_assign("clock_stacked", ls.clockStacked);
+    lockscreen.insert_or_assign("clock_depth", ls.clockDepth);
     // The greeter validator accepts only these forms; out-of-range values go as the style default.
     lockscreen.insert_or_assign("clock_weight", ls.clockWeight >= 100 && ls.clockWeight <= 1000 ? ls.clockWeight : 0);
-    lockscreen.insert_or_assign("clock_width", ls.clockWidth >= 50 && ls.clockWidth <= 200 ? ls.clockWidth : 0);
+    lockscreen.insert_or_assign("clock_width", ls.clockWidth >= 25 && ls.clockWidth <= 200 ? ls.clockWidth : 0);
     lockscreen.insert_or_assign("clock_round", std::clamp(ls.clockRound, -1, 100));
     lockscreen.insert_or_assign("clock_slant", std::clamp(ls.clockSlant, 0, 15));
     // The greeter rejects the whole [lockscreen] table on an unknown value: send the default instead.
@@ -954,8 +960,12 @@ namespace {
     };
     lockscreen.insert_or_assign("clock_material", oneOf(ls.clockMaterial, {"solid", "glass", "tint"}, "solid"));
     lockscreen.insert_or_assign("clock_frost", std::clamp(ls.clockFrost, 0, 100));
+    Color ink;
     lockscreen.insert_or_assign(
-        "clock_color", oneOf(ls.clockColor, {"white", "accent", "wallpaper", "gradient"}, "white")
+        "clock_color",
+        ls.clockColor.size() == 7 && ls.clockColor.starts_with('#') && tryParseHexColor(ls.clockColor, ink)
+            ? ls.clockColor
+            : oneOf(ls.clockColor, {"white", "accent", "wallpaper", "gradient"}, "white")
     );
     lockscreen.insert_or_assign("clock_motion", ls.clockMotion);
     if (config.clockInkFrom != 0 && config.clockInkTo != 0) {
@@ -1358,6 +1368,10 @@ namespace {
       const bool logindOnSystemBus
   ) {
     const Config& c = configService.config();
+    // A wallpaper of our own that moves has a still for each appearance.
+    const auto still = [light = resolvedThemeMode == "light"](const std::string& path) {
+      return wallpaper_library::themed(path, light);
+    };
     SyncSnapshot s{
         .themeMode = std::string(resolvedThemeMode),
         .shell = c.shell,
@@ -1373,12 +1387,15 @@ namespace {
         .clockInkTo = g_clockInkTo,
         .hasPlatform = platform != nullptr,
         .outputWallpaperSources = outputWallpaperSources(configService),
-        .defaultWallpaper = wallpaperChoices(configService).getDefaultWallpaperPath(),
+        .defaultWallpaper = still(wallpaperChoices(configService).getDefaultWallpaperPath()),
         .greeterSyncWallpaper = wallpaperChoices(configService).getGreeterSyncWallpaperPath(),
         .bakesInFlight = g_bakesInFlight,
         .inSessionPolkit = polkit_session::likelySupportsInSessionPolkitAgent(logindOnSystemBus),
         .greeterScreens = {},
     };
+    for (auto& [connector, path] : s.outputWallpaperSources) {
+      path = still(path);
+    }
     if (platform != nullptr) {
       for (const auto& output : platform->outputs()) {
         const std::pair size{output.effectiveLogicalWidth(), output.effectiveLogicalHeight()};
@@ -1399,10 +1416,10 @@ namespace {
     }
     if (const std::string& lock = lockscreenSettings(c).wallpaper;
         !lock.empty() && lock_wallpaper::liveType(lock).empty()) {
-      s.lockWallpaper = FileUtils::expandUserPath(lock).string();
+      s.lockWallpaper = still(FileUtils::expandUserPath(lock).string());
     }
     for (const auto& [connector, path] : wallpaperChoices(configService).monitorWallpaperPaths()) {
-      s.connectorWallpapers.emplace(connector, wallpaperChoices(configService).getWallpaperPath(connector));
+      s.connectorWallpapers.emplace(connector, still(wallpaperChoices(configService).getWallpaperPath(connector)));
     }
     return s;
   }

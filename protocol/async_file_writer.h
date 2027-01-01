@@ -3,6 +3,8 @@
 #include <filesystem>
 #include <functional>
 #include <initializer_list>
+#include <limits>
+#include <memory>
 #include <optional>
 #include <cstdint>
 #include <string>
@@ -22,24 +24,81 @@ namespace andromeda {
   void setFileWriteDonePoster(MainLoopPoster poster);
 
   // Replaces `path` whole on a background thread, so a slow disk never stalls the main thread: an empty `write`
-  // keeps the default (temporary file + rename); a caller passes its own for permissions or symlinks. Writes keep
+  // keeps the default (writeFileReplacing); a caller passes its own for permissions or a check. Writes keep
   // their order; a newer write to the same path replaces a pending one, with its `write`, and the replaced write's
   // `done` gets the newer write's result. Pending writes finish at exit. The default writer removes temporary files
   // that dead processes left in the directory, once per directory and process.
   void writeFileAsync(std::filesystem::path path, std::string text, WriteFn write = {}, WriteDone done = {});
 
-  // The default write: a temporary file in the same directory, then rename. Missing directories get `dirMode`, the
-  // file `fileMode` (both less the umask). A WriteFn for private files passes 0600 and 0700. `synced`: for text that
-  // is nowhere else, on the disk before it replaces the old file; costs a disk flush, so never on a loop thread.
+  // The long form of writeFileReplacing.
+  struct ReplaceOptions {
+    // The file gets this mode; without one an existing file keeps its own and a new one gets 0666 less the umask.
+    std::optional<unsigned> fileMode = std::nullopt;
+    // For missing folders, less the umask.
+    unsigned dirMode = 0777;
+    // For text that is nowhere else: on the disk before it replaces the old file, a new name before the call returns.
+    // Costs a disk flush, so never on a loop thread.
+    bool synced = false;
+    // Asked with the resolved target just before the rename; false leaves the old file.
+    std::function<bool(const std::filesystem::path& target)> mayReplace = {};
+  };
+
+  // The default write: a temporary file in the same directory, then rename; a failure leaves the old file whole.
+  // A symbolic link stays and its target is written. An existing regular file of the same owner hands on its group,
+  // its user.* attributes and, without a mode, its access list; the write fails when one of them cannot be kept.
+  // A WriteFn for private files passes 0600 and 0700.
   bool writeFileReplacing(
-      const std::filesystem::path& path, std::string_view text, unsigned fileMode = 0666, unsigned dirMode = 0777,
-      bool synced = false
+      const std::filesystem::path& path, std::string_view text, std::optional<unsigned> fileMode = std::nullopt,
+      unsigned dirMode = 0777, bool synced = false
   );
   // The same, for a file written from several buffers in order (a header and a payload) without joining them.
   bool writeFileReplacing(
-      const std::filesystem::path& path, std::initializer_list<std::string_view> parts, unsigned fileMode = 0666,
-      unsigned dirMode = 0777, bool synced = false
+      const std::filesystem::path& path, std::initializer_list<std::string_view> parts,
+      std::optional<unsigned> fileMode = std::nullopt, unsigned dirMode = 0777, bool synced = false
   );
+  bool writeFileReplacing(const std::filesystem::path& path, std::string_view text, const ReplaceOptions& options);
+  bool writeFileReplacing(
+      const std::filesystem::path& path, std::initializer_list<std::string_view> parts, const ReplaceOptions& options
+  );
+
+  // Where a write to `path` lands: the end of its symbolic links, which need not exist. nullopt for an empty path, a
+  // loop of links or a link that cannot be followed. Windows: `path` itself.
+  [[nodiscard]] std::optional<std::filesystem::path> resolveWriteTarget(const std::filesystem::path& path);
+
+  // A file that holds a program's state. What is on the disk and cannot be used is never written over: a damaged file
+  // gets the name <name>.broken (.broken-2 and on) before a new one takes its place, and after a read error, or when
+  // it was never read, nothing replaces it. Copies share what was found, so a write that waits carries it too. Only
+  // write() waits for another write; every other call returns while one is on its way to the disk.
+  class StateFile {
+  public:
+    StateFile() = default; // of no file: nothing is written
+    explicit StateFile(std::filesystem::path path);
+
+    [[nodiscard]] const std::filesystem::path& path() const;
+    // The file's bytes; nullopt when there is no file, or when it cannot be read or is longer than maxBytes (logged).
+    [[nodiscard]] std::optional<std::string> read(std::size_t maxBytes = std::numeric_limits<std::size_t>::max()) const;
+    // What was read is not all it should be: not this kind of file, of an unknown version, or with a bad entry.
+    void damaged(std::string_view why) const;
+    // The caller holds all there was: read and not found damaged, or no file.
+    [[nodiscard]] bool whole() const;
+    [[nodiscard]] bool unreadable() const;
+    // The person cleared the store: no copy of its old text stays (.broken and the older .bad), and a damaged file is
+    // replaced without being kept. The copies go on the background writer, after the writes before this call; the
+    // caller writes the cleared state.
+    void removeCopies() const;
+
+    // Runs `replace`, which puts a new file at path() by a rename, once a damaged one has its other name. False when
+    // nothing was written; `replace` does not run when the old file has to stay as it is.
+    bool write(const std::function<bool()>& replace) const;
+    // writeFileReplacing in that order.
+    bool write(std::string_view text, const ReplaceOptions& options = {}) const;
+    // The same on the background writer.
+    void writeAsync(std::string text, ReplaceOptions options = {}, WriteDone done = {}) const;
+
+  private:
+    struct Shared;
+    std::shared_ptr<Shared> m_shared;
+  };
 
   // Atomic swap for conditional saves. The caller owns and verifies the displaced file before cleanup.
   // A missing destination, a cross-directory operation or an unsupported backend never replaces anything.
@@ -76,6 +135,9 @@ namespace andromeda {
   // The text a queued or running writeFileAsync will leave at `path`, or nullopt when none is pending: a reader that
   // must see its own write reads this before the disk.
   [[nodiscard]] std::optional<std::string> pendingFileText(const std::filesystem::path& path);
+
+  // The WriteFn of text that is nowhere else: writeFileReplacing with `synced`.
+  bool writeSynced(const std::filesystem::path& path, const std::string& text);
 
   // Defined by each binary's platform layer (andromeda-ui core/sys, the compositor's core/log_wlr.cpp).
   namespace file_writer_platform {

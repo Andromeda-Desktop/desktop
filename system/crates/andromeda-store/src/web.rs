@@ -13,6 +13,6 @@ const VERSION: &str = match option_env!("ANDROMEDA_VERSION") {
 /// Follows at most `redirects`: the address one points to was never checked.
 pub fn agent(timeout: Duration, redirects: u32) -> ureq::Agent {
     let name = format!("AndromedaStore/{VERSION} (+https://github.com/Andromeda-Desktop/desktop)");
-    let config = ureq::Agent::config_builder().timeout_global(Some(timeout)).max_redirects(redirects).user_agent(name);
+    let config = andromeda_rt::web::config().timeout_global(Some(timeout)).max_redirects(redirects).user_agent(name);
     config.build().into()
 }

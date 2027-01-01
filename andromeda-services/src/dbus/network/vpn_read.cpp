@@ -119,13 +119,22 @@ namespace vpn_read {
             }
             auto& openvpn = std::get<OpenVpnDraft>(draft.config);
             openvpn.profile = std::move(*profile);
-            if (openvpn.codeQuestion.has_value()) {
-              vpn_notes::write(
-                  draft.uuid,
-                  {.code = vpn_notes::Code{.question = *openvpn.codeQuestion, .visible = openvpn.codeVisible}}
-              );
+            if (!openvpn.codeQuestion.has_value()) {
+              done(std::move(draft));
+              return;
             }
-            done(std::move(draft));
+            const std::string profileId = draft.uuid;
+            const vpn_notes::Notes notes{
+                .code = vpn_notes::Code{.question = *openvpn.codeQuestion, .visible = openvpn.codeVisible}
+            };
+            vpn_notes::write(profileId, notes, [draft = std::move(draft), done](bool written) mutable {
+              if (!written) {
+                openvpn_import::removeStored(draft.uuid);
+                done(std::unexpected(Problem{.kind = Problem::Kind::ImportFailed}));
+                return;
+              }
+              done(std::move(draft));
+            });
           }
       );
     }
@@ -192,7 +201,7 @@ namespace vpn_read {
   void fromFile(const std::filesystem::path& path, Done done) {
     static const auto kAlways = std::make_shared<int>(0);
     BlockingPool::instance().run<std::optional<std::string>>(
-        kAlways, [path] { return readSmallFile(path); },
+        path, kAlways, [path] { return readSmallFile(path); },
         [path, done = std::move(done)](std::optional<std::string> text) {
           if (!text.has_value()) {
             done(std::unexpected(Problem{.kind = Problem::Kind::Unreadable}));

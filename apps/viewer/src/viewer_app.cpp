@@ -42,9 +42,10 @@ namespace viewer {
 
   ViewerApp::ViewerApp() : DeskApp({.id = kAppId, .name = "Viewer"}) {
     i18n::Service::instance().addDomain("viewer", ANDROMEDA_TRANSLATIONS_DIR);
+    loop().addSource(&m_dirs);
   }
 
-  ViewerApp::~ViewerApp() = default;
+  ViewerApp::~ViewerApp() { loop().removeSource(&m_dirs); }
 
   void ViewerApp::startup() {
     if (bus() != nullptr) {
@@ -323,7 +324,7 @@ namespace viewer {
                                        .contentCard = true,
                                        .headerWhenFullscreen = false,
                                        .sidebarToggle = true});
-    m_windows[&window] = std::make_unique<ViewerTabs>(loop(), window, state(), m_text);
+    m_windows[&window] = std::make_unique<ViewerTabs>(loop(), window, state(), m_text, m_files);
     m_windows.at(&window)->openDropped = [this, target = &window](const auto& paths) {
       return openPaths(target, paths, {});
     };

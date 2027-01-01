@@ -193,7 +193,28 @@ void WaylandSeat::setCursorShape(std::uint32_t serial, std::uint32_t shape) {
   }
   m_lastCursorShapeSerial = effectiveSerial;
   m_lastCursorShape = shape;
-  wp_cursor_shape_device_v1_set_shape(m_cursorShapeDevice, effectiveSerial, shape);
+  if (!m_cursorHidden) {
+    wp_cursor_shape_device_v1_set_shape(m_cursorShapeDevice, effectiveSerial, shape);
+  }
+}
+
+void WaylandSeat::setCursorHidden(bool hidden) {
+  if (m_cursorShapeDevice == nullptr || m_cursorHidden == hidden) {
+    return; // without the device a hidden cursor could not come back
+  }
+  m_cursorHidden = hidden;
+  if (m_pointer == nullptr || m_pointerEnterSerial == 0) {
+    return;
+  }
+  if (hidden) {
+    wl_pointer_set_cursor(m_pointer, m_pointerEnterSerial, nullptr, 0, 0);
+  } else {
+    wp_cursor_shape_device_v1_set_shape(
+        m_cursorShapeDevice, m_pointerEnterSerial,
+        m_lastCursorShape != 0 ? m_lastCursorShape
+                               : static_cast<std::uint32_t>(WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT)
+    );
+  }
 }
 
 void WaylandSeat::forgetSurface(wl_surface* surface) noexcept {
@@ -917,6 +938,11 @@ void WaylandSeat::handleKeyboardKey(
     self->m_activationSerial = serial;
   }
   self->m_lastInputSource = InputSource::Keyboard;
+  if (self->m_rawKeyCallback
+      && self->m_rawKeyCallback(self->m_lastKeyboardSurface, key, state == WL_KEYBOARD_KEY_STATE_PRESSED)) {
+    self->bumpUserActivity();
+    return;
+  }
   if (self->m_xkbState == nullptr || !self->m_keyboardEventCallback) {
     return;
   }
@@ -1106,6 +1132,41 @@ std::vector<std::string> WaylandSeat::layoutNames() const {
   }
 
   return layouts;
+}
+
+WaylandSeat::ModifierMasks WaylandSeat::modifierMasks() const noexcept {
+  if (m_xkbState == nullptr) {
+    return {};
+  }
+  return {
+      .depressed = xkb_state_serialize_mods(m_xkbState, XKB_STATE_MODS_DEPRESSED),
+      .latched = xkb_state_serialize_mods(m_xkbState, XKB_STATE_MODS_LATCHED),
+      .locked = xkb_state_serialize_mods(m_xkbState, XKB_STATE_MODS_LOCKED),
+      .group = xkb_state_serialize_layout(m_xkbState, XKB_STATE_LAYOUT_EFFECTIVE),
+  };
+}
+
+std::uint32_t WaylandSeat::shortcutSym(std::uint32_t key) const {
+  if (m_xkbState == nullptr) {
+    return XKB_KEY_NoSymbol;
+  }
+  const xkb_keycode_t code = key + 8; // evdev → XKB
+  xkb_keymap* keymap = xkb_state_get_keymap(m_xkbState);
+  const auto ascii = [&](xkb_layout_index_t layout) -> xkb_keysym_t {
+    const xkb_keysym_t* syms = nullptr;
+    const int count = xkb_keymap_key_get_syms_by_level(keymap, code, layout, 0, &syms);
+    return count == 1 && syms[0] < 0x80 ? syms[0] : XKB_KEY_NoSymbol;
+  };
+  if (const xkb_keysym_t sym = ascii(xkb_state_key_get_layout(m_xkbState, code)); sym != XKB_KEY_NoSymbol) {
+    return sym;
+  }
+  const xkb_layout_index_t layouts = xkb_keymap_num_layouts_for_key(keymap, code);
+  for (xkb_layout_index_t layout = 0; layout < layouts; ++layout) {
+    if (const xkb_keysym_t sym = ascii(layout); sym != XKB_KEY_NoSymbol) {
+      return sym;
+    }
+  }
+  return XKB_KEY_NoSymbol;
 }
 
 std::uint32_t WaylandSeat::keyboardModifiers() const noexcept {

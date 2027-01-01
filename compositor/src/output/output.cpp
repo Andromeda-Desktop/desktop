@@ -10,6 +10,7 @@
 #include "core/scanout_keeper.h"
 #include "core/session_state.h"
 #include "core/tracy.h"
+#include "design_tokens.h"
 #include "model/activity_port.h"
 #include "model/color_port.h"
 #include "model/focus_port.h"
@@ -61,6 +62,7 @@ extern "C" {
 }
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <chrono>
 #include <cstdio>
@@ -453,10 +455,29 @@ namespace andromeda {
     return area;
   }
 
+  wlr_box Output::tilingArea() const {
+    wlr_box area = m_localTilingArea;
+    const wlr_box box = layoutBox();
+    area.x += box.x;
+    area.y += box.y;
+    return area;
+  }
+
   wlr_box Output::floatingArea() const {
-    wlr_box area = usableArea();
+    wlr_box area = tilingArea();
     area.height += m_keyboardZone;
     return area;
+  }
+
+  KeyboardRoom Output::keyboardRoom() const {
+    if (m_localKeyboard.empty()) {
+      return {};
+    }
+    wlr_box taken = m_localKeyboard.taken();
+    const wlr_box box = layoutBox();
+    taken.x += box.x;
+    taken.y += box.y;
+    return KeyboardRoom(taken);
   }
 
   HdrMode Output::hdrMode() const {
@@ -1771,17 +1792,66 @@ namespace andromeda {
   }
 
 #ifdef ANDROMEDA_TEST_IPC
-  bool Output::holdLoginPictureForTest(std::optional<LoginPointer> pointer) {
+  bool Output::holdLoginPictureForTest(std::optional<LoginPointer> pointer, bool onPlanes) {
     dropHeldFrame();
     if (m_output->swapchain == nullptr) {
       return false;
     }
-    wlr_buffer* picture = wlr_swapchain_acquire(m_output->swapchain);
-    if (picture == nullptr) {
-      return false;
+    if (onPlanes) {
+      const int width = m_output->width;
+      const int height = m_output->height;
+      const int strip = height / 4;
+      const auto painted = [this](int w, int h, int top, const wlr_render_color& above, const wlr_render_color& below) {
+        wlr_buffer* buffer = wlr_allocator_create_buffer(m_output->allocator, w, h, &m_output->swapchain->format);
+        wlr_render_pass* pass =
+            buffer != nullptr ? wlr_renderer_begin_buffer_pass(m_model.device.renderer(), buffer, nullptr) : nullptr;
+        if (pass != nullptr) {
+          wlr_render_rect_options rect{};
+          rect.box = {.x = 0, .y = 0, .width = w, .height = h};
+          rect.color = below;
+          wlr_render_pass_add_rect(pass, &rect);
+          if (top > 0) {
+            rect.box.height = top;
+            rect.color = above;
+            wlr_render_pass_add_rect(pass, &rect);
+          }
+          wlr_render_pass_submit(pass);
+        }
+        return buffer;
+      };
+      constexpr wlr_render_color kRed{.r = 1.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F};
+      constexpr wlr_render_color kGreen{.r = 0.0F, .g = 1.0F, .b = 0.0F, .a = 1.0F};
+      constexpr wlr_render_color kBlack{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F};
+      wlr_buffer* picture = painted(width, height, strip, kRed, kBlack);
+      // As the scene does it: the plane shows a part of the whole window's buffer.
+      wlr_buffer* window = painted(width, height, strip, kBlack, kGreen);
+      if (picture != nullptr && window != nullptr) {
+        const wlr_box below{.x = 0, .y = strip, .width = width, .height = height - strip};
+        const wlr_fbox part{
+            .x = 0.0,
+            .y = static_cast<double>(strip),
+            .width = static_cast<double>(below.width),
+            .height = static_cast<double>(below.height),
+        };
+        const std::array layers{
+            HeldLayer{.buffer = picture, .src = {}, .box = {.x = 0, .y = 0, .width = width, .height = height}},
+            HeldLayer{.buffer = window, .src = part, .box = below},
+        };
+        m_heldFrame = HeldFrame::join(m_output, layers, width, height, m_model.layers.heldFrame());
+      }
+      for (wlr_buffer* buffer : {picture, window}) {
+        if (buffer != nullptr) {
+          wlr_buffer_drop(buffer);
+        }
+      }
+    } else {
+      wlr_buffer* picture = wlr_swapchain_acquire(m_output->swapchain);
+      if (picture == nullptr) {
+        return false;
+      }
+      m_heldFrame = HeldFrame::copy(m_output, m_model.device.renderer(), picture, m_model.layers.heldFrame());
+      wlr_buffer_unlock(picture);
     }
-    m_heldFrame = HeldFrame::copy(m_output, m_model.device.renderer(), picture, m_model.layers.heldFrame());
-    wlr_buffer_unlock(picture);
     if (m_heldFrame == nullptr) {
       return false;
     }
@@ -1916,7 +1986,7 @@ namespace andromeda {
   // rect_px, then the damage: pixel count, x y width height of its extents; then the last presentation before the
   // build: monotonic ns (0 on a variable refresh rate), vblank sequence, and monotonic ns when its event was handled;
   // then the card bakes rendered for the frame: count and render-target pixels; then the client pixels copied from shm
-  // buffers into staging slots since the frame before.
+  // buffers into staging slots since the frame before; then the draws of corner tiles.
   struct Output::FrameTimers {
     static constexpr std::size_t kDepth = 3;
     std::array<wlr_scene_timer, kDepth> timers{};
@@ -1969,7 +2039,7 @@ namespace andromeda {
           std::snprintf(
               line, sizeof(line),
               "%lld %s %lld %lld %u %llu %u %llu %u %llu %u %lld %lld %u %llu %lld %lld %lld %lld %lld %llu %llu %llu "
-              "%u %llu %llu\n",
+              "%u %llu %llu %u\n",
               static_cast<long long>(startNs[next]), output, static_cast<long long>(timer->pre_render_duration),
               total >= 0 ? static_cast<long long>(total - timer->pre_render_duration) : -1LL, st.blurs,
               static_cast<unsigned long long>(st.blur_px), st.lens, static_cast<unsigned long long>(st.lens_px),
@@ -1980,7 +2050,7 @@ namespace andromeda {
               static_cast<long long>(dmg[4]), static_cast<unsigned long long>(present[next][0]),
               static_cast<unsigned long long>(present[next][1]), static_cast<unsigned long long>(present[next][2]),
               st.card_bakes, static_cast<unsigned long long>(st.card_bake_px),
-              static_cast<unsigned long long>(st.shm_copy_px)
+              static_cast<unsigned long long>(st.shm_copy_px), st.tile_draws
           );
           logLine(line);
         }
@@ -2216,7 +2286,10 @@ namespace andromeda {
 
     // Keep the usable area output-local so layout moves take effect immediately,
     // without waiting for the next layer arrangement.
-    m_localUsableArea = usableArea;
+    m_localTilingArea = usableArea;
+    const std::optional<wlr_box> keyboard = m_model.ports.overlay->settleKeyboard(*this);
+    m_localKeyboard = keyboard ? KeyboardRoom(*keyboard).grown(Tokens::spaceP8) : KeyboardRoom();
+    m_localUsableArea = m_localKeyboard.beside(usableArea);
     // An output off the layout keeps its last position: enabling it again places it there.
     if (wlr_output_layout_get(m_model.ports.screens->layout(), m_output) != nullptr) {
       m_arrangedLayoutX = m_sceneOutput->x;
@@ -2231,19 +2304,29 @@ namespace andromeda {
     const wlr_box layoutUsableArea = this->usableArea();
     // Arrangement runs on every layer commit; only a changed usable area re-lays the workspace, so a commit that changes
     // nothing cannot replace a pending animated arrange (a window opening in the same frame) with an instant one.
-    const wlr_box& arranged = m_arrangedUsableArea;
-    if (layoutUsableArea.x != arranged.x
-        || layoutUsableArea.y != arranged.y
-        || layoutUsableArea.width != arranged.width
-        || layoutUsableArea.height != arranged.height
-        || m_keyboardZone != m_arrangedKeyboardZone) {
+    const KeyboardRoom keyboardNow = keyboardRoom();
+    const bool keyboardMoved = !wlr_box_equal(&keyboardNow.taken(), &m_arrangedKeyboard.taken());
+    const wlr_box layoutTilingArea = tilingArea();
+    const bool areaChanged = !wlr_box_equal(&layoutTilingArea, &m_arrangedTilingArea)
+        || (!keyboardMoved && !wlr_box_equal(&layoutUsableArea, &m_arrangedUsableArea))
+        || m_keyboardZone != m_arrangedKeyboardZone;
+    if (areaChanged || keyboardMoved) {
       m_arrangedUsableArea = layoutUsableArea;
+      m_arrangedTilingArea = layoutTilingArea;
+      m_arrangedKeyboard = keyboardNow;
       m_arrangedKeyboardZone = m_keyboardZone;
       kLog.debug(
           "{} usable={}x{}+{}+{}", m_output->name, layoutUsableArea.width, layoutUsableArea.height, layoutUsableArea.x,
           layoutUsableArea.y
       );
-      m_content->usableAreaChanged();
+      // Windows get out of the keyboard's way in view, also as the dock steps aside for it or comes back after it. For
+      // a bar alone that comes or goes they move at once.
+      constexpr uint64_t kTogetherMs = 500;
+      const uint64_t now = monotonicNowMsec();
+      if (keyboardMoved) {
+        m_keyboardMovedMs = now;
+      }
+      m_content->usableAreaChanged(m_keyboardMovedMs != 0 && now - m_keyboardMovedMs <= kTogetherMs);
     }
   }
 
@@ -2573,6 +2656,7 @@ namespace andromeda {
   }
 
   void Output::requestTick() {
+    m_model.animation.wake();
     if (m_frameState != FrameState::Idle) {
       m_tickWanted = true;
       return;
@@ -2946,7 +3030,11 @@ namespace andromeda {
   bool Output::captureExclusionWanted() const {
     const DskSurfaceManager* dsk = m_model.protocols.dskSurfaces.get();
     // A locked session's captures are black anyway.
-    if (dsk == nullptr || dsk->captureExcluded().empty() || m_model.session.locked()) {
+    if (dsk == nullptr || m_model.session.locked()) {
+      return false;
+    }
+    // A client's surface, or a node of our own: the lock screen's last frame as it fades.
+    if (dsk->captureExcluded().empty() && !wlr_scene_any_capture_excluded()) {
       return false;
     }
     return stillCapturingPhase(m_freeze->phase())
@@ -3183,6 +3271,7 @@ namespace andromeda {
   }
 
   void Output::requestFrame() {
+    m_model.animation.wake();
     if (m_output->enabled && outputFrameAllowed(m_model.session.stopping(), m_model.device.session())) {
       wlr_output_schedule_frame(m_output);
     }
@@ -3261,6 +3350,7 @@ namespace andromeda {
 
   void Output::markDirty(Dirty what) {
     m_dirty |= what;
+    m_model.animation.wake();
     wlr_output_schedule_frame(m_output);
   }
 
@@ -3375,6 +3465,8 @@ namespace andromeda {
 #endif
     if (stampEffectTime) {
       m_effectSeconds = effects.clockSeconds();
+      // Views hand the new time to their effects in the pass.
+      m_model.animation.wake();
     }
     if (effectFrame) {
       m_effectAudio = effects.audio();
@@ -3607,7 +3699,8 @@ namespace andromeda {
           sceneOptions.still = frame.still->frame.get();
           sceneOptions.still_written = &frame.still->written;
           if (const DskSurfaceManager* dsk = m_model.protocols.dskSurfaces.get();
-              !sceneOptions.hide_capture_excluded && dsk != nullptr && !dsk->captureExcluded().empty()) {
+              !sceneOptions.hide_capture_excluded && dsk != nullptr
+              && (!dsk->captureExcluded().empty() || wlr_scene_any_capture_excluded())) {
             m_model.ports.activity->syncCaptureExclusion();
             sceneOptions.hide_capture_excluded = true;
           }

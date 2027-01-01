@@ -1,0 +1,218 @@
+--- a/include/wlr/types/wlr_data_control_v1.h
++++ b/include/wlr/types/wlr_data_control_v1.h
+@@ -26,6 +26,11 @@
+ 	bool (*filter)(struct wl_client *client, void *data);
+ 	void *filter_data;
+ 
++	// Set by wlr_data_control_manager_v1_set_refused().
++	bool (*refused)(struct wl_resource *device, struct wl_resource *source,
++		void *data);
++	void *refused_data;
++
+ 	struct {
+ 		struct wl_signal destroy;
+ 		struct wl_signal new_device; // wlr_data_control_device_v1
+@@ -71,6 +76,24 @@
+ 	bool (*filter)(struct wl_client *client, void *data), void *data);
+ 
+ /**
++ * Asked when the filter denies a client that sets the selection to a source.
++ * True holds the source: it is not cancelled, and the caller later ends it with
++ * wlr_data_control_device_v1_end_held(). NULL cancels every denied source.
++ * The primary selection is never held.
++ */
++void wlr_data_control_manager_v1_set_refused(
++	struct wlr_data_control_manager_v1 *manager,
++	bool (*refused)(struct wl_resource *device, struct wl_resource *source,
++		void *data), void *data);
++
++/**
++ * Sets the selection to a held source whatever the filter says, or cancels it.
++ * Does nothing when its client has used the source since.
++ */
++void wlr_data_control_device_v1_end_held(struct wl_resource *device,
++	struct wl_resource *source, bool set);
++
++/**
+  * Sends the selection and primary selection again to the devices whose access
+  * differs from what they were last sent; the others get no event.
+  */
+--- a/include/wlr/types/wlr_ext_data_control_v1.h
++++ b/include/wlr/types/wlr_ext_data_control_v1.h
+@@ -20,6 +20,11 @@
+ 	bool (*filter)(struct wl_client *client, void *data);
+ 	void *filter_data;
+ 
++	// Set by wlr_ext_data_control_manager_v1_set_refused().
++	bool (*refused)(struct wl_resource *device, struct wl_resource *source,
++		void *data);
++	void *refused_data;
++
+ 	struct {
+ 		struct wl_signal destroy;
+ 		struct wl_signal new_device; // wlr_ext_data_control_device_v1
+@@ -65,6 +70,24 @@
+ 	bool (*filter)(struct wl_client *client, void *data), void *data);
+ 
+ /**
++ * Asked when the filter denies a client that sets the selection to a source.
++ * True holds the source: it is not cancelled, and the caller later ends it with
++ * wlr_ext_data_control_device_v1_end_held(). NULL cancels every denied source.
++ * The primary selection is never held.
++ */
++void wlr_ext_data_control_manager_v1_set_refused(
++	struct wlr_ext_data_control_manager_v1 *manager,
++	bool (*refused)(struct wl_resource *device, struct wl_resource *source,
++		void *data), void *data);
++
++/**
++ * Sets the selection to a held source whatever the filter says, or cancels it.
++ * Does nothing when its client has used the source since.
++ */
++void wlr_ext_data_control_device_v1_end_held(struct wl_resource *device,
++	struct wl_resource *source, bool set);
++
++/**
+  * Sends the selection and primary selection again to the devices whose access
+  * differs from what they were last sent; the others get no event.
+  */
+--- a/types/wlr_data_control_v1.c
++++ b/types/wlr_data_control_v1.c
+@@ -336,6 +336,11 @@
+ 	return wl_resource_get_user_data(resource);
+ }
+ 
++static void device_set_selection(struct wl_client *client,
++	struct wl_resource *control_resource,
++	struct wlr_data_control_device_v1 *device,
++	struct wl_resource *source_resource);
++
+ static void control_handle_set_selection(struct wl_client *client,
+ 		struct wl_resource *control_resource,
+ 		struct wl_resource *source_resource) {
+@@ -346,12 +351,39 @@
+ 	}
+ 
+ 	if (!device_allowed(device)) {
+-		if (source_resource != NULL) {
++		struct wlr_data_control_manager_v1 *manager = device->manager;
++		if (source_resource != NULL && (manager->refused == NULL ||
++				!manager->refused(control_resource, source_resource,
++					manager->refused_data))) {
+ 			zwlr_data_control_source_v1_send_cancelled(source_resource);
+ 		}
+ 		return;
+ 	}
+ 
++	device_set_selection(client, control_resource, device, source_resource);
++}
++
++void wlr_data_control_device_v1_end_held(struct wl_resource *control_resource,
++		struct wl_resource *source_resource, bool set) {
++	struct wlr_data_control_device_v1 *device =
++		control_from_resource(control_resource);
++	struct data_control_source *source = source_from_resource(source_resource);
++	if (source == NULL || source->active_source != NULL ||
++			source->active_primary_source != NULL) {
++		return;
++	}
++	if (!set || device == NULL) {
++		zwlr_data_control_source_v1_send_cancelled(source_resource);
++		return;
++	}
++	device_set_selection(wl_resource_get_client(control_resource),
++		control_resource, device, source_resource);
++}
++
++static void device_set_selection(struct wl_client *client,
++		struct wl_resource *control_resource,
++		struct wlr_data_control_device_v1 *device,
++		struct wl_resource *source_resource) {
+ 	struct data_control_source *source = NULL;
+ 	if (source_resource != NULL) {
+ 		source = source_from_resource(source_resource);
+@@ -671,6 +703,14 @@
+ 	manager->filter_data = data;
+ }
+ 
++void wlr_data_control_manager_v1_set_refused(
++		struct wlr_data_control_manager_v1 *manager,
++		bool (*refused)(struct wl_resource *device, struct wl_resource *source,
++			void *data), void *data) {
++	manager->refused = refused;
++	manager->refused_data = data;
++}
++
+ void wlr_data_control_manager_v1_refresh(
+ 		struct wlr_data_control_manager_v1 *manager) {
+ 	struct wlr_data_control_device_v1 *device;
+--- a/types/wlr_ext_data_control_v1.c
++++ b/types/wlr_ext_data_control_v1.c
+@@ -336,6 +336,11 @@
+ 	return wl_resource_get_user_data(resource);
+ }
+ 
++static void device_set_selection(struct wl_client *client,
++	struct wl_resource *control_resource,
++	struct wlr_ext_data_control_device_v1 *device,
++	struct wl_resource *source_resource);
++
+ static void control_handle_set_selection(struct wl_client *client,
+ 		struct wl_resource *control_resource,
+ 		struct wl_resource *source_resource) {
+@@ -346,12 +351,39 @@
+ 	}
+ 
+ 	if (!device_allowed(device)) {
+-		if (source_resource != NULL) {
++		struct wlr_ext_data_control_manager_v1 *manager = device->manager;
++		if (source_resource != NULL && (manager->refused == NULL ||
++				!manager->refused(control_resource, source_resource,
++					manager->refused_data))) {
+ 			ext_data_control_source_v1_send_cancelled(source_resource);
+ 		}
+ 		return;
+ 	}
+ 
++	device_set_selection(client, control_resource, device, source_resource);
++}
++
++void wlr_ext_data_control_device_v1_end_held(struct wl_resource *control_resource,
++		struct wl_resource *source_resource, bool set) {
++	struct wlr_ext_data_control_device_v1 *device =
++		control_from_resource(control_resource);
++	struct data_control_source *source = source_from_resource(source_resource);
++	if (source == NULL || source->active_source != NULL ||
++			source->active_primary_source != NULL) {
++		return;
++	}
++	if (!set || device == NULL) {
++		ext_data_control_source_v1_send_cancelled(source_resource);
++		return;
++	}
++	device_set_selection(wl_resource_get_client(control_resource),
++		control_resource, device, source_resource);
++}
++
++static void device_set_selection(struct wl_client *client,
++		struct wl_resource *control_resource,
++		struct wlr_ext_data_control_device_v1 *device,
++		struct wl_resource *source_resource) {
+ 	struct data_control_source *source = NULL;
+ 	if (source_resource != NULL) {
+ 		source = source_from_resource(source_resource);
+@@ -671,6 +703,14 @@
+ 	manager->filter_data = data;
+ }
+ 
++void wlr_ext_data_control_manager_v1_set_refused(
++		struct wlr_ext_data_control_manager_v1 *manager,
++		bool (*refused)(struct wl_resource *device, struct wl_resource *source,
++			void *data), void *data) {
++	manager->refused = refused;
++	manager->refused_data = data;
++}
++
+ void wlr_ext_data_control_manager_v1_refresh(
+ 		struct wlr_ext_data_control_manager_v1 *manager) {
+ 	struct wlr_ext_data_control_device_v1 *device;

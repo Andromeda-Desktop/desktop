@@ -144,6 +144,16 @@ ANDROMEDA_TEST(aUserGrantOfTheInstalledInputMethodWins) {
   CHECK(grantFor({.exe = "/usr/bin/fcitx5", .userBinaries = user, .testBinaries = {}}) == Grant::User);
 }
 
+ANDROMEDA_TEST(onlyTheInstalledServiceOrATestBuildIsTheAgentService) {
+  const std::string service = std::string(kLibexecDir) + "/andromeda/andromeda-agent-broker";
+  const std::vector<std::string> test{"/src/target/"};
+  CHECK(isAgentService(service, {}));
+  CHECK(isAgentService("/src/target/debug/andromeda-agent-broker", test));
+  for (const std::string_view other : {"", "/tmp/andromeda-agent-broker", "/usr/bin/python3", "/usr/bin/andromeda"}) {
+    CHECK(!isAgentService(other, test));
+  }
+}
+
 ANDROMEDA_TEST(deletedBinaryKeepsItsPath) {
   CHECK(stripDeleted("/usr/bin/andromeda-shell (deleted)") == "/usr/bin/andromeda-shell");
   CHECK(stripDeleted("/usr/bin/andromeda-shell") == "/usr/bin/andromeda-shell");

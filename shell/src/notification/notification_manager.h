@@ -48,6 +48,9 @@ constexpr int32_t kDefaultNotificationTimeout = 5000;
 // in addOrReplace(); render sites clamp defensively against the same value.
 constexpr std::size_t kMaxNotificationActions = 6;
 
+// Live notifications of one app (AppMutes::identity); past it one of them expires.
+constexpr std::size_t kMaxLiveNotificationsPerApp = 100;
+
 // The timeout for a notification that names none. A critical one stays until the user dismisses it (freedesktop
 // notification spec, urgency levels: "Critical notifications should not automatically expire").
 [[nodiscard]] constexpr int32_t defaultNotifyTimeout(Urgency urgency) noexcept {
@@ -343,6 +346,9 @@ private:
   };
   uint32_t store(NotificationRequest request, Source source);
   uint32_t storeWithImage(NotificationRequest request, Source source);
+  // Expires the app's least recent notification when it has more than the limit: one that is not critical, if it has
+  // one. The shell's own with buttons (an alarm, a timer) stay.
+  void closeOverLimit(const std::string& app);
   void setCodes(uint32_t id, std::vector<std::pair<std::string, NoticeCode>> codes);
   // Buttons that run code, by notification id, while the sender can still be reached.
   std::unordered_map<uint32_t, std::vector<std::pair<std::string, NoticeCode>>> m_codes;

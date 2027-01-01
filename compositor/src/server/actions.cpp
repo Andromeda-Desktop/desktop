@@ -1,5 +1,6 @@
 #include "server/actions.h"
 
+#include "agent/sessions.h"
 #include "assist/magnifier.h"
 #include "chrome/fps_overlay.h"
 #include "chrome/quit_confirm.h"
@@ -2322,6 +2323,13 @@ namespace andromeda {
       return true;
     }
 
+    bool actionAgentStop(Server& server, const Keybind& /*bind*/, std::string* error) {
+      agent::Sessions* sessions = server.agentSessions();
+      const bool stopped = sessions != nullptr && sessions->stopKey();
+      const bool told = server.stopAgentGrants();
+      return stopped || told || reject(error, "no agent is about");
+    }
+
     bool actionFpsOverlayToggle(Server& server, const Keybind& /*bind*/, std::string* /*error*/) {
       if (FpsOverlay* overlay = server.fpsOverlay()) {
         overlay->toggle();
@@ -2681,6 +2689,7 @@ namespace andromeda {
         &actionScreenReaderToggle,
         &actionFocusOrSpawn,
         &actionRotationLockToggle,
+        &actionAgentStop,
     };
 
     consteval bool everyActionHasHandler() {

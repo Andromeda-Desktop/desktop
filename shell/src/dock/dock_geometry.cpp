@@ -326,15 +326,61 @@ namespace shell::dock {
     }
   }
 
+  DockSurfaceGeometry dockBufferedSurfaceGeometry(
+      const DockSettings& cfg, const ShadowStyle& shadow, std::size_t itemCount, std::uint32_t currentSurfaceMain,
+      bool fractionalScale, std::int32_t outputLogicalWidth, std::int32_t outputLogicalHeight,
+      std::size_t separators, std::size_t glyphCells, std::int32_t barDepth
+  ) {
+    constexpr std::size_t kHeadroomItems = 4;
+    const bool vertical = isVerticalEdge(cfg.position);
+    auto mainOf = [vertical](const DockSurfaceGeometry& g) -> std::uint32_t {
+      return vertical ? g.surfaceH : g.surfaceW;
+    };
+    auto setMain = [vertical](DockSurfaceGeometry& g, std::uint32_t value) {
+      if (vertical) {
+        g.surfaceH = value;
+      } else {
+        g.surfaceW = value;
+      }
+    };
+
+    auto exact = computeSurfaceGeometry(
+        cfg, shadow, itemCount, fractionalScale, outputLogicalWidth, outputLogicalHeight, separators, glyphCells
+    );
+    standPastBars(exact, cfg, barDepth);
+
+    auto buffered = computeSurfaceGeometry(
+        cfg, shadow, itemCount + kHeadroomItems, fractionalScale, outputLogicalWidth, outputLogicalHeight, separators,
+        glyphCells
+    );
+    standPastBars(buffered, cfg, barDepth);
+
+    if (currentSurfaceMain == 0 || mainOf(exact) > currentSurfaceMain) {
+      return buffered;
+    }
+
+    auto shrinkLimit = computeSurfaceGeometry(
+        cfg, shadow, itemCount + kHeadroomItems * 2, fractionalScale, outputLogicalWidth, outputLogicalHeight,
+        separators, glyphCells
+    );
+    standPastBars(shrinkLimit, cfg, barDepth);
+    if (currentSurfaceMain > mainOf(shrinkLimit)) {
+      return buffered;
+    }
+
+    setMain(exact, currentSurfaceMain);
+    return exact;
+  }
+
   LayerSurfaceConfig makeLayerSurfaceConfig(
       const DockSettings& cfg, const ShadowStyle& shadow, std::size_t itemCount, bool fractionalScale,
       std::int32_t outputLogicalWidth, std::int32_t outputLogicalHeight, std::size_t separators, std::size_t glyphCells,
       std::int32_t barDepth
   ) {
-    auto geometry = computeSurfaceGeometry(
-        cfg, shadow, itemCount, fractionalScale, outputLogicalWidth, outputLogicalHeight, separators, glyphCells
+    const auto geometry = dockBufferedSurfaceGeometry(
+        cfg, shadow, itemCount, 0, fractionalScale, outputLogicalWidth, outputLogicalHeight, separators, glyphCells,
+        barDepth
     );
-    standPastBars(geometry, cfg, barDepth);
     return LayerSurfaceConfig{
         .nameSpace = "andromeda-dock",
         .layer = LayerShellLayer::Top,
@@ -354,7 +400,7 @@ namespace shell::dock {
   DockPanelGeometry
   computePanelGeometry(
       const DockSettings& cfg, const ShadowStyle& shadow, float surfaceW, float surfaceH,
-      std::int32_t barDepth
+      std::int32_t barDepth, float contentMainSize
   ) {
     const DockEdge edge = cfg.position;
     const bool vertical = isVerticalEdge(edge);
@@ -380,10 +426,14 @@ namespace shell::dock {
           y = static_cast<float>(gutter);
         }
       }
+      const float maxPanelW = std::max(0.0F, surfaceW - bleedL - bleedR - mainPad * 2.0F);
+      const float panelW = contentMainSize > 0.0F ? std::min(maxPanelW, contentMainSize) : maxPanelW;
+      const float panelX =
+          contentMainSize > 0.0F ? bleedL + mainPad + std::round((maxPanelW - panelW) * 0.5F) : bleedL + mainPad;
       return DockPanelGeometry{
-          .panelX = bleedL + mainPad,
+          .panelX = panelX,
           .panelY = isBottom ? y - past : y + past,
-          .panelW = surfaceW - bleedL - bleedR - mainPad * 2.0F,
+          .panelW = panelW,
           .panelH = panelThickness,
       };
     }
@@ -396,11 +446,15 @@ namespace shell::dock {
         x = static_cast<float>(gutter);
       }
     }
+    const float maxPanelH = std::max(0.0F, surfaceH - bleedU - bleedD - mainPad * 2.0F);
+    const float panelH = contentMainSize > 0.0F ? std::min(maxPanelH, contentMainSize) : maxPanelH;
+    const float panelY =
+        contentMainSize > 0.0F ? bleedU + mainPad + std::round((maxPanelH - panelH) * 0.5F) : bleedU + mainPad;
     return DockPanelGeometry{
         .panelX = isRight ? x - past : x + past,
-        .panelY = bleedU + mainPad,
+        .panelY = panelY,
         .panelW = panelThickness,
-        .panelH = surfaceH - bleedU - bleedD - mainPad * 2.0F,
+        .panelH = panelH,
     };
   }
 

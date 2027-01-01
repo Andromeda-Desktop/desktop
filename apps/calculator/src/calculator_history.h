@@ -1,6 +1,7 @@
 #pragma once
 
 #include "calculator/calculation.h"
+#include "protocols/async_file_writer.h"
 
 #include <cstdint>
 #include <deque>
@@ -37,7 +38,7 @@ private:
   void changed();
   void scheduleWrite(bool force);
 
-  std::filesystem::path m_file;
+  andromeda::StateFile m_file;
   Entries m_entries;
   std::uint64_t m_next = 0;
   std::function<void()> m_change;

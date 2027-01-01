@@ -1,14 +1,18 @@
 #include "view_store.h"
 
+#include "core/blocking_pool.h"
 #include "state_file.h"
 #include "ui/files/file_cells.h"
 
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <condition_variable>
 #include <format>
-#include <fstream>
 #include <glib.h>
+#include <map>
+#include <mutex>
+#include <sstream>
 #include <sys/xattr.h>
 #include <vector>
 
@@ -45,7 +49,7 @@ namespace {
 
   std::vector<std::pair<std::string, std::string>> readFallback() {
     std::vector<std::pair<std::string, std::string>> out;
-    std::ifstream in(fallbackFile());
+    std::istringstream in(readStateFile(fallbackFile()).value_or(""));
     for (std::string line; std::getline(in, line);) {
       const auto tab = line.find('\t');
       if (tab != std::string::npos) {
@@ -60,29 +64,29 @@ namespace {
     for (const auto& [path, value] : rows) {
       text += escape(path) + '\t' + value + '\n';
     }
-    writeStateFile(fallbackFile(), text);
-  }
-} // namespace
-
-namespace view_store {
-  std::optional<std::string> read(const fs::path& folder) {
-    char buf[kMaxValue];
-    const ssize_t n = ::getxattr(folder.c_str(), kXattr, buf, sizeof(buf));
-    if (n > 0) {
-      return std::string(buf, static_cast<std::size_t>(n));
-    }
-    for (const auto& [path, value] : readFallback()) {
-      if (path == folder.string()) {
-        return value;
-      }
-    }
-    return std::nullopt;
+    saveStateFile(fallbackFile(), std::move(text));
   }
 
-  void write(const fs::path& folder, const std::string& value) {
+  struct Writes {
+    std::mutex mutex;
+    std::condition_variable done;
+    // The newest value of each folder whose write is queued or under way; one job per folder writes it.
+    std::map<std::string, std::string> pending;
+    std::mutex table; // views.tsv has one writer at a time
+  };
+
+  Writes& writes() {
+    // Never destroyed: a job on a hung mount may still run while static destructors run at exit.
+    static auto* state = new Writes;
+    return *state;
+  }
+
+  void store(const fs::path& folder, const std::string& value) {
+    const bool onFolder = ::setxattr(folder.c_str(), kXattr, value.data(), value.size(), 0) == 0;
+    const std::lock_guard lock(writes().table);
     auto rows = readFallback();
     const auto it = std::ranges::find_if(rows, [&](const auto& r) { return r.first == folder.string(); });
-    if (::setxattr(folder.c_str(), kXattr, value.data(), value.size(), 0) == 0) {
+    if (onFolder) {
       if (it != rows.end()) { // the xattr wins from now on: drop the stale fallback line
         rows.erase(it);
         writeFallback(rows);
@@ -97,15 +101,72 @@ namespace view_store {
     writeFallback(rows);
   }
 
+  void writePending(const fs::path& folder) {
+    Writes& state = writes();
+    std::unique_lock lock(state.mutex);
+    const auto it = state.pending.find(folder.string()); // only this job erases it
+    while (true) {
+      const std::string value = it->second;
+      lock.unlock();
+      store(folder, value);
+      lock.lock();
+      if (it->second == value) {
+        break;
+      }
+    }
+    state.pending.erase(it);
+    state.done.notify_all();
+  }
+} // namespace
+
+namespace view_store {
+  std::optional<std::string> read(const fs::path& folder) {
+    {
+      Writes& state = writes();
+      const std::lock_guard lock(state.mutex);
+      if (const auto it = state.pending.find(folder.string()); it != state.pending.end()) {
+        return it->second;
+      }
+    }
+    char buf[kMaxValue];
+    const ssize_t n = ::getxattr(folder.c_str(), kXattr, buf, sizeof(buf));
+    if (n > 0) {
+      return std::string(buf, static_cast<std::size_t>(n));
+    }
+    for (const auto& [path, value] : readFallback()) {
+      if (path == folder.string()) {
+        return value;
+      }
+    }
+    return std::nullopt;
+  }
+
+  void write(const fs::path& folder, const std::string& value) {
+    {
+      Writes& state = writes();
+      const std::lock_guard lock(state.mutex);
+      if (!state.pending.insert_or_assign(folder.string(), value).second) {
+        return; // the folder's job takes the new value
+      }
+    }
+    BlockingPool::instance().run(folder, [folder] { writePending(folder); });
+  }
+
+  bool flush(std::chrono::milliseconds limit) {
+    Writes& state = writes();
+    std::unique_lock lock(state.mutex);
+    return state.done.wait_for(lock, limit, [&state] { return state.pending.empty(); });
+  }
+
   std::string readDefault() {
-    std::ifstream in(stateDir() / "view-default");
+    std::istringstream in(readStateFile(stateDir() / "view-default").value_or(""));
     std::string value;
     std::getline(in, value);
     return value;
   }
 
   void writeDefault(const std::string& value) {
-    writeStateFile(stateDir() / "view-default", value + '\n');
+    saveStateFile(stateDir() / "view-default", value + '\n');
   }
 } // namespace view_store
 

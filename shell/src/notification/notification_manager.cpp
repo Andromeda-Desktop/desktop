@@ -557,6 +557,7 @@ uint32_t NotificationManager::storeWithImage(NotificationRequest request, Source
       if (source.imageFollows) {
         imageData = n.imageData; // the last picture stays until the new one is ready
       }
+      const bool movedApp = n.appName != appName || n.desktopEntry != desktopEntry;
       // Check if anything changed to avoid duplicate events
       const bool changed =
           (n.appName != appName
@@ -639,7 +640,11 @@ uint32_t NotificationManager::storeWithImage(NotificationRequest request, Source
         }
       }
 
-      return n.id;
+      const uint32_t id = n.id;
+      if (movedApp) {
+        closeOverLimit(AppMutes::identity(n.desktopEntry.value_or(""), n.appName));
+      }
+      return id;
     }
   }
 
@@ -728,7 +733,27 @@ uint32_t NotificationManager::storeWithImage(NotificationRequest request, Source
     }
   }
 
-  return n.id;
+  closeOverLimit(AppMutes::identity(n.desktopEntry.value_or(""), n.appName));
+  return id;
+}
+
+void NotificationManager::closeOverLimit(const std::string& app) {
+  std::size_t live = 0;
+  const Notification* victim = nullptr;
+  const auto rank = [](const Notification& n) { return std::pair(n.urgency == Urgency::Critical, n.receivedTime); };
+  for (const Notification& n : m_notifications) {
+    if (AppMutes::identity(n.desktopEntry.value_or(""), n.appName) != app) {
+      continue;
+    }
+    ++live;
+    const bool kept = n.origin == NotificationOrigin::Internal && !n.actions.empty();
+    if (!kept && (victim == nullptr || rank(n) < rank(*victim))) {
+      victim = &n;
+    }
+  }
+  if (live > kMaxLiveNotificationsPerApp && victim != nullptr) {
+    (void)close(victim->id, CloseReason::Expired);
+  }
 }
 
 void NotificationManager::announce(Notification& notification, bool sound) {

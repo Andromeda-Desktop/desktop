@@ -1,9 +1,11 @@
 #include "lock/session_lock.h"
 
+#include "config/config.h"
 #include "core/animation_loop.h"
 #include "core/log.h"
 #include "core/render_device.h"
 #include "core/session_state.h"
+#include "design_tokens.h"
 #include "model/activity_port.h"
 #include "model/output_policy_port.h"
 #include "output/output.h"
@@ -11,12 +13,16 @@
 #include "policy/policy_context.h"
 #include "policy/seat_part.h"
 #include "policy/server_requests.h"
+#include "scene/buffer_copy.h"
 #include "scene/scene_layers.h"
 #include "seat/focus.h"
 #include "seat/keyboards.h"
+#include "settings/animation_settings.h"
 #include "surface/background_effect.h"
 #include "surface/client_protocols.h"
 #include "surface/dsk_surface.h"
+#include "view/close_snapshots.h"
+#include "view/windows.h"
 #include "wlr.h"
 
 #include <algorithm>
@@ -188,6 +194,46 @@ namespace andromeda {
       wlr_output_layout_get_box(m_context.model.screens.layout(), output, &layoutBox);
       wlr_scene_node_set_position(&m_sceneTree->node, layoutBox.x, layoutBox.y);
     }
+  }
+
+  void LockSurface::fadeOut() const {
+    const DskSurfaceManager* dsk = m_context.model.protocols.dskSurfaces.get();
+    const DskSurfaceManager::State* asked =
+        dsk != nullptr && m_lockSurface != nullptr ? dsk->state(m_lockSurface->surface) : nullptr;
+    if (asked == nullptr || !asked->fadesOnUnlock) {
+      return;
+    }
+    Output* out = m_context.model.screens.fromWlr(output());
+    // Off with the animations, as every other fade of the compositor.
+    if (!m_mapped || m_sceneTree == nullptr || out == nullptr || !config().animation.enabled) {
+      return;
+    }
+    // Under the lock tree, so a lock that starts during the fade covers it.
+    wlr_scene_tree* frame = wlr_scene_tree_create(m_context.model.layers.heldFrame());
+    if (frame == nullptr) {
+      return;
+    }
+    wlr_scene_node_set_position(&frame->node, m_sceneTree->node.x, m_sceneTree->node.y);
+    if (copyShownBuffers(m_sceneTree, frame, m_context.model.protocols.dskSurfaces.get()).empty()) {
+      wlr_scene_node_destroy(&frame->node);
+      return;
+    }
+    m_glassMask.copyInto(frame);
+    // A capture never saw the lock screen and does not now.
+    wlr_scene_node_set_capture_excluded(&frame->node, true);
+    // The lock screen's wallpaper lies where the desktop's does, so this reads as the windows coming in over it.
+    const SpringConfig spring = motionSpring(Tokens::springAdapt);
+    (void)m_context.model.windows.closeSnapshots().animate(
+        out, frame, frame, {}, {},
+        CloseStyle{
+            .durationMs = springDurationMs(spring),
+            .curve = {.easing = Easing::Spring, .spring = spring},
+            .style = "fade",
+            .event = AnimationEvent::Layers
+        }
+    );
+    out->requestFrame();
+    kLog.debug("lock screen fades on {}", out->wlr()->name);
   }
 
   void LockSurface::onMap(wl_listener* listener, void* /*data*/) {
@@ -521,6 +567,10 @@ namespace andromeda {
     }
     m_phase = Phase::Unlocked;
     kLog.info("session unlocked");
+    // Before the lock tree hides: the copies are of what it shows.
+    for (const auto& surface : m_surfaces) {
+      surface->fadeOut();
+    }
     m_context.requests.unlockSession();
   }
 

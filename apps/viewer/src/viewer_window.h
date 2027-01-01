@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/sidebar_strip.h"
+#include "core/files/file_watcher.h"
 #include "core/latest_request.h"
 #include "annotations.h"
 #include "core/timer_manager.h"
@@ -91,12 +92,16 @@ namespace viewer {
       std::function<void(ViewerWindow* from)> released;
     };
 
-    ViewerWindow(AppLoop& loop, AppWindow& window, StateStore& state, RenderBudget& budget, TextShared& text);
+    ViewerWindow(AppLoop& loop, AppWindow& window, StateStore& state, RenderBudget& budget, TextShared& text, FileWatcher& files);
     ~ViewerWindow();
     ViewerWindow(const ViewerWindow&) = delete;
     ViewerWindow& operator=(const ViewerWindow&) = delete;
 
     void open(const std::filesystem::path& path, std::optional<FileId> file, const DocumentGroup& group);
+    // Looks whether another program wrote the file: without unsaved changes the new content shows, with them the
+    // question a refused save asks (viewer_window_follow.cpp). Also for when events may be missing.
+    void checkFile();
+    void unfollow(); // the tab is closing
     void setPhotoSet(const DocumentGroup& photos);
     [[nodiscard]] std::optional<FileId> identity() const { return m_identity; }
     [[nodiscard]] const std::filesystem::path& path() const noexcept { return m_path; }
@@ -394,7 +399,8 @@ namespace viewer {
     void openOffice(const std::string& password = {}); // makes a PDF of it, beside it, and opens that
     void getOffice();
     [[nodiscard]] std::unique_ptr<Node> buildMaking();
-    void openPdf(const std::string& password = {});
+    // `kept`: the password is m_openPassword, not one the user just typed.
+    void openPdf(const std::string& password = {}, bool kept = false);
     void unlock();
     void openImage();
     void loadFolder();
@@ -758,6 +764,8 @@ namespace viewer {
     [[nodiscard]] std::unique_ptr<Node> buildSignatures(float scale);
     void pickSignature(const std::filesystem::path& path);
     void dropSignature(const std::filesystem::path& path);
+    // Undoes a removal; `image` is the only copy until it is on the disk again. `shown` runs once it is.
+    void restoreSignature(const annot::Signature& image, const std::function<void()>& shown);
     void resizeSignatures();
     [[nodiscard]] std::pair<float, float> signaturesSize() const;
     [[nodiscard]] LayoutRect signaturesAnchor() const;
@@ -774,6 +782,32 @@ namespace viewer {
     // `then` runs once a file on disk holds every edit. A file that changed since it was opened stays as it is
     // until askChanged has an answer.
     void saveThen(std::function<void()> then) { saveTo({.over = m_identity}, std::move(then)); }
+    // The file on disk, as the tab follows it (viewer_window_follow.cpp).
+    struct NextVersion {
+      std::unique_ptr<OpenedFile> file;
+      std::unique_ptr<preview::HelperClient> helper;
+      bool withPassword = false;
+    };
+    void follow(); // watches m_path
+    void sayChanged();
+    void readAgain(std::unique_ptr<OpenedFile> file, bool withPassword = false);
+    void showAgain(const preview::HelperMsg& info);
+    void dropNext();
+    [[nodiscard]] bool inHand() const; // something a new version would throw away and no save keeps
+    FileWatcher::WatchId m_watch = -1;
+    std::filesystem::path m_watched;
+    std::uint64_t m_look = 0;        // at the file: only the last one's answer counts
+    std::optional<FileId> m_foreign; // on disk while changes are unsaved
+    std::optional<FileId> m_told;    // the version the question was about
+    bool m_held = false;             // a new version waits for what is in hand
+    std::unique_ptr<NextVersion> m_next; // while a new PDF opens; the old pages show
+    // The page in view and how far below its top the view was, through reading the file again.
+    std::optional<std::pair<std::size_t, float>> m_keepPlace;
+    float m_restoreShift = 0.0F;
+    bool m_readAgain = false;
+    // The page and place of the current match, through reading the file again.
+    std::optional<std::pair<std::size_t, RectF>> m_keepHit;
+    bool m_searchKeepsView = false; // a search run again picks its match and leaves the view
     void saveTo(const SaveTo& to, std::function<void()> then);
     void askChanged(const FileId& other, std::function<void()> then);
     // Saves once the save under way is done, or the document has a helper again.
@@ -833,6 +867,7 @@ namespace viewer {
     Input* m_password = nullptr;
     bool m_focusPassword = false;
     bool m_encrypted = false; // it opened with a password
+    std::string m_openPassword; // of m_path, for its next version; never written or logged
     std::uint64_t m_generation = 0; // of the helper and the pages: a repair is another one
     std::uint64_t m_document = 0;   // of open()
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true); // a tab closed in the same loop pass frees this before its deferred calls run
@@ -1135,6 +1170,7 @@ namespace viewer {
       std::vector<std::filesystem::path> saved;
       std::vector<annot::Stroke> strokes;
       bool drawing = false;
+      bool saving = false;
       std::string name;
       Button* use = nullptr;
       std::function<void()> repaint;
@@ -1214,8 +1250,9 @@ namespace viewer {
     std::optional<Photo> m_photoAhead; // the next one in the direction of the last step
     int m_photoDirection = 1;
     ZoomPan::Place m_photoPlace{.fits = true};
-    void decodePhoto(const std::filesystem::path& path);
-    void showPhoto(Photo photo);
+    // `again`: the version of a file read once more; a failed decode then leaves the shown photo.
+    void decodePhoto(const std::filesystem::path& path, std::optional<FileId> again = {});
+    void showPhoto(Photo photo, ZoomPan::Place place = {.fits = true});
     void dropPhoto();
     void layoutPhoto();
     [[nodiscard]] TextureHandle photoTexture(Renderer& renderer);
@@ -1235,6 +1272,7 @@ namespace viewer {
     std::size_t m_folderIndex = 0;
 
     TextShared& m_text;
+    FileWatcher& m_files;
     Toast m_toast;
     Timer m_textRest;
     preview::Pixels m_textPixels; // of the shown photo until it was read

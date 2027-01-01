@@ -902,6 +902,9 @@ namespace noctalia::cli {
     inline constexpr Command liveCardStatus{
         "live-card", "Print the rows of the open card of live things: title, subtitle, second button and button, or none", {}, {}, {}, {}, {}, false
     };
+    inline constexpr Command agentsWatch{
+        "agents-watch", "Show the AI agents that the agent service has now; the service itself runs this", {}, {}, {}, {}, {}, false
+    };
     inline constexpr Command statsStatus{
         "stats", "Print the numbers in the system bar in their order, or none", {}, {}, {}, {}, {}, false
     };
@@ -1478,6 +1481,7 @@ namespace noctalia::cli {
       msg::livePlacesStatus,
       msg::dockAppsStatus,
       msg::liveCardStatus,
+      msg::agentsWatch,
       msg::statsStatus,
       msg::statsCardStatus,
       msg::quickShareVisible,

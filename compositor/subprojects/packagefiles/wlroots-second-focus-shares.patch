@@ -1,0 +1,141 @@
+diff --git a/include/types/wlr_seat.h b/include/types/wlr_seat.h
+index 345057c..b342372 100644
+--- a/include/types/wlr_seat.h
++++ b/include/types/wlr_seat.h
+@@ -10,6 +10,9 @@ extern const struct wlr_touch_grab_interface default_touch_grab_impl;
+ 
+ void seat_second_focus_yield(struct wlr_surface *surface, bool keyboard);
+ bool seat_second_focus_sent_serial(uint32_t serial);
++void seat_second_focus_user_acts(struct wlr_seat_client *client,
++	struct wlr_surface *surface);
++bool seat_second_focus_holds_pointer(struct wlr_seat_client *client);
+ 
+ void seat_client_create_pointer(struct wlr_seat_client *seat_client,
+ 	uint32_t version, uint32_t id);
+diff --git a/include/wlr/types/wlr_seat.h b/include/wlr/types/wlr_seat.h
+index d7af2e8..0d6992c 100644
+--- a/include/wlr/types/wlr_seat.h
++++ b/include/wlr/types/wlr_seat.h
+@@ -772,8 +772,16 @@ bool wlr_surface_accepts_touch(struct wlr_surface *surface, struct wlr_seat *wlr
+  */
+ struct wlr_seat_second_focus {
+ 	// The seat is about to give this surface its keyboard or its pointer, so
+-	// the second focus has to leave that client first.
++	// the second focus has to leave that client first. NULL when no surface gets
++	// it.
+ 	void (*seat_enters)(struct wlr_surface *surface, bool keyboard, void *data);
++	// The seat is about to send this client a button, a wheel step, a key or a
++	// touch for this surface.
++	void (*user_acts)(struct wlr_seat_client *client,
++		struct wlr_surface *surface, void *data);
++	// Whether the second focus holds a button in this client. Meanwhile it gets
++	// no enter, leave or motion of the seat's pointer.
++	bool (*holds_pointer)(struct wlr_seat_client *client, void *data);
+ 	// Whether the second focus sent this serial. A popup grab with such a
+ 	// serial starts no seat grab.
+ 	bool (*sent_serial)(uint32_t serial, void *data);
+diff --git a/types/seat/wlr_seat.c b/types/seat/wlr_seat.c
+index 3e3568a..4b02996 100644
+--- a/types/seat/wlr_seat.c
++++ b/types/seat/wlr_seat.c
+@@ -20,7 +20,7 @@ void wlr_seat_set_second_focus(const struct wlr_seat_second_focus *focus) {
+ }
+ 
+ void seat_second_focus_yield(struct wlr_surface *surface, bool keyboard) {
+-	if (second_focus != NULL && surface != NULL) {
++	if (second_focus != NULL) {
+ 		second_focus->seat_enters(surface, keyboard, second_focus->data);
+ 	}
+ }
+@@ -30,6 +30,18 @@ bool seat_second_focus_sent_serial(uint32_t serial) {
+ 		second_focus->sent_serial(serial, second_focus->data);
+ }
+ 
++void seat_second_focus_user_acts(struct wlr_seat_client *client,
++		struct wlr_surface *surface) {
++	if (second_focus != NULL) {
++		second_focus->user_acts(client, surface, second_focus->data);
++	}
++}
++
++bool seat_second_focus_holds_pointer(struct wlr_seat_client *client) {
++	return second_focus != NULL &&
++		second_focus->holds_pointer(client, second_focus->data);
++}
++
+ static void seat_handle_get_pointer(struct wl_client *client,
+ 		struct wl_resource *seat_resource, uint32_t id) {
+ 	uint32_t version = wl_resource_get_version(seat_resource);
+diff --git a/types/seat/wlr_seat_keyboard.c b/types/seat/wlr_seat_keyboard.c
+index f27a91e..17735c0 100644
+--- a/types/seat/wlr_seat_keyboard.c
++++ b/types/seat/wlr_seat_keyboard.c
+@@ -70,6 +70,7 @@ void wlr_seat_keyboard_send_key(struct wlr_seat *wlr_seat, uint32_t time,
+ 	if (!client) {
+ 		return;
+ 	}
++	seat_second_focus_user_acts(client, wlr_seat->keyboard_state.focused_surface);
+ 
+ 	uint32_t serial = wlr_seat_client_next_serial(client);
+ 	struct wl_resource *resource;
+diff --git a/types/seat/wlr_seat_pointer.c b/types/seat/wlr_seat_pointer.c
+index ad04ff1..1e16b80 100644
+--- a/types/seat/wlr_seat_pointer.c
++++ b/types/seat/wlr_seat_pointer.c
+@@ -176,12 +176,14 @@ void wlr_seat_pointer_enter(struct wlr_seat *wlr_seat,
+ 		wlr_seat->pointer_state.focused_surface;
+ 
+ 	// leave the previously entered surface
+-	if (focused_client != NULL && focused_surface != NULL) {
++	if (focused_client != NULL && focused_surface != NULL &&
++			!seat_second_focus_holds_pointer(focused_client)) {
+ 		seat_client_send_pointer_leave_raw(focused_client, focused_surface);
+ 	}
+ 
+ 	// enter the current surface
+-	if (client != NULL && surface != NULL) {
++	if (client != NULL && surface != NULL &&
++			!seat_second_focus_holds_pointer(client)) {
+ 		uint32_t serial = wlr_seat_client_next_serial(client);
+ 		struct wl_resource *resource;
+ 		wl_resource_for_each(resource, &client->pointers) {
+@@ -244,8 +246,9 @@ void wlr_seat_pointer_send_motion(struct wlr_seat *wlr_seat, uint32_t time,
+ 	// since that is what a client receives.
+ 	wl_fixed_t sx_fixed = wl_fixed_from_double(sx);
+ 	wl_fixed_t sy_fixed = wl_fixed_from_double(sy);
+-	if (wl_fixed_from_double(wlr_seat->pointer_state.sx) != sx_fixed ||
+-			wl_fixed_from_double(wlr_seat->pointer_state.sy) != sy_fixed) {
++	if ((wl_fixed_from_double(wlr_seat->pointer_state.sx) != sx_fixed ||
++			wl_fixed_from_double(wlr_seat->pointer_state.sy) != sy_fixed) &&
++			!seat_second_focus_holds_pointer(client)) {
+ 		struct wl_resource *resource;
+ 		wl_resource_for_each(resource, &client->pointers) {
+ 			if (wlr_seat_client_from_pointer_resource(resource) == NULL) {
+@@ -265,6 +268,7 @@ uint32_t wlr_seat_pointer_send_button(struct wlr_seat *wlr_seat, uint32_t time,
+ 	if (client == NULL) {
+ 		return 0;
+ 	}
++	seat_second_focus_user_acts(client, wlr_seat->pointer_state.focused_surface);
+ 
+ 	uint32_t serial = wlr_seat_client_next_serial(client);
+ 	struct wl_resource *resource;
+@@ -327,6 +331,7 @@ void wlr_seat_pointer_send_axis(struct wlr_seat *wlr_seat, uint32_t time,
+ 	if (client == NULL) {
+ 		return;
+ 	}
++	seat_second_focus_user_acts(client, wlr_seat->pointer_state.focused_surface);
+ 
+ 	bool send_source = false;
+ 	if (wlr_seat->pointer_state.sent_axis_source) {
+diff --git a/types/seat/wlr_seat_touch.c b/types/seat/wlr_seat_touch.c
+index 217c19e..22d7d7f 100644
+--- a/types/seat/wlr_seat_touch.c
++++ b/types/seat/wlr_seat_touch.c
+@@ -344,6 +344,7 @@ uint32_t wlr_seat_touch_send_down(struct wlr_seat *seat,
+ 		wlr_log(WLR_ERROR, "got touch down for unknown touch point");
+ 		return 0;
+ 	}
++	seat_second_focus_user_acts(point->client, surface);
+ 
+ 	uint32_t serial = wlr_seat_client_next_serial(point->client);
+ 	struct wl_resource *resource;

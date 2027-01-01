@@ -1,6 +1,6 @@
 [Unit]
 Description=Andromeda Wayland compositor
-Documentation=https://github.com/noctalia-dev/andromeda
+Documentation=https://github.com/Andromeda-Desktop/desktop
 Wants=graphical-session-pre.target andromeda-session.target
 Requires=andromeda.socket
 After=graphical-session-pre.target andromeda.socket

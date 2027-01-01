@@ -4,6 +4,7 @@
 #include "core/blocking_pool.h"
 #include "core/freedesktop_thumbnails.h"
 #include "core/log.h"
+#include "core/sys/sys.h"
 #include "dbus/preview/quick_look_client.h"
 #include "dbus/session_bus.h"
 #include "i18n/i18n.h"
@@ -27,8 +28,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
-#include <sstream>
-#include <fstream>
 #include <functional>
 #include <limits>
 
@@ -123,33 +122,6 @@ namespace {
     return out;
   }
 
-  // True when the mount that holds the path is a network or user-space filesystem, read without touching the path.
-  bool onNetwork(std::string_view path) {
-    std::ifstream mounts("/proc/self/mountinfo");
-    std::size_t longest = 0;
-    bool network = false;
-    for (std::string line; std::getline(mounts, line);) {
-      // "36 35 98:0 /root /mount/point options ... - type source options", with a space in a name as \040.
-      std::istringstream fields(line);
-      std::string skip;
-      std::string point;
-      fields >> skip >> skip >> skip >> skip >> point;
-      for (std::size_t at = 0; (at = point.find("\\040", at)) != std::string::npos; ++at) {
-        point.replace(at, 4, " ");
-      }
-      const std::size_t dash = line.find(" - ");
-      const bool holds = path.starts_with(point) && (point == "/" || path.size() == point.size() || path[point.size()] == '/');
-      if (point.empty() || dash == std::string::npos || !holds || point.size() < longest) {
-        continue;
-      }
-      longest = point.size();
-      const std::string_view type = std::string_view(line).substr(dash + 3);
-      network = std::ranges::any_of(std::array{"nfs", "cifs", "smb", "fuse", "9p", "afs", "ceph"},
-                                    [&](std::string_view t) { return type.starts_with(t) && !type.starts_with("fuseblk"); });
-    }
-    return network;
-  }
-
   void openWith(const std::string& desktopId, const std::string& path, const std::string& token) {
     GDesktopAppInfo* app = g_desktop_app_info_new(desktopId.c_str());
     if (app == nullptr) {
@@ -201,8 +173,9 @@ void FilesProvider::withThumbnails(std::vector<LauncherResult>& results) const {
     return;
   }
   using Found = std::vector<std::pair<std::string, std::string>>;
+  const std::vector<std::filesystem::path> paths(missing.begin(), missing.end());
   BlockingPool::instance().run<Found>(
-      m_alive,
+      paths, m_alive,
       [missing = std::move(missing)] {
         Found found;
         for (const std::string& path : missing) {
@@ -241,7 +214,7 @@ void FilesProvider::reset() {
 }
 
 std::optional<LauncherResult> FilesProvider::resultById(const std::string& id) const {
-  if (id.starts_with('/') && onNetwork(id)) {
+  if (!sys::remoteMount(id).empty()) {
     // Not looked at: a server that is gone would hold up the shell.
     return fileResult(id, std::filesystem::path(id).has_extension() ? PathKind::File : PathKind::Folder);
   }
@@ -322,7 +295,7 @@ void FilesProvider::loadRecentFiles() const {
   m_loading = true;
   using Recent = std::vector<std::pair<std::string, bool>>;
   BlockingPool::instance().run<Recent>(
-      m_alive,
+      recent_files::knownPaths(), m_alive,
       [] {
         Recent recent;
         std::error_code ec;
@@ -359,8 +332,9 @@ void FilesProvider::loadRecentFiles() const {
 
 void FilesProvider::loadTypedPath(const std::string& text) const {
   using Entries = std::vector<launcher::FolderEntry>;
+  const launcher::TypedPath place = *launcher::typedPath(text);
   BlockingPool::instance().run<Entries>(
-      m_alive, [typed = *launcher::typedPath(text)] { return launcher::folderEntries(typed, kScopedLimit); },
+      place.folder, m_alive, [typed = place] { return launcher::folderEntries(typed, kScopedLimit); },
       [this, text, ticket = m_recentRequest.begin()](Entries entries) {
         if (!m_recentRequest.current(ticket) || !m_requested.has_value()) {
           return;

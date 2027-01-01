@@ -146,6 +146,16 @@ void DesktopWidgetsController::initialize(const DesktopWidgetsControllerServices
                 m_onExitEdit();
               }
             },
+            .showLockScreen = [this](std::optional<editor::Tab> tab) {
+              if (m_showLockScreen) {
+                m_showLockScreen(tab);
+              }
+            },
+            .shown = [this] {
+              if (m_onEditShown) {
+                m_onEditShown();
+              }
+            },
         }
     );
   }
@@ -394,6 +404,16 @@ void DesktopWidgetsController::enterEdit() {
   if (m_closeLockEditor) {
     m_closeLockEditor();
   }
+  openEdit(editor::Tab::Widgets, false);
+}
+
+void DesktopWidgetsController::enterEditFromLockScreen(std::optional<editor::Tab> tab) {
+  if (m_initialized && m_overlay != nullptr && m_host != nullptr && !m_sessionLocked) {
+    openEdit(tab, true);
+  }
+}
+
+void DesktopWidgetsController::openEdit(std::optional<editor::Tab> tab, bool fromLockScreen) {
   if (m_config != nullptr && !m_config->config().features.get<DesktopWidgetsConfig>().enabled) {
     return;
   }
@@ -401,8 +421,9 @@ void DesktopWidgetsController::enterEdit() {
   if (m_runtimeVisibility == RuntimeVisibility::ForceHidden) {
     setRuntimeVisibility(RuntimeVisibility::FollowConfig);
   }
-  m_overlay->enter(editScreens());
-  if (m_onEnterEdit) {
+  const bool wasEditing = isEditing();
+  m_overlay->enter(editScreens(), tab, fromLockScreen);
+  if (m_onEnterEdit && !wasEditing) {
     m_onEnterEdit();
   }
 }
@@ -434,6 +455,14 @@ void DesktopWidgetsController::setOnEnterEditCallback(std::function<void()> call
 
 void DesktopWidgetsController::setOnExitEditCallback(std::function<void()> callback) {
   m_onExitEdit = std::move(callback);
+}
+
+void DesktopWidgetsController::setShowLockScreenCallback(std::function<void(std::optional<editor::Tab>)> callback) {
+  m_showLockScreen = std::move(callback);
+}
+
+void DesktopWidgetsController::setEditShownCallback(std::function<void()> callback) {
+  m_onEditShown = std::move(callback);
 }
 
 bool DesktopWidgetsController::isEditing() const noexcept { return m_overlay != nullptr && m_overlay->isOpen(); }
@@ -687,10 +716,10 @@ void DesktopWidgetsController::onDepthMasksChanged() {
 std::optional<desktop_widgets::GridSpan> DesktopWidgetsController::clockSpan(
     GridWidgetState& widget, const desktop_widgets::LayoutScreen& screen, const desktop_widgets::WidgetBox& box
 ) const {
-  if (widget.type != "clock" || !desktop_clock::drawsClock(widget.settings) || m_renderContext == nullptr) {
+  if (!desktop_clock::drawn(widget.type, widget.settings) || m_renderContext == nullptr) {
     return std::nullopt;
   }
-  if (!widget.settings.contains("size")) {
+  if (widget.type == desktop_clock::kClockType && !widget.settings.contains("size")) {
     widget.settings.insert_or_assign(
         "size", static_cast<double>(std::round(desktop_clock::sizeFromBox(box.width, box.height, screen.grid.scale)))
     );
@@ -698,7 +727,7 @@ std::optional<desktop_widgets::GridSpan> DesktopWidgetsController::clockSpan(
   const WaylandOutput* output =
       m_wayland != nullptr ? desktop_widgets::findOutputByKey(*m_wayland, screen.key) : nullptr;
   const ClockCells wanted{
-      .settings = desktop_clock::settingsFrom(widget.settings),
+      .settings = desktop_clock::settingsFrom(widget.type, widget.settings),
       .hour24 = m_config == nullptr || formatIs24Hour(localeSettings(m_config->config()).timeFormat),
       .outputScale = output != nullptr ? output->configuredScale() : 1.0F,
       .scale = screen.grid.scale,

@@ -216,7 +216,7 @@ namespace desktop_edit {
 
   WidgetSettings
   withSetting(std::string_view type, WidgetSettings settings, const std::string& key, WidgetSettingValue value) {
-    if (type == "clock" && key == "face") {
+    if ((type == "clock" || type == "words") && key == "face") {
       // The faces differ by weight and width: a new one shows as it was drawn.
       settings.erase("weight");
       settings.erase("width");

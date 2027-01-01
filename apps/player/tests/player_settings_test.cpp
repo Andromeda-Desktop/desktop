@@ -1,3 +1,4 @@
+#include "per_file_state.h"
 #include "player_settings.h"
 
 #include "core/files/directory_watcher.h"
@@ -6,6 +7,7 @@
 
 #include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <print>
 #include <unistd.h>
 
@@ -68,6 +70,36 @@ int main(int argc, char** argv) {
   const Style partial = read("[subtitles]\nfont = 'comic'\nsize = 500\nedge = 'plain'\nlift = 'high'\n").subtitles;
   expect(partial == Style{.edge = Style::Edge::Plain}, "a bad value loses only its own key");
   expect(std::holds_alternative<SettingsFileError>(parsePlayerSettings("[subtitles\n")), "a syntax error is reported");
+
+  {
+    // One entry per film or song: null takes it away, and past the limit the ones used longest ago go.
+    StateStore state(root / "per-file.json");
+    const auto none = [] { return WatchedAt{}; };
+    state.set("/subtitle-delay/old", nullptr);
+    keepPerFile(state, "/subtitle-delay/film", 1.5, none);
+    keepPerFile(state, "/subtitle-delay/film", nullptr, none);
+    expect(state.data().at("subtitle-delay").empty(), "a cleared entry stays as null");
+
+    for (std::size_t i = 0; i < kMostPerFile; ++i) {
+      const std::string file = std::format("f{:04}", i);
+      state.set("/resume/" + file, {{"pos", 90}, {"at", 1000 + i}});
+      state.set("/lyrics-shift/" + file, 0.5);
+    }
+    const auto resumed = [&state](const char* file) { return state.data().at("resume").contains(file); };
+    // The history knows f0000 as watched last, so the next oldest goes.
+    keepPerFile(state, "/resume/new", {{"pos", 1}, {"at", 5}}, [] { return WatchedAt{{"f0000", 9000}}; });
+    expect(state.data().at("resume").size() == kMostPerFile, "the resume places grow without end");
+    expect(resumed("new"), "the place written now is dropped");
+    expect(resumed("f0000") && !resumed("f0001") && resumed("f0002"), "not the place used longest ago is dropped");
+
+    // A lyrics shift has no time of its own: the resume place of its file or the history gives one.
+    state.set("/resume/f0001", {{"pos", 90}, {"at", 1001}});
+    state.erase("/resume/f0500");
+    keepPerFile(state, "/lyrics-shift/zzz", 1.0, none);
+    const auto& shifts = state.data().at("lyrics-shift");
+    expect(shifts.size() == kMostPerFile && shifts.contains("zzz"), "the lyrics shifts grow without end");
+    expect(!shifts.contains("f0500") && shifts.contains("f0000"), "a file nothing knows of is not dropped first");
+  }
 
   std::error_code ec;
   fs::remove_all(root, ec);

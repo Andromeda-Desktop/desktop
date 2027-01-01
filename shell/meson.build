@@ -326,6 +326,8 @@ foreach _p : [
     wayland_protos_dir / 'staging/ext-image-capture-source/ext-image-capture-source-v1.xml'],
   ['ext-image-copy-capture-v1',
     wayland_protos_dir / 'staging/ext-image-copy-capture/ext-image-copy-capture-v1.xml'],
+  ['linux-dmabuf-v1',
+    wayland_protos_dir / 'stable/linux-dmabuf/linux-dmabuf-v1.xml'],
 
   # ── vendored / project-local protocols (loaded from protocols/) ───────────
   ['virtual-keyboard-unstable-v1',
@@ -340,6 +342,8 @@ foreach _p : [
     'protocols/wlr-output-power-management-unstable-v1.xml'],
   ['wlr-screencopy-unstable-v1',
     'protocols/wlr-screencopy-unstable-v1.xml'],
+  ['wlr-virtual-pointer-unstable-v1',
+    'protocols/wlr-virtual-pointer-unstable-v1.xml'],
   ['desktop-unstable-v1',
     'protocols/desktop-unstable-v1.xml'],
   ['andromeda-toplevel-thumbnail-v1',
@@ -372,6 +376,15 @@ _noctalia_source_paths = [
   'src/app/application.cpp',
   'src/app/application_events.cpp',
   'src/app/application_activity.cpp',
+  'src/app/application_agents.cpp',
+  'src/agents/agent_desktop.cpp',
+  'src/agents/agent_link.cpp',
+  'src/agents/agent_list.cpp',
+  'src/agents/agent_record.cpp',
+  'src/shell/agents/agent_access_panel.cpp',
+  'src/shell/agents/agent_desktop_window.cpp',
+  'src/shell/agents/agent_panel.cpp',
+  'src/shell/agents/agent_text.cpp',
   'src/app/application_ipc.cpp',
   'src/app/application_plugins.cpp',
   'src/app/application_poll_sources.cpp',
@@ -407,6 +420,7 @@ _noctalia_source_paths = [
   'src/app/modules/ui_modules.cpp',
   'src/app/modules/pipewire_module.cpp',
   'src/app/modules/network_module.cpp',
+  'src/app/modules/proxy_module.cpp',
   'src/app/modules/power_modules.cpp',
   'src/app/modules/wallpaper_depth_module.cpp',
   'src/app/service_host.cpp',
@@ -583,6 +597,7 @@ _noctalia_source_paths = [
   'src/shell/desktop_layer/edit/widget_catalogue.cpp',
   'src/shell/desktop_layer/edit/widget_edit_overlay.cpp',
   'src/shell/desktop_layer/edit/widget_edit_session.cpp',
+  'src/shell/desktop_layer/edit/desktop_tools.cpp',
   'src/shell/desktop_layer/edit/drop_frame.cpp',
   'src/shell/desktop_layer/edit/widget_edit_view.cpp',
   'src/shell/desktop_layer/edit/widget_menu.cpp',
@@ -641,14 +656,20 @@ _noctalia_source_paths = [
   'src/shell/switcher/window_switcher_caption.cpp',
   'src/shell/switcher/window_switcher_tile.cpp',
   'src/shell/greeter/greeter_appearance_sync.cpp',
+  'src/shell/editor/clock_samples.cpp',
+  'src/shell/editor/editor_chrome.cpp',
+  'src/shell/editor/picture_colours.cpp',
+  'src/shell/editor/picture_list.cpp',
+  'src/shell/editor/picture_shelf.cpp',
+  'src/shell/editor/text_tools.cpp',
+  'src/shell/editor/shape_pad.cpp',
   'src/shell/lockscreen/lock_alert.cpp',
   'src/shell/lockscreen/lock_call_card.cpp',
   'src/shell/lockscreen/lock_timer_card.cpp',
   'src/shell/lockscreen/lock_cards.cpp',
   'src/shell/lockscreen/lock_editor.cpp',
-  'src/shell/lockscreen/lock_editor_bar.cpp',
-  'src/shell/lockscreen/lock_editor_gallery.cpp',
   'src/shell/lockscreen/lock_editor_free.cpp',
+  'src/shell/lockscreen/lock_editor_text.cpp',
   'src/shell/lockscreen/lock_editor_slots.cpp',
   'src/shell/lockscreen/lock_free_layout.cpp',
   'src/shell/lockscreen/lock_client.cpp',
@@ -656,13 +677,13 @@ _noctalia_source_paths = [
   'src/shell/lockscreen/lock_helper_process.cpp',
   'src/shell/lockscreen/lock_shader.cpp',
   'src/shell/lockscreen/lock_video.cpp',
-  'src/shell/lockscreen/lock_editor_wallpaper.cpp',
   'src/shell/lockscreen/lock_thumbnail.cpp',
   'src/lock_notice/lock_notice_groups.cpp',
   'src/shell/lockscreen/lock_recovery.cpp',
   'src/shell/lockscreen/lock_screen.cpp',
   'src/shell/lockscreen/lockscreen_session_actions.cpp',
   'src/shell/lockscreen/lock_phone_row.cpp',
+  'src/shell/lockscreen/lock_saver.cpp',
   'src/shell/lockscreen/lock_surface.cpp',
   'src/shell/lockscreen/lockscreen_transition.cpp',
   'src/shell/osd/accessibility_osd.cpp',
@@ -739,6 +760,9 @@ _noctalia_source_paths = [
   'src/shell/settings/display_undo.cpp',
   'src/shell/settings/settings_content_displays.cpp',
   'src/shell/settings/gesture_choices.cpp',
+  'src/shell/settings/agents_model.cpp',
+  'src/shell/settings/settings_content_agents.cpp',
+  'src/shell/settings/settings_when.cpp',
   'src/shell/settings/settings_content_appearance.cpp',
   'src/shell/settings/settings_content_gestures.cpp',
   'src/shell/settings/settings_content_window_rules.cpp',
@@ -779,6 +803,8 @@ _noctalia_source_paths = [
   'src/shell/settings/settings_content_vpn.cpp',
   'src/shell/settings/settings_vpn_route.cpp',
   'src/shell/settings/vpn_page.cpp',
+  'src/shell/settings/proxy_page.cpp',
+  'src/shell/settings/settings_content_proxy.cpp',
   'src/shell/settings/settings_window_privacy.cpp',
   'src/shell/settings/settings_page_rows.cpp',
   'src/shell/settings/settings_alert.cpp',
@@ -789,6 +815,7 @@ _noctalia_source_paths = [
   'src/shell/settings/android_model.cpp',
   'src/shell/settings/settings_content_android.cpp',
   'src/shell/settings/settings_window_android.cpp',
+  'src/shell/settings/settings_window_agents.cpp',
   'src/shell/settings/settings_window_printers.cpp',
   'src/shell/settings/settings_content_network.cpp',
   'src/shell/settings/settings_content_sound.cpp',
@@ -884,6 +911,8 @@ _noctalia_source_paths = [
   'src/wallpaper/live_picture.cpp',
   'src/wallpaper/wallpaper_depth.cpp',
   'src/shell/auth/clock_depth.cpp',
+  'src/shell/auth/glass_group.cpp',
+  'src/shell/lockscreen/lock_glass.cpp',
   'src/shell/auth/clock_placer.cpp',
   'src/shell/bar/widget.cpp',
   'src/bar/widget_action.cpp',
@@ -944,6 +973,7 @@ _noctalia_source_paths = [
   'src/shell/bar/widgets/settings_widget_definition.cpp',
   'src/shell/bar/widgets/on_screen_keyboard_widget.cpp',
   'src/shell/bar/widgets/on_screen_keyboard_widget_definition.cpp',
+  'src/shell/bar/widgets/bar_eye_mind.cpp',
   'src/shell/bar/widgets/show_desktop_widget.cpp',
   'src/shell/bar/widgets/show_desktop_widget_definition.cpp',
   'src/shell/bar/widgets/dock_more_popup.cpp',
@@ -1032,9 +1062,11 @@ _noctalia_source_paths = [
   'src/shell/bar/widgets/dsk_menu_client.cpp',
   'src/shell/bar/widgets/gtk_menu_client.cpp',
   'src/dbus/desktop_file_ops.cpp',
+  'src/shell/desktop_layer/desktop_icon_places.cpp',
   'src/shell/desktop_layer/desktop_icons.cpp',
   'src/system/screen_time_service.cpp',
   'src/system/app_opened.cpp',
+  'src/system/cache_limits.cpp',
   'src/shell/activity/activity_window.cpp',
   'src/shell/activity/activity_table.cpp',
   'src/shell/activity/activity_inspector.cpp',
@@ -1097,19 +1129,30 @@ _noctalia_source_paths = [
   'src/ipc/cli.cpp',
 ]
 
+# `just build shell` uses clang on a computer with little memory, `just quick` wherever it is installed; packages use GCC.
+# Clang takes a third to a half of GCC's memory: it loads from a precompiled header only what a file uses, and the header
+# brings its templates compiled. All its files share the header's flags, so none compiles for size.
+_clang_build = cpp.get_id() == 'clang'
 # Code that runs on a user action or a rare event compiles for size: -Os halves its code at no measured cost. Frame,
 # layout, start-up and search paths stay at the build's level; debug builds stay unoptimised.
-_noctalia_cold_args = get_option('optimization') in ['0', 'g'] ? [] : ['-Os']
-# The quick build (just quick <feature>) compiles without optimization and reads the standard headers once.
+_noctalia_cold_args = get_option('optimization') in ['0', 'g'] or _clang_build ? [] : ['-Os']
+# The quick build (just quick <feature>) compiles without optimization.
 _quick_build = get_option('optimization') == '0'
-# With clang it takes a third to a half of GCC's memory: clang loads from a precompiled header only what a file uses, and
-# the header brings its templates compiled.
-_quick_clang = _quick_build and meson.get_compiler('cpp').get_id() == 'clang'
-_quick_args = _quick_build and not _quick_clang ? ['--param=ggc-min-expand=1000', '--param=ggc-min-heapsize=1048576'] : []
-# ccache cannot reuse a file whose precompiled header holds a time.
+# These builds read the standard headers once, from a precompiled header. With GCC that saves time only without
+# optimization.
+_shared_pch = _quick_build or _clang_build
+_quick_args = _quick_build and not _clang_build ? ['--param=ggc-min-expand=1000', '--param=ggc-min-heapsize=1048576'] : []
 # What GCC's -Wconversion leaves out, and a C name for a function that only the shell and its plug-in call.
-_quick_args += _quick_clang ? ['-Wno-sign-conversion', '-Wno-return-type-c-linkage'] : []
-_quick_pch_args = _quick_clang ? ['-fpch-instantiate-templates', '-Xclang', '-fno-pch-timestamp'] : []
+_quick_args += _clang_build ? ['-Wno-sign-conversion', '-Wno-return-type-c-linkage'] : []
+# ccache cannot reuse a file whose precompiled header holds a time. The header also holds the full paths of what it read,
+# so the build folder is part of its command: ccache, which treats all worktrees as one folder, keeps one for each.
+_quick_pch_args = _clang_build ? [
+  '-fpch-instantiate-templates', '-Xclang', '-fno-pch-timestamp',
+  '-DANDROMEDA_PCH_DIR="' + meson.current_build_dir() + '"',
+] : []
+# GCC reads a header again when its bytes differ from those the precompiled header was made of. This keeps comments and
+# spaces in what ccache compares, so an edit of only those makes a new precompiled header.
+_quick_pch_args += _shared_pch and not _clang_build ? ['-fdirectives-only'] : []
 _noctalia_cold_dirs = ['src/shell/settings/', 'src/calendar/', 'src/compositors/', 'src/dbus/']
 # The shell's features, each one file in src/app/features (src/app/shell_feature.h). A pointer event goes to the first
 # that takes it.
@@ -1153,6 +1196,7 @@ endforeach
 # and shared UI below them (the layers of docs/modules.toml).
 _feature_dirs = {
   'activity': 'src/shell/activity/',
+  'agents': 'src/shell/agents/',
   'bar': 'src/shell/bar/',
   'calendar': 'src/shell/calendar_panel/',
   'capture': 'src/capture/',
@@ -1351,9 +1395,9 @@ _noctalia_cpp_args = [
 # stamp that changes with it.
 _pch_deps = {'std': declare_dependency(), 'feature': declare_dependency()}
 _pch_args = {'std': [], 'feature': []}
-if _quick_build
+if _shared_pch
   foreach _name : ['std', 'feature']
-    _pch_args += {_name: (_quick_clang
+    _pch_args += {_name: (_clang_build
       ? ['-include-pch', meson.current_build_dir() / ('libpch-' + _name + '.a.p') / (_name + '.h.pch')]
       : ['-fpch-preprocess', '-Winvalid-pch', '-include', _name + '.h']) + ['-include', 'pch-' + _name + '-stamp.h']}
     _pch_lib = static_library('pch-' + _name,
@@ -1389,6 +1433,7 @@ noctalia_auth_ui_lib = static_library('noctalia_auth_ui',
     'src/shell/auth/clock_spot.cpp',
     'src/shell/auth/clock_style.cpp',
     'src/shell/auth/clock_view.cpp',
+    'src/shell/auth/cut_ink.cpp',
     'src/shell/auth/flip_clock.cpp',
     'src/shell/auth/greeting_line.cpp',
     'src/shell/auth/greeting_style.cpp',
@@ -1429,14 +1474,13 @@ launcher_model_lib = static_library('launcher_model',
     'src/launcher/provider_roles.cpp',
   ),
   dependencies: [desk_ui_dep, desk_system_dep],
-  link_with: atomic_file_lib,
   include_directories: _noctalia_inc,
-  cpp_args: [_noctalia_cpp_args, _quick_args],
-  cpp_pch: _quick_build ? ['pch/std.h'] : [],
+  cpp_args: [_noctalia_cpp_args, _quick_args, _quick_pch_args],
+  cpp_pch: _shared_pch ? ['pch/std.h'] : [],
 )
 
 launcher_model_dep = declare_dependency(
-  link_with: [launcher_model_lib, atomic_file_lib],
+  link_with: launcher_model_lib,
   dependencies: [desk_ui_dep, desk_system_dep],
   include_directories: _noctalia_inc,
   compile_args: _noctalia_compile_definitions,
@@ -1922,12 +1966,14 @@ if build_tests
       'launcher_setting_rows',
       'launcher_settings',
       'path_browse',
+      'settings_agents',
       'settings_choices',
       'settings_day_pictures',
       'settings_duration_choices',
       'settings_games',
       'settings_layout',
       'settings_pages',
+      'settings_proxy',
       'settings_reachable_rows',
       'settings_rows_generated',
       'settings_rows_roundtrip',
@@ -2092,8 +2138,11 @@ if build_tests
       'clock_model',
       'day_card_model',
       'depth_front',
+      'desktop_icon_places',
       'desktop_widget_output',
+      'editor_looks',
       'focus_card_model',
+      'glass_group',
       'list_reflow',
       'music_card_model',
       'new_card_models',
@@ -2225,6 +2274,7 @@ if build_tests
       'battery_tone',
       'battery_warning_threshold',
       'brightness_schedule',
+      'cache_limits',
       'cpu_freq',
       'cpu_stat',
       'cpu_temp_sensor',
@@ -2247,6 +2297,7 @@ if build_tests
       'freedesktop_key_file',
       'launch_files',
       'launcher_entries',
+      'screen_time_store',
       'tray_identifier',
       'tray_theme_path_index',
       'uri',
@@ -2254,6 +2305,7 @@ if build_tests
       'xdg_autostart',
     ],
     'core': [
+      'agent_list',
       'async_file_writer',
       'blocking_pool',
       'child_signals',
@@ -2322,6 +2374,7 @@ if build_tests
       'image_orientation',
       'image_source_log',
       'jxl_decoder',
+      'live_art',
       'live_motion',
       'live_pace',
       'live_render',
@@ -2355,7 +2408,11 @@ if build_tests
   ]
   # The tests of one feature: they link its library and the shared layers, no other feature.
   _feature_test_names = {
+    'agents': [
+      'agent_panels',
+    ],
     'bar': [
+      'bar_eye_mind',
       'bar_fixed_start',
       'bar_ink',
       'bar_scrim',
@@ -2439,12 +2496,15 @@ if build_tests
       'window_provider',
     ],
     'lock-screen': [
+      'greetd_conversation_model',
       'lock_timer_card',
       'lock_reason_hint',
       'lock_lifecycle',
+      'password_attempt_model',
       'password_pause',
       'password_requirement',
       'lock_client_state',
+      'unlock_fade',
       'lock_recovery',
       'lock_prompt_hint',
       'lock_free_layout',
@@ -2504,7 +2564,7 @@ if build_tests
 
   # As _feature_pch_dep, with the flags of a test program.
   _test_pch_dep = declare_dependency()
-  if _quick_build
+  if _shared_pch
     _test_pch_lib = static_library('pch-test',
       sources: files('pch/empty.cpp') + _protocol_headers,
       dependencies: noctalia_core_dep.partial_dependency(compile_args: true, includes: true, sources: true),
@@ -2517,7 +2577,7 @@ if build_tests
     _test_pch_dep = declare_dependency(
       sources: custom_target('pch-test-stamp', input: _test_pch_lib, output: 'pch-test-stamp.h', command: ['touch', '@OUTPUT@']),
       include_directories: _test_pch_lib.private_dir_include(),
-      compile_args: (_quick_clang
+      compile_args: (_clang_build
         ? ['-include-pch', meson.current_build_dir() / 'libpch-test.a.p' / 'std.h.pch']
         : ['-fpch-preprocess', '-Winvalid-pch', '-include', 'std.h']) + ['-include', 'pch-test-stamp.h'],
     )
@@ -2618,8 +2678,9 @@ if build_tests
       endif
       # render_occlusion: 12800 GPU renders with readback; ~40 s on a debug build, more on llvmpipe.
       # desktop_layout_switch: every run of three layout picks, twice; 23 s on a debug build with nothing else running.
+      # live_art: every live wallpaper frame by frame on the CPU; 21 s with nothing else running.
       test(test_name, test_exe, args: test_args, depends: test_name == 'math_provider' ? [noctalia_calc_module] : [],
-        timeout: {'render_occlusion': 240, 'desktop_layout_switch': 90}.get(test_name, 30), suite: _suite)
+        timeout: {'render_occlusion': 240, 'desktop_layout_switch': 90, 'live_art': 120}.get(test_name, 30), suite: _suite)
     endforeach
   endforeach
   foreach _feature, _exes : _feature_tests
@@ -2629,6 +2690,16 @@ if build_tests
     args: [_desk_ui_sp.get_variable('desk_test_symbol_clashes'), find_program('nm').full_path()] + _group_test_exes,
     timeout: 120,
   )
+
+  # Greeter mode's client of greetd is in no test library.
+  greetd_client_test_exe = executable('greetd_client_test',
+    sources: files('tests/greetd_client_test.cpp', 'src/greeter/greetd_client.cpp'),
+    include_directories: _noctalia_inc,
+    dependencies: [desk_ui_dep, desk_system_dep, nlohmann_dep],
+    cpp_args: _noctalia_cpp_args,
+    override_options: ['b_ndebug=false'],
+  )
+  test('greetd_client', greetd_client_test_exe)
 
   fake_nvml = shared_library('nvidia-ml',
     sources: files('tests/system_monitor_sleep/fake_nvml.cpp'),
@@ -2901,6 +2972,19 @@ if build_tests
       args: ['--', secret_collection_probe_integration_exe.full_path()],
       depends: secret_collection_probe_integration_exe,
     )
+    proxy_module_exe = executable('proxy_module_test',
+      sources: files('tests/proxy_module_test.cpp'),
+      include_directories: include_directories('.'),
+      dependencies: noctalia_core_dep,
+      override_options: ['b_ndebug=false'],
+    )
+    test('proxy_module', dbus_run_session,
+      args: [
+        '--config-file=' + meson.current_source_dir() / '..' / 'tests' / 'e2e' / 'private-bus.conf',
+        '--', proxy_module_exe.full_path(),
+      ],
+      depends: proxy_module_exe,
+    )
     desktop_file_ops_exe = executable('desktop_file_ops_test',
       sources: files('tests/desktop_file_ops_test.cpp'),
       dependencies: noctalia_core_dep,
@@ -3101,6 +3185,15 @@ if build_tests
         'sh', app_updates_exe.full_path(),
       ],
       depends: app_updates_exe,
+    )
+    accounts_service_exe = executable('accounts_service_test',
+      sources: files('tests/accounts_service_test.cpp'),
+      dependencies: noctalia_core_dep,
+      override_options: ['b_ndebug=false'],
+    )
+    test('accounts_service', find_program('sh'),
+      args: [files('tests/accounts_service.sh'), accounts_service_exe.full_path()],
+      depends: accounts_service_exe,
     )
     standalone_wireless_exe = executable('standalone_wireless_integration_test',
       sources: files('tests/standalone_wireless_integration_test.cpp'),

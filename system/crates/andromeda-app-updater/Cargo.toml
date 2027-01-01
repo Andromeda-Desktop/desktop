@@ -13,7 +13,8 @@ serde.workspace = true
 serde_json.workspace = true
 pgp = { version = "0.23", default-features = false }
 sha2 = "0.10"
-ureq = { version = "3", default-features = false, features = ["rustls"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
 
 [features]
 # tools/macos/update-proof.sh only: trusts the key file in ANDROMEDA_UPDATER_PROOF_KEY and http://127.0.0.1 URLs.

@@ -54,6 +54,8 @@ namespace editor {
   };
 
   [[nodiscard]] Result<Version> version(const Path& path, bool follow = true);
+  // version() without reading the content: its digest is empty.
+  [[nodiscard]] Result<Version> peek(const Path& path);
   [[nodiscard]] Result<Loaded> load(const Path& path, std::uintmax_t chunk = 0,
                                     std::optional<std::uintmax_t> byte = {});
   [[nodiscard]] Result<Version> publish(const Path& path, const Path& staging, const Version& staged,

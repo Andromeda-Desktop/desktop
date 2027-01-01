@@ -305,11 +305,82 @@ namespace {
     }
     return text;
   }
+  // `pattern` with the number where it has "{n}".
+  std::function<std::string(int)> numberedName(std::string pattern) {
+    return [pattern = std::move(pattern)](int n) {
+      std::string name = pattern;
+      if (const auto at = name.find("{n}"); at != std::string::npos) {
+        name.replace(at, 3, std::to_string(n));
+      }
+      return name;
+    };
+  }
+
+  // `first`, or the first of the numbered names that nothing in `folder` has. It reads the folder: off the main thread.
+  std::string freeName(const fs::path& folder, std::string first, const std::function<std::string(int)>& numbered) {
+    std::error_code ec;
+    for (int n = 2; fs::exists(fs::symlink_status(folder / first, ec)); ++n) {
+      first = numbered(n);
+    }
+    return first;
+  }
+
   constexpr float kTerminalMinView = 160.0F; // logical px of file view kept above the terminal pane
   constexpr std::size_t kRecentsMax = 200; // recently-used.xbel from other tools can hold thousands
-  bool isDir(const fs::path& path) {
-    std::error_code ec;
-    return fs::is_directory(path, ec);
+  // What recently-used.xbel lists, the last used first.
+  std::vector<fs::path> recentlyUsed(const std::string& file) {
+    std::vector<fs::path> out;
+    GBookmarkFile* bookmarks = g_bookmark_file_new();
+    if (g_bookmark_file_load_from_file(bookmarks, file.c_str(), nullptr)) {
+      gsize count = 0;
+      gchar** uris = g_bookmark_file_get_uris(bookmarks, &count);
+      // The file keeps entries in the order they were added: newest use first, by visited (else modified) time.
+      std::vector<std::pair<gint64, std::string>> byUse;
+      for (gsize i = 0; i < count; ++i) {
+        GDateTime* visited = g_bookmark_file_get_visited_date_time(bookmarks, uris[i], nullptr);
+        GDateTime* modified = visited == nullptr ? g_bookmark_file_get_modified_date_time(bookmarks, uris[i], nullptr)
+                                                 : nullptr;
+        GDateTime* when = visited != nullptr ? visited : modified;
+        byUse.emplace_back(when != nullptr ? g_date_time_to_unix(when) : 0, uris[i]);
+      }
+      g_strfreev(uris);
+      std::ranges::sort(byUse, std::greater<>{}, &std::pair<gint64, std::string>::first);
+      for (const auto& [when, uri] : byUse) {
+        if (const auto path = uri::pathFromFileUri(uri)) {
+          out.emplace_back(*path);
+        }
+      }
+    }
+    g_bookmark_file_free(bookmarks);
+    return out;
+  }
+
+  // Rows of the paths that are there, at most `most`; absolute names, so a row opens as a path.
+  std::vector<std::shared_ptr<const FileInfo>>
+  rowsOf(const std::vector<fs::path>& paths, std::size_t most, bool folders) {
+    std::vector<std::shared_ptr<const FileInfo>> rows;
+    for (const fs::path& path : paths) {
+      if (rows.size() >= most) {
+        break;
+      }
+      if (auto info = statFile(path); info.has_value() && (folders || !info->isDir)) {
+        info->setNameKeepLabel(path.string());
+        rows.push_back(std::make_shared<const FileInfo>(std::move(*info)));
+      }
+    }
+    return rows;
+  }
+  // The DCIM folder `here` is or is in, or empty.
+  fs::path enclosingDcim(const fs::path& here) {
+    for (fs::path p = here; !p.empty(); p = p.parent_path()) {
+      if (p.filename() == "DCIM") {
+        return p;
+      }
+      if (p == p.root_path()) {
+        break;
+      }
+    }
+    return {};
   }
 } // namespace
 
@@ -1129,7 +1200,8 @@ void FilesWindow::saveData(const fs::path& folder, const std::string& mime, cons
         FILE* out = std::fopen((folder / *name).c_str(), "wbx");
         const bool written = out != nullptr && std::fwrite(data.data(), 1, data.size(), out) == data.size();
         const bool closed = out != nullptr && std::fclose(out) == 0;
-        if (written && closed) {
+        // The other app may drop its own copy once told, so the data is on the disk first.
+        if (written && closed && andromeda::syncPublishedPath(folder / *name) && andromeda::syncPublishedPath(folder)) {
           return true;
         }
         if (out != nullptr) {
@@ -1169,18 +1241,24 @@ void FilesWindow::newFolder() {
   if (!inFolder()) {
     return;
   }
-  // The name is free now; the daemon picks another one only if something takes it first.
-  std::string name = i18n::tr("files.window.new-folder");
-  std::error_code ec;
-  for (int n = 2; fs::exists(location() / name, ec); ++n) {
-    name = i18n::tr("files.window.new-folder-numbered", "n", n);
-  }
-  startJob("create", 1, [&](FileOpsClient& ops, auto done) { ops.newFolder(location(), name, done); },
-           [this, folder = location(), name](const std::string&) {
-             if (folder == location()) {
-               m_browser->renameWhenListed(name);
-             }
-           });
+  // The name is free when picked; the daemon never replaces what takes it before it creates the folder.
+  const auto name = std::make_shared<std::string>(i18n::tr("files.window.new-folder"));
+  andromeda::runFileOpAsync(
+      [folder = location(), numbered = numberedName(i18n::tr("files.window.new-folder-numbered", "n", "{n}")), name] {
+        *name = freeName(folder, std::move(*name), numbered);
+        return true;
+      },
+      [this, alive = std::weak_ptr<bool>(m_alive), folder = location(), name](bool) {
+        if (alive.expired()) {
+          return;
+        }
+        startJob("create", 1, [&](FileOpsClient& ops, auto done) { ops.newFolder(folder, *name, done); },
+                 [this, folder, name](const std::string&) {
+                   if (folder == location()) {
+                     m_browser->renameWhenListed(*name);
+                   }
+                 });
+      });
 }
 
 std::vector<fs::path> FilesWindow::templates() {
@@ -1205,39 +1283,61 @@ void FilesWindow::newFromTemplate(const fs::path& file) {
     return;
   }
   // "Report.odt" -> "Report.odt", "Report 2.odt", … ; a small file, copied here so the name is known for the rename.
-  const std::string stem = file.stem().string();
-  const std::string ext = file.extension().string();
-  std::string name = file.filename().string();
-  std::error_code ec;
-  for (int n = 2; fs::exists(location() / name, ec); ++n) {
-    name = std::format("{} {}{}", stem, n, ext);
-  }
-  if (!fs::copy_file(file, location() / name, ec)) {
-    showToast(i18n::tr("files.window.create-failed", "name", name, "error", ec.message()), false);
-    return;
-  }
-  kLog.debug("new from template {}", Private{name});
-  m_browser->renameWhenListed(name);
+  createFile(
+      "new from template", file.filename().string(),
+      [stem = file.stem().string(), ext = file.extension().string()](int n) { return std::format("{} {}{}", stem, n, ext); },
+      [file](const fs::path& path) {
+        std::error_code error;
+        fs::copy_file(file, path, error);
+        return error;
+      }
+  );
 }
 
 void FilesWindow::newEmptyFile() {
   if (!inFolder()) {
     return;
   }
-  std::string name = i18n::tr("files.window.new-file");
-  std::error_code ec;
-  for (int n = 2; fs::exists(fs::symlink_status(location() / name, ec)); ++n) {
-    name = i18n::tr("files.window.new-file-numbered", "n", n);
-  }
-  // "x": a file that took the name since is never emptied.
-  FILE* out = std::fopen((location() / name).c_str(), "wbxe");
-  if (out == nullptr) {
-    showToast(i18n::tr("files.window.create-failed", "name", name, "error", std::generic_category().message(errno)), false);
-    return;
-  }
-  (void)std::fclose(out);
-  kLog.debug("new file {}", Private{name});
-  m_browser->renameWhenListed(name);
+  // Translated here, on the loop; the number goes in where the name is picked.
+  createFile(
+      "new file", i18n::tr("files.window.new-file"),
+      numberedName(i18n::tr("files.window.new-file-numbered", "n", "{n}")),
+      [](const fs::path& path) {
+        // "x": a file that took the name since is never emptied.
+        FILE* out = std::fopen(path.c_str(), "wbxe");
+        if (out == nullptr) {
+          return std::error_code(errno, std::generic_category());
+        }
+        (void)std::fclose(out);
+        return std::error_code{};
+      }
+  );
+}
+
+void FilesWindow::createFile(std::string_view done, std::string first, std::function<std::string(int)> numbered,
+                             std::function<std::error_code(const fs::path&)> make) {
+  const auto name = std::make_shared<std::string>(std::move(first));
+  const auto error = std::make_shared<std::error_code>();
+  andromeda::runFileOpAsync(
+      [folder = location(), numbered = std::move(numbered), make = std::move(make), name, error] {
+        *name = freeName(folder, std::move(*name), numbered);
+        *error = make(folder / *name);
+        return !*error;
+      },
+      [this, alive = std::weak_ptr<bool>(m_alive), folder = location(), done, name, error](bool ok) {
+        if (alive.expired()) {
+          return;
+        }
+        if (!ok) {
+          showToast(i18n::tr("files.window.create-failed", "name", *name, "error", error->message()), false);
+          return;
+        }
+        kLog.debug("{} {}", done, Private{*name});
+        if (folder == location()) {
+          m_browser->renameWhenListed(*name);
+        }
+      }
+  );
 }
 
 void FilesWindow::addDetails(float width) {
@@ -1535,6 +1635,7 @@ void FilesWindow::fillCommandBar(Flex& row, float s) {
 
 void FilesWindow::onBrowserChanged() {
   refreshCommandBar();
+  lookForImport();
   if (isPicker()) {
     syncPickerDirectory();
   }
@@ -1623,6 +1724,7 @@ void FilesWindow::restoreTabs(const nlohmann::json& saved) {
   // Before the first frame: the window is built with both panes in place.
   makePane(1);
   m_panes[1]->jump(m_browser->location());
+  m_panes[1]->fallBackTo(g_get_home_dir()); // the window's folder may still be unchecked
   restoreTabs(*m_panes[1], *split);
   buildPlaces();
   m_splitAway = 0.0F;
@@ -1675,6 +1777,8 @@ void FilesWindow::reopenPlace(const std::string& place) {
     goThisPc();
   }
 }
+
+void FilesWindow::fallBackTo(const fs::path& dir) { m_browser->fallBackTo(dir); }
 
 // What a content area this wide leaves the files beside the pane.
 void FilesWindow::measureDetails(float width) {
@@ -1901,13 +2005,13 @@ void FilesWindow::makePane(std::size_t index) {
     }
   };
   host.galleryMotionVideo = [](const fs::path& photo, std::function<void(fs::path)> done) {
-    BlockingPool::instance().run([photo, done = std::move(done)]() mutable {
+    BlockingPool::instance().run(photo, [photo, done = std::move(done)]() mutable {
       fs::path video = cutMotionVideo(photo);
       DeferredCall::callLater([done = std::move(done), video = std::move(video)]() mutable { done(std::move(video)); });
     });
   };
   host.galleryInfo = [this](const fs::path& path, int mapW, int mapH, std::function<void(FileGallery::PhotoInfo)> done) {
-    BlockingPool::instance().run([path, mapW, mapH, scale = m_window.uiScale(), tags = m_app.tags().tagsOf(path),
+    BlockingPool::instance().run(path, [path, mapW, mapH, scale = m_window.uiScale(), tags = m_app.tags().tagsOf(path),
                  done = std::move(done)]() mutable {
       auto info = readPhotoInfo(path, mapW, mapH, scale, tags);
       DeferredCall::callLater([done = std::move(done), info = std::move(info)]() mutable { done(std::move(info)); });
@@ -2307,7 +2411,8 @@ void FilesWindow::loadTrash(std::function<void()> then) {
     m_trashThen.push_back(std::move(then));
   }
   const LatestRequest::Ticket trashTicket = m_trashRequest.begin();
-  BlockingPool::instance().run([this, dirs = trashDirs(), trashTicket, alive = std::weak_ptr<bool>(m_alive)] {
+  const std::vector<fs::path> dirs = trashDirs();
+  BlockingPool::instance().run(dirs, [this, dirs, trashTicket, alive = std::weak_ptr<bool>(m_alive)] {
     std::vector<TrashItem> items;
     std::vector<std::shared_ptr<const FileInfo>> rows;
     for (const fs::path& dir : dirs) {
@@ -2388,7 +2493,20 @@ std::vector<fs::path> FilesWindow::folders() const {
   return out;
 }
 
-void FilesWindow::buildPlaces() {
+void FilesWindow::placeFactsChanged() {
+  if (m_picker.has_value()) {
+    return; // a picker lists no drives and no pins
+  }
+  buildPlaces(false);
+  for (FileBrowser* pane : browsers()) {
+    if (pane->listingId() == "this-pc") {
+      pane->showListing(thisPcListing());
+    }
+  }
+  m_window.syncMenuBar(); // Format follows the drives
+}
+
+void FilesWindow::buildPlaces(bool reread) {
   if (m_picker.has_value()) {
     // A picker returns files: no Trash, tags or phones. It offers the folders the user has in front of them in Files.
     std::vector<FileBrowser::Place> open;
@@ -2419,10 +2537,12 @@ void FilesWindow::buildPlaces() {
                                           .group = FileBrowser::Place::Group::Favourites},
                                          {.label = i18n::tr("files.listing.this-pc"), .glyph = "device-desktop", .path = {}, .caption = {},
                                           .onClick = [this] { goThisPc(); }, .id = "this-pc", .art = "computer"}};
+  if (reread) {
+    m_app.readPlaceFacts();
+  }
   // Folders the user added to the sidebar (Add to Sidebar), after Recents and Starred; gone ones stay hidden.
   for (const fs::path& pin : m_app.pins().paths()) {
-    std::error_code ec;
-    if (fs::is_directory(pin, ec)) {
+    if (!m_app.pinGone(pin)) {
       places.push_back({.label = pin.filename().string(), .glyph = "folder", .path = pin, .id = "pin:" + pin.string(),
                         .art = "folder", .group = FileBrowser::Place::Group::Favourites,
                         .onReorder = [this, pin](const FileBrowser::Place& target, bool after) {
@@ -2432,7 +2552,7 @@ void FilesWindow::buildPlaces() {
     }
   }
   // Sidebar Locations (mockup §1): the root drive's usage on This PC, then each removable drive with eject.
-  for (const Volume& v : listVolumes()) {
+  for (const Volume& v : m_app.volumes()) {
     const float used = v.totalBytes > 0
                            ? static_cast<float>(v.totalBytes - v.freeBytes) / static_cast<float>(v.totalBytes)
                            : 0.0F;
@@ -2698,40 +2818,39 @@ void FilesWindow::goTrash() {
   loadTrash();
 }
 
+std::function<bool()> FilesWindow::placeRequest() {
+  return [this, ticket = m_placeRead.begin(), pane = m_browser, tab = m_browser->currentTab(), from = location(),
+          listing = m_browser->listingId()] {
+    return m_placeRead.current(ticket) && m_browser == pane && pane->currentTab() == tab && location() == from &&
+           pane->listingId() == listing;
+  };
+}
+
 void FilesWindow::goRecents() {
-  // The shared GTK/Qt recent-files list; entries that no longer exist drop out.
-  FileBrowser::Listing listing{.id = "recents", .title = i18n::tr("files.listing.recents"), .rows = {}, .activatable = true};
-  GBookmarkFile* bookmarks = g_bookmark_file_new();
+  // The shared GTK/Qt recent-files list; entries that no longer exist drop out. One can be on a mount that does not
+  // answer, so workers read the list and then look at its files.
   const std::string file = (fs::path(g_get_user_data_dir()) / "recently-used.xbel").string();
-  if (g_bookmark_file_load_from_file(bookmarks, file.c_str(), nullptr)) {
-    gsize count = 0;
-    gchar** uris = g_bookmark_file_get_uris(bookmarks, &count);
-    // The file keeps entries in the order they were added: newest use first, by visited (else modified) time.
-    std::vector<std::pair<gint64, std::string>> byUse;
-    for (gsize i = 0; i < count; ++i) {
-      GDateTime* visited = g_bookmark_file_get_visited_date_time(bookmarks, uris[i], nullptr);
-      GDateTime* modified = visited == nullptr ? g_bookmark_file_get_modified_date_time(bookmarks, uris[i], nullptr)
-                                               : nullptr;
-      GDateTime* when = visited != nullptr ? visited : modified;
-      byUse.emplace_back(when != nullptr ? g_date_time_to_unix(when) : 0, uris[i]);
-    }
-    g_strfreev(uris);
-    std::ranges::sort(byUse, std::greater<>{}, &std::pair<gint64, std::string>::first);
-    for (const auto& [when, uri] : byUse) {
-      if (listing.rows.size() >= kRecentsMax) {
-        break;
+  BlockingPool::instance().run<std::vector<fs::path>>(
+      m_alive, [file] { return recentlyUsed(file); },
+      [this, wanted = placeRequest()](const std::vector<fs::path>& used) {
+        if (!wanted()) {
+          return;
+        }
+        BlockingPool::instance().run<std::vector<std::shared_ptr<const FileInfo>>>(
+            used, m_alive, [used] { return rowsOf(used, kRecentsMax, false); },
+            [this, wanted](std::vector<std::shared_ptr<const FileInfo>> rows) {
+              if (wanted()) {
+                showRecents(std::move(rows), wanted);
+              }
+            }
+        );
       }
-      const auto path = uri::pathFromFileUri(uri);
-      if (!path) {
-        continue;
-      }
-      if (auto info = statFile(fs::path(*path)); info.has_value() && !info->isDir) {
-        info->setNameKeepLabel(*path); // absolute: the row opens as a path
-        listing.rows.push_back(std::make_shared<const FileInfo>(std::move(*info)));
-      }
-    }
-  }
-  g_bookmark_file_free(bookmarks);
+  );
+}
+
+void FilesWindow::showRecents(std::vector<std::shared_ptr<const FileInfo>> rows, const std::function<bool()>& wanted) {
+  FileBrowser::Listing listing{.id = "recents", .title = i18n::tr("files.listing.recents"), .rows = std::move(rows),
+                               .activatable = true};
   if (m_picker.has_value() || !IndexSearch::available()) {
     m_browser->showListing(std::move(listing));
     return;
@@ -2741,17 +2860,15 @@ void FilesWindow::goRecents() {
   struct Pending {
     FileBrowser::Listing listing;
     int left = 0;
-    fs::path from; // where the browser was: a move before the answers cancels the show
-    std::string fromListing;
   };
   static constexpr std::array<std::string_view, 5> kKinds{"doc", "pdf", "image", "sheet", "slides"};
   static constexpr int kRecentDays = 30;
-  auto pending = std::make_shared<Pending>(Pending{.listing = std::move(listing), .left = static_cast<int>(kKinds.size()),
-                                                          .from = m_browser->location(), .fromListing = m_browser->listingId()});
+  auto pending =
+      std::make_shared<Pending>(Pending{.listing = std::move(listing), .left = static_cast<int>(kKinds.size())});
   const auto cutoff = std::chrono::duration_cast<std::chrono::nanoseconds>(
                           (std::chrono::system_clock::now() - std::chrono::days(kRecentDays)).time_since_epoch()).count();
   for (const std::string_view kind : kKinds) {
-    m_app.index().query({}, kind, [this, pending, cutoff, alive = std::weak_ptr<bool>(m_alive)](
+    m_app.index().query({}, kind, [this, pending, cutoff, wanted, alive = std::weak_ptr<bool>(m_alive)](
                                       const std::string&, std::vector<std::shared_ptr<const FileInfo>> rows) {
       for (auto& row : rows) {
         auto& have = pending->listing.rows;
@@ -2760,8 +2877,7 @@ void FilesWindow::goRecents() {
           have.push_back(std::move(row));
         }
       }
-      if (--pending->left == 0 && !alive.expired() && m_browser->location() == pending->from &&
-          m_browser->listingId() == pending->fromListing) {
+      if (--pending->left == 0 && !alive.expired() && wanted()) {
         kLog.debug("recents {} rows", pending->listing.rows.size());
         m_browser->showListing(std::move(pending->listing));
       }
@@ -2771,14 +2887,16 @@ void FilesWindow::goRecents() {
 
 void FilesWindow::goStarred() {
   // Starred items that are gone (or on a drive that is not mounted) do not show; they stay in the list.
-  FileBrowser::Listing listing{.id = "starred", .title = i18n::tr("files.listing.starred"), .rows = {}, .activatable = true};
-  for (const fs::path& path : m_app.starred().paths()) {
-    if (auto info = statFile(path); info.has_value()) {
-      info->setNameKeepLabel(path.string()); // absolute: the row opens as a path
-      listing.rows.push_back(std::make_shared<const FileInfo>(std::move(*info)));
-    }
-  }
-  m_browser->showListing(std::move(listing));
+  const std::vector<fs::path> starred = m_app.starred().paths();
+  BlockingPool::instance().run<std::vector<std::shared_ptr<const FileInfo>>>(
+      starred, m_alive, [starred] { return rowsOf(starred, starred.size(), true); },
+      [this, wanted = placeRequest()](std::vector<std::shared_ptr<const FileInfo>> rows) {
+        if (wanted()) {
+          m_browser->showListing({.id = "starred", .title = i18n::tr("files.listing.starred"),
+                                  .rows = std::move(rows), .activatable = true});
+        }
+      }
+  );
 }
 
 bool FilesWindow::selectionStarred() const {
@@ -2811,11 +2929,8 @@ bool FilesWindow::selectionPinned() const {
 }
 
 bool FilesWindow::selectionIsFolders() const {
-  const auto paths = selectedPaths();
-  return !paths.empty() && std::ranges::all_of(paths, [](const fs::path& p) {
-    std::error_code ec;
-    return fs::is_directory(p, ec);
-  });
+  const auto rows = m_browser->selectedRows();
+  return !rows.empty() && std::ranges::all_of(rows, [](const auto& row) { return row->isDir; });
 }
 
 void FilesWindow::togglePin() {
@@ -3680,8 +3795,10 @@ void FilesWindow::refreshCompare() {
   }
   m_comparedDirs = {m_panes[0]->location(), m_panes[1]->location()};
   // Nested folders are walked to the bottom: on a worker, the marks land when it is done.
-  BlockingPool::instance().run([left = m_comparedDirs.first, right = m_comparedDirs.second, hidden = m_browser->showHidden(),
-               run = m_compareRun, alive = std::weak_ptr<bool>(m_alive), this, marksOf] {
+  const std::array<fs::path, 2> compared{m_comparedDirs.first, m_comparedDirs.second};
+  BlockingPool::instance().run(compared, [left = m_comparedDirs.first, right = m_comparedDirs.second,
+                                          hidden = m_browser->showHidden(), run = m_compareRun,
+                                          alive = std::weak_ptr<bool>(m_alive), this, marksOf] {
     auto r = folder_compare::compare(left, right, hidden);
     DeferredCall::callLater([this, alive, run, marksOf, r = std::move(r)]() mutable {
       if (alive.expired() || run != m_compareRun || m_panes[1] == nullptr) {
@@ -3965,7 +4082,7 @@ bool FilesWindow::terminalFocused() const { return m_terminalOpen && m_terminal 
 
 void FilesWindow::openTerminalHere() {
   const auto paths = selectedPaths();
-  const fs::path dir = paths.size() == 1 && isDir(paths.front()) ? paths.front() : location();
+  const fs::path dir = paths.size() == 1 && selectionIsFolders() ? paths.front() : location();
   if (!openTerminalIn(dir, m_app.loop().wayland().requestActivationToken(m_window.wlSurface(), kTerminalAppId))) {
     showToast(i18n::tr("files.toast.no-terminal"), false);
   }
@@ -3977,9 +4094,9 @@ AdminView* FilesWindow::adminHere() const {
 
 void FilesWindow::openAsAdmin() {
   const auto paths = selectedPaths();
-  openAsAdmin(paths.size() == 1 && isDir(paths.front()) ? paths.front()
-              : adminHere() != nullptr                   ? m_admin->dir()
-                                                         : location());
+  openAsAdmin(paths.size() == 1 && selectionIsFolders() ? paths.front()
+              : adminHere() != nullptr                  ? m_admin->dir()
+                                                        : location());
 }
 
 void FilesWindow::openAsAdmin(const fs::path& dir) {
@@ -4350,8 +4467,10 @@ std::vector<LinkShare::Device> FilesWindow::shareDevices() const {
 void FilesWindow::shareTo(const std::string& deviceId) {
   withCopies(m_browser->selectedPaths(), [this, deviceId](std::vector<fs::path> files, const fs::path& folder) {
     sendToPhone(deviceId, std::move(files), folder.empty() ? std::function<void(bool)>() : [folder](bool) {
-      std::error_code ec;
-      fs::remove_all(folder, ec);
+      BlockingPool::instance().run(folder, [folder] {
+        std::error_code ec;
+        fs::remove_all(folder, ec);
+      });
     });
   });
 }
@@ -4359,17 +4478,8 @@ void FilesWindow::shareTo(const std::string& deviceId) {
 void FilesWindow::sendToPhone(const std::string& deviceId, std::vector<fs::path> paths,
                               std::function<void(bool)> done) {
   LinkShare* link = m_app.linkShare();
-  std::erase_if(paths, [](const fs::path& p) {
-    std::error_code ec;
-    return !fs::is_regular_file(p, ec); // folders do not go to a phone
-  });
   if (link == nullptr) {
     if (done) done(false);
-    return;
-  }
-  if (paths.empty()) {
-    if (done) done(false);
-    showToast(i18n::tr("files.toast.phone-folders"), false);
     return;
   }
   std::string name = deviceId;
@@ -4378,51 +4488,76 @@ void FilesWindow::sendToPhone(const std::string& deviceId, std::vector<fs::path>
       name = d.name;
     }
   }
-  std::uint64_t bytes = 0;
-  for (const fs::path& p : paths) {
-    std::error_code ec;
-    bytes += fs::file_size(p, ec);
+  // A send with no `done` that is pressed again while its files are looked at does nothing.
+  std::pair press{deviceId, paths};
+  const bool pressed = !done;
+  if (pressed && !m_phoneLooks.insert(press).second) {
+    return;
   }
-  link->send(deviceId, paths, [this, link, name, count = paths.size(), bytes, done = std::move(done), alive = std::weak_ptr<bool>(m_alive)](
-                                  const std::string& transferId, const std::string& error) {
-    if (alive.expired() && !done) return;
-    kLog.debug("share result {}", error.empty() ? "sent" : error);
-    if (!alive.expired()) showToast(error.empty() ? i18n::tr("files.toast.sending", "items", noun(count), "name", name)
-                            : i18n::tr("files.toast.send-failed", "name", name, "error", error),
-              false);
-    if (error.empty() && !transferId.empty()) {
-      const std::string key = "link:" + transferId;
-      if (!alive.expired()) {
-        m_phoneJobs[key] = FileOpsClient::Job{.path = key, .kind = "send", .state = "running", .totalFiles = count,
-                                            .totalBytes = bytes, .destination = fs::path(name)};
-        updateJobPill();
-      }
-      // The phone may decline or have no space: the end of the transfer gets its own toast.
-      link->watch(transferId, {.progress = [this, alive, key](std::uint64_t done, std::uint64_t total) {
-                                 if (alive.expired()) {
-                                   return;
-                                 }
-                                 if (auto it = m_phoneJobs.find(key); it != m_phoneJobs.end()) {
-                                   it->second.doneBytes = done;
-                                   it->second.totalBytes = total;
-                                   updateJobPill();
-                                 }
-                               },
-                               .finished = [this, alive, name, count, key, done](const std::string& status,
-                                                                           const std::string&) {
-                                 const std::string why = LinkShare::outcome(status, name);
-                                 if (done) done(why.empty());
-                                 if (alive.expired()) {
-                                   return;
-                                 }
-                                 m_phoneJobs.erase(key);
-                                 updateJobPill();
-                                 kLog.debug("share finished {}", status);
-                                 showToast(why.empty() ? i18n::tr("files.toast.sent", "items", noun(count), "name", name) : why, false);
-                               }});
-    } else if (done) {
-      done(false);
+  // The files can be on a mount that does not answer: a worker looks at them. They go also after this window closed.
+  BlockingPool::instance().run(paths, [this, link, deviceId, name, paths, press, pressed, done = std::move(done),
+                                       alive = std::weak_ptr<bool>(m_alive)]() mutable {
+    std::erase_if(paths, [](const fs::path& p) {
+      std::error_code ec;
+      return !fs::is_regular_file(p, ec); // folders do not go to a phone
+    });
+    std::uint64_t bytes = 0;
+    for (const fs::path& p : paths) {
+      std::error_code ec;
+      bytes += fs::file_size(p, ec);
     }
+    DeferredCall::callLater([this, link, deviceId = std::move(deviceId), name = std::move(name), paths = std::move(paths),
+                             press = std::move(press), pressed, bytes, done = std::move(done), alive = std::move(alive)]() mutable {
+      if (pressed && !alive.expired()) {
+        m_phoneLooks.erase(press);
+      }
+      if (paths.empty()) {
+        if (done) done(false);
+        if (!alive.expired()) showToast(i18n::tr("files.toast.phone-folders"), false);
+        return;
+      }
+      link->send(deviceId, paths, [this, link, name, count = paths.size(), bytes, done = std::move(done), alive](
+                                      const std::string& transferId, const std::string& error) {
+        if (alive.expired() && !done) return;
+        kLog.debug("share result {}", error.empty() ? "sent" : error);
+        if (!alive.expired()) showToast(error.empty() ? i18n::tr("files.toast.sending", "items", noun(count), "name", name)
+                                : i18n::tr("files.toast.send-failed", "name", name, "error", error),
+                  false);
+        if (error.empty() && !transferId.empty()) {
+          const std::string key = "link:" + transferId;
+          if (!alive.expired()) {
+            m_phoneJobs[key] = FileOpsClient::Job{.path = key, .kind = "send", .state = "running", .totalFiles = count,
+                                                .totalBytes = bytes, .destination = fs::path(name)};
+            updateJobPill();
+          }
+          // The phone may decline or have no space: the end of the transfer gets its own toast.
+          link->watch(transferId, {.progress = [this, alive, key](std::uint64_t done, std::uint64_t total) {
+                                     if (alive.expired()) {
+                                       return;
+                                     }
+                                     if (auto it = m_phoneJobs.find(key); it != m_phoneJobs.end()) {
+                                       it->second.doneBytes = done;
+                                       it->second.totalBytes = total;
+                                       updateJobPill();
+                                     }
+                                   },
+                                   .finished = [this, alive, name, count, key, done](const std::string& status,
+                                                                               const std::string&) {
+                                     const std::string why = LinkShare::outcome(status, name);
+                                     if (done) done(why.empty());
+                                     if (alive.expired()) {
+                                       return;
+                                     }
+                                     m_phoneJobs.erase(key);
+                                     updateJobPill();
+                                     kLog.debug("share finished {}", status);
+                                     showToast(why.empty() ? i18n::tr("files.toast.sent", "items", noun(count), "name", name) : why, false);
+                                   }});
+        } else if (done) {
+          done(false);
+        }
+      });
+    });
   });
 }
 
@@ -4439,12 +4574,19 @@ void FilesWindow::showPhone(const std::string& deviceId) {
             .rebuild = [this] { m_window.requestRebuild(); },
             .open =
                 [this](const fs::path& path) {
-                  std::error_code ec;
-                  if (fs::is_directory(path, ec)) {
-                    m_browser->jump(path);
-                  } else {
-                    m_browser->jump(path.parent_path());
-                  }
+                  // A worker looks whether it is a folder: it can be on a mount that does not answer.
+                  BlockingPool::instance().run<bool>(
+                      path, m_alive,
+                      [path] {
+                        std::error_code ec;
+                        return fs::is_directory(path, ec);
+                      },
+                      [this, path, wanted = placeRequest()](bool folder) {
+                        if (wanted()) {
+                          m_browser->jump(folder ? path : path.parent_path());
+                        }
+                      }
+                  );
                 },
             .quickLook = [this](const fs::path& path) { quickLook(path, false); },
             .sendFiles =
@@ -4659,15 +4801,43 @@ void FilesWindow::mountDrive(const std::string& id) {
 fs::path FilesWindow::importSource() const {
   // The DCIM folder of the drive shown now: at the location, under it, or above it.
   const fs::path here = location();
-  for (fs::path p = here; !p.empty(); p = p.parent_path()) {
-    if (p.filename() == "DCIM") {
-      return p;
-    }
-    if (p == p.root_path()) {
-      break;
-    }
+  if (fs::path around = enclosingDcim(here); !around.empty()) {
+    return around;
   }
-  return PhotoImport::dcim(here);
+  return m_import.here == here ? m_import.dcim : fs::path{};
+}
+
+// A DCIM under the location takes a listing, which can wait on a mount, and the commands ask on every key and click: a
+// worker looks after each change of the browser, and the menu bar follows its answer.
+void FilesWindow::lookForImport() {
+  const fs::path here = location();
+  if (m_picker || here.empty() || !enclosingDcim(here).empty()) {
+    return;
+  }
+  if (m_import.looking == here) {
+    m_import.again = true;
+    return;
+  }
+  m_import.looking = here;
+  m_import.again = false;
+  BlockingPool::instance().run<fs::path>(
+      here, m_alive, [here] { return PhotoImport::dcim(here); },
+      [this, here, ticket = m_import.request.begin()](const fs::path& dcim) {
+        if (!m_import.request.current(ticket)) {
+          return;
+        }
+        m_import.looking.reset();
+        const fs::path before = importSource();
+        m_import.here = here;
+        m_import.dcim = dcim;
+        if (const fs::path now = importSource(); now != before) {
+          kLog.debug("import source {}", Private{now.string()});
+          m_window.syncMenuBar();
+        }
+        if (m_import.again) {
+          lookForImport();
+        }
+      });
 }
 
 void FilesWindow::importPhotos() {
@@ -4675,26 +4845,30 @@ void FilesWindow::importPhotos() {
   if (dcim.empty()) {
     return;
   }
-  // A card of thousands of photos takes a while to walk, and a slow card longer: the scan runs on a worker.
-  BlockingPool::instance().run([this, dcim, imports = m_app.imports(), alive = std::weak_ptr<bool>(m_alive)] {
+  const fs::path dest = PhotoImport::destination();
+  // A card of thousands of photos takes a while to walk, a slow card longer, and the pictures folder can be on a
+  // mount: the scan and the new folder run on a worker.
+  const std::vector<fs::path> paths{dcim, dest};
+  BlockingPool::instance().run(paths, [this, dcim, dest, imports = m_app.imports(), alive = std::weak_ptr<bool>(m_alive)] {
     std::vector<fs::path> files = imports.pending(dcim);
-    DeferredCall::callLater([this, dcim, files = std::move(files), alive]() mutable {
+    if (!files.empty()) {
+      std::error_code ec;
+      fs::create_directories(dest, ec);
+    }
+    DeferredCall::callLater([this, dcim, dest, files = std::move(files), alive]() mutable {
       if (!alive.expired()) {
-        importFiles(dcim, std::move(files));
+        importFiles(dcim, dest, std::move(files));
       }
     });
   });
 }
 
-void FilesWindow::importFiles(const fs::path& dcim, std::vector<fs::path> files) {
+void FilesWindow::importFiles(const fs::path& dcim, const fs::path& dest, std::vector<fs::path> files) {
   kLog.debug("import {} new files from {}", files.size(), dcim.string());
   if (files.empty()) {
     showToast(i18n::tr("files.toast.photos-imported"), false);
     return;
   }
-  const fs::path dest = PhotoImport::destination();
-  std::error_code ec;
-  fs::create_directories(dest, ec);
   startJob(
       "import", files.size(), [&](FileOpsClient& ops, auto done) { ops.copy(files, dest, done); },
       {}, {},
@@ -4711,7 +4885,7 @@ std::string FilesWindow::formatTarget() const {
   // The drive whose mount point holds the location: whole path components only (/run/media/u/USB never matches
   // /run/media/u/USB1), and the deepest mount wins (a drive mounted inside another).
   const std::string here = location().lexically_normal().string();
-  const std::vector<Volume> volumes = listVolumes(); // `best` points into it
+  const std::vector<Volume>& volumes = m_app.volumes();
   const Volume* best = nullptr;
   for (const Volume& v : volumes) {
     const std::string mount = v.mountPoint.lexically_normal().string();
@@ -4970,7 +5144,12 @@ void FilesWindow::compressSelection() {
 }
 
 void FilesWindow::goThisPc() {
-  ThisPcOptions options;
+  m_app.readPlaceFacts(); // free space moves
+  m_browser->showListing(thisPcListing());
+}
+
+FileBrowser::Listing FilesWindow::thisPcListing() {
+  ThisPcOptions options{.folders = {}, .volumes = m_app.volumes(), .extra = {}, .open = {}};
   for (const auto& [dir, label] : {std::pair{G_USER_DIRECTORY_DESKTOP, "files.places.desktop"}, {G_USER_DIRECTORY_DOCUMENTS, "files.places.documents"},
                                    {G_USER_DIRECTORY_DOWNLOAD, "files.places.downloads"}, {G_USER_DIRECTORY_PICTURES, "files.places.pictures"},
                                    {G_USER_DIRECTORY_MUSIC, "files.places.music"}, {G_USER_DIRECTORY_VIDEOS, "files.places.videos"}}) {
@@ -5001,8 +5180,8 @@ void FilesWindow::goThisPc() {
       }
     });
   };
-  m_browser->showListing({.id = "this-pc", .title = i18n::tr("files.listing.this-pc"), .rows = {}, .activatable = false,
-                          .page = [options = std::move(options)](float scale) { return buildThisPc(scale, options); }});
+  return {.id = "this-pc", .title = i18n::tr("files.listing.this-pc"), .rows = {}, .activatable = false,
+          .page = [options = std::move(options)](float scale) { return buildThisPc(scale, options); }};
 }
 
 void FilesWindow::goNetwork() {
@@ -5069,12 +5248,16 @@ void FilesWindow::openPathField(const std::string& initial) {
   m_pathText = initial.empty() ? location().string() + "/" : initial;
   m_pathError.clear();
   m_pathPick = -1;
+  m_pathSubmit.cancel();
   if (headerPath()) {
     // In place, at once: the next letters typed belong to the field.
     showPathField(initial.empty());
     return;
   }
-  m_window.presentSheet([this](float s) { return buildPathSheet(s); }, [this] { m_window.dismissSheet(); });
+  // Lives as long as the window keeps this sheet's builder: however the sheet goes, a pending Go goes with it.
+  auto shown = std::make_shared<bool>(true);
+  m_pathSheet = shown;
+  m_window.presentSheet([this, shown](float s) { return buildPathSheet(s); }, [this] { m_window.dismissSheet(); });
 }
 
 void FilesWindow::showPathField(bool selectAll) {
@@ -5108,7 +5291,7 @@ std::vector<std::string> FilesWindow::pathMatches() {
   // One listing per folder typed: a folder on a hung mount blocks only its own worker, never the next folder.
   if (dir != m_pathListDir && dir != m_pathListAsked) {
     m_pathListAsked = dir;
-    BlockingPool::instance().run([this, dir, alive = std::weak_ptr<bool>(m_alive)] {
+    BlockingPool::instance().run(dir, [this, dir, alive = std::weak_ptr<bool>(m_alive)] {
       std::vector<std::string> names;
       std::error_code ec;
       std::size_t read = 0;
@@ -5213,6 +5396,7 @@ std::unique_ptr<Node> FilesWindow::buildPathField(float s) {
             m_pathText = text;
             m_pathError.clear();
             m_pathPick = -1;
+            m_pathSubmit.cancel();
             if (m_pathInput != nullptr) {
               m_pathInput->setInvalid(false);
             }
@@ -5307,6 +5491,7 @@ void FilesWindow::closePathField(bool focusList) {
   m_pathEditing = false;
   m_pathInput = nullptr;
   m_pathError.clear();
+  m_pathSubmit.cancel();
   kLog.debug("path field closed");
   m_window.setTitlePanel(nullptr);
   m_window.refreshTitleSlot();
@@ -5343,29 +5528,48 @@ void FilesWindow::submitPath() {
   if (!path.has_filename() && path.has_relative_path()) {
     path = path.parent_path(); // "Work/" is the folder Work: a trailing slash would be a part of its own
   }
-  std::error_code ec;
-  if (fs::is_directory(path, ec)) {
-    closePathField(true);
-    m_browser->jump(path);
-    return;
-  }
-  if (m_picker.has_value() && m_picker->request.kind == PickerPortal::Request::Kind::Save &&
-      fs::is_directory(path.parent_path(), ec)) {
-    closePathField(true);
-    m_browser->jump(path.parent_path());
-    setPickerName(path.filename().string());
-    return;
-  }
-  if (fs::exists(path, ec)) {
-    closePathField(true);
-    m_browser->reveal(path);
-    return;
-  }
-  m_pathError = i18n::tr("files.toast.no-folder");
-  if (m_pathInput != nullptr) {
-    m_pathInput->setInvalid(true);
-  }
-  refreshPathMatches();
+  struct Found {
+    bool folder = false;
+    bool parentFolder = false; // asked for a Save picker only
+    bool there = false;
+  };
+  const bool save = m_picker.has_value() && m_picker->request.kind == PickerPortal::Request::Kind::Save;
+  // A worker looks: the typed path can be on a mount that does not answer.
+  BlockingPool::instance().run<Found>(
+      path, m_alive,
+      [path, save] {
+        std::error_code ec;
+        if (fs::is_directory(path, ec)) {
+          return Found{.folder = true};
+        }
+        if (save && fs::is_directory(path.parent_path(), ec)) {
+          return Found{.parentFolder = true};
+        }
+        return Found{.there = fs::exists(path, ec)};
+      },
+      [this, path, ticket = m_pathSubmit.begin()](const Found& found) {
+        if (!m_pathSubmit.current(ticket) || (headerPath() ? !m_pathEditing : m_pathSheet.expired())) {
+          return;
+        }
+        if (found.folder) {
+          closePathField(true);
+          m_browser->jump(path);
+        } else if (found.parentFolder) {
+          closePathField(true);
+          m_browser->jump(path.parent_path());
+          setPickerName(path.filename().string());
+        } else if (found.there) {
+          closePathField(true);
+          m_browser->reveal(path);
+        } else {
+          m_pathError = i18n::tr("files.toast.no-folder");
+          if (m_pathInput != nullptr) {
+            m_pathInput->setInvalid(true);
+          }
+          refreshPathMatches();
+        }
+      }
+  );
 }
 
 std::unique_ptr<Node> FilesWindow::buildPathSheet(float s) {
@@ -5382,6 +5586,7 @@ std::unique_ptr<Node> FilesWindow::buildPathSheet(float s) {
           [this](const std::string& text) {
             m_pathText = text;
             m_pathError.clear();
+            m_pathSubmit.cancel();
           },
       .onSubmit = [this](const std::string&) { submitPath(); },
       .onKeyEvent =
@@ -5563,7 +5768,7 @@ bool FilesWindow::canOpenWith() const {
   if (inTrash() || m_picker.has_value() || !hasSelection()) {
     return false;
   }
-  return std::ranges::none_of(selectedPaths(), isDir);
+  return std::ranges::none_of(m_browser->selectedRows(), [](const auto& row) { return row->isDir; });
 }
 
 void FilesWindow::openWith() {

@@ -42,6 +42,15 @@ constexpr Color rgbaHex(std::uint32_t value) {
   };
 }
 
+// The packed 0xRRGGBBAA integer of a Color, each channel rounded to 8 bits.
+constexpr std::uint32_t packRgba(const Color& color) {
+  const auto byte = [](float value) {
+    const float held = value < 0.0F ? 0.0F : value > 1.0F ? 1.0F : value;
+    return static_cast<std::uint32_t>(held * 255.0F + 0.5F);
+  };
+  return (byte(color.r) << 24U) | (byte(color.g) << 16U) | (byte(color.b) << 8U) | byte(color.a);
+}
+
 // One hex digit ('0'-'9', 'a'-'f', 'A'-'F') to its value; throws on anything else.
 constexpr std::uint32_t hexDigit(char c) {
   if (c >= '0' && c <= '9') {

@@ -325,30 +325,7 @@ namespace security {
     public:
       explicit SecretService(int cancelFd)
           : m_cancelFd(cancelFd), m_bus(sdbus::createSessionBusConnection()),
-            m_service(proxy(sdbus::ObjectPath{kServicePath})) {
-        const DhExchange exchange;
-        sdbus::Variant output;
-        try {
-          call(
-              *m_service, kServiceInterface, "OpenSession", std::string{"dh-ietf1024-sha256-aes128-cbc-pkcs7"},
-              sdbus::Variant{exchange.publicKey()}
-          )
-              >> output
-              >> m_session;
-          m_key = exchange.deriveKey(output.get<std::vector<std::uint8_t>>());
-        } catch (const sdbus::Error& error) {
-          if (std::string_view(error.getName()) != "org.freedesktop.DBus.Error.NotSupported") {
-            throw;
-          }
-          static std::once_flag logged;
-          std::call_once(logged, [] {
-            kLog.warn("Secret Service has no encrypted transport, secrets cross the bus in plain");
-          });
-          call(*m_service, kServiceInterface, "OpenSession", std::string{"plain"}, sdbus::Variant{std::string{}})
-              >> output
-              >> m_session;
-        }
-      }
+            m_service(proxy(sdbus::ObjectPath{kServicePath})) {}
 
       void setCancelFd(int fd) { m_cancelFd = fd; }
 
@@ -356,9 +333,11 @@ namespace security {
         if (m_key.has_value()) {
           OPENSSL_cleanse(m_key->data(), m_key->size());
         }
-        try {
-          proxy(m_session)->callMethod("Close").onInterface(kSessionInterface).dontExpectReply();
-        } catch (const sdbus::Error&) {
+        if (!m_session.empty()) {
+          try {
+            proxy(m_session)->callMethod("Close").onInterface(kSessionInterface).dontExpectReply();
+          } catch (const sdbus::Error&) {
+          }
         }
       }
 
@@ -417,6 +396,7 @@ namespace security {
 
       // The plain secret value; the caller wipes it.
       std::vector<std::uint8_t> getSecret(const sdbus::ObjectPath& item) {
+        ensureSession();
         Secret secret;
         call(*proxy(item), kItemInterface, "GetSecret", m_session) >> secret;
         auto& value = std::get<2>(secret);
@@ -429,9 +409,10 @@ namespace security {
       }
 
       // The default collection path, created when missing; nullopt when the user dismissed the prompt.
+      // The name matters: gnome-keyring's portal for Flatpak apps looks for "login".
       std::optional<sdbus::ObjectPath> createDefaultCollection() {
         const std::map<std::string, sdbus::Variant> properties{
-            {"org.freedesktop.Secret.Collection.Label", sdbus::Variant{std::string{"Default keyring"}}},
+            {"org.freedesktop.Secret.Collection.Label", sdbus::Variant{std::string{"login"}}},
         };
         sdbus::ObjectPath collection;
         sdbus::ObjectPath prompt;
@@ -450,6 +431,7 @@ namespace security {
 
       // bytes as a Secret of this session: encrypted when the session is. The caller wipes it.
       Secret outgoing(std::span<const std::uint8_t> bytes) {
+        ensureSession();
         Secret secret{
             m_session, std::vector<std::uint8_t>{}, std::vector<std::uint8_t>(bytes.begin(), bytes.end()),
             std::string{"application/octet-stream"}
@@ -521,6 +503,34 @@ namespace security {
       }
 
     private:
+      void ensureSession() {
+        if (!m_session.empty()) {
+          return;
+        }
+        const DhExchange exchange;
+        sdbus::Variant output;
+        try {
+          call(
+              *m_service, kServiceInterface, "OpenSession", std::string{"dh-ietf1024-sha256-aes128-cbc-pkcs7"},
+              sdbus::Variant{exchange.publicKey()}
+          )
+              >> output
+              >> m_session;
+          m_key = exchange.deriveKey(output.get<std::vector<std::uint8_t>>());
+        } catch (const sdbus::Error& error) {
+          if (std::string_view(error.getName()) != "org.freedesktop.DBus.Error.NotSupported") {
+            throw;
+          }
+          static std::once_flag logged;
+          std::call_once(logged, [] {
+            kLog.warn("Secret Service has no encrypted transport, secrets cross the bus in plain");
+          });
+          call(*m_service, kServiceInterface, "OpenSession", std::string{"plain"}, sdbus::Variant{std::string{}})
+              >> output
+              >> m_session;
+        }
+      }
+
       std::unique_ptr<sdbus::IProxy> proxy(const sdbus::ObjectPath& path) {
         return sdbus::createProxy(*m_bus, sdbus::ServiceName{kSecretsName}, path);
       }

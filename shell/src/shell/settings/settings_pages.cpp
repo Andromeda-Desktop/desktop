@@ -43,7 +43,7 @@ namespace settings {
     constexpr PageGroup kSys = PageGroup::Computer;
 
     // In the order of the first screen and the sidebar. A page of one part shares its id.
-    constexpr std::array<SettingsPage, 25> kPages{{
+    constexpr std::array<SettingsPage, 26> kPages{{
         {"appearance", kDesk, "palette"},
         {"wallpaper", kDesk, "photo"},
         {"desktop-layout", kDesk, "layout-grid"},
@@ -61,6 +61,7 @@ namespace settings {
         {"windows", kApps, "app-window"},
         {"launcher", kApps, "rocket"},
         {"apps-tools", kApps, "apps"},
+        {"agents", kApps, "pointer-plus"},
         {"games", kApps, "device-gamepad-2"},
         {"notifications", kApps, "bell"},
         {"users-password", kSys, "users"},
@@ -71,7 +72,7 @@ namespace settings {
         {"changes", kSys, "history", false},
     }};
 
-    constexpr std::array<SettingsPart, 40> kParts{{
+    constexpr std::array<SettingsPart, 41> kParts{{
         {"appearance", "appearance", kAppearance},
         {"wallpaper", "wallpaper", kWallpaper},
         {"desktop-layout", "desktop-layout"},
@@ -97,6 +98,7 @@ namespace settings {
         {"android", "apps-tools", {}, "device-mobile"},
         {"plugins", "apps-tools", kPlugins, "puzzle"},
         {"automation", "apps-tools", kAutomation, "bolt"},
+        {"agents", "agents"},
         {"games", "games"},
         {"notifications", "notifications", kNotifications},
         {"users", "users-password"},
@@ -276,6 +278,10 @@ namespace settings {
         {"lockscreen.logo", "lock-look", true},
         {"lockscreen.logo_on_login", "lock-look", true},
         {"lockscreen_widgets.enabled", "lock-look"},
+        {"lockscreen.screensaver.play", "screensaver"},
+        {"lockscreen.screensaver.minutes", "screensaver"},
+        {"lockscreen.screensaver.picture", "screensaver", true},
+        {"lockscreen.screensaver.clock", "screensaver"},
         {"lockscreen.greeting", "lock-greeting", true},
         {"lockscreen.greeting_text", "lock-greeting", true},
         {"lockscreen.greeting_font", "lock-greeting"},
@@ -465,8 +471,7 @@ namespace settings {
     // pieces.
     constexpr auto kHandDrawnRows = std::to_array<std::string_view>(
         {"calendar.enabled", "calendar.reminders.enabled", "notes.reminders",
-         "control_center.calendar.show_week_numbers",
-         "shell.time_format", "shell.date_format", "wallpaper.picture",
+         "control_center.calendar.show_week_numbers", "shell.time_format", "shell.date_format", "wallpaper.picture",
          // The Dock page's pieces.
          "dock.enabled", "dock.position", "dock.hide", "theme-overrides.dock.icon", "dock.icon_size",
          "dock.magnification", "dock.magnification_scale", "dock.active_monitor_only", "dock.show_running",
@@ -478,10 +483,10 @@ namespace settings {
          "shell.shadow.alpha", "shell.settings_window_translucent", "accessibility.text_scale",
          "accessibility.ui_scale", "andromeda.appearance.glass_tint", "andromeda.appearance.glass_blur",
          "andromeda.appearance.glass_lens", "andromeda.appearance.edge_reflection",
-         "andromeda.appearance.edge_reflection_strength",
-         "andromeda.appearance.window_glass_tint", "andromeda.appearance.window_glass_blur",
-         "andromeda.appearance.border_width", "andromeda.appearance.shadow.enabled", "andromeda.animation.enabled",
-         "andromeda.animation.speed", "andromeda.screen_corners.enabled",
+         "andromeda.appearance.edge_reflection_strength", "andromeda.appearance.window_glass_tint",
+         "andromeda.appearance.window_glass_blur", "andromeda.appearance.border_width",
+         "andromeda.appearance.shadow.enabled", "andromeda.animation.enabled", "andromeda.animation.speed",
+         "andromeda.screen_corners.enabled",
          // The Sound page's.
          "audio.auto_switch_hdmi", "audio.enable_overdrive", "audio.enable_sounds", "audio.enable_volume_sounds",
          "audio.enable_notification_sounds", "audio.enable_screenshot_sounds", "audio.sound_volume",
@@ -506,7 +511,8 @@ namespace settings {
          "lockscreen.logo", "lockscreen.logo_on_login", "lockscreen_widgets.enabled", "lockscreen.greeting",
          "lockscreen.greeting_text", "lockscreen.greeting_font",
          "lockscreen.greeting_animation", "lockscreen.greeting_after", "lockscreen.greeting_on_startup",
-         "lockscreen.greeting_on_wake", "lockscreen.greeting_on_lock",
+         "lockscreen.greeting_on_wake", "lockscreen.greeting_on_lock", "lockscreen.screensaver.play",
+         "lockscreen.screensaver.minutes", "lockscreen.screensaver.picture", "lockscreen.screensaver.clock",
          // The Battery page's.
          "battery.warning_threshold", "battery.profile_on_ac", "battery.profile_on_battery",
          "idle.behavior.screen_off.battery", "idle.behavior.sleep.battery", "idle.behavior.screen_off.ac",
@@ -698,13 +704,13 @@ namespace settings {
   }
 
   bool settingsPartHasOwnContent(std::string_view partId) {
-    constexpr std::array<std::string_view, 32> kOwn{
+    constexpr std::array<std::string_view, 33> kOwn{
         "desktop-layout",
         "accessibility", "screenshot", "notifications", "launcher",  "lock-screen",     "bar",      "appearance",
         "wallpaper",     "about",      "wifi",          "bluetooth", "network",         "printers", "sound",
         "mouse",         "users",      "sign-in",       "privacy",   "software-update", "problems", "changes",
         "power",         "windows",    "keyboard",      "shortcuts", "displays",
-        "your-setup",    "games",           "android",   "update-options", "support",
+        "your-setup",    "games",           "android",   "update-options", "support",         "agents",
     };
     return std::ranges::contains(kOwn, partId);
   }

@@ -9,7 +9,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/files-layout}
 source "$(dirname "$0")/lib.sh"
-FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
 APP=dev.andromeda.Files
 HOME_DIR=$RUNTIME/home
 SRC=$HOME_DIR/Pictures

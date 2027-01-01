@@ -10,6 +10,7 @@
 #include "render/fx_renderer/fx_render_thread.h"
 #include "render/fx_renderer/shaders.h"
 #include "render/pass.h"
+#include "render/pixel_format.h"
 #include "render/tracy.h"
 #include "andromedafx/render/fx_renderer/fx_offscreen_buffers.h"
 #include "andromedafx/render/fx_renderer/fx_renderer.h"
@@ -421,6 +422,10 @@ static bool render_pass_apply_output_transform(struct fx_gles_render_pass* pass)
   }
   struct fx_texture* texture = fx_get_texture(wlr_texture);
   struct output_shader* shader = &renderer->shaders.output;
+  if (shader->program == 0 && !link_output_program(shader)) {
+    wlr_log(WLR_ERROR, "Could not link output shader");
+    return false;
+  }
   struct wlr_box box = {
       .width = pass->output_buffer->buffer->width,
       .height = pass->output_buffer->buffer->height,
@@ -479,6 +484,7 @@ static bool sync_implicit_target(struct fx_renderer* renderer, struct wlr_buffer
   struct wlr_egl* egl = renderer->egl;
   EGLSyncKHR sync = wlr_egl_create_sync(egl, -1);
   if (sync == EGL_NO_SYNC_KHR) {
+    fx_backdrop_probes_fence(renderer);
     return false;
   }
   // The native fence has no fd until flushed.
@@ -515,7 +521,7 @@ static bool sync_implicit_target(struct fx_renderer* renderer, struct wlr_buffer
     clock_gettime(CLOCK_MONOTONIC, &end);
     fence_wait_ns += (uint64_t)(timespec_to_nsec(&end) - timespec_to_nsec(&start));
   }
-  wlr_egl_destroy_sync(egl, sync);
+  fx_backdrop_probes_attach_fence(renderer, sync);
   return ok;
 }
 
@@ -573,7 +579,7 @@ static bool render_pass_submit(struct wlr_render_pass* wlr_pass) {
 
   if (renderer->render_thread != NULL) {
     struct fx_render_thread* thread = renderer->render_thread;
-    fx_render_thread_queue(thread, &(struct fx_submit_op){.kind = FX_SUBMIT_PROBE_FENCE});
+    // The probes of this pass wait on its render fence: a fence of their own would be a second submit to the GPU.
     if (pass->signal_timeline != NULL) {
       fx_render_thread_queue(
           thread, &(struct fx_submit_op){
@@ -584,6 +590,7 @@ static bool render_pass_submit(struct wlr_render_pass* wlr_pass) {
           thread, &(struct fx_submit_op){.kind = FX_SUBMIT_IMPLICIT, .buffer = pass->output_buffer->buffer}
       );
     } else {
+      fx_render_thread_queue(thread, &(struct fx_submit_op){.kind = FX_SUBMIT_PROBE_FENCE});
       fx_render_thread_queue(thread, &(struct fx_submit_op){.kind = FX_SUBMIT_FLUSH});
     }
     if (renderer->defer_submits) {
@@ -595,7 +602,6 @@ static bool render_pass_submit(struct wlr_render_pass* wlr_pass) {
     goto out;
   }
 
-  fx_backdrop_probes_fence(renderer);
   if (pass->signal_timeline != NULL) {
     EGLSyncKHR sync = wlr_egl_create_sync(renderer->egl, -1);
     if (sync == EGL_NO_SYNC_KHR) {
@@ -603,7 +609,7 @@ static bool render_pass_submit(struct wlr_render_pass* wlr_pass) {
     }
 
     int sync_file_fd = wlr_egl_dup_fence_fd(renderer->egl, sync);
-    wlr_egl_destroy_sync(renderer->egl, sync);
+    fx_backdrop_probes_attach_fence(renderer, sync);
     if (sync_file_fd < 0) {
       goto out;
     }
@@ -622,6 +628,7 @@ static bool render_pass_submit(struct wlr_render_pass* wlr_pass) {
       fence_wait_ns += (uint64_t)(timespec_to_nsec(&end) - timespec_to_nsec(&start));
     }
   } else {
+    fx_backdrop_probes_fence(renderer);
     glFlush();
   }
 
@@ -1144,6 +1151,7 @@ static bool ensure_light_program(struct fx_renderer* renderer) {
   }
   renderer->effect_light_attempted = true;
   renderer->effect_light_program = link_program(effect_light_frag_src);
+  release_shader_compiler();
   if (renderer->effect_light_program == 0) {
     return false;
   }
@@ -3621,20 +3629,46 @@ struct shadow_mask {
   float buffer[2];     // texels of the texture
 };
 
+// The buffer size of a mask, in 64 px steps: a new one is an allocation and, on gen9, a CCS clear.
+static void shadow_mask_buffer_size(const struct fx_shadow_key* key, int* width, int* height) {
+  *width = ((int)ceilf(key->width + 2.0f * SHADOW_MASK_REACH) + 63) & ~63;
+  *height = ((int)ceilf(key->height + 2.0f * SHADOW_MASK_REACH) + 63) & ~63;
+}
+
+static bool shadow_mask_fits(const struct fx_framebuffer* buffer, const struct fx_shadow_key* key) {
+  int width, height;
+  shadow_mask_buffer_size(key, &width, &height);
+  return buffer != NULL
+      && buffer->drm_format == key->format
+      && buffer->buffer->width >= width
+      && buffer->buffer->height >= height;
+}
+
 // The slot of `key`, or NULL when every slot is in use, or for the first use of a mask that is not `cheap`. `*fill` is
-// set when the slot must be filled before it is read.
+// set when the slot must be filled before it is read. A box that changes its size has a new key every frame, so a new
+// key first takes an idle slot that one frame alone read and whose buffer it fits.
 static struct fx_shadow_cache*
 shadow_cache_acquire(struct fx_offscreen_buffers* fbos, const struct fx_shadow_key* key, bool cheap, bool* fill) {
   *fill = false;
   const uint64_t frame = fbos->frame;
   struct fx_shadow_cache* entry = NULL;
   struct fx_shadow_cache* oldest = NULL;
+  struct fx_shadow_cache* passing = NULL;
   for (size_t i = 0; i < sizeof(fbos->shadows) / sizeof(fbos->shadows[0]) && entry == NULL; i++) {
     struct fx_shadow_cache* e = &fbos->shadows[i];
     if (e->last_used != 0 && memcmp(&e->key, key, sizeof(*key)) == 0) {
       entry = e;
-    } else if (oldest == NULL || e->last_used < oldest->last_used) {
+      continue;
+    }
+    if (oldest == NULL || e->last_used < oldest->last_used) {
       oldest = e;
+    }
+    if (!e->held
+        && e->last_used != 0
+        && frame - e->last_used > 2
+        && (passing == NULL || e->last_used < passing->last_used)
+        && shadow_mask_fits(e->buffer, key)) {
+      passing = e;
     }
   }
   const bool repeated = entry != NULL && frame != entry->last_used && frame - entry->last_used <= 2;
@@ -3642,9 +3676,12 @@ shadow_cache_acquire(struct fx_offscreen_buffers* fbos, const struct fx_shadow_k
     if (oldest->last_used != 0 && frame - oldest->last_used <= 2) {
       return NULL;
     }
-    entry = oldest;
+    entry = passing != NULL ? passing : oldest;
     entry->key = *key;
     entry->filled = false;
+    entry->held = false;
+  } else if (frame != entry->last_used) {
+    entry->held = true;
   }
   entry->last_used = frame;
   *fill = !entry->filled;
@@ -3655,9 +3692,13 @@ static bool shadow_cache_fill(struct fx_gles_render_pass* pass, struct fx_shadow
   const struct fx_shadow_key* key = &entry->key;
   const float size[2] = {key->width + 2.0f * SHADOW_MASK_REACH, key->height + 2.0f * SHADOW_MASK_REACH};
   const struct wlr_box box = {.width = (int)ceilf(size[0]), .height = (int)ceilf(size[1])};
-  // Sized in 64 px steps, so the slot's next mask seldom needs a new buffer (an allocation and, on gen9, a CCS clear).
-  struct fx_framebuffer* target =
-      ensure_offscreen_buffer_size(pass, &entry->buffer, true, (box.width + 63) & ~63, (box.height + 63) & ~63);
+  int width, height;
+  shadow_mask_buffer_size(key, &width, &height);
+  if (shadow_mask_fits(entry->buffer, key)) {
+    width = entry->buffer->buffer->width;
+    height = entry->buffer->buffer->height;
+  }
+  struct fx_framebuffer* target = ensure_offscreen_buffer_size(pass, &entry->buffer, true, width, height);
   if (target == NULL) {
     return false;
   }
@@ -3776,7 +3817,12 @@ void fx_render_pass_add_perspective_box_shadow(
   }
 
   struct fx_renderer* renderer = pass->buffer->renderer;
-  const struct box_shadow_persp_shader* shader = &renderer->shaders.box_shadow_persp;
+  struct box_shadow_persp_shader* shader = &renderer->shaders.box_shadow_persp;
+  if (shader->program == 0 && !link_box_shadow_persp_program(shader)) {
+    wlr_log(WLR_ERROR, "Could not link perspective box shadow shader");
+    pixman_region32_fini(&clip_region);
+    return;
+  }
   const struct wlr_render_color color = pass_color(pass, &options->color);
   struct shadow_mask mask = {0};
   const bool baked =
@@ -3975,12 +4021,10 @@ void fx_render_pass_add_rect_grad(
   struct fx_renderer* renderer = pass->buffer->renderer;
 
   if (renderer->shaders.quad_grad.max_len <= fx_options->gradient.count) {
+    const int max_len = fx_options->gradient.count < GRADIENT_MIN_COLORS ? GRADIENT_MIN_COLORS : fx_options->gradient.count + 1;
     glDeleteProgram(renderer->shaders.quad_grad.program);
-    if (!link_quad_grad_program(&renderer->shaders.quad_grad, fx_options->gradient.count + 1)) {
-      wlr_log(
-          WLR_ERROR, "Could not link quad shader after updating max_len to %d. Aborting renderer",
-          fx_options->gradient.count + 1
-      );
+    if (!link_quad_grad_program(&renderer->shaders.quad_grad, max_len)) {
+      wlr_log(WLR_ERROR, "Could not link gradient shader for %d colors. Aborting renderer", max_len);
       abort();
     }
   }
@@ -4154,12 +4198,10 @@ void fx_render_pass_add_rounded_rect_grad(
   struct fx_renderer* renderer = pass->buffer->renderer;
 
   if (renderer->shaders.quad_grad_round.max_len <= fx_options->gradient.count) {
+    const int max_len = fx_options->gradient.count < GRADIENT_MIN_COLORS ? GRADIENT_MIN_COLORS : fx_options->gradient.count + 1;
     glDeleteProgram(renderer->shaders.quad_grad_round.program);
-    if (!link_quad_grad_round_program(&renderer->shaders.quad_grad_round, fx_options->gradient.count + 1)) {
-      wlr_log(
-          WLR_ERROR, "Could not link quad shader after updating max_len to %d. Aborting renderer",
-          fx_options->gradient.count + 1
-      );
+    if (!link_quad_grad_round_program(&renderer->shaders.quad_grad_round, max_len)) {
+      wlr_log(WLR_ERROR, "Could not link gradient shader for %d colors. Aborting renderer", max_len);
       abort();
     }
   }
@@ -6431,6 +6473,121 @@ done:
 
   pixman_region32_fini(&region);
   return copied;
+}
+
+// The tiles lie one below the other, in the order of the region's boxes.
+static struct wlr_box tiles_extent(const pixman_region32_t* region) {
+  struct wlr_box extent = {0};
+  int count = 0;
+  const pixman_box32_t* boxes = pixman_region32_rectangles(region, &count);
+  for (int i = 0; i < count; i++) {
+    const int width = boxes[i].x2 - boxes[i].x1;
+    extent.width = width > extent.width ? width : extent.width;
+    extent.height += boxes[i].y2 - boxes[i].y1;
+  }
+  return extent;
+}
+
+bool fx_render_pass_save_tiles(
+    struct fx_gles_render_pass* pass, struct wlr_texture** tiles, const pixman_region32_t* region
+) {
+  struct fx_framebuffer* source = pass->buffer;
+  struct fx_renderer* renderer = source->renderer;
+  if (*tiles != NULL) {
+    wlr_texture_destroy(*tiles);
+    *tiles = NULL;
+  }
+  if (pass->has_color_transform || source != pass->output_buffer) {
+    return false;
+  }
+  // Deeper formats would lose bits.
+  switch (source->drm_format) {
+  case DRM_FORMAT_ARGB8888:
+  case DRM_FORMAT_XRGB8888:
+  case DRM_FORMAT_ABGR8888:
+  case DRM_FORMAT_XBGR8888:
+    break;
+  default:
+    return false;
+  }
+  const struct wlr_box extent = tiles_extent(region);
+  struct fx_texture* texture = fx_texture_create(renderer, extent.width, extent.height);
+  if (texture == NULL) {
+    return false;
+  }
+  texture->target = GL_TEXTURE_2D;
+  texture->has_alpha = pixel_format_has_alpha(source->drm_format);
+  texture->drm_format = DRM_FORMAT_INVALID;
+
+  push_fx_debug(renderer);
+  while (glGetError() != GL_NO_ERROR) {
+  }
+  fx_framebuffer_bind(source);
+  glGenTextures(1, &texture->tex);
+  glBindTexture(GL_TEXTURE_2D, texture->tex);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+  // GLES refuses a copy that would have to make up an alpha channel.
+  const GLenum format = texture->has_alpha ? GL_RGBA : GL_RGB;
+  glTexImage2D(GL_TEXTURE_2D, 0, format, extent.width, extent.height, 0, format, GL_UNSIGNED_BYTE, NULL);
+  int count = 0, top = 0;
+  const pixman_box32_t* boxes = pixman_region32_rectangles(region, &count);
+  for (int i = 0; i < count; i++) {
+    const int height = boxes[i].y2 - boxes[i].y1;
+    glCopyTexSubImage2D(
+        GL_TEXTURE_2D, 0, 0, top, boxes[i].x1, boxes[i].y1, boxes[i].x2 - boxes[i].x1, height
+    );
+    top += height;
+  }
+  glBindTexture(GL_TEXTURE_2D, 0);
+  const bool ok = glGetError() == GL_NO_ERROR;
+  pop_fx_debug(renderer);
+  if (!ok) {
+    wlr_texture_destroy(&texture->wlr_texture);
+    return false;
+  }
+  *tiles = &texture->wlr_texture;
+  return true;
+}
+
+void fx_render_pass_draw_tiles(
+    struct fx_gles_render_pass* pass, struct wlr_texture* tiles, const pixman_region32_t* region,
+    const pixman_region32_t* clip
+) {
+  struct fx_renderer* renderer = pass->buffer->renderer;
+  struct fx_texture* texture = fx_get_texture(tiles);
+  struct tex_shader* shader =
+      select_tex_shader(renderer, texture, texture->has_alpha, false, false, false, false);
+  if (!ensure_tex_program(shader)) {
+    return;
+  }
+  push_fx_debug(renderer);
+  setup_blending(WLR_RENDER_BLEND_MODE_NONE);
+  const struct wlr_render_texture_options options = {.texture = tiles, .filter_mode = WLR_SCALE_FILTER_NEAREST};
+  const struct tex_common_state common = {.tint_mix = (const float[4]){0}};
+  bind_tex_common(pass, shader, texture, &options, 1.0f, &common);
+  int count = 0, top = 0;
+  const pixman_box32_t* boxes = pixman_region32_rectangles(region, &count);
+  for (int i = 0; i < count; i++) {
+    const struct wlr_box box = {
+        .x = boxes[i].x1, .y = boxes[i].y1, .width = boxes[i].x2 - boxes[i].x1, .height = boxes[i].y2 - boxes[i].y1,
+    };
+    const struct wlr_fbox source = {
+        .y = (double)top / tiles->height,
+        .width = (double)box.width / tiles->width,
+        .height = (double)box.height / tiles->height,
+    };
+    set_proj_matrix(shader->proj, pass->projection_matrix, &box);
+    set_tex_matrix(shader->tex_proj, WL_OUTPUT_TRANSFORM_NORMAL, &source);
+    render(&box, clip, shader->pos_attrib);
+    render_pass_mark_updated(pass, &box, clip);
+    top += box.height;
+  }
+  glBindTexture(GL_TEXTURE_2D, 0);
+  pop_fx_debug(renderer);
+  frame_stats.tile_draws++;
 }
 
 bool fx_render_pass_save_effect_capture(struct fx_gles_render_pass* pass) {

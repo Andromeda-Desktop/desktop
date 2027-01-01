@@ -1,0 +1,99 @@
+name: promote-stable
+run-name: Stable ${{ inputs.operation }} ${{ inputs.commit }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: "Full commit SHA"
+        type: string
+        required: true
+      operation:
+        description: "Promote Early or explicitly roll back Stable"
+        type: choice
+        options: [promote, rollback]
+        default: promote
+      system:
+        description: "System to roll back"
+        type: choice
+        options: [all, arch, ubuntu, debian]
+        default: all
+      publish:
+        description: "Update Stable after validation"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  select:
+    runs-on: ubuntu-latest
+    outputs:
+      systems: ${{ steps.select.outputs.systems }}
+      expected_set: ${{ steps.select.outputs.expected_set }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ inputs.commit }}
+          OPERATION: ${{ inputs.operation }}
+          SYSTEM: ${{ inputs.system }}
+        run: |
+          [[ $GITHUB_REF == refs/heads/main && $COMMIT =~ ^[a-f0-9]{40}$ ]] ||
+            { echo "::error::Dispatch on main with a full commit SHA"; exit 1; }
+          if [[ $OPERATION == promote && $SYSTEM == all ]]; then
+            expected=$(tools/freeze-stable.sh verify all "$COMMIT")
+            echo "expected_set=$expected" >> "$GITHUB_OUTPUT"
+            echo 'systems=["arch","ubuntu","debian"]' >> "$GITHUB_OUTPUT"
+          elif [[ $OPERATION == rollback && $SYSTEM =~ ^(arch|ubuntu|debian)$ ]]; then
+            echo "systems=$(jq -cn --arg system "$SYSTEM" '[$system]')" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Promotion checks all systems; rollback requires one system"
+            exit 1
+          fi
+
+  stable:
+    name: Stable (${{ matrix.system }})
+    needs: select
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ${{ fromJSON(needs.select.outputs.systems) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 29
+    container: ${{ matrix.system == 'arch' && 'ghcr.io/andromeda-desktop/desktop-ci/archlinux:base-devel' || null }}
+    permissions:
+      contents: write
+      actions: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - if: matrix.system == 'arch'
+        run: |
+          pacman -Syu --noconfirm --needed git github-cli python zstd jq gnupg
+          git config --global --add safe.directory '*'
+      - if: matrix.system != 'arch'
+        run: sudo apt-get install -y -qq dpkg-dev apt-utils > /dev/null
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_GPG_KEY: ${{ secrets.RELEASE_GPG_KEY }}
+          PUBLISH: ${{ inputs.publish }}
+          SYSTEM: ${{ matrix.system }}
+          COMMIT: ${{ inputs.commit }}
+          OPERATION: ${{ inputs.operation }}
+          STABLE_EXPECTED_SET: ${{ needs.select.outputs.expected_set }}
+        run: |
+          if [[ $OPERATION == promote ]]; then
+            : "${STABLE_EXPECTED_SET:?coherent Early preflight is required}"
+          fi
+          tools/freeze-stable.sh "$OPERATION" "$SYSTEM" "$COMMIT"

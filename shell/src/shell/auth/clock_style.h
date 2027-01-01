@@ -2,6 +2,7 @@
 
 #include <ctime>
 #include <span>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -46,6 +47,16 @@ struct ClockStyle {
   bool splitOutline = false;
   // 7-segment: the unlit segments ("88:88") drawn faint under the time.
   bool ghost = false;
+  // The font has the digits of Nepali, and the time is written with them.
+  bool devanagari = false;
+
+  // The digits are one ink and nothing goes with them (ClockState::inkIsDigits): something can stand in front of a tint
+  // or a solid too.
+  [[nodiscard]] constexpr bool inkIsDigits() const noexcept {
+    return (layout == ClockLayout::Line || layout == ClockLayout::Stacked || layout == ClockLayout::Words
+            || layout == ClockLayout::Poster)
+        && !live && !twoTone && !caret && !neon && !splitOutline && !ghost;
+  }
 };
 
 // The variable axes of a style's font; a range with max <= min = the font has no such axis. Round is ROND or SOFT.
@@ -70,6 +81,7 @@ struct ClockAxisValues {
   int width = 0;
   int round = -1;
   int slant = 0;
+  bool operator==(const ClockAxisValues&) const = default;
 };
 // The weight to draw: the override clamped to the font's range, else the style's (live) weight.
 [[nodiscard]] int clockWeightFor(const ClockStyle& style, const ClockAxisValues& values, int second) noexcept;
@@ -89,10 +101,21 @@ struct ClockWidth {
 [[nodiscard]] std::span<const ClockStyle> clockStyles() noexcept;
 // Unknown ids give the default style.
 [[nodiscard]] const ClockStyle& clockStyleById(std::string_view id) noexcept;
-// lockscreen.clock.size: s 64, m 80, l 96, xl 120; anything else = 0 (the layout's own size). "fill" is placed by
-// the layout (clockFillsSpace).
+// lockscreen.clock.size: s 64, m 80, l 96, xl 120, or a number of px from kClockSizeMin to kClockSizeMax; anything else
+// = 0 (the layout's own size). "fill" is placed by the layout (clockFillsSpace).
+inline constexpr int kClockSizeMin = 40;
+inline constexpr int kClockSizeMax = 600;
 [[nodiscard]] float clockSizeFor(std::string_view size) noexcept;
 [[nodiscard]] bool clockFillsSpace(std::string_view size) noexcept;
+// lockscreen.clock_place: where the user put the clock in the picture (Picture layout), the middle of its digits in
+// thousandths of the screen, "x,y"; anything else = none, and the clock looks for its place itself.
+struct ClockAt {
+  int x = 500;
+  int y = 360;
+  bool operator==(const ClockAt&) const = default;
+};
+[[nodiscard]] std::optional<ClockAt> clockPlaceFor(std::string_view place) noexcept;
+[[nodiscard]] std::string clockPlaceText(const ClockAt& at);
 // The clock needs a layout each second (seconds shown, live weight, breathing width unless `axes` fixes the width,
 // blinking caret).
 [[nodiscard]] bool clockTicksSeconds(const ClockStyle& style, bool seconds, bool motion, const ClockAxisValues& axes) noexcept;
@@ -107,7 +130,17 @@ struct ClockWidth {
 struct ClockFormat {
   bool h24 = true;
   bool seconds = false;
+  // The hours over the minutes, for a style that stacks.
+  bool stacked = false;
 };
+
+// Whether a style of one line can stand in two: its digits are all that it draws.
+[[nodiscard]] constexpr bool clockStacks(const ClockStyle& style) noexcept {
+  return style.layout == ClockLayout::Line && style.stretch <= 1.0F && style.inkIsDigits();
+}
+
+// `text` with the digits of Nepali.
+[[nodiscard]] std::string devanagariDigits(std::string_view text);
 
 // The clock text, one entry per line: Line = "10:42", Stacked = "10" / "42", Words = "ten" / "forty-two".
 // 12 h drops the leading zero and has no AM/PM (the date line carries the day).

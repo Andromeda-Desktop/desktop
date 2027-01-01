@@ -11,6 +11,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 #include <andromedafx/types/fx/clipped_region.h>
 #include <wlr/util/log.h>
@@ -35,7 +37,19 @@
 #include "shadow_integral_frag_src.h"
 #include "tex_frag_src.h"
 
-GLuint compile_shader(GLuint type, const GLchar* src) {
+// glCompileShader since the last release_shader_compiler on this thread's context.
+static _Thread_local bool compiler_used;
+
+void release_shader_compiler(void) {
+  if (compiler_used) {
+    // Mesa frees its GLSL builtin library here (~6 MiB) and rebuilds it on the next compile.
+    glReleaseShaderCompiler();
+    compiler_used = false;
+  }
+}
+
+static GLuint compile_shader(GLuint type, const GLchar* src) {
+  compiler_used = true;
   GLuint shader = glCreateShader(type);
   glShaderSource(shader, 1, &src, NULL);
   glCompileShader(shader);
@@ -109,6 +123,33 @@ static bool program_cache_path(const GLchar* vert_src, const GLchar* frag_src, c
   return n > 0 && (size_t)n < size;
 }
 
+static GLuint program_from_binary(GLenum format, const void* blob, GLsizei size) {
+  GLuint prog = glCreateProgram();
+  program_cache.load(prog, format, blob, size);
+  GLint ok = GL_FALSE;
+  glGetProgramiv(prog, GL_LINK_STATUS, &ok);
+  if (ok == GL_FALSE) {
+    glDeleteProgram(prog);
+    while (glGetError() != GL_NO_ERROR) {
+    }
+    return 0;
+  }
+  return prog;
+}
+
+// Counts as use for the shell's cache limits, also where the file system records no access times (noatime).
+static void program_cache_used(int fd) {
+  struct stat st;
+  if (fstat(fd, &st) != 0) {
+    return;
+  }
+  const time_t last = st.st_atime > st.st_mtime ? st.st_atime : st.st_mtime;
+  const struct timespec times[2] = {{.tv_nsec = UTIME_NOW}, {.tv_nsec = UTIME_OMIT}};
+  if (time(NULL) - last > 24 * 60 * 60 && futimens(fd, times) != 0) {
+    wlr_log_errno(WLR_DEBUG, "Cannot set the access time of a cached program");
+  }
+}
+
 static GLuint program_cache_load(const char* path) {
   FILE* f = fopen(path, "rb");
   if (!f) {
@@ -127,21 +168,13 @@ static GLuint program_cache_load(const char* path) {
       blob = NULL;
     }
   }
+  program_cache_used(fileno(f));
   fclose(f);
   if (!blob) {
     return 0;
   }
-  GLuint prog = glCreateProgram();
-  program_cache.load(prog, format, blob, size);
+  const GLuint prog = program_from_binary(format, blob, size);
   free(blob);
-  GLint ok = GL_FALSE;
-  glGetProgramiv(prog, GL_LINK_STATUS, &ok);
-  if (ok == GL_FALSE) {
-    glDeleteProgram(prog);
-    while (glGetError() != GL_NO_ERROR) {
-    }
-    return 0;
-  }
   return prog;
 }
 
@@ -149,16 +182,17 @@ static fx_file_writer file_writer;
 
 void fx_renderer_set_file_writer(fx_file_writer writer) { file_writer = writer; }
 
-// The file is the binary format (GLenum) followed by the binary.
-static void program_cache_save(GLuint prog, const char* path) {
+// The file is the binary format (GLenum) followed by the binary. Returns the program to use: one loaded from that
+// binary, because Mesa keeps about 2 MiB of compiler data with a program it compiled; `prog` when that fails.
+static GLuint program_cache_save(GLuint prog, const char* path) {
   GLint size = 0;
   glGetProgramiv(prog, GL_PROGRAM_BINARY_LENGTH_OES, &size);
   if (size <= 0 || !file_writer) {
-    return;
+    return prog;
   }
   unsigned char* file = malloc(sizeof(GLenum) + (size_t)size);
   if (!file) {
-    return;
+    return prog;
   }
   GLenum format = 0;
   GLsizei written = 0;
@@ -166,10 +200,16 @@ static void program_cache_save(GLuint prog, const char* path) {
   if (written > 0) {
     memcpy(file, &format, sizeof(format));
     file_writer(path, file, sizeof(GLenum) + (size_t)written);
+    const GLuint loaded = fill_only ? 0 : program_from_binary(format, file + sizeof(GLenum), written);
+    if (loaded) {
+      glDeleteProgram(prog);
+      prog = loaded;
+    }
   }
   free(file);
   while (glGetError() != GL_NO_ERROR) {
   }
+  return prog;
 }
 
 static pthread_mutex_t settle_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -201,7 +241,7 @@ void program_settle(_Atomic(enum program_state)* state, bool linked) {
   pthread_mutex_unlock(&settle_lock);
 }
 
-static GLuint link_program_with_vert(const GLchar* vert_src, const GLchar* frag_src) {
+GLuint link_program_with_vert(const GLchar* vert_src, const GLchar* frag_src) {
   char cache_path[PATH_MAX];
   bool cached = program_cache_path(vert_src, frag_src, cache_path, sizeof(cache_path));
   if (fill_only && (!cached || access(cache_path, F_OK) == 0)) {
@@ -246,7 +286,7 @@ static GLuint link_program_with_vert(const GLchar* vert_src, const GLchar* frag_
   }
 
   if (cached) {
-    program_cache_save(prog, cache_path);
+    prog = program_cache_save(prog, cache_path);
   }
   return prog;
 
@@ -921,6 +961,24 @@ bool fill_glass_program(struct glass_shader* shader) {
   link_glass_program(&scratch);
   fill_only = false;
   glDeleteProgram(scratch.program);
+  return true;
+}
+
+bool fill_rare_programs(void) {
+  struct quad_grad_shader grad = {0};
+  struct quad_grad_round_shader grad_round = {0};
+  struct output_shader output = {0};
+  struct box_shadow_persp_shader persp = {0};
+  fill_only = true;
+  link_quad_grad_program(&grad, GRADIENT_MIN_COLORS);
+  link_quad_grad_round_program(&grad_round, GRADIENT_MIN_COLORS);
+  link_output_program(&output);
+  link_box_shadow_persp_program(&persp);
+  fill_only = false;
+  glDeleteProgram(grad.program);
+  glDeleteProgram(grad_round.program);
+  glDeleteProgram(output.program);
+  glDeleteProgram(persp.program);
   return true;
 }
 

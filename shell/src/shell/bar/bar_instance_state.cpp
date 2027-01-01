@@ -650,7 +650,12 @@ void Bar::syncContentRegion(BarInstance& instance) const {
     rects.emplace();
     for (const auto& clip : instance.islandShapeClips) {
       if (clip[2] > 0.0 && clip[3] > 0.0) {
-        rects->push_back({clip[0] - kPad, clip[1] - kPad, clip[2] + 2 * kPad, clip[3] + 2 * kPad});
+        rects->push_back({
+            static_cast<double>(static_cast<int>(clip[0] - kPad)),
+            static_cast<double>(static_cast<int>(clip[1] - kPad)),
+            static_cast<double>(static_cast<int>(clip[2] + 2 * kPad)),
+            static_cast<double>(static_cast<int>(clip[3] + 2 * kPad)),
+        });
       }
     }
   }

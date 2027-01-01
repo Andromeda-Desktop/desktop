@@ -1,0 +1,123 @@
+diff --git a/device.c b/device.c
+index e84efa0..45b191e 100644
+--- a/device.c
++++ b/device.c
+@@ -76,6 +76,18 @@ liftoff_device_destroy(struct liftoff_device *device)
+ 	free(device);
+ }
+ 
++void
++liftoff_device_forget_fb(struct liftoff_device *device, uint32_t fb_id)
++{
++	size_t i;
++
++	for (i = 0; i < sizeof(device->fb_cache) / sizeof(device->fb_cache[0]); i++) {
++		if (device->fb_cache[i].fb_id == fb_id) {
++			device->fb_cache[i] = (drmModeFB2){0};
++		}
++	}
++}
++
+ int
+ liftoff_device_register_all_planes(struct liftoff_device *device)
+ {
+diff --git a/include/libliftoff.h b/include/libliftoff.h
+index b5fe07b..a6fbb07 100644
+--- a/include/libliftoff.h
++++ b/include/libliftoff.h
+@@ -29,6 +29,15 @@ liftoff_device_create(int drm_fd);
+ void
+ liftoff_device_destroy(struct liftoff_device *device);
+ 
++/**
++ * Forget what the library knows about a framebuffer.
++ *
++ * Must be called before a framebuffer that was set on a layer is removed: the
++ * kernel gives its ID to a later one.
++ */
++void
++liftoff_device_forget_fb(struct liftoff_device *device, uint32_t fb_id);
++
+ /**
+  * Register all available hardware planes to be managed by the libliftoff
+  * device.
+diff --git a/include/private.h b/include/private.h
+index f7bb90b..08e4b47 100644
+--- a/include/private.h
++++ b/include/private.h
+@@ -45,6 +45,11 @@ struct liftoff_device {
+ 
+ 	int page_flip_counter;
+ 	int test_commit_counter;
++
++	/* What the kernel said about the latest FBs, until
++	 * liftoff_device_forget_fb(); an FB ID of 0 marks a free entry */
++	drmModeFB2 fb_cache[16];
++	size_t fb_cache_next;
+ };
+ 
+ struct liftoff_output {
+diff --git a/layer.c b/layer.c
+index 6f0d27b..76c2447 100644
+--- a/layer.c
++++ b/layer.c
+@@ -314,6 +314,7 @@ layer_is_visible(struct liftoff_layer *layer)
+ int
+ layer_cache_fb_info(struct liftoff_layer *layer)
+ {
++	struct liftoff_device *device = layer->output->device;
+ 	struct liftoff_layer_property *fb_id_prop;
+ 	drmModeFB2 *fb_info;
+ 	size_t i, j, num_planes;
+@@ -329,6 +330,13 @@ layer_cache_fb_info(struct liftoff_layer *layer)
+ 		return 0;
+ 	}
+ 
++	for (i = 0; i < sizeof(device->fb_cache) / sizeof(device->fb_cache[0]); i++) {
++		if (device->fb_cache[i].fb_id == fb_id_prop->value) {
++			layer->fb_info = device->fb_cache[i];
++			return 0;
++		}
++	}
++
+ 	fb_info = drmModeGetFB2(layer->output->device->drm_fd, fb_id_prop->value);
+ 	if (fb_info == NULL) {
+ 		if (errno == EINVAL) {
+@@ -362,6 +370,9 @@ layer_cache_fb_info(struct liftoff_layer *layer)
+ 	}
+ 
+ 	layer->fb_info = *fb_info;
++	device->fb_cache[device->fb_cache_next] = *fb_info;
++	device->fb_cache_next = (device->fb_cache_next + 1) %
++		(sizeof(device->fb_cache) / sizeof(device->fb_cache[0]));
+ 	drmModeFreeFB2(fb_info);
+ 	return 0;
+ }
+diff --git a/test/test_dynamic.c b/test/test_dynamic.c
+index 3a99c50..7c5e57a 100644
+--- a/test/test_dynamic.c
++++ b/test/test_dynamic.c
+@@ -9,6 +9,7 @@
+ 
+ struct context {
+ 	int drm_fd;
++	struct liftoff_device *device;
+ 	struct liftoff_output *output;
+ 	struct liftoff_mock_plane *mock_plane;
+ 	struct liftoff_layer *layer, *other_layer;
+@@ -153,6 +154,7 @@ run_change_fb_modifier(struct context *ctx)
+ 	/* Simulate the situation where the previous FB gets removed, and a new
+ 	 * one gets re-created with the same FB ID but a different modifier.
+ 	 * This should prevent the first configuration from being re-used. */
++	liftoff_device_forget_fb(ctx->device, fb_id);
+ 	fb_info.modifier = I915_FORMAT_MOD_X_TILED;
+ 	liftoff_mock_drm_set_fb_info(&fb_info);
+ 	liftoff_layer_set_property(ctx->layer, "FB_ID", fb_id);
+@@ -407,6 +409,7 @@ run(const struct test_case *test)
+ 
+ 	liftoff_device_register_all_planes(device);
+ 
++	ctx.device = device;
+ 	ctx.output = liftoff_output_create(device, liftoff_mock_drm_crtc_id);
+ 	ctx.layer = add_layer(ctx.output, 0, 0, 1920, 1080);
+ 	/* Layers incompatible with all planes */

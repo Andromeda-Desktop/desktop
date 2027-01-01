@@ -29,6 +29,7 @@
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_window.h"
 #include "shell/settings/speaker_tuning.h"
+#include "shell/settings/proxy_page.h"
 #include "shell/settings/vpn_page.h"
 #include "alerts/battery_warning_monitor.h"
 #include "app_catalog/desktop_entry.h"
@@ -276,6 +277,11 @@ void SettingsWindow::onConnectivityChanged() {
       && agent->hasPendingRequest() && agent->pendingRequest().id == m_bluetoothPage.codeFor;
   if (m_wifiJoin.isOpen() || (m_selectedSection == "wifi" && m_wifiPage.holdsTyping()) || typingCode
       || (m_vpnPage != nullptr && pageHasPart("network") && m_vpnPage->holdsTyping())) {
+    return;
+  }
+  // Its page follows the networks without being built again while the user types there.
+  if (m_proxyPage != nullptr && pageHasPart("network") && m_proxyPage->holdsTyping()) {
+    m_proxyPage->onNews();
     return;
   }
   onHomeValuesChanged();

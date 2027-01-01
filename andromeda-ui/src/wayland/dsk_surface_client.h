@@ -156,6 +156,9 @@ public:
   bool setGlassMaskOpacity(float opacity);
   // Version 39: the mask's glass from 0, clear, to 1, frosted. Kept until replaced. Applies on the next commit.
   bool setGlassMaskFrost(float frost);
+  // Version 41, for a lock surface: its last frame fades over the desktop when the session unlocks. False when the
+  // compositor lacks it.
+  bool fadeOutOnUnlock();
   // dsk_surface_v1.glass_mask_ink (v35): the ink of text beside the mask, white until the first call.
   void setOnGlassMaskInk(std::function<void(glass::Ink ink, bool animate)> callback) {
     m_onGlassMaskInk = std::move(callback);

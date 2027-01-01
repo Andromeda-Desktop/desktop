@@ -11,7 +11,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/files-tags}
 source "$(dirname "$0")/lib.sh"
-FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
 FILEOPS=${FILEOPS:-$ROOT/system/target/debug/andromeda-fileops}
 APP=dev.andromeda.Files
 HOME_DIR=$RUNTIME/home
@@ -73,7 +72,7 @@ run grim "$OUT/tags-sheet.png"
 action tags.rename "[<['Work','Projects']>]"
 wait_for "a.txt did not get Projects" has_tags "$DOCS/a.txt" "Projects"
 wait_for "b.txt lost its order or other tags: $(tags_of "$DOCS/b.txt")" has_tags "$DOCS/b.txt" "Urgent,Projects,Ideas"
-config_is "Urgent,Personal,Ideas,Done,Projects,Family" || fail "tags.json after the rename: $(config_names)"
+wait_for "tags.json after the rename: $(config_names)" config_is "Urgent,Personal,Ideas,Done,Projects,Family"
 wait_for "the sidebar did not follow the rename: $(sidebar)" sidebar_is "Urgent,Personal,Ideas,Done,Projects,Family"
 echo "PASS rename keeps the tag on its files"
 
@@ -91,16 +90,17 @@ echo "PASS reorder"
 
 action tags.sidebar "[<['Urgent','off']>]"
 wait_for "Urgent still shows in the sidebar: $(sidebar)" sidebar_is "Personal,Ideas,Projects,Done,Family"
-[[ $(jq -r '.[] | select(.name == "Urgent") | .sidebar' "$CONFIG") == false ]] || fail "tags.json keeps Urgent shown"
+wait_for "tags.json keeps Urgent shown" \
+  eval '[[ $(jq -r ".[] | select(.name == \"Urgent\") | .sidebar" "$CONFIG") == false ]]'
 has_tags "$DOCS/b.txt" "Urgent,Projects,Ideas" || fail "hiding Urgent changed the files"
 action tags.color "[<['Projects','#8a4fd8']>]"
 wait_for "the colour did not reach tags.json" \
-  test "$(jq -r '.[] | select(.name == "Projects") | .color' "$CONFIG")" = "#8a4fd8"
+  eval '[[ $(jq -r ".[] | select(.name == \"Projects\") | .color" "$CONFIG") == "#8a4fd8" ]]'
 echo "PASS hide from sidebar and colour"
 
 action tags.delete "[<['Family']>]"
 wait_for "Delete left Family on c.txt: $(tags_of "$DOCS/c.txt")" has_tags "$DOCS/c.txt" ""
-config_is "Urgent,Personal,Ideas,Projects,Done" || fail "tags.json keeps Family: $(config_names)"
+wait_for "tags.json keeps Family: $(config_names)" config_is "Urgent,Personal,Ideas,Projects,Done"
 echo "PASS delete"
 
 action tags.new

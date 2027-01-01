@@ -30,6 +30,7 @@
 #include "output/stall_probe.h"
 #include "overview/overview.h"
 #include "protocols/async_file_writer.h"
+#include "protocols/window_list.h"
 #include "protocols/xdg_dirs.h"
 #include "provider/provider.h"
 #include "qos/controller.h"
@@ -513,16 +514,14 @@ namespace andromeda {
     auto* self = static_cast<Server*>(data);
     timespec now{};
     clock_gettime(CLOCK_MONOTONIC, &now);
+    const auto sendDone = [](wlr_surface* surface, int /*sx*/, int /*sy*/, void* userData) {
+      wlr_surface_send_frame_done(surface, static_cast<timespec*>(userData));
+    };
     for (const auto& view : self->views()) {
-      if (!needsBackgroundRender(*view)) {
-        continue;
+      if (needsBackgroundRender(*view)) {
+        view->forEachSurface(sendDone, &now);
+        view->forEachPopupSurface(sendDone, &now);
       }
-      view->forEachSurface(
-          [](wlr_surface* surface, int /*sx*/, int /*sy*/, void* userData) {
-            wlr_surface_send_frame_done(surface, static_cast<timespec*>(userData));
-          },
-          &now
-      );
     }
     self->m_backgroundRenderBase = std::chrono::steady_clock::now();
     self->armBackgroundRenderTimer();
@@ -1149,12 +1148,7 @@ namespace andromeda {
     if (m_xdgSessions != nullptr) {
       m_xdgSessions->flush();
     }
-    if (!m_lockFileManaged || m_sessionExit != SessionExit::Idle) {
-      return;
-    }
-    const std::string state = xdg::stateHome();
-    const std::filesystem::path dir = state.empty() ? std::filesystem::path() : std::filesystem::path(state) / "andromeda";
-    if (dir.empty()) {
+    if (!m_lockFileManaged || m_sessionExit != SessionExit::Idle || m_windowList.path().empty()) {
       return;
     }
     nlohmann::json windows = m_frontDoor->windows();
@@ -1170,8 +1164,16 @@ namespace andromeda {
         window["placement"] = sessionPlacementJson(sessionPlacementOf(*view->second));
       }
     }
-    writeFileAsync(dir / "session.json", jsonText({{"version", 1}, {"windows", windows}}));
+    m_windowList.writeAsync(jsonText({{"version", kWindowListVersion}, {"windows", windows}}));
   }
+
+  void Server::observedWindowChanged(const View& view) {
+    if (m_provider != nullptr) {
+      m_provider->windowChanged(view);
+    }
+  }
+
+  bool Server::stopAgentGrants() { return m_provider != nullptr && m_provider->stopAgents(); }
 
   void Server::emitIpcWindowsEvent() {
     m_frontDoor->notify(FrontDoor::Notice::Windows);
@@ -1188,6 +1190,7 @@ namespace andromeda {
   }
 
   void Server::emitIpcWorkspacesEvent() {
+    m_ipcWorkspacesFocus = focusedOutputName();
     m_frontDoor->notify(FrontDoor::Notice::Workspaces);
     m_provider->notifyChanged(Provider::Family::Workspaces);
   }
@@ -1209,6 +1212,15 @@ namespace andromeda {
   void Server::emitIpcOutputsEvent() {
     m_frontDoor->notify(FrontDoor::Notice::Outputs);
     m_provider->notifyChanged(Provider::Family::Outputs);
+    // A display that goes dark or lights up moves the focus, which the workspace list reports too.
+    if (m_ipcWorkspacesPacer != nullptr && focusedOutputName() != m_ipcWorkspacesFocus) {
+      m_ipcWorkspacesPacer->schedule();
+    }
+  }
+
+  std::string Server::focusedOutputName() const {
+    const wlr_output* output = preferredOutput();
+    return output != nullptr ? output->name : "";
   }
 
   void Server::workspaceSlid(const WorkspaceGroup& group, double nowMsec) {

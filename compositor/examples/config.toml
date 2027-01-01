@@ -82,8 +82,8 @@ radius = 3
 
 # Optional title bar with modifier-free dragging and floating frame resizing.
 # [appearance.title_bar]
-# mode = "on" # Follow client decoration preferences.
-# Use "negotiated" to hide bars on Wayland windows that do not negotiate decorations.
+# mode = "auto" # A bar where the app leaves its title bar to the desktop.
+# Use "on" to add one to Wayland windows that do not negotiate decorations too.
 # Use "forced" to always show bars, or "off" to hide them. Window rules can override this.
 # height = 28
 # font = "sans 10"
@@ -194,6 +194,8 @@ numlock_toggle = true
 "Mod+Alt+Minus" = { action = "zoom-out", allow_when_locked = true }
 # The screen reader, also on the lock screen.
 "Mod+Alt+S" = { action = "screen-reader-toggle", repeat = false, allow_when_locked = true }
+# Stops every AI agent session; a second press ends them.
+"Mod+Ctrl+Escape" = { action = "agent-stop", repeat = false, allow_when_locked = true, allow_when_inhibited = true }
 "Ctrl+Shift+Escape" = { action = "shell:activity-open", repeat = false }
 # Keyboard focus into the bar and dock, and back.
 "Mod+F2" = { action = "shell:focus-shell", repeat = false }
@@ -378,6 +380,11 @@ default_floating_size_px = { width = 1020, height = 900 }
 match.app_id = "^dev.andromeda.SharePicker$"
 default_floating = true
 default_floating_size_px = { width = 800, height = 600 }
+
+[[window_rule]]
+match.app_id = "^mpv$"
+# mpv opens at the size of its video; in a tile it scales every frame, which costs power.
+default_floating = true
 
 [[window_rule]]
 match.title = "^(Picture-in-Picture|Picture in picture)$"

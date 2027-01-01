@@ -17,14 +17,14 @@ namespace andromeda {
       double ui
   ) {
     const auto u = [ui](double length) { return static_cast<int>(std::lround(length * ui)); };
-    // Windows: line glyphs centred in 46 wide full-height cells, title 16 in. Andromeda and macOS: 12 px lights (Andromeda up to 16) 8 apart,
-    // 12 from the end, title 12 in and 8 clear of the lights.
+    // Windows: line glyphs centred in 46 wide full-height cells, title 16 in. Andromeda: the 24 px round buttons
+    // of our own headers (ui/controls/window_buttons.cpp). macOS: 12 px lights. Both 8 apart, 12 from the end, title 12 in
+    // and 8 clear of the buttons.
     const bool cells = style == TitleBarStyle::Windows;
     const bool mac = style == TitleBarStyle::Macos;
-    // Andromeda grows its buttons with the bar, on even sizes so they centre: 12 up to a 34 px bar, 16 at the default 40.
     const int diameter = cells ? std::min(u(10), height / 2)
         : mac                  ? std::min(u(Tokens::componentWindowButtonsLight), height)
-                               : std::clamp(height * 2 / 5 / 2 * 2, std::min(u(12), height), u(16));
+                               : std::min(u(Tokens::sizeControlS), height);
     const int inset = (height - diameter) / 2;
     const int edge = u(12);
     const int gap = u(kTitleBarButtonGap);

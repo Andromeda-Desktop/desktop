@@ -16,8 +16,10 @@ struct AuthClockOptions {
   std::string_view style; // clock style id (clock_style.h)
   bool h24 = true;
   bool seconds = false;
+  // lockscreen.clock_stacked: the hours over the minutes.
+  bool stacked = false;
   ClockAxisValues axes;
-  // lockscreen.clock_color: white | accent | wallpaper (gradientFrom) | gradient (every style); else white.
+  // lockscreen.clock_color: white | accent | wallpaper (gradientFrom) | gradient (every style) | #rrggbb; else white.
   std::string_view color;
   // lockscreen.clock_material: solid | tint | glass (the compositor draws glass in the digit shapes, clockGlassMask).
   std::string_view material;

@@ -33,6 +33,8 @@ public:
 
   // The picture's mask may have been made: the next spot() looks again.
   void forget() { m_stale = true; }
+  // spot() gives the last place while the one asked for is looked for.
+  [[nodiscard]] bool looking() const noexcept { return m_looking; }
 
 private:
   struct Key {
@@ -43,6 +45,7 @@ private:
     float sh = 0.0F;
     float scale = 1.0F;
     float size = 0.0F;
+    std::optional<ClockAt> at;
     bool reasonCard = false;
     bool luma = false;
     bool operator==(const Key&) const = default;
@@ -66,5 +69,6 @@ private:
   std::vector<ClockLook> m_looks;
   std::uint64_t m_generation = 0;
   bool m_stale = false;
+  bool m_looking = false;
   std::shared_ptr<void> m_alive = std::make_shared<char>();
 };

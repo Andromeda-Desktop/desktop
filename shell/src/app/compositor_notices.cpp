@@ -33,7 +33,52 @@ namespace {
 } // namespace
 
 CompositorNotices::CompositorNotices(NotificationManager& notifications, std::function<void()> reloadCompositor)
-    : m_notifications(notifications), m_reloadCompositor(std::move(reloadCompositor)) {}
+    : m_notifications(notifications), m_reloadCompositor(std::move(reloadCompositor)) {
+  m_notifications.addCloseObserver([this](std::uint32_t id, CloseReason, const std::string&) {
+    if (m_clipboard.has_value() && m_clipboard->notice == id) {
+      answerClipboard(m_clipboard->serial, false);
+    }
+  });
+}
+
+void CompositorNotices::askClipboard(
+    std::uint32_t serial, const std::string& app, std::function<void(bool allow)> answer
+) {
+  const std::uint32_t notice = m_notifications.addInternal(
+      {.replacesId = m_clipboard.has_value() ? m_clipboard->notice : 0,
+       .appName = i18n::tr("notifications.internal.clipboard"),
+       .summary = app.empty() ? i18n::tr("notifications.internal.clipboard-blocked-unknown")
+                              : i18n::tr("notifications.internal.clipboard-blocked", "app", app),
+       .body = i18n::tr("notifications.internal.clipboard-blocked-body"),
+       .target = NoticeTarget::Nothing{},
+       .buttons = {{"allow", i18n::tr("notifications.internal.clipboard-blocked-allow"),
+                    // Only a click brings a token: the program that asks must not allow itself over IPC.
+                    [this, serial](std::uint32_t, const std::string& token) { answerClipboard(serial, !token.empty()); }}},
+       .timeout = 0, // the compositor ends the wait
+       .persistInHistory = true, // Do Not Disturb or a fullscreen window may hide it
+       .icon = "andromeda-glyph:clipboard"}
+  );
+  m_clipboard = ClipboardQuestion{.serial = serial, .notice = notice, .answer = std::move(answer)};
+}
+
+void CompositorNotices::endClipboard(std::uint32_t serial) {
+  if (m_clipboard.has_value() && m_clipboard->serial == serial) {
+    const std::uint32_t notice = m_clipboard->notice;
+    m_clipboard.reset();
+    m_notifications.close(notice);
+  }
+}
+
+void CompositorNotices::answerClipboard(std::uint32_t serial, bool allow) {
+  if (m_clipboard.has_value() && m_clipboard->serial == serial) {
+    const ClipboardQuestion question = std::move(*m_clipboard);
+    m_clipboard.reset();
+    if (allow) {
+      m_notifications.removeHistoryEntry(question.notice); // it says that nothing was copied
+    }
+    question.answer(allow);
+  }
+}
 
 void CompositorNotices::registerIpc(IpcService& ipc) {
   ipc.bind(noctalia::cli::msg::configDiagnostics, [this](const std::string& args) -> std::string {

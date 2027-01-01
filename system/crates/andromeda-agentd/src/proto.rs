@@ -9,7 +9,10 @@ pub const MAX_LINE: usize = 1 << 20;
 pub enum Code {
     InvalidArgument,
     NotFound,
+    PermissionDenied,
     Unavailable,
+    Conflict,
+    Cancelled,
 }
 
 impl Code {
@@ -17,7 +20,10 @@ impl Code {
         match self {
             Self::InvalidArgument => "invalid_argument",
             Self::NotFound => "not_found",
+            Self::PermissionDenied => "permission_denied",
             Self::Unavailable => "unavailable",
+            Self::Conflict => "conflict",
+            Self::Cancelled => "cancelled",
         }
     }
 }

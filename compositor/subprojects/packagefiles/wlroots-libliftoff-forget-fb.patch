@@ -1,0 +1,43 @@
+diff --git a/backend/drm/fb.c b/backend/drm/fb.c
+index 575f32d..c96bf2b 100644
+--- a/backend/drm/fb.c
++++ b/backend/drm/fb.c
+@@ -8,8 +8,13 @@
+ #include <xf86drmMode.h>
+ #include "backend/drm/drm.h"
+ #include "backend/drm/fb.h"
++#include "config.h"
+ #include "render/pixel_format.h"
+ 
++#if HAVE_LIBLIFTOFF
++#include <libliftoff.h>
++#endif
++
+ void drm_fb_clear(struct wlr_drm_fb **fb_ptr) {
+ 	if (*fb_ptr == NULL) {
+ 		return;
+@@ -215,6 +220,12 @@ void drm_fb_destroy(struct wlr_drm_fb *fb) {
+ 	wl_list_remove(&fb->link);
+ 	wlr_addon_finish(&fb->addon);
+ 
++#if HAVE_LIBLIFTOFF
++	if (drm->liftoff != NULL) {
++		liftoff_device_forget_fb(drm->liftoff, fb->id);
++	}
++#endif
++
+ 	int ret = drmModeCloseFB(drm->fd, fb->id);
+ 	if (ret == -EINVAL) {
+ 		ret = drmModeRmFB(drm->fd, fb->id);
+diff --git a/backend/drm/libliftoff.c b/backend/drm/libliftoff.c
+index 3c3fb30..164c926 100644
+--- a/backend/drm/libliftoff.c
++++ b/backend/drm/libliftoff.c
+@@ -141,6 +141,7 @@ static void finish(struct wlr_drm_backend *drm) {
+ 	}
+ 
+ 	liftoff_device_destroy(drm->liftoff);
++	drm->liftoff = NULL;
+ }
+ 
+ static bool add_prop(drmModeAtomicReq *req, uint32_t obj,

@@ -18,8 +18,24 @@
 - **Show Desktop:** the eye of the logo, 28 x 14 beside symbols of 16, in the logo's own colours in light and dark (user,
   2026-12-27; replaces an 8 px strip behind a hairline). At rest it is closed in the logo's smile, under the pointer it
   opens on `fade`, and a press makes it blink; under reduced motion it changes at once. It is its own hover state, so no
-  fill lights behind it. Its target reaches the end of the bar. Only the Windows row comes with it; Settings adds it to
+  fill lights behind it. Its target reaches the end of the bar, at either end. Only the Windows row comes with it; Settings adds it to
   any other bar (user, 2026-12-28).
+  "Moves on Its Own" (on; `bar_eye_mind.h`) gives it moods (user, 2026-12-31). The smile stays its rest, so an eye at rest
+  or asleep draws nothing and holds no timer:
+
+  | When | The eye |
+  |---|---|
+  | every 5 to 8 minutes, on the minute the bar draws anyway | opens, looks to each side, blinks (2.9 s); in the outer 15 % of the bar it looks into the screen twice instead, never off it |
+  | the same from 11 PM to 5 AM | nods off, starts up, nods off again (7.3 s) |
+  | the pointer moves on the bar | looks at it, in seven steps from side to side; back to rest 4 s after it stops |
+  | a notification comes | looks at its corner, blinks; several at once are one look |
+  | 2 minutes without a touch | gets sleepy and sleeps; when the user is back it wakes with wide eyes and two blinks |
+  | a password box is open | shuts its eyes |
+  | a Focus timer ends, the battery is full | turned-up eyes for 2.2 s |
+
+  Looks run on `snap`, wide eyes on `release`, lids on `morph`, faces cross on `fade`. The pointer on the eye and a press end every
+  mood in the same frame. It keeps still under a fullscreen window, in power saver, in Do Not Disturb or a Focus, while the
+  screen is shared or recorded, and with reduced motion.
 - **Live places:** at rest they say, in this order, what the user left (as beside the clock), the weather with its next
   change, the next event, and a Focus one press away; with fewer places the Focus stays out first, then a distant event,
   then the weather, while an event at hand or a running Focus goes before all (`live_rest_plan.h`). Each is a soft plate
@@ -103,7 +119,7 @@
   named (user, 2026-12-24).
 - **Window content:** page padding 24; content column max 640 for forms (a Settings page is not one); beside a sidebar it starts one page padding right of the sidebar and spare width stays at the far end (user, 2026-11-19: a centred column left an empty band at the sidebar); without a sidebar it is centred; group gap 24.
 - **Settings** (user, 2026-12-27): one sheet of window glass, sidebar and page alike, with no card behind the page; a
-  0.5 stroke line stands between them. It opens as its own floating window, 1160 x 888 or what the screen has room for, in
+  0.5 stroke line stands between them. It opens as its own floating window, 1160 x 922 or what the screen has room for, in
   every window layout; a window rule of the user wins. The first screen shows every page at once in five columns under a
   picture each, every name with its symbol; a taller window gives its rows and gaps more air, never an empty foot.
   - Sidebar w 320, p 16: the search field (h 40, capsule), the user's picture and name (h 56, opens Users and password),

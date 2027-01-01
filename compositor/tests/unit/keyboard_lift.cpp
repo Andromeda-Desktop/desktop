@@ -44,6 +44,20 @@ ANDROMEDA_TEST(aCursorBelowAFloatingCaseIsNotCovered) {
   CHECK_EQ(KeyboardLiftRule::needed(caret(400), high), 0);
 }
 
+ANDROMEDA_TEST(aCursorWithNoPlaceAboveTheCaseGoesBelowIt) {
+  const wlr_box screen{.x = 0, .y = 30, .width = 1280, .height = 690};
+  const wlr_box high{.x = 390, .y = 38, .width = 500, .height = 300};
+  CHECK_EQ(KeyboardLiftRule::needed(caret(200), high, screen), -(338 + KeyboardLiftRule::kGap - 200));
+  // At the bottom it goes up, as without a screen to fit in.
+  CHECK_EQ(KeyboardLiftRule::needed(caret(600), kCase, screen), KeyboardLiftRule::needed(caret(600), kCase));
+
+  KeyboardLiftRule rule;
+  const int lowered = rule.lift(&kWindow, caret(200), high, 1000, screen);
+  CHECK(lowered < 0);
+  CHECK_EQ(rule.lift(&kWindow, std::nullopt, high, 2000, screen), lowered);
+  CHECK_EQ(rule.lift(&kWindow, std::nullopt, high, 2000 + KeyboardLiftRule::kFieldGapMs, screen), 0);
+}
+
 ANDROMEDA_TEST(aMoveBetweenTwoFieldsKeepsTheWindowUp) {
   KeyboardLiftRule rule;
   const int lifted = rule.lift(&kWindow, caret(600), kCase, 1000);

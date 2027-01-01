@@ -5,6 +5,7 @@
 #include "render/scene/node.h"
 #include "shell/osk/osk_keymap.h"
 #include "shell/osk/osk_model.h"
+#include "shell/osk/osk_spot.h"
 #include "shell/osk/osk_view.h"
 #include "wayland/layer_surface.h"
 
@@ -25,9 +26,17 @@ struct wl_output;
 struct wl_surface;
 
 // The on-screen keyboard over the desktop: a layer surface that never takes the keyboard focus, so what it types goes
-// to the app in front through a virtual keyboard. Deck keeps its place free of windows; Pocket floats and is dragged.
+// to the app in front through a virtual keyboard. Both are dragged by their handle. Windows make room for Deck where it
+// rests; Pocket floats over them.
 class OskPanel {
 public:
+  // What the bars keep free at each edge of an output.
+  struct BarRoom {
+    std::int32_t left = 0;
+    std::int32_t top = 0;
+    std::int32_t right = 0;
+    std::int32_t bottom = 0;
+  };
   struct Host {
     // The output with the focused window.
     std::function<wl_output*()> output;
@@ -35,6 +44,9 @@ public:
     std::function<void(bool)> dockHidden;
     // The dock's room at the bottom of an output: Pocket starts above it.
     std::function<int(wl_output*)> dockRoom;
+    // Where the dock stands on an output, nullopt without one.
+    std::function<std::optional<InputRect>(wl_output*)> dockPlace;
+    std::function<BarRoom(wl_output*)> barRoom;
     std::function<std::vector<std::string>()> layouts;
     std::function<void()> emoji;
     // Its surface came or goes: an open panel must not take a tap on it for a tap outside.
@@ -67,6 +79,8 @@ public:
   void onConfigReload();
   void onThemeChanged();
   void onOutputChange();
+  // The dock came, or is of another size: it may lie under Deck now.
+  void onDockChanged();
 
   bool onPointerEvent(const PointerEvent& event);
   // True on Down: the finger is on the keyboard.
@@ -91,7 +105,10 @@ private:
     [[nodiscard]] InputRect box() const;
   };
 
+  // Pocket: windows keep their places under it.
   [[nodiscard]] bool floating() const noexcept;
+  // Deck on a compositor from before windows made room around it: it stays at the bottom, on an exclusive zone.
+  [[nodiscard]] bool fixed() const;
   [[nodiscard]] Geometry geometry(wl_output* output) const;
   void applyConfig();
   void refreshLayouts();
@@ -110,6 +127,17 @@ private:
   // Where Pocket's case stands now.
   [[nodiscard]] Position footOf(const Window& window) const;
   void moveTo(Position foot);
+  // Where Deck's letters may stand on the output of `window`. A pad keeps the middle of their bottom edge.
+  [[nodiscard]] OskField field(const Window& window) const;
+  [[nodiscard]] Position footAt(const Window& window, const OskSpot& spot) const;
+  // `foot` where the drag ends for it: Deck is pulled to an edge close by.
+  [[nodiscard]] Position pulled(const Window& window, Position foot) const;
+  // The case rests: the windows and the dock follow it.
+  void rest();
+  // The dock is hidden while Deck lies on its place.
+  void syncDock();
+  // Two taps on the handle bring the keyboard back to where it starts.
+  void tapHandle();
   // Names the case to the compositor where it changed; nullopt: there is no keyboard.
   void announce(const std::optional<InputRect>& box);
   void sendAnnounced();
@@ -122,7 +150,8 @@ private:
   void move(OskModel::Contact contact, double x, double y);
   void release(OskModel::Contact contact);
   void cancel(OskModel::Contact contact);
-  void endDrag(OskModel::Contact contact);
+  // `lifted`: the finger went up by itself; without a move that is a tap.
+  void endDrag(OskModel::Contact contact, bool lifted);
 
   ShellWaylandConnection* m_wayland = nullptr;
   ConfigService* m_config = nullptr;
@@ -144,8 +173,18 @@ private:
   bool m_openedByTap = false;
   Timer m_closeTimer;
   Timer m_tickTimer;
-  // The middle of the bottom edge of Pocket's case on the output, once the user dragged it: every page keeps it.
+  // The middle of the bottom edge of the case on the output: every page keeps it. Pocket's once the user dragged it,
+  // Deck's while a drag goes on; between drags Deck stands on its spot.
   std::optional<Position> m_foot;
+  OskSpot m_spot;
+  bool m_spotLoaded = false;
+  // A drag that holds still counts as at rest before the finger lifts.
+  Timer m_restTimer;
+  std::optional<Position> m_restingAt;
+  // The dock's place while it is hidden, when the dock cannot say.
+  std::optional<InputRect> m_dockPlace;
+  Timer m_dockTimer;
+  std::chrono::steady_clock::time_point m_handleTapped{};
   // The case the compositor was told of, in surface coordinates.
   std::optional<InputRect> m_announced;
   struct Drag {
@@ -156,6 +195,8 @@ private:
     // Where the surface was for the events that arrive now, and where the finger wants it.
     Position seen;
     Position wanted;
+    // The finger went somewhere: it is no tap.
+    bool moved = false;
     // A finger's coordinates follow the surface as it moves; a pressed mouse keeps those of the press.
     void settle(Position position) {
       if (contact != OskModel::kMouse) {

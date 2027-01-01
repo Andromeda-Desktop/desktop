@@ -16,6 +16,13 @@ namespace internal_apps {
             .iconAssetPath = "dev.andromeda.Settings.svg",
             .exec = "andromeda-shell msg settings-open",
         },
+        {
+            .appId = "dev.andromeda.Agent",
+            .windowTitle = "",
+            .displayName = "Agent",
+            .iconAssetPath = "dev.andromeda.Agent.svg",
+            .exec = "andromeda-shell msg settings-open agents",
+        },
     };
 
   } // namespace

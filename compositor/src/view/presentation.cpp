@@ -106,17 +106,20 @@ namespace andromeda {
   }
 
   void ViewPresentation::setBackdropBox(int x, int y, int width, int height) {
-    if (m_backdrop != nullptr) {
-      wlr_scene_node_set_position(&m_backdrop->node, x, y);
-      wlr_scene_rect_set_size(m_backdrop, width, height + m_backdropBelow);
-    }
+    m_backdropBox = {.x = x, .y = y, .width = width, .height = height};
+    placeBackdrop();
   }
 
-  void ViewPresentation::setBackdropBelow(int height) {
+  void ViewPresentation::setBackdropShift(int up) {
+    m_backdropShift = up;
+    placeBackdrop();
+  }
+
+  void ViewPresentation::placeBackdrop() {
     if (m_backdrop != nullptr) {
-      wlr_scene_rect_set_size(m_backdrop, m_backdrop->width, m_backdrop->height - m_backdropBelow + height);
+      wlr_scene_node_set_position(&m_backdrop->node, m_backdropBox.x, m_backdropBox.y + std::min(0, m_backdropShift));
+      wlr_scene_rect_set_size(m_backdrop, m_backdropBox.width, m_backdropBox.height + std::abs(m_backdropShift));
     }
-    m_backdropBelow = height;
   }
 
   void ViewPresentation::reloadBackdropColor() {

@@ -4,7 +4,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/files-service-activation}
 source "$(dirname "$0")/lib.sh"
-FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
 POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 APP=dev.andromeda.Files
 boot_headless 1

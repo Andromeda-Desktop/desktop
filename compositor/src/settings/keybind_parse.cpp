@@ -295,6 +295,7 @@ namespace andromeda {
     }
 
     constexpr ActionSpec kActionSpecs[] = {
+        {"agent-stop", "", "Stop every AI agent, or end the stopped sessions", KeybindAction::AgentStop},
         {"column-center", "", "Center the focused column in the viewport", KeybindAction::ColumnCenter},
         {"column-focus-first", "", "Focus the first column in the workspace", KeybindAction::ColumnFocusFirst},
         {"column-focus-last", "", "Focus the last column in the workspace", KeybindAction::ColumnFocusLast},
@@ -372,8 +373,8 @@ namespace andromeda {
          KeybindAction::EffectWindowSet, ActionArgKind::WindowEffectSet},
         {"effect-window-toggle", "[<window-id>]", "Toggle window-slot suppression", KeybindAction::EffectWindowToggle,
          ActionArgKind::OptionalWindowId},
-        {"focus-or-spawn", "<cmd>", "Focus the app's latest window, or run the command",
-         KeybindAction::FocusOrSpawn, ActionArgKind::Command},
+        {"focus-or-spawn", "<cmd>", "Focus the app's latest window, or run the command", KeybindAction::FocusOrSpawn,
+         ActionArgKind::Command},
         {"fps-overlay-toggle", "", "Show or hide each output's refresh rate and presented frames",
          KeybindAction::FpsOverlayToggle},
         {"keyboard-layout-next", "", "Switch one keyboard to its next configured layout",
@@ -552,8 +553,8 @@ namespace andromeda {
         {"window-move-to-workspace-previous", "", "Move the focused window to the previous workspace",
          KeybindAction::WindowMoveToWorkspacePrevious},
         {"window-move-to-workspace-silent", "<workspace>[/[<output>][/<window-id>]]",
-         "Move the focused or given window to a workspace silently",
-         KeybindAction::WindowMoveToWorkspaceSilent, ActionArgKind::WindowWorkspace},
+         "Move the focused or given window to a workspace silently", KeybindAction::WindowMoveToWorkspaceSilent,
+         ActionArgKind::WindowWorkspace},
         {"window-move-to-workspace-silent-next", "", "Move the focused window to the next workspace silently",
          KeybindAction::WindowMoveToWorkspaceSilentNext},
         {"window-move-to-workspace-silent-previous", "", "Move the focused window to the previous workspace silently",
@@ -1193,6 +1194,11 @@ namespace andromeda {
     Keybind& screenReader = add(KeybindAction::ScreenReaderToggle, XKB_KEY_s, WLR_MODIFIER_ALT);
     screenReader.repeat = false;
     screenReader.allowWhenLocked = true;
+    // The way out of an agent that goes wrong: no app and no lock takes it away.
+    Keybind& agentStop = add(KeybindAction::AgentStop, XKB_KEY_Escape, WLR_MODIFIER_CTRL);
+    agentStop.repeat = false;
+    agentStop.allowWhenLocked = true;
+    agentStop.allowWhenInhibited = true;
 
     for (int index = 0; index < 9; ++index) {
       const uint32_t digit = XKB_KEY_1 + static_cast<uint32_t>(index);

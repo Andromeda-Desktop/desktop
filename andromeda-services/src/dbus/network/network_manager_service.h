@@ -53,6 +53,7 @@ public:
   [[nodiscard]] const std::vector<VpnConnectionInfo>& vpnConnections() const noexcept override {
     return m_vpnConnections;
   }
+  [[nodiscard]] const std::vector<SavedNetwork>& savedNetworks() const noexcept override { return m_savedNetworks; }
 
   // Trigger a Wi-Fi scan on every wifi device. Results arrive via PropertiesChanged.
   void requestScan() override;
@@ -132,7 +133,8 @@ private:
   void reconcileVpnActiveWatchers(const std::set<std::string>& activePaths);
   void finishSavedConnections(
       std::vector<std::string>& ssids, std::vector<std::string>& wiredConnectionPaths,
-      std::vector<std::string>& cellularConnectionPaths, const std::function<void()>& onComplete
+      std::vector<std::string>& cellularConnectionPaths, std::vector<SavedNetwork>& networks,
+      const std::function<void()>& onComplete
   );
   void finishRefreshAccessPoints(std::vector<AccessPointInfo>& aps, const std::function<void()>& onComplete);
   // What one join attempt carries to the point where it succeeds or fails.
@@ -146,9 +148,10 @@ private:
     bool systemStore = false;
     std::string devicePath; // The device the attempt ran on; set once it is watched.
   };
-  // Copies the chosen certificate files into the private store; on failure records a BadCertificate join failure.
-  bool storeCertificates(
-      const std::string& ssid, const network_enterprise::EnterpriseCredentials& credentials, JoinAttempt& attempt
+  // Copies the chosen certificate files into the private store off the loop, then joins with the copies; a file that
+  // cannot be kept records a BadCertificate join failure.
+  void joinWithCertificates(
+      const AccessPointInfo& ap, const network_enterprise::EnterpriseCredentials& credentials, JoinAttempt attempt
   );
   bool addAndActivateAccessPoint(
       const AccessPointInfo& ap, std::optional<std::string_view> psk,
@@ -242,11 +245,14 @@ private:
   std::vector<std::string> m_savedSsids;
   std::vector<std::string> m_savedWiredConnectionPaths;
   std::vector<std::string> m_savedCellularConnectionPaths;
+  std::vector<SavedNetwork> m_savedNetworks;
+  std::map<std::string, std::string> m_activatedProfiles; // profile path to active connection path
   std::unordered_map<std::string, std::unique_ptr<PendingAccessPointActivation>> m_pendingApActivations;
   // Finished activations whose proxy may still be executing its own handler;
   // freed at the next refresh completion (an async reply context).
   std::vector<std::unique_ptr<PendingAccessPointActivation>> m_retiredApActivations;
   std::shared_ptr<int> m_lifetimeToken;
+  std::uint64_t m_wifiChoice = 0; // the user's latest Wi-Fi action; a join still storing its certificates yields to it
   bool m_refreshInFlight = false;
   // Ordered: a full refresh covers a partial one.
   enum class QueuedRefresh { None, Partial, Full };

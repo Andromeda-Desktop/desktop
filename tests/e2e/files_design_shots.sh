@@ -5,7 +5,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/files-design}
 source "$(dirname "$0")/lib.sh"
-FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
 POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 # Scale 2 on a 2560x1440 mode: 1280x720 logical, pixels 1:1 with the mockup rendered at device scale 2.
 boot_headless 1

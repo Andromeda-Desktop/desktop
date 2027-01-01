@@ -10,6 +10,7 @@
 #include "core/greeter_mode.h"
 #include "core/log.h"
 #include "desktop-unstable-v1-protocol.h"
+#include "input/agent_focus.h"
 #include "input/cursor.h"
 #include "input/eis.h"
 #include "input/gestures.h"
@@ -25,6 +26,7 @@
 #include "output/output.h"
 #include "overview/overview.h"
 #include "protocols/async_file_writer.h"
+#include "provider/provider.h"
 #include "qos/screen_activity_recorder.h"
 #include "scene/effect_registry.h"
 #include "seat/desktop_settings_manager.h"
@@ -44,6 +46,7 @@
 #include "server/sleep_watch.h"
 #include "settings/identity.h"
 #include "shell_link/area_scroller.h"
+#include "shell_link/clipboard_gate.h"
 #include "shell_link/desktop_shell.h"
 #include "shell_link/still_capture.h"
 #include "view/popup.h"
@@ -240,7 +243,7 @@ namespace andromeda {
     if (m_lockFileManaged) {
       const std::string path = lockFilePath();
       // Holds the logind session ID: only a restart inside the same login stays locked.
-      if (!writeFileReplacing(path, std::getenv("XDG_SESSION_ID") ?: "", 0666, 0700)) {
+      if (!writeFileReplacing(path, std::getenv("XDG_SESSION_ID") ?: "", std::nullopt, 0700)) {
         kLog.error("cannot write the lock file {}: {}", path, std::strerror(errno));
       }
     }
@@ -286,6 +289,12 @@ namespace andromeda {
       m_hoverClicker->setLocked(locked(next));
     }
     if (!locked(from) && locked(next)) {
+      if (m_agentFocus != nullptr) {
+        m_agentFocus->leave(false);
+      }
+      if (m_provider != nullptr) {
+        m_provider->setLocked(true);
+      }
       // While the field still has the focus, so its preedit goes with the dictation.
       if (m_inputMethodRelay != nullptr) {
         m_inputMethodRelay->endDictation();
@@ -318,6 +327,7 @@ namespace andromeda {
       if (m_desktopShell != nullptr) {
         m_desktopShell->releaseKeys();
         m_desktopShell->areaScroller().end();
+        m_desktopShell->clipboardGate().drop();
       }
       m_sessionState.apply(event);
       dismissSnapChrome();
@@ -402,6 +412,9 @@ namespace andromeda {
     }
     if (m_eisInput != nullptr) {
       m_eisInput->setSessionLocked(false);
+    }
+    if (m_provider != nullptr) {
+      m_provider->setLocked(false);
     }
     m_effects.setSuspended(false);
     m_effects.applyOutputEffects();

@@ -132,9 +132,11 @@ namespace andromeda {
     virtual bool runActionHandler(const Keybind& bind, std::string* error) = 0;
     virtual void submapChanged() = 0;
     // Forks a program the session runs for itself into its own scope under app.slice, where app launches get theirs;
-    // it runs without one when the scope cannot be made. As forkChild: the pid, or -1 and errno.
-    [[nodiscard]] virtual pid_t
-    forkInOwnScope(std::string_view name, const char* description, const std::function<void()>& child) = 0;
+    // it runs without one when the scope cannot be made. As forkChild: the pid, or -1 and errno. `scope` gets the
+    // name of the scope that was asked for, empty when none was.
+    [[nodiscard]] virtual pid_t forkInOwnScope(
+        std::string_view name, const char* description, const std::function<void()>& child, std::string* scope = nullptr
+    ) = 0;
 
     // The session is ending: a log-out, restart or power-off was asked for.
     [[nodiscard]] virtual bool exitingSession() const = 0;

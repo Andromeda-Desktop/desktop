@@ -32,7 +32,7 @@ namespace andromeda {
 
     int arrangeLayer(wlr_scene_tree* tree, const wlr_box* fullArea, wlr_box* usableArea, bool exclusive) override;
     void layersArranged() override;
-    void usableAreaChanged() override;
+    void usableAreaChanged(bool animate) override;
     int pollBackdrops() override;
     [[nodiscard]] bool showsNothing() const override;
 

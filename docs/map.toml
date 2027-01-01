@@ -440,6 +440,15 @@ test = "tests/e2e/bar_add_show_desktop.sh"
 build = "shell"
 
 [[feature]]
+name = "the eye in the bar has moods"
+keywords = ["eye button", "looks around", "sleepy eye", "moves on its own", "eye moods", "blink"]
+module = "shell"
+entry = ["shell/src/shell/bar/widgets/bar_eye_mind.cpp", "shell/src/shell/bar/widgets/show_desktop_widget.cpp", "shell/src/shell/bar/bar_eye_feed.h"]
+test = "shell/tests/bar_eye_mind_test.cpp"
+build = "shell"
+notes = "bar_eye_mind.h decides what the eye does without drawing or a clock; ShowDesktopWidget moves it; the application tells BarEyeFeed what happens. tests/e2e/bar_eye_moods.sh runs it on the bar."
+
+[[feature]]
 name = "a held drag opens an app"
 keywords = ["drag over the dock", "hold a file over an app", "spring-loaded", "drag to a window"]
 module = "shell"
@@ -523,7 +532,7 @@ build = "shell"
 name = "on-screen keyboard"
 keywords = ["osk", "on-screen keyboard", "touch keyboard", "virtual keyboard", "deck", "pocket", "super+alt+k", "keyboard button"]
 module = "shell"
-entry = ["shell/src/shell/osk/osk_model.cpp", "shell/src/shell/osk/osk_view.cpp", "shell/src/shell/osk/osk_panel.cpp", "shell/src/shell/osk/osk_overlay.cpp", "compositor/src/assist/text_field_tap.h", "shell/src/shell/bar/widgets/on_screen_keyboard_widget.cpp"]
+entry = ["shell/src/shell/osk/osk_model.cpp", "shell/src/shell/osk/osk_view.cpp", "shell/src/shell/osk/osk_panel.cpp", "shell/src/shell/osk/osk_overlay.cpp", "compositor/src/assist/text_field_tap.h", "shell/src/shell/bar/widgets/on_screen_keyboard_widget.cpp", "compositor/src/layout/keyboard_room.h", "compositor/src/assist/keyboard_lift.cpp"]
 test = "shell/tests/osk_model_test.cpp"
 build = "shell"
 notes = "Shortcut and bar button: tests/e2e/on_screen_keyboard_button.sh."
@@ -743,12 +752,38 @@ test = "tests/e2e/face_lock.sh"
 build = "shell"
 
 [[feature]]
+name = "lock screen screensaver"
+keywords = ["screensaver", "screen saver", "lock saver"]
+module = "shell"
+entry = ["shell/src/shell/lockscreen/lock_saver.cpp", "shell/src/shell/lockscreen/lock_screen.cpp", "shell/src/lockscreen/lockscreen_settings.h"]
+test = "tests/e2e/lock_saver.sh"
+build = "shell"
+notes = "A look of the lock surface itself: the lock, its password field and what unlocks it stay as they are underneath. LockScreen decides when it comes and goes; how a picture moves is [wallpaper.live]'s."
+
+[[feature]]
 name = "lock screen editor (appearance)"
 keywords = ["lock editor", "lock appearance", "lock wallpaper", "lock gallery", "lock style"]
 module = "shell"
-entry = ["shell/src/shell/lockscreen/lock_editor.cpp", "shell/src/shell/lockscreen/lock_editor_gallery.cpp", "shell/src/shell/lockscreen/lock_editor_wallpaper.cpp"]
+entry = ["shell/src/shell/editor/editor_chrome.cpp", "shell/src/shell/lockscreen/lock_editor.cpp", "shell/src/shell/desktop_layer/edit/desktop_tools.cpp"]
 test = "tests/e2e/lock_editor.sh"
 build = "shell"
+
+[[feature]]
+name = "own words on the desktop and the lock screen"
+keywords = ["desktop text", "lock screen text", "custom text", "words widget", "wallpaper text", "text depth"]
+module = "shell"
+entry = ["shell/src/shell/desktop/clock_model.cpp", "shell/src/shell/desktop/glass_clock_widget.cpp", "shell/src/shell/editor/text_tools.cpp", "shell/src/shell/desktop_layer/edit/desktop_tools.cpp", "shell/src/shell/lockscreen/lock_editor_text.cpp", "shell/src/shell/lockscreen/lock_glass.cpp"]
+test = "tests/e2e/editor_text.sh"
+build = "shell"
+notes = "A desktop widget of the type \"words\", drawn as the glass clock is, with the text in place of the time. On the lock screen it is a placed widget, and LockGlass joins its glass with the clock's, since a surface has one glass mask. The older Label widget is a card and has nothing to do with it."
+
+[[feature]]
+name = "unlock fade"
+keywords = ["unlock animation", "unlock transition", "lock screen fades", "lock to desktop"]
+module = "compositor"
+entry = ["compositor/src/lock/session_lock.cpp", "compositor/src/view/close_snapshots.cpp", "shell/src/shell/lockscreen/lock_surface.cpp"]
+test = "compositor/tests/harness/checks/protocol/session_lock_handoff.sh"
+build = "compositor"
 
 [[feature]]
 name = "lock screen helper process"
@@ -807,6 +842,15 @@ entry = ["shell/src/shell/settings/vpn_page.h", "shell/src/shell/settings/settin
 test = "shell/tests/vpn_files_test.cpp"
 build = "shell"
 notes = "VpnPage holds what the page is doing (choosing, reading, scanning, reviewing, checking); the content files only draw it. The work is behind VpnSetup in andromeda-services."
+
+[[feature]]
+name = "proxy page"
+keywords = ["proxy", "add proxy", "pac file", "setup file", "socks proxy", "proxy settings"]
+module = "shell"
+entry = ["shell/src/shell/settings/proxy_page.h", "shell/src/shell/settings/settings_content_proxy.cpp", "shell/src/app/modules/proxy_module.h", "andromeda-services/src/dbus/andromeda/proxy_service.h"]
+test = "shell/tests/settings_proxy_test.cpp"
+build = "shell"
+notes = "andromeda-proxy (system/crates) keeps the list; ProxyService repeats its state and ProxyPage holds only what the user entered. Apps get the relay's address by one rule (protocol/relay_proxy.h): the shell's through process::relayProxyEnv, the compositor's from the relay's address file at each start (compositor/src/core/relay_env.h)."
 
 [[feature]]
 name = "settings search"
@@ -1035,6 +1079,15 @@ module = "shell"
 entry = ["shell/src/wallpaper/live_picture.cpp", "shell/src/wallpaper/live_pace.h", "andromeda-ui/src/render/live/live_svg.cpp", "andromeda-ui/src/render/live/live_scene.h", "andromeda-ui/src/render/programs/live_scene_program.cpp"]
 test = "shell/tests/live_render_test.cpp"
 build = "shell"
+
+[[feature]]
+name = "sakura and galaxy wallpaper"
+keywords = ["sakura", "turning galaxy", "cherry blossom", "petals", "wind", "live art", "day and night wallpaper"]
+module = "andromeda-ui"
+entry = ["andromeda-ui/src/render/live/live_art.cpp", "andromeda-ui/src/render/live/sakura.cpp", "andromeda-ui/src/render/live/wind.cpp", "andromeda-ui/src/render/programs/sakura_program.cpp", "andromeda-ui/src/render/live/turning_galaxy.cpp", "andromeda-ui/src/render/programs/turning_galaxy_program.cpp", "andromeda-ui/src/core/files/wallpaper_library.cpp"]
+test = "tests/e2e/live_art.sh"
+build = "shell"
+notes = "What of it stands in front of the lock screen's glass clock is Art::front(): ClockDepth and ClockPlacer read it at rest (liveDepthMask), ClockGlassSync for every frame drawn."
 
 [[feature]]
 name = "desktop icons and widgets"
@@ -1732,7 +1785,7 @@ module = "shell"
 entry = ["shell/src/dbus/andromeda/people_service.cpp", "shell/src/shell/auth/auth_chrome.cpp", "shell/src/shell/profile/people_tile.cpp", "shell/src/launcher/people_provider.cpp", "shell/src/shell/auth/person_avatar.cpp"]
 test = "tests/e2e/switch_user_screens.sh"
 build = "shell"
-notes = "One person shows, the others are behind 'N more'. Everything goes through System1 People.Switch, which locks first."
+notes = "The corner opens the list of everybody, and a row switches. Everything goes through System1 People.Switch, which locks first."
 
 [[feature]]
 name = "switch user: shutdown and calls with other people logged in"
@@ -2318,10 +2371,19 @@ test = ""
 build = "shell"
 
 [[feature]]
-name = "checks: runtime counts and growth"
-keywords = ["counts", "growth", "wake-ups", "draw calls", "frames per scene", "memory per panel"]
+name = "cache limits"
+keywords = ["cache size", "cache cleanup", "disk space", ".cache/andromeda", "grows for ever", "least recently used"]
 module = "shell"
-entry = ["tests/counts.sh", "tests/counts-limits.tsv", "tests/growth.sh", "shell/src/app/features/growth.cpp"]
+entry = ["shell/src/system/cache_limits.cpp", "shell/src/app/application_ui.cpp"]
+test = "cache_limits"
+build = "shell"
+notes = "The table of folders, sizes and ages is in cache_limits.cpp; one pass at the first long idle. A new folder under ~/.cache/andromeda needs a row there or a cap of its own."
+
+[[feature]]
+name = "checks: runtime counts and growth"
+keywords = ["counts", "growth", "wake-ups", "apps at rest", "hidden apps", "limits", "draw calls", "frames per scene", "memory per panel"]
+module = "shell"
+entry = ["tests/counts.sh", "tests/counts-limits.tsv", "tests/e2e/shell_counts.sh", "tests/e2e/app_rest.sh", "tests/app-rest-limits.tsv", "tests/growth.sh", "shell/src/app/features/growth.cpp"]
 test = "tests/counts.sh"
 build = "shell"
 
@@ -2356,6 +2418,15 @@ module = "shell"
 entry = ["shell/src/security/encrypted_file_store.cpp", "shell/src/security/secret_collection_probe.cpp", "shell/src/security/secret_service_state.cpp"]
 test = "shell/tests/secret_store_test.cpp"
 build = "shell"
+
+[[feature]]
+name = "saved passwords: one keeper in the session, and KWallet's brought over"
+keywords = ["kwallet", "kde passwords", "gnome keyring", "keyring import", "signed out", "session-config", "secret service"]
+module = "system"
+entry = ["system/crates/andromeda-keyring/src/main.rs", "system/crates/andromeda-keyring/src/import.rs", "system/crates/andromeda-rt/src/secrets.rs", "compositor/data/session-config/kwalletrc"]
+test = "system/crates/andromeda-keyring/tests/model.rs"
+build = "system"
+notes = "start-andromeda puts session-config first in XDG_CONFIG_DIRS, so KWallet leaves org.freedesktop.secrets to GNOME Keyring. andromeda-keyring only reads KWallet; a different value is set aside in the keyring until the user chooses."
 
 [[feature]]
 name = "shell: desktop layout switching"

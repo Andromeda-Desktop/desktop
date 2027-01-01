@@ -1,5 +1,6 @@
 #pragma once
 
+#include "layout/keyboard_room.h"
 #include "layout/layout_mode.h"
 #include "layout/layout_types.h"
 #include "layout/tab_state.h"
@@ -276,6 +277,12 @@ namespace andromeda {
       return m_constraints != nullptr && view != nullptr ? m_constraints(view) : LayoutConstraints{};
     }
 
+    // What the on-screen keyboard takes, in the coordinates of arrange(), for the next one.
+    void setKeyboard(const KeyboardRoom& keyboard) { m_keyboard = keyboard; }
+    [[nodiscard]] const KeyboardRoom& keyboard() const { return m_keyboard; }
+    // The sides of it a window may keep.
+    [[nodiscard]] virtual KeyboardRoom::Sides keyboardSides() const { return KeyboardRoom::Sides::All; }
+
     [[nodiscard]] virtual LayoutMode mode() const = 0;
 
     [[nodiscard]] virtual int columnOf(const View* view) const = 0;
@@ -381,6 +388,10 @@ namespace andromeda {
     // g makes N columns whose fractions sum to 1 tile the viewport exactly.
     [[nodiscard]] int fractionalWidth(int viewportPrimary, double fraction) const;
 
+    // The keyboard's place for boxes inside contentArea().
+    [[nodiscard]] KeyboardRoom contentKeyboard() const;
+
+    KeyboardRoom m_keyboard;
     const ResolvedLayoutConfig* m_config = nullptr;
     LayoutConstraintsFn m_constraints = nullptr;
   };

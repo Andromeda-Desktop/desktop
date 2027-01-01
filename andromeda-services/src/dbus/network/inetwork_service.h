@@ -36,6 +36,8 @@ public:
   [[nodiscard]] virtual bool hasStateSnapshot() const noexcept = 0;
   [[nodiscard]] virtual const std::vector<AccessPointInfo>& accessPoints() const noexcept = 0;
   [[nodiscard]] virtual const std::vector<VpnConnectionInfo>& vpnConnections() const noexcept = 0;
+  // Empty for backends whose profiles have no UUID.
+  [[nodiscard]] virtual const std::vector<SavedNetwork>& savedNetworks() const noexcept = 0;
 
   virtual void requestScan() = 0;
   // Asks now whether the connection reaches the internet; the answer arrives in NetworkState::internet. The daemon

@@ -40,6 +40,7 @@ public:
   using AxisStopCallback = std::function<void(Surface* surface, std::uint32_t axis)>;
   using KeyboardEventCallback = std::function<void(const KeyboardEvent&)>;
   using KeyboardFocusCallback = std::function<void(wl_surface* surface, bool entered)>;
+  using RawKeyCallback = std::function<bool(wl_surface* surface, std::uint32_t key, bool pressed)>;
   using KeyboardModifiersCallback = std::function<void(std::uint32_t modifiers)>;
   using LockKeysChangeCallback = std::function<void()>;
   using KeyboardLayoutChangeCallback = std::function<void()>;
@@ -53,11 +54,15 @@ public:
   void setAxisStopCallback(AxisStopCallback callback);
   void setKeyboardEventCallback(KeyboardEventCallback callback);
   void setKeyboardFocusCallback(KeyboardFocusCallback callback);
+  // Sees each key of the keyboard first, before compose and repeat; true takes it.
+  void setRawKeyCallback(RawKeyCallback callback) { m_rawKeyCallback = std::move(callback); }
   void setKeyboardModifiersCallback(KeyboardModifiersCallback callback);
   void setLockKeysChangeCallback(LockKeysChangeCallback callback);
   // Fired when the effective xkb layout name changes (group switch or new keymap).
   void setKeyboardLayoutChangeCallback(KeyboardLayoutChangeCallback callback);
   void setCursorShape(std::uint32_t serial, std::uint32_t shape);
+  // No cursor over the client's surfaces; shapes set meanwhile show once it is back.
+  void setCursorHidden(bool hidden);
   void forgetSurface(wl_surface* surface) noexcept;
   void cleanup();
 
@@ -139,6 +144,18 @@ public:
   // Live modifier mask from the xkb state. Unlike KeyboardEvent::modifiers this is readable
   // when no key event is in flight, which drag-time modifiers (Shift to constrain) need.
   [[nodiscard]] std::uint32_t keyboardModifiers() const noexcept;
+  // As the keyboard sent them, for a keyboard that repeats this one.
+  struct ModifierMasks {
+    std::uint32_t depressed = 0;
+    std::uint32_t latched = 0;
+    std::uint32_t locked = 0;
+    std::uint32_t group = 0;
+    bool operator==(const ModifierMasks&) const = default;
+  };
+  [[nodiscard]] ModifierMasks modifierMasks() const noexcept;
+  // The ASCII keysym that apps match a shortcut by: the key's in the layout in use, else in the first layout that has
+  // one; 0 when none has.
+  [[nodiscard]] std::uint32_t shortcutSym(std::uint32_t key) const;
 
   [[nodiscard]] double userIdleSeconds() const noexcept;
 
@@ -180,6 +197,7 @@ private:
   std::uint32_t m_pointerEnterSerial = 0;
   std::uint32_t m_lastCursorShape = 0;
   std::uint32_t m_lastCursorShapeSerial = 0;
+  bool m_cursorHidden = false;
   double m_lastPointerX = 0.0;
   double m_lastPointerY = 0.0;
   bool m_hasPointerPosition = false;
@@ -224,6 +242,7 @@ private:
   xkb_compose_state* m_composeState = nullptr;
   KeyboardEventCallback m_keyboardEventCallback;
   KeyboardFocusCallback m_keyboardFocusCallback;
+  RawKeyCallback m_rawKeyCallback;
   KeyboardModifiersCallback m_keyboardModifiersCallback;
   LockKeysChangeCallback m_lockKeysChangeCallback;
   LockKeysState m_lastLockKeysState;

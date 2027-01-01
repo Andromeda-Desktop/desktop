@@ -31,7 +31,7 @@ namespace {
   constexpr std::uint32_t kExtSessionLockManagerVersion = 1;
   constexpr std::uint32_t kVirtualKeyboardManagerVersion = 1;
   constexpr std::uint32_t kGammaControlManagerVersion = 1;
-  constexpr std::uint32_t kDesktopShellVersion = 19;
+  constexpr std::uint32_t kDesktopShellVersion = 21;
   constexpr std::uint32_t kScreencopyManagerVersion = 3;
   constexpr std::uint32_t kImageCopyCaptureManagerVersion = 1;
   constexpr std::uint32_t kOutputImageCaptureSourceManagerVersion = 1;
@@ -149,6 +149,12 @@ namespace {
           },
       .large_text_end = [](void* data, dsk_shell_v1*) {
         static_cast<ShellWaylandConnection*>(data)->onLargeTextEnd();
+      },
+      .clipboard_blocked = [](void* data, dsk_shell_v1*, uint32_t serial, const char* app) {
+        static_cast<ShellWaylandConnection*>(data)->onClipboardBlocked(serial, app);
+      },
+      .clipboard_blocked_end = [](void* data, dsk_shell_v1*, uint32_t serial) {
+        static_cast<ShellWaylandConnection*>(data)->onClipboardBlockedEnd(serial);
       },
   };
 
@@ -372,6 +378,24 @@ void ShellWaylandConnection::setOnScreenKeyboard(wl_surface* surface, int x, int
   sendOnScreenKeyboard();
 }
 
+bool ShellWaylandConnection::hasOnScreenKeyboardRoom() const {
+  return m_desktopShell != nullptr
+      && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_SET_ON_SCREEN_KEYBOARD_ROOM_SINCE_VERSION;
+}
+
+void ShellWaylandConnection::setOnScreenKeyboardRoom(bool around) {
+  if (m_onScreenKeyboardRoom != around) {
+    m_onScreenKeyboardRoom = around;
+    sendOnScreenKeyboardRoom();
+  }
+}
+
+void ShellWaylandConnection::sendOnScreenKeyboardRoom() {
+  if (hasOnScreenKeyboardRoom()) {
+    dsk_shell_v1_set_on_screen_keyboard_room(m_desktopShell, m_onScreenKeyboardRoom ? 1 : 0);
+  }
+}
+
 void ShellWaylandConnection::sendOnScreenKeyboard() {
   if (m_desktopShell != nullptr
       && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_SET_ON_SCREEN_KEYBOARD_SINCE_VERSION) {
@@ -572,6 +596,13 @@ void ShellWaylandConnection::answerLargeText(std::uint32_t serial, bool shown) {
   if (m_desktopShell != nullptr
       && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_LARGE_TEXT_ANSWER_SINCE_VERSION) {
     dsk_shell_v1_large_text_answer(m_desktopShell, serial, shown ? 1 : 0);
+  }
+}
+
+void ShellWaylandConnection::answerClipboard(std::uint32_t serial, bool allow) {
+  if (m_desktopShell != nullptr
+      && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_CLIPBOARD_ANSWER_SINCE_VERSION) {
+    dsk_shell_v1_clipboard_answer(m_desktopShell, serial, allow ? 1 : 0);
   }
 }
 
@@ -881,6 +912,9 @@ bool ShellWaylandConnection::bindExtensionGlobal(
         bindAs<dsk_shell_v1>(registry, name, dsk_shell_v1_interface, std::min(version, kDesktopShellVersion));
     dsk_shell_v1_add_listener(m_desktopShell, &kShellListener, this);
     sendTextInputTaps();
+    if (m_onScreenKeyboardRoom) {
+      sendOnScreenKeyboardRoom();
+    }
     // A new shell object knows of no keyboard.
     if (m_onScreenKeyboard.surface != nullptr) {
       sendOnScreenKeyboard();

@@ -7,6 +7,7 @@
 #include "shell/desktop_layer/edit/widget_edit_session.h"
 #include "shell/desktop_layer/edit/widget_edit_view.h"
 #include "shell/desktop/widget_layout.h"
+#include "shell/editor/editor_chrome.h"
 #include "core/signal.h"
 #include "wayland/layer_surface.h"
 #include "widgets/placed_widgets.h"
@@ -21,6 +22,7 @@
 #include <vector>
 
 class ConfigService;
+class DesktopTools;
 class DesktopWidget;
 class DesktopWidgetsHost;
 class Input;
@@ -70,6 +72,10 @@ public:
     std::function<bool()> save;
     // Edit mode is over and its surfaces are gone.
     std::function<void()> ended;
+    // The lock screen side of the editor, with the same tab open.
+    std::function<void(std::optional<editor::Tab>)> showLockScreen;
+    // Its first frame is drawn.
+    std::function<void()> shown;
   };
 
   WidgetEditOverlay(Services services, Actions actions);
@@ -78,8 +84,11 @@ public:
   WidgetEditOverlay(const WidgetEditOverlay&) = delete;
   WidgetEditOverlay& operator=(const WidgetEditOverlay&) = delete;
 
-  void enter(std::vector<Screen> screens);
-  // In edit mode: the settings of one widget, with the gallery folded.
+  // `tab`: what the tools show; `fromLockScreen`: they stand where the lock screen's stood.
+  void enter(
+      std::vector<Screen> screens, std::optional<editor::Tab> tab = editor::Tab::Widgets, bool fromLockScreen = false
+  );
+  // In edit mode: the settings of one widget.
   void showSettings(const std::string& id);
   void done();
   void locked();
@@ -132,20 +141,16 @@ private:
   void placeDrag(OverlaySurface& surface);
   [[nodiscard]] std::vector<std::string> dragScreens() const;
   void drawGallery(OverlaySurface& surface, Node& parent);
-  void drawPill(OverlaySurface& surface, Node& parent);
-  void drawBar(OverlaySurface& surface, Node& parent);
+  void placeGallery(OverlaySurface& surface);
   void drawPopover(OverlaySurface& surface, Node& parent);
   // Builds or drops the style panel, and says what it needs of the view.
   [[nodiscard]] std::optional<desktop_edit::PanelInput> syncStylePanel(OverlaySurface& surface);
   void placeStylePanel(OverlaySurface& surface);
   void drawFocusRing(OverlaySurface& surface, Node& parent);
-  void syncGalleryMotion(OverlaySurface& surface, desktop_edit::GalleryState desired);
-  void applyGalleryOffsets(OverlaySurface& surface);
   void updateGlass(OverlaySurface& surface);
   // Glass above the editor (bar, dock) keeps its stored backdrop where the editor draws nothing.
   void updateContentRegion(OverlaySurface& surface);
-  [[nodiscard]] desktop_edit::GalleryState currentGalleryState() const noexcept;
-  void foldGallery(bool folded);
+  void tabShown(std::optional<editor::Tab> tab);
 
   void openGallery();
   void updateOffers();
@@ -166,6 +171,8 @@ private:
   [[nodiscard]] OverlaySurface* styleSurface() const;
   [[nodiscard]] std::string placeText(const std::string& id) const;
 
+  // True when the tools took the event.
+  bool toolsPointer(OverlaySurface& surface, const PointerEvent& event);
   void press(OverlaySurface& surface, const PointerEvent& event);
   void motion(OverlaySurface& surface, const PointerEvent& event);
   void release(OverlaySurface& surface, const PointerEvent& event);
@@ -183,7 +190,8 @@ private:
   void openWidget(const std::string& id);
   void openStyle(const std::string& id);
   void closeStyle();
-  void undo();
+  // One step back, or on again.
+  void walkHistory(bool on);
   // From the style panel. What the setting holds when a larger clock had no room.
   std::optional<double> changeSetting(const std::string& key, WidgetSettingValue value);
   void settleSetting(const std::string& key);
@@ -191,12 +199,21 @@ private:
   bool styleKey(OverlaySurface& surface, const KeyboardEvent& event);
   void resizeSelected(desktop_widgets::WidgetSize size);
   void addOffer(int index, const std::string& screen);
+  // False without room.
+  bool addOffer(const desktop_edit::Offer& offer, const std::string& screen);
+  // The keys go to the words on the Text tab.
+  void typeWords();
+  bool addWidget(std::string_view type);
   void tidyUp(const std::string& screen);
   void announce(const std::string& text) const;
 
   Services m_services;
   Actions m_actions;
   desktop_edit::State m_state;
+  std::unique_ptr<DesktopTools> m_tools;
+  // The lock screen's tools stood where these come.
+  bool m_inPlace = false;
+  bool m_drawn = false;
   std::vector<Screen> m_screens;
   // The ui scale the previews are drawn at.
   float m_scale = 1.0F;
@@ -222,7 +239,6 @@ private:
   std::string m_query;
   float m_scroll = 0.0F;
   float m_chipScroll = 0.0F;
-  bool m_galleryFolded = false;
   std::vector<desktop_edit::PluginKind> m_plugins;
   std::vector<std::string> m_available;
   std::vector<desktop_edit::GalleryFilter> m_filters;

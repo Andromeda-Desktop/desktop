@@ -129,9 +129,9 @@ if not get_option('tests').disabled()
     'test-files': [
       ['admin_session', 'archive_listing', 'copy_text_job', 'files_settings', 'folder_sizes', 'git_status',
         'permission_access', 'phone_imports', 'picker_match', 'picker_targets', 'print_settings', 'safe_regex',
-        'server_url', 'service_menus', 'settings', 'state_file', 'trash', 'vaults'],
+        'server_url', 'service_menus', 'settings', 'state_file', 'trash', 'vaults', 'view_store'],
       files('src/copy_text_job.cpp', 'src/folder_sizes.cpp', 'src/git_status.cpp', 'src/picker_portal.cpp',
-        'src/picker_targets.cpp', 'src/service_menus.cpp', 'src/starred.cpp', 'src/vaults.cpp'),
+        'src/picker_targets.cpp', 'src/service_menus.cpp', 'src/starred.cpp', 'src/vaults.cpp', 'src/view_store.cpp'),
     ],
   }
   _test_args = {
@@ -157,6 +157,10 @@ if not get_option('tests').disabled()
   test('test_symbol_clashes', find_program('python3'),
     args: [_desk_app_sp.get_variable('desk_test_symbol_clashes'), find_program('nm').full_path()] + _group_test_exes,
     timeout: 120)
+  # The lists of parts of the app that files_core does not hold, through the app library itself.
+  test('stores', executable('stores_test', 'tests/stores_test.cpp', link_with: _files_app,
+    dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep'), _gio_unix_dep],
+    include_directories: include_directories('src'), cpp_args: _warnings), timeout: 30)
 
   _dbus_run_session = find_program('dbus-run-session', required: false)
   if _dbus_run_session.found()

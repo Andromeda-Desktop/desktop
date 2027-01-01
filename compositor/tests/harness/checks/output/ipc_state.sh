@@ -9,7 +9,7 @@ readonly EVENTS="$ANDROMEDA_RUNTIME_DIR/output-ipc-events.jsonl"
 
 printf '\n[output.HEADLESS-1]\nworkspaces = 2\n' >> "$ANDROMEDA_CONFIG"
 "$ANDROMEDA" msg config-reload > /dev/null
-"$ANDROMEDA" subscribe outputs > "$EVENTS" &
+"$ANDROMEDA" subscribe outputs,workspaces > "$EVENTS" &
 
 # Waits until the newest pushed outputs event satisfies a jq predicate on its data.
 await_outputs() {
@@ -22,6 +22,21 @@ await_outputs() {
   done
   echo "$reason: the newest outputs event is $(jq -c -s '[.[] | select(.event == "outputs")] | last | .data' \
     "$EVENTS" 2> /dev/null)"
+  exit 1
+}
+
+# Waits until the newest pushed workspaces event has its focused workspace on the output.
+await_workspace_focus() {
+  local focus=
+  for _ in $(seq 60); do
+    focus=$(jq -r -s '[.[] | select(.event == "workspaces")] | last | .data[] | select(.focused) | .output' \
+      "$EVENTS" 2> /dev/null || true)
+    if [[ $focus == "$1" ]]; then
+      return 0
+    fi
+    sleep 0.1
+  done
+  echo "$2: the newest workspaces event has its focus on '$focus', expected $1"
   exit 1
 }
 
@@ -76,6 +91,16 @@ action dpms-off:HEADLESS-2
 await_outputs '.[] | select(.name == "HEADLESS-2") | .enabled and (.powered | not)' "powering an output off"
 action dpms-on:HEADLESS-2
 await_outputs '.[] | select(.name == "HEADLESS-2") | .powered' "powering an output on"
+
+# The focus leaves a display that goes dark, and returns with its light.
+if [[ $("$ANDROMEDA" outputs --json | jq -r '.[] | select(.focused) | .name') != HEADLESS-2 ]]; then
+  action output-focus-next
+fi
+await_workspace_focus HEADLESS-2 "focusing HEADLESS-2"
+action dpms-off:HEADLESS-2
+await_workspace_focus HEADLESS-1 "powering the focused output off"
+action dpms-on:HEADLESS-2
+await_workspace_focus HEADLESS-2 "powering the output under the pointer on"
 
 action output-disable:HEADLESS-2
 await_outputs '

@@ -11,6 +11,15 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use toml::Table;
 
+/// A program made of `text`. Another process makes it: a child that another test starts could hold a file written here
+/// open for writing, and then it does not start.
+pub fn program(path: &Path, text: &str) {
+    let source = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(&source, text).unwrap();
+    let made = std::process::Command::new("install").args(["-m", "755"]).arg(source.path()).arg(path).status().unwrap();
+    assert!(made.success());
+}
+
 pub fn scopes() -> Scopes {
     Scopes::load().unwrap()
 }

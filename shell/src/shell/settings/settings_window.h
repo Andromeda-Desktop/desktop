@@ -28,6 +28,7 @@
 #include "shell/settings/settings_bar_picture.h"
 #include "shell/settings/settings_color_profiles.h"
 #include "shell/settings/settings_content_about.h"
+#include "shell/settings/settings_content_agents.h"
 #include "shell/settings/settings_content_bluetooth.h"
 #include "shell/settings/settings_content_displays.h"
 #include "shell/settings/settings_content_dock.h"
@@ -36,6 +37,7 @@
 #include "shell/settings/settings_content_shortcuts.h"
 #include "shell/settings/settings_content_sound.h"
 #include "shell/settings/settings_content_users.h"
+#include "shell/settings/settings_content_wallpaper.h"
 #include "shell/settings/settings_content_wifi.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_modal_host.h"
@@ -78,6 +80,8 @@ class SessionBus;
 class Box;
 class EasyEffectsService;
 class BluetoothService;
+class ProxyService;
+class AgentsModel;
 class AndroidModel;
 class PrintersModel;
 class MprisService;
@@ -139,6 +143,7 @@ namespace setup {
 }
 
 namespace settings {
+  class ProxyPage;
   class VpnPage;
   class SettingsDialogPresenter;
   struct SettingsAndroidContext;
@@ -264,6 +269,9 @@ public:
     m_bluetoothProvider = std::move(bluetooth);
   }
   void setHotspotProvider(std::function<NmHotspot*()> hotspot) { m_hotspotProvider = std::move(hotspot); }
+  void setProxyProvider(std::function<ProxyService*()> proxy) { m_proxyProvider = std::move(proxy); }
+  // The proxy service's state changed, or it came or left.
+  void onProxyChanged();
   void setBluetoothAgentProvider(std::function<BluetoothAgent*()> agent) { m_bluetoothAgentProvider = std::move(agent); }
   // EasyEffects profiles (null without it) and a short sound on the output in use, for the Sound page.
   void setSoundExtras(std::function<EasyEffectsService*()> effects, std::function<void()> testSound) {
@@ -272,6 +280,11 @@ public:
   }
   // Wallpaper, focus or anything else the first screen names changed.
   void onHomeValuesChanged();
+  // What the Agents page shows; `make` takes what draws the page anew and what updates the agent at work in it.
+  void setAgents(
+      const std::function<std::unique_ptr<AgentsModel>(std::function<void()> changed, std::function<void()> ticked)>& make
+  );
+  void onAgentsChanged();
   // Rebuilds an open Wi-Fi, Bluetooth or Network page; skipped while a password field is open.
   void onConnectivityChanged();
   void setBrightnessProvider(std::function<BrightnessService*()> brightness) {
@@ -348,7 +361,7 @@ public:
   void warnOnUnusableSchedule(const std::vector<std::string>& path);
   void showTransientStatus(std::string message, bool isError = false);
   // What this machine offers to the settings registry; compositor pages only while the window holds their binding.
-  [[nodiscard]] settings::RegistryEnvironment buildRegistryEnvironment() const;
+  [[nodiscard]] settings::RegistryEnvironment buildRegistryEnvironment(bool triggerWallpaperAccent = true) const;
 
 private:
   // One visited page in the back/forward history.
@@ -530,6 +543,8 @@ private:
   void syncPageHolds();
   void addNetworkContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   [[nodiscard]] settings::VpnPage& vpnPage();
+  [[nodiscard]] settings::ProxyPage& proxyPage();
+  void updateProxyPage();
   void attachDropTarget();
   [[nodiscard]] bool takesVpnDrop() const;
   void setVpnDropping(bool dropping);
@@ -540,6 +555,13 @@ private:
   void addAndroidContent(float scale);
   void chooseAndroidFile();
   [[nodiscard]] bool androidShown() const;
+  void addAgentsContent(float scale);
+  [[nodiscard]] bool agentsShown() const;
+  void onAgentsPageChanged();
+  void onAgentAtWorkChanged();
+  void updateAgentAtWork(Renderer& renderer);
+  // The keys of the first shortcut whose action it is, as they stand on the keyboard; empty without one.
+  [[nodiscard]] std::string shownChord(const std::function<bool(const std::string& action)>& isIt) const;
   void openPrinterAddressSheet();
   void addGesturesContent(settings::SettingsControlFactory& factory);
   void addWindowRulesContent(float scale);
@@ -670,6 +692,7 @@ private:
   std::uint64_t m_shownFocusRevision = 0; // of the Focus the Notifications page shows
   std::string m_keyTryText;               // typed into Keyboard's try box
   std::string m_wallpaperDayPart = "morning";
+  settings::DayPictureFiles m_wallpaperDayFiles;
   std::vector<wallpaper::ReplacedSelection> m_replacedWallpapers;
   ConfigService* m_config = nullptr;
   scripting::PluginManager* m_pluginManager = nullptr;
@@ -888,11 +911,16 @@ private:
   // Created when the Printers page first shows.
   std::unique_ptr<PrintersModel> m_printers;
   std::unique_ptr<AndroidModel> m_android;
+  std::unique_ptr<AgentsModel> m_agents;
+  settings::AgentAtWork m_agentAtWork;
+  Timer m_agentsRetry;
   std::shared_ptr<std::string> m_androidFilter = std::make_shared<std::string>();
   std::function<void(bool)> m_setOneAlert;
   // Created when the Network page first shows.
   std::unique_ptr<settings::VpnPage> m_vpnPage;
   bool m_vpnDropping = false; // A file is dragged over a page that takes it.
+  std::function<ProxyService*()> m_proxyProvider;
+  std::unique_ptr<settings::ProxyPage> m_proxyPage;
   std::function<PipeWireService*()> m_audioProvider;
   std::function<BrightnessService*()> m_brightnessProvider;
   std::function<MprisService*()> m_mprisProvider;

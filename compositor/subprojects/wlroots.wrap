@@ -21,6 +21,7 @@ depth = 1
 # renderer kick, so the main loop never waits for the GPU (wlr_renderer_kick, wlr_texture_readback).
 # Adds the libinput devices one per event loop turn from a path context and our own udev scan and monitor (pointers
 # first, the others can wait), with a settled signal; libinput_udev_assign_seat() set up every device in one ~430 ms call.
+# When the session comes back it scans again: libinput_resume() gives up every device when one of them is gone.
 # Logs the size, stride, format, modifier and fd size of a dma-buf whose plane 0 is out of bounds (the error named no values).
 # Keeps an eDP output on a bad link status (no destroy, no forced modeset), as mutter does: the second training
 # failed and once hung an HP Victus after s2idle.
@@ -36,7 +37,13 @@ depth = 1
 # frame, which has no capture copy, and wlroots keeps the first answer.
 # Merges neighbouring rectangles of a frame with many changes (upstream takes one box around all of them: the whole
 # output as soon as two opposite edges change).
-diff_files =wlroots-cursor-plane-unchanged.patch, wlroots-feedback-unregistered-plane.patch, wlroots-register-planes-without-modeset.patch, wlroots-libliftoff-clear-in-fence.patch, wlroots-libliftoff-test-unshown-layer.patch, wlroots-layers-without-liftoff.patch, wlroots-session-close-removed-device.patch, wlroots-keep-previous-master-mode-blob.patch, wlroots-mode-change-without-modeset.patch, wlroots-dmabuf-feedback-unchanged.patch, wlroots-merge-queued-commits.patch, wlroots-nonblocking-modeset.patch, wlroots-deferred-capture.patch, wlroots-libinput-staged-start.patch, wlroots-dmabuf-reject-details.patch, wlroots-edp-bad-link-keep-output.patch, wlroots-data-control-filter.patch, wlroots-yuv-planes-bt709.patch, wlroots-x11-state-before-map.patch, wlroots-yuv-opaque.patch, wlroots-damage-ring-merge-rects.patch, wlroots-capture-format-query.patch
+# Lets the compositor give one client input beside the seat's focus: it hears before the seat enters a client, a popup
+# grab with a serial of its own starts no seat grab, and that client gets its own clipboard, X11 clients too.
+# Tells that second focus of each click, wheel step, key and touch of the user before the client gets it, and keeps the
+# user's pointer motion from a client while the second focus holds a button there.
+# Lets the compositor hold a denied client's copy instead of cancelling it, and set or cancel it later.
+# Tells libliftoff when a framebuffer goes, so it can keep what the kernel said about it.
+diff_files =wlroots-cursor-plane-unchanged.patch, wlroots-feedback-unregistered-plane.patch, wlroots-register-planes-without-modeset.patch, wlroots-libliftoff-clear-in-fence.patch, wlroots-libliftoff-test-unshown-layer.patch, wlroots-layers-without-liftoff.patch, wlroots-session-close-removed-device.patch, wlroots-keep-previous-master-mode-blob.patch, wlroots-mode-change-without-modeset.patch, wlroots-dmabuf-feedback-unchanged.patch, wlroots-merge-queued-commits.patch, wlroots-nonblocking-modeset.patch, wlroots-deferred-capture.patch, wlroots-libinput-staged-start.patch, wlroots-dmabuf-reject-details.patch, wlroots-edp-bad-link-keep-output.patch, wlroots-data-control-filter.patch, wlroots-yuv-planes-bt709.patch, wlroots-x11-state-before-map.patch, wlroots-yuv-opaque.patch, wlroots-damage-ring-merge-rects.patch, wlroots-capture-format-query.patch, wlroots-second-focus.patch, wlroots-second-focus-shares.patch, wlroots-data-control-hold.patch, wlroots-libliftoff-forget-fb.patch
 
 [provide]
 dependency_names = wlroots-0.20

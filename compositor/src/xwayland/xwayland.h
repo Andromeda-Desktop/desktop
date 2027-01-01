@@ -42,6 +42,7 @@ namespace andromeda {
 
     // False when wlroots could not create the server; the caller drops the object.
     [[nodiscard]] bool available() const { return m_wlr != nullptr; }
+    [[nodiscard]] wlr_xwayland* wlr() const { return m_wlr; }
     // The value children get as DISPLAY.
     [[nodiscard]] const char* displayName() const;
     [[nodiscard]] bool setInputSocket(int fd);

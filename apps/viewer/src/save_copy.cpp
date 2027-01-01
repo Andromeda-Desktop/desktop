@@ -855,8 +855,8 @@ namespace viewer {
     }
     const auto [page, path] = left.back();
     left.pop_back();
-    const int fd = m_helper && m_helper->alive() ? ::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666) : -1;
-    if (fd < 0) {
+    const auto file = m_helper && m_helper->alive() ? NewFile::at(path) : nullptr;
+    if (!file) {
       done(false);
       return;
     }
@@ -864,15 +864,21 @@ namespace viewer {
     const float inches = m_host.widths[std::min(page, m_host.widths.size() - 1)] / 72.0F;
     m_helper->request(m_lifting ? lift
                                 : preview::HelperMsg{.op = preview::op::CopyPicture, .a = static_cast<std::uint32_t>(page),
-                                                     .b = static_cast<std::uint32_t>(std::clamp(inches * kDots, 64.0F, 8000.0F)), .c = m_photo ? 1U : 0U}, fd,
-                      [this, left = std::move(left), count, done, generation = m_generation](const preview::HelperReply& reply) mutable {
-                        if (generation != m_generation || reply.msg.op != preview::op::Saved) {
-                          done(false);
-                          return;
-                        }
-                        writePicture(std::move(left), count, std::move(done));
+                                                     .b = static_cast<std::uint32_t>(std::clamp(inches * kDots, 64.0F, 8000.0F)), .c = m_photo ? 1U : 0U}, file->fd(),
+                      [this, file, left = std::move(left), count, done, generation = m_generation](const preview::HelperReply& reply) mutable {
+                        NewFile::finish(file, generation == m_generation && reply.msg.op == preview::op::Saved,
+                                        [this, left = std::move(left), count, done = std::move(done), generation,
+                                         alive = std::weak_ptr<bool>(m_alive)](bool ok) mutable {
+                                          if (alive.expired()) {
+                                            return;
+                                          }
+                                          if (!ok || generation != m_generation) {
+                                            done(false);
+                                            return;
+                                          }
+                                          writePicture(std::move(left), count, std::move(done));
+                                        });
                       });
-    close(fd);
   }
 
   void SaveCopy::ended(bool ok, const std::filesystem::path& shown) {

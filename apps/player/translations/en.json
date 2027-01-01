@@ -48,7 +48,8 @@
     "go-album": "Go to Album",
     "go-artist": "Go to Artist",
     "empty-hint": "Press + on a song to put it here",
-    "play-last": "Play Last"
+    "play-last": "Play Last",
+    "save-failed": "Couldn’t save the playlist"
   },
   "sound": {
     "none": "No sound output. Another app may be using it.",
@@ -202,6 +203,7 @@
     "look-up": "Look Up This Song",
     "always": "Always Look Up",
     "drop": "or drop a .lrc file here",
+    "not-saved": "Couldn’t keep these lyrics",
     "unnamed": "The file has no title or artist, so there is nothing to look it up with.",
     "looking": "Looking on LRCLIB…",
     "missing": "No lyrics found",

@@ -3,7 +3,7 @@ Description=Andromeda agent broker (routes agent calls to desktop providers)
 Requires=andromeda-agentd.socket
 
 [Service]
-ExecStart=/usr/lib/andromeda/andromeda-agentd
+ExecStart=/usr/lib/andromeda/andromeda-agent-broker
 # The broker takes its listening socket from stdin: taking fd 3 from LISTEN_FDS needs unsafe Rust.
 StandardInput=socket
 StandardOutput=journal

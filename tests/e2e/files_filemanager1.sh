@@ -9,7 +9,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/files-filemanager1}
 source "$(dirname "$0")/lib.sh"
-FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
 APP=dev.andromeda.Files
 POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 HOME_DIR=$RUNTIME/home
@@ -66,7 +65,7 @@ m=$(mark); call ShowItems "file://$SRC/Inner"
 wait_log "$m" "selected 1 of 1 in $SRC\$" || fail "ShowItems did not select the Inner folder"
 m=$(mark); act file.pin
 wait_log "$m" "pinned 1 folders" || fail "Add to Sidebar did not pin Inner"
-grep -q "$SRC/Inner" "$HOME_DIR/.local/share/andromeda/files/pins.json" || fail "the pin was not saved"
+poll_for 5 grep -qs "$SRC/Inner" "$HOME_DIR/.local/share/andromeda/files/pins.json" || fail "the pin was not saved"
 m=$(mark); act file.pin
 wait_log "$m" "unpinned 1 folders" || fail "a second Add to Sidebar did not remove the pin"
 

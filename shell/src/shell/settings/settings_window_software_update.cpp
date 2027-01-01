@@ -68,10 +68,10 @@ void SettingsWindow::addSoftwareUpdateContent(float scale) {
                     [checkOff, on] {
                       std::error_code error;
                       if (on) {
-                        std::filesystem::remove(checkOff, error);
-                        return !error;
+                        const bool removed = std::filesystem::remove(checkOff, error);
+                        return !error && (!removed || andromeda::syncPublishedPath(checkOff.parent_path()));
                       }
-                      return andromeda::writeFileReplacing(checkOff, "");
+                      return andromeda::writeFileReplacing(checkOff, "", {.synced = true});
                     },
                     [this, alive = std::weak_ptr<void>(m_aliveGuard), checkOff](bool ok) {
                       if (alive.expired()) {
@@ -85,6 +85,7 @@ void SettingsWindow::addSoftwareUpdateContent(float scale) {
                     }
                 );
               },
+          .setChannel = [service](SoftwareUpdateChannel channel) { service->setChannel(channel); },
           .toggleDetails =
               [this](const std::string& failure) {
                 m_softwareUpdateDetails = m_softwareUpdateDetails == failure ? std::string() : failure;

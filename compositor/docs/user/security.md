@@ -12,7 +12,7 @@ While the session is locked, no capture sees the desktop or the lock screen. Run
 
 Programs that read or set the clipboard through the data-control protocols (`wl-paste`, `wl-copy`, and tools built on arboard or wl-clipboard-rs) can do so while a window of the same application has keyboard focus. A program inside a Terminal tab shares the Terminal's application identity, so it can paste images and copy text while that Terminal window is focused. Application identity is the app id of the program's systemd unit; a program outside any application unit never gets access this way.
 
-When focus moves to another application, those programs see no selection, receive no data from earlier offers, and their attempts to set the clipboard are cancelled. Trusted tools, such as the shell, the portal, Andromeda Link, and binaries granted in Settings, keep access regardless of focus. While the session is locked, only trusted tools can use the clipboard.
+When focus moves to another application, those programs see no selection, receive no data from earlier offers, and cannot set the clipboard. When one tries to copy, a notice names its application and offers to allow that one copy. The copy is cancelled when you close the notice or do not answer within 20 seconds; the application is then not asked about again until you have used one of its windows. The middle-click selection is cancelled without a notice. Trusted tools, such as the shell, the portal, Andromeda Link, and binaries granted in Settings, keep access regardless of focus. While the session is locked, only trusted tools can use the clipboard.
 
 ## X11 desktop input
 

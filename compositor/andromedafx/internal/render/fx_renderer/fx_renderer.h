@@ -184,8 +184,11 @@ void fx_renderer_share_backdrops(struct fx_renderer* renderer);
 // frame draws into. Returns true while a recently used one stays.
 bool fx_renderer_trim_frame_buffers(struct fx_renderer* renderer, int64_t now_ms, int64_t idle_ms);
 #define FX_FRAME_BUFFER_IDLE_MS 10000
+// Forgets stale notes and reports whether a trimmed buffer still needs restoring, without binding EGL.
+// Call with the context Home (not necessarily current).
+bool fx_renderer_has_trimmed_frame_buffers(struct fx_renderer* renderer);
 // Makes one of the buffers the trim dropped again (up to 5 ms on an HD 520: the kernel clears its memory); false when
-// none is left.
+// none is left. Call with the context Home.
 bool fx_renderer_restore_frame_buffer(struct fx_renderer* renderer);
 
 // Records a copy of the texture `import` into a new texture, on the thread that has the context; 0 = failed.
@@ -257,6 +260,8 @@ struct fx_texture {
 };
 
 struct fx_texture* fx_get_texture(struct wlr_texture* wlr_texture);
+
+struct fx_texture* fx_texture_create(struct fx_renderer* renderer, uint32_t width, uint32_t height);
 
 void fx_texture_destroy(struct fx_texture* texture);
 

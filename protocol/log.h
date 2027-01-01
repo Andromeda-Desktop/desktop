@@ -132,7 +132,7 @@ void initLogLevelFromEnvironment();
 // directory (or /dev/null), since synchronous VT writes on a main thread can turn a per-frame error into a livelock.
 // Libraries that write to stderr themselves (glibc asserts, mesa, dbus) and spawned children inherit them.
 enum class TtyStdio { Keep, Redirect };
-// Opens (or rotates) $XDG_CACHE_HOME/andromeda/<name>, e.g. "shell/noctalia.log".
+// Opens (or rotates) $XDG_CACHE_HOME/andromeda/<name>, e.g. "shell/shell.log".
 // The writer flushes a line within 500 ms and forces it to disk within 10 s, 1 s after a warning or an error.
 void initLogFile(std::string_view name, TtyStdio stdio = TtyStdio::Keep);
 // Blocks until every queued line is written and the file flushed. Tests and shutdown only, never a frame path.

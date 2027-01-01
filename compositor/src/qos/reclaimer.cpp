@@ -2,7 +2,7 @@
 
 #include "core/log.h"
 #include "protocols/async_file_writer.h"
-#include "qos/file_text.h"
+#include "protocols/file_text.h"
 
 #include <algorithm>
 #include <charconv>
@@ -12,6 +12,8 @@
 #include <utility>
 
 namespace andromeda::qos {
+
+  using file_text::readFile;
 
   namespace {
 

@@ -973,4 +973,44 @@ ANDROMEDA_TEST(snapshotUsesMemberIdsInsteadOfCapturedViewPointers) {
   CHECK(restored.layout.targetBox(stub(11)).y < restored.layout.targetBox(stub(12)).y);
 }
 
+// the on-screen keyboard
+ANDROMEDA_TEST(eachColumnGivesTheKeyboardItsOwnRoom) {
+  Fixture fixture;
+  fixture.addLeaves(3); // one on the left, two stacked on the right
+  fixture.layout.arrange(kUsable);
+  const wlr_box left = fixture.layout.targetBox(stub(0));
+  const wlr_box upper = fixture.layout.targetBox(stub(1));
+  const wlr_box lower = fixture.layout.targetBox(stub(2));
+  CHECK_EQ(upper.x, lower.x);
+
+  // Under the right column only.
+  fixture.layout.setKeyboard(andromeda::KeyboardRoom({.x = 700, .y = 480, .width = 580, .height = 240}));
+  fixture.layout.arrange(kUsable);
+  const wlr_box leftNow = fixture.layout.targetBox(stub(0));
+  CHECK_EQ(leftNow.height, left.height);
+  CHECK_EQ(leftNow.width, left.width);
+  const wlr_box upperNow = fixture.layout.targetBox(stub(1));
+  const wlr_box lowerNow = fixture.layout.targetBox(stub(2));
+  // Still stacked, with the same gap, and clear of the keyboard by the outer one.
+  CHECK_EQ(upperNow.x, upper.x);
+  CHECK_EQ(upperNow.width, upper.width);
+  CHECK_EQ(lowerNow.y, upperNow.y + upperNow.height + fixture.config.totalGap);
+  CHECK_EQ(lowerNow.y + lowerNow.height, 480 - fixture.config.edgePad);
+
+  fixture.layout.setKeyboard({});
+  fixture.layout.arrange(kUsable);
+  CHECK_EQ(fixture.layout.targetBox(stub(2)).height, lower.height);
+}
+
+ANDROMEDA_TEST(aLowKeyboardTurnsNoSplit) {
+  Fixture fixture;
+  fixture.addLeaves(3);
+  fixture.layout.arrange(kUsable);
+  // The right column stands upright without the keyboard and lies on its side above it.
+  fixture.layout.setKeyboard(andromeda::KeyboardRoom({.x = 0, .y = 400, .width = 1280, .height = 320}));
+  fixture.layout.arrange(kUsable);
+  CHECK_EQ(fixture.layout.targetBox(stub(1)).x, fixture.layout.targetBox(stub(2)).x);
+  CHECK(!overlaps(fixture.layout.targetBox(stub(1)), fixture.layout.targetBox(stub(2))));
+}
+
 int main() { return RUN_TESTS(); }

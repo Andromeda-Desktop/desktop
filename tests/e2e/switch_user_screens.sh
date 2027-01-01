@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Switch user on the login screen and the lock screen: one person in the corner, the others behind "N more".
+# Switch user on the login screen and the lock screen: the corner opens the list of everybody, a row of it switches.
 # G1: the login screen shows who logs in there: not the last user, who is still logged in. G2: a logged-in person in
-# the corner is a switch; somebody from the list logs in here. G3: a login screen that was opened for somebody shows them.
-# L1: the lock screen's corner switches, and so does its list, scrolled too.
+# the list is a switch; somebody else logs in here. G3: a login screen that was opened for somebody shows them.
+# L1: the lock screen's corner only opens the list, with one person too; the list switches, scrolled too.
 # Writes g*.png, l*.png, requests.jsonl, calls.txt and the logs to $OUT (default ./artifacts/switch-user-screens).
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/switch-user-screens}
@@ -10,6 +10,8 @@ source "$(dirname "$0")/lib.sh"
 rm -rf "$OUT"
 boot_headless 1
 measured_at_scale_1
+# The corner is always there in the Centered layout; in Picture it comes with the password field.
+printf '\n[lockscreen]\nlayout = "centered"\n' >> "$RUNTIME/home/.config/andromeda/shell/config.toml"
 fail() { echo "FAIL: $*" >&2; run grim "$OUT/fail.png" 2> /dev/null || true; exit 1; }
 export DBUS_SYSTEM_BUS_ADDRESS=$BUS_ADDRESS
 POINTER=${POINTER:-$ROOT/compositor/build-debug/tests/pointer-client}
@@ -27,7 +29,6 @@ logs_in() { [[ $(grep '"create_session"' "$OUT/requests.jsonl" | tail -n 1) == *
 click() { run "$POINTER" 1280 720 move "$1" "$2" click 272 > /dev/null; }
 # The corner is a pill of 48, 24 from the left and the bottom; the list over it has rows of 44.
 corner() { click 48 672; }
-more() { click 180 672; }
 row() { click 120 $((640 - 4 - $1 * 44 + ($2 - 1) * 44 + 22)); } # COUNT N: row N of COUNT
 
 spawn wtype -s 3600000 > /dev/null 2>&1
@@ -54,14 +55,16 @@ sleep 0.5
 run grim "$OUT/g1.png"
 echo "G3 pass: a login screen opened for somebody shows them"
 corner
-wait_for "G2: a logged-in person in the corner is no switch" switched asha
-more
 sleep 0.3
 run grim "$OUT/g2.png"
-row 1 1
+row 2 1
+wait_for "G2: a logged-in person in the list is no switch" switched asha
+corner
+sleep 0.3
+row 2 2
 wait_for "G2: somebody from the list does not log in here" logs_in maya
 switched asha || fail "G2: somebody who has to log in was asked for as a switch"
-echo "G2 pass: the corner switches, the list logs in"
+echo "G2 pass: the list switches and logs in"
 people "maya:Maya+,asha:Asha,dad:Dad"
 tell Come u 0
 wait_for "G1: the login screen still shows somebody who is logged in" logs_in asha
@@ -78,23 +81,27 @@ start_lock() {
   lock
   sleep 1.5
 }
+people "asha:Asha+"
+start_lock
+corner
+sleep 0.5
+run grim "$OUT/l1.png"
+[[ ! -s "$OUT/calls.txt" ]] || ! grep -q '^Switch' "$OUT/calls.txt" || fail "L1: the corner switches without the list"
+# A lock screen that is still coming up on a slow computer misses the first click.
+list_switches() { row 1 1; sleep 0.5; switched asha || { corner; sleep 0.3; return 1; }; }
+wait_for "L1: the list of one person does not switch" list_switches
+kill "$locker"; wait "$locker" 2> /dev/null || true
 people "asha:Asha+,dad:Dad+,maya:Maya,nima:Nima,ravi:Ravi,sita:Sita,tara:Tara"
 start_lock
-run grim "$OUT/l1.png"
-# A lock screen that is still coming up on a slow computer misses the first click.
-corner_switches() { corner; sleep 0.5; switched asha; }
-wait_for "L1: the corner does not switch" corner_switches
-more
+list_opens() { corner; sleep 0.3; row 5 2; sleep 0.5; switched dad; }
+wait_for "L1: the list does not switch" list_opens
+corner
 sleep 0.3
 run grim "$OUT/l2.png"
-row 5 1
-wait_for "L1: the list does not switch" switched dad
-more
-sleep 0.3
 run "$POINTER" 1280 720 move 120 520 axis vertical 200 > /dev/null
 sleep 0.3
 row 5 5
 wait_for "L1: the scrolled list does not reach its end" switched tara
-echo "L1 pass: the corner and the list switch"
+echo "L1 pass: the corner opens the list, and the list switches"
 kill "$locker"; wait "$locker" 2> /dev/null || true
 echo PASS

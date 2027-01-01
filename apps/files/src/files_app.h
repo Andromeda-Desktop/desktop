@@ -2,6 +2,7 @@
 
 #include "app/desk_app.h"
 #include "core/files/directory_watcher.h"
+#include "core/files/volumes.h"
 #include "core/timer_manager.h"
 #include "render/core/thumbnail_service.h"
 #include "files/file_ops_client.h"
@@ -84,6 +85,11 @@ public:
   void rememberImport(std::vector<std::filesystem::path> files, std::filesystem::path dest);
   [[nodiscard]] bool adoptLateDropJob(const std::string& path);
   void refreshPlaces(); // sidebar drives and Trash count in every window
+  // What the sidebar, This PC and Format need from the file systems. Workers read it, as a mount may not answer; it is
+  // kept for every window, and a change reaches them through FilesWindow::placeFactsChanged.
+  void readPlaceFacts();
+  [[nodiscard]] const std::vector<Volume>& volumes() const noexcept { return m_volumes; }
+  [[nodiscard]] bool pinGone(const std::filesystem::path& pin) const { return m_gonePins.contains(pin); }
   // The folders of every tab of every Files window, the one used last first; in the picker, what Files told.
   [[nodiscard]] std::vector<std::filesystem::path> openFolders() const;
   void folderUsed(const std::filesystem::path& folder); // it is in front of the user now
@@ -151,12 +157,24 @@ private:
   void closePicker(std::uint64_t id);
   void openChooser(std::uint64_t id, const AppChooserPortal::ChooseRequest& request);
   void openAccess(std::uint64_t id, const AppChooserPortal::AccessRequest& request);
+  // Says which of `paths` are folders, then: a path can be on a mount that does not answer, so a worker looks.
+  void askFolders(std::vector<std::filesystem::path> paths, std::function<void(const std::vector<bool>&)> then);
+  // One read of each at a time; `again` asks for one more after it.
+  struct FactRead {
+    bool busy = false;
+    bool again = false;
+  };
+  void readVolumes();
+  void readPins();
+  void placeFactsChanged();
   void openPortalSheet(std::uint64_t id, const SystemPortals::Request& request);
   void openPrint(std::uint64_t id, const PrintPortal::PrintRequest& request);
   void openPrintSavePicker(AppWindow& parent, std::string currentName);
   void dialogAction(const std::string& name, const std::vector<std::string>& parameter);
   void tagAction(FilesWindow& window, const std::string& name, const std::vector<std::string>& parameter);
-  void scheduleIdleQuit();
+  // After a dialog the picker stays a while, so the next one opens at once.
+  static constexpr std::chrono::seconds kIdleAfterDialog{120};
+  void scheduleIdleQuit(std::chrono::seconds wait);
 
   DirectoryWatcher m_watcher;
   std::optional<FilesSettingsFile> m_settings; // set in startup(); its watch needs m_watcher
@@ -228,6 +246,10 @@ private:
   std::shared_ptr<TagIndex> m_tags; // shared_from_this: the walk outlives a closed window
   Starred m_starred;
   Starred m_pins{"pins.json"};
+  std::vector<Volume> m_volumes;
+  std::set<std::filesystem::path> m_gonePins; // a pin counts as there until a worker says otherwise
+  FactRead m_volumeRead;
+  FactRead m_pinRead;
   Vaults m_vaults;
   PhotoImport m_imports;
   std::unique_ptr<Drives> m_drives;

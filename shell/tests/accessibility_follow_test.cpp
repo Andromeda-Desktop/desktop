@@ -168,6 +168,13 @@ int main() {
   follow.setSources(*session, 0);
   TEST_CHECK(pumpUntil(*session, accessibility, [&] { return !enabled; }));
 
+  // Holding it turns it on without anyone following, and letting go turns it off.
+  AccessibilityHold hold(accessibility);
+  hold.hold(*session);
+  TEST_CHECK(pumpUntil(*session, accessibility, [&] { return enabled.load(); }));
+  hold.release();
+  TEST_CHECK(pumpUntil(*session, accessibility, [&] { return !enabled; }));
+
   // A screen reader that starts later keeps it on.
   seen = registered;
   follow.setSources(*session, DSK_SHELL_V1_ZOOM_SOURCE_FOCUS);

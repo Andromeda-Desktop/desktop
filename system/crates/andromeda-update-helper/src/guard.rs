@@ -6,6 +6,7 @@ use std::fs::{self, File};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
+use andromeda_rt::proxy::Relay;
 use anyhow::{Context, Result, bail};
 
 pub const JOURNAL: &str = "interrupted";
@@ -107,7 +108,7 @@ pub fn targets(state_dir: &Path) -> std::io::Result<Vec<String>> {
 
 /// Repairs a commit the helper did not see end; a failed repair keeps the journal for the next run. So does one that
 /// stops at questions the user has not `accepted` yet: it returns them.
-pub fn recover(state_dir: &Path, accepted: &[String]) -> Result<Vec<String>> {
+pub fn recover(state_dir: &Path, accepted: &[String], relay: Option<&Relay>) -> Result<Vec<String>> {
     // A commit cut off before its first change left at most libalpm's lock and its copy of the databases.
     #[cfg(feature = "arch")]
     {
@@ -130,7 +131,7 @@ pub fn recover(state_dir: &Path, accepted: &[String]) -> Result<Vec<String>> {
     log::warn!("repairing an interrupted update of {} packages", targets.len());
     boot_mounted()?;
     let questions =
-        crate::transaction::repair(&targets, since, accepted).context("repair of the interrupted update")?;
+        crate::transaction::repair(&targets, since, accepted, relay).context("repair of the interrupted update")?;
     if questions.is_empty() {
         end(state_dir);
     }

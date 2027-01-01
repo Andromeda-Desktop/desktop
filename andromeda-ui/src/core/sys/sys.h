@@ -50,6 +50,9 @@ namespace sys {
   void installCrashThreadStack();
   // The nearest existing directory of `path` is on a memory file system (tmpfs).
   [[nodiscard]] bool inMemoryFilesystem(const std::filesystem::path& path);
+  // The mount point of the network or FUSE file system that holds the absolute `path`, found by name alone (a hung
+  // mount is never touched); empty for a local file system and on macOS.
+  [[nodiscard]] std::string remoteMount(std::string_view path);
   void recordCrashBreadcrumb(char level, const char* section, std::string_view message) noexcept;
 
   struct ZoneInfo {

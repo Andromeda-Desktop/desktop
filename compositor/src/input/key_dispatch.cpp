@@ -7,6 +7,7 @@
 #include "input/assist_keyboard.h"
 #include "input/cursor.h"
 #include "input/eis.h"
+#include "core/event_time.h"
 #include "input/input_capture.h"
 #include "input/large_text_reader.h"
 #include "input/mac_edit_chord.h"
@@ -14,6 +15,7 @@
 #include "input/seat.h"
 #include "input/shortcut_keysym.h"
 #include "input/text_typing.h"
+#include "input/typed_run.h"
 #include "model/overlay_port.h"
 #include "overview/overview.h"
 #include "overview/snap_assist.h"
@@ -52,32 +54,6 @@ namespace andromeda {
 
   namespace {
     constexpr Logger kLog("keyboard");
-    constexpr wlr_keyboard_impl kTypedKeymapImpl{.name = "typed text", .led_update = nullptr};
-
-    // A keymap as clients take it: wlroots writes it into the descriptor they map. Never a device of the seat.
-    class ClientKeymap {
-    public:
-      explicit ClientKeymap(const std::string& text) {
-        wlr_keyboard_init(&m_keyboard, &kTypedKeymapImpl, kTypedKeymapImpl.name);
-        xkb_context* context = xkb_context_new(XKB_CONTEXT_NO_DEFAULT_INCLUDES);
-        xkb_keymap* keymap = context != nullptr
-            ? xkb_keymap_new_from_string(context, text.c_str(), XKB_KEYMAP_FORMAT_TEXT_V1, XKB_KEYMAP_COMPILE_NO_FLAGS)
-            : nullptr;
-        m_ready = keymap != nullptr && wlr_keyboard_set_keymap(&m_keyboard, keymap);
-        xkb_keymap_unref(keymap);
-        xkb_context_unref(context);
-      }
-      ~ClientKeymap() { wlr_keyboard_finish(&m_keyboard); }
-      ClientKeymap(const ClientKeymap&) = delete;
-      ClientKeymap& operator=(const ClientKeymap&) = delete;
-
-      [[nodiscard]] bool ready() const { return m_ready; }
-      [[nodiscard]] const wlr_keyboard& wlr() const { return m_keyboard; }
-
-    private:
-      wlr_keyboard m_keyboard{};
-      bool m_ready = false;
-    };
   } // namespace
 
   KeyDispatch::KeyDispatch(const PolicyContext& context) : m_context(context) {
@@ -136,7 +112,7 @@ namespace andromeda {
     if (parts.largeText != nullptr) {
       parts.largeText->reset();
     }
-    std::erase_if(m_keysBeforeDesktop, [&keyboard](const auto& key) { return key.first == &keyboard; });
+    std::erase_if(m_keysForNobody, [&keyboard](const auto& key) { return key.first == &keyboard; });
     m_context.keyboards.remove(&keyboard);
     // Last: it can take the accessibility keyboard away, which comes back through here.
     if (physical && parts.assistKeyboard != nullptr) {
@@ -255,13 +231,13 @@ namespace andromeda {
     return key->keycode;
   }
 
-  void KeyDispatch::typeText(Keyboard& keyboard, std::string_view text) {
+  size_t KeyDispatch::typeText(Keyboard& keyboard, std::string_view text) {
     m_context.parts.cursor->flushMotion();
     wlr_seat* seat = m_context.parts.seat->wlr();
     wlr_surface* focused = seat->keyboard_state.focused_surface;
     if (keyboard.wlr()->keymap == nullptr || focused == nullptr || inputCaptureOwnsKeyboard()) {
       kLog.debug("insert_text dropped: no window to type into, or the keyboard is captured");
-      return;
+      return characterCount(text);
     }
     // An X11 client looks a key up in whatever keymap the X server holds by then, and Xwayland applies the keymap that
     // follows the text before it processes the keys: a temporary keymap types wrong characters there.
@@ -278,8 +254,11 @@ namespace andromeda {
     }
     m_context.requests.notifyInputActivity();
     wlr_seat_set_keyboard(seat, keyboard.wlr());
+    size_t dropped = plan.dropped.size();
     for (const TypedRun& run : plan.runs) {
-      typeRun(keyboard, run);
+      if (!typeRun(keyboard, run)) {
+        dropped += run.keys.size();
+      }
     }
     // What the user holds or has locked, as before the text.
     wlr_seat_keyboard_notify_modifiers(seat, &keyboard.wlr()->modifiers);
@@ -287,50 +266,28 @@ namespace andromeda {
     if (View* view = View::fromSurface(focused); view != nullptr) {
       view->ping();
     }
+    return dropped;
   }
 
   // Straight to the focused client, with only the modifiers each key's level needs: finished text never passes a bind
   // or the input method.
-  void KeyDispatch::typeRun(Keyboard& keyboard, const TypedRun& run) {
+  bool KeyDispatch::typeRun(Keyboard& keyboard, const TypedRun& run) {
     wlr_seat* seat = m_context.parts.seat->wlr();
     wlr_seat_client* client = seat->keyboard_state.focused_client;
     if (client == nullptr) {
-      return;
+      return false;
     }
-    const auto sendKeymap = [client](const wlr_keyboard& keyboard) {
-      wl_resource* resource = nullptr;
-      wl_resource_for_each(resource, &client->keyboards) {
-        wl_keyboard_send_keymap(resource, WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1, keyboard.keymap_fd, keyboard.keymap_size);
-      }
-    };
-    // wlroots makes the descriptor clients map; this keyboard is never a device of the seat.
-    std::optional<ClientKeymap> temporary;
-    xkb_layout_index_t layout = xkb_state_serialize_layout(keyboard.wlr()->xkb_state, XKB_STATE_LAYOUT_EFFECTIVE);
-    if (!run.keymap.empty()) {
-      temporary.emplace(run.keymap);
-      if (!temporary->ready()) {
-        kLog.warn("insert_text dropped {} characters: their keymap does not compile", run.keys.size());
-        return;
-      }
-      sendKeymap(temporary->wlr());
-      layout = 0;
-    }
-    timespec now{};
-    clock_gettime(CLOCK_MONOTONIC, &now);
-    const auto time = static_cast<uint32_t>(now.tv_sec * 1000 + now.tv_nsec / 1000000);
-    std::optional<xkb_mod_mask_t> sent;
-    for (const TypedKey& key : run.keys) {
-      if (sent != key.mods) {
-        const wlr_keyboard_modifiers modifiers{.depressed = key.mods, .latched = 0, .locked = 0, .group = layout};
-        wlr_seat_keyboard_notify_modifiers(seat, &modifiers);
-        sent = key.mods;
-      }
-      wlr_seat_keyboard_notify_key(seat, time, key.keycode, WL_KEYBOARD_KEY_STATE_PRESSED);
-      wlr_seat_keyboard_notify_key(seat, time, key.keycode, WL_KEYBOARD_KEY_STATE_RELEASED);
-    }
-    if (temporary) {
-      sendKeymap(*keyboard.wlr());
-    }
+    const uint32_t time = monotonicMsec();
+    return sendTypedRun(
+        run, client, *keyboard.wlr(),
+        xkb_state_serialize_layout(keyboard.wlr()->xkb_state, XKB_STATE_LAYOUT_EFFECTIVE),
+        {
+            .modifiers =
+                [seat](const wlr_keyboard_modifiers& mods) { wlr_seat_keyboard_notify_modifiers(seat, &mods); },
+            .key = [seat,
+                    time](uint32_t code, uint32_t state) { wlr_seat_keyboard_notify_key(seat, time, code, state); },
+        }
+    );
   }
 
   bool KeyDispatch::inputCaptureOwnsKeyboard() const {
@@ -383,7 +340,7 @@ namespace andromeda {
     const std::pair<const Keyboard*, uint32_t> key{&keyboard, event.keycode};
     const bool covered = m_context.requests.desktopCovered();
     if (event.state == WL_KEYBOARD_KEY_STATE_RELEASED) {
-      if (m_keysBeforeDesktop.erase(key) == 0) {
+      if (m_keysForNobody.erase(key) == 0) {
         return KeyResult::Pass;
       }
       keyboard.consumed().erase(event.keycode);
@@ -395,13 +352,13 @@ namespace andromeda {
     m_context.requests.notifyInputActivity();
     // The keyboard's enter lists every held key that is not consumed.
     keyboard.consumed().insert(event.keycode);
-    m_keysBeforeDesktop.insert(key);
+    m_keysForNobody.insert(key);
     const xkb_keysym_t* syms = nullptr;
     const int count = xkb_state_key_get_syms(keyboard.wlr()->xkb_state, event.keycode + 8, &syms);
     for (int i = 0; i < count; ++i) {
       if (m_context.keybinds.handleVtSwitch(syms[i], m_context.keyboards.modifiers(true))) {
         // Every release lands on the other VT.
-        m_keysBeforeDesktop.clear();
+        m_keysForNobody.clear();
         m_context.keyboards.forgetConsumedKeycodes();
         break;
       }
@@ -507,6 +464,17 @@ namespace andromeda {
         keyboard.consumed().insert(event.keycode);
         return KeyResult::Consume;
       }
+      // The stop key never goes to the capture.
+      if (std::ranges::any_of(syms, [&](xkb_keysym_t sym) {
+            const Keybind* bind = m_context.keybinds.matchKeybind(sym, context.rawSym, context.modifiers);
+            return bind != nullptr
+                && bind->action == KeybindAction::AgentStop
+                && m_context.keybinds.handleKeybind(sym, context.rawSym, context.modifiers, keyboard.wlr()).has_value();
+          })) {
+        keyboard.consumed().insert(event.keycode);
+        m_keysForNobody.insert({&keyboard, event.keycode});
+        return KeyResult::Consume;
+      }
     }
     if ((capture->capabilities() & 1U) == 0) {
       return KeyResult::Pass;
@@ -541,7 +509,8 @@ namespace andromeda {
     const bool reserved = std::ranges::any_of(keys, [&](xkb_keysym_t sym) {
       const Keybind* bind = m_context.keybinds.matchKeybind(sym, context.rawSym, context.modifiers);
       return Keybinds::vtSwitchTarget(sym, context.modifiers) != 0
-          || (bind != nullptr && bind->action == KeybindAction::ScreenReaderToggle);
+          || (bind != nullptr
+              && (bind->action == KeybindAction::ScreenReaderToggle || bind->action == KeybindAction::AgentStop));
     });
     if (!reader->key(keyboard, *event.device, context.modifiers, reserved)) {
       return KeyResult::Pass;

@@ -92,8 +92,9 @@ namespace viewer {
     }
     m_looking = true;
     const auto answer = std::make_shared<std::promise<std::set<std::filesystem::path>>>();
+    const std::vector<std::filesystem::path> asked = paths;
     BlockingPool::instance().run<std::set<std::filesystem::path>>(
-        m_alive,
+        asked, m_alive,
         [paths = std::move(paths), answer] {
           auto gone = goneFiles(paths);
           answer->set_value(gone);
@@ -281,7 +282,8 @@ namespace viewer {
     m_loading = true;
     using Pixels = thumbnail_pipeline::Pixels;
     BlockingPool::instance().run<std::optional<Pixels>>(
-        m_alive, [missing] { return thumbnail_pipeline::resolve(missing, kPicturePx, thumbnail_pipeline::generate); },
+        missing, m_alive,
+        [missing] { return thumbnail_pipeline::resolve(missing, kPicturePx, thumbnail_pipeline::generate); },
         [this, missing](std::optional<Pixels> pixels) {
           m_loading = false;
           if (pixels && (pixels->width <= 0 || pixels->height <= 0)) {
@@ -326,6 +328,9 @@ namespace viewer {
       docs = nlohmann::json::object();
     }
     m_state.set("/viewer/documents", std::move(docs));
+    if (!key) {
+      m_state.removeCopies(); // "Clear List"
+    }
     detach(); // the covers are about to go
     m_window.requestRebuild();
   }

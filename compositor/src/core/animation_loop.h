@@ -24,8 +24,12 @@ namespace andromeda {
     // False when `nowMsec` is not past the last pass: the caller must not tick then. Outputs tick at their own vblank
     // instants, which interleave; animation state is shared, so an earlier instant never moves it backwards.
     [[nodiscard]] bool begin(double nowMsec);
-    // One pass over every owner; true while anything still runs.
-    bool tick(double nowMsec);
+    // One pass over every owner; true while anything still runs. A pass in which nothing runs is left out while nothing
+    // called wake() and `sceneSerial` (wlr_scene_hit_serial) stands since the last one: a frame that only shows new
+    // client content.
+    bool tick(double nowMsec, uint64_t sceneSerial);
+    // Something an owner may follow changed: the next pass takes place.
+    void wake() { m_woken = true; }
     [[nodiscard]] bool ticking() const { return m_ticking; }
 
     [[nodiscard]] bool active() const;
@@ -54,16 +58,29 @@ namespace andromeda {
     // Moves a frozen clock forward.
     void advance(uint64_t ms);
     // Lets the instant of the last pass tick once more.
-    void allowRepeat() { m_lastTickMsec = 0; }
+    void allowRepeat() {
+      m_lastTickMsec = 0;
+      wake();
+    }
     // Continues from the frozen time, so animation time never runs backwards.
     void resume();
     [[nodiscard]] bool frozen() const { return m_frozenMsec.has_value(); }
 #endif
 
   private:
+    // Nothing ran after the last pass, and nothing woke the loop or began to move since.
+    [[nodiscard]] bool resting() const { return !m_woken && m_starts == MotionStarts::count(); }
+#ifdef ANDROMEDA_TEST_IPC
+    // Aborts when an owner moves although the loop rests: its motion began without MotionStarts::note() or wake().
+    void checkResting() const;
+#endif
+
     std::vector<Animatable*> m_owners;
     std::vector<Animatable*> m_pass; // a member so a frame allocates nothing
     bool m_ticking = false;
+    bool m_woken = true;
+    uint64_t m_sceneSerial = 0; // at the start of the last pass
+    uint64_t m_starts = 0;      // likewise
     double m_lastTickMsec = 0;
     unsigned m_outputFrameDepth = 0;
     std::chrono::steady_clock::time_point m_started;

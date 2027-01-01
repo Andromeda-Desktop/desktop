@@ -1,5 +1,6 @@
 #include "scripting/plugins_config.h"
 #include "shell/settings/settings_window.h"
+#include "shell/settings/agents_model.h"
 #include "shell/settings/settings_window_setup.h"
 
 #include "auth/biometric_enrollment.h"
@@ -31,6 +32,7 @@
 #include "widgets/font_family_catalog.h"
 #include "shell/settings/keybind_recorder.h"
 #include "shell/settings/printers_model.h"
+#include "shell/settings/proxy_page.h"
 #include "shell/settings/settings_alert.h"
 #include "shell/settings/settings_content_plugins.h"
 #include "shell/settings/settings_dialog_presenter.h"
@@ -623,6 +625,13 @@ void SettingsWindow::open(std::string context, const std::string& activationToke
   m_surface->setRenderContext(m_renderContext);
   m_surface->setPresenceChangedCallback([this](SurfacePresence presence) {
     syncPageHolds();
+    if (m_agents != nullptr && pageHasPart("agents")) {
+      if (presence != SurfacePresence::Shown) {
+        m_agents->hide();
+      } else {
+        onAgentsPageChanged();
+      }
+    }
     // A window that is not drawn steps no animation, so the microphone check ends here.
     if (presence != SurfacePresence::Shown && m_soundPage.microphone != nullptr) {
       m_soundPage.stopMicrophone();
@@ -795,9 +804,21 @@ void SettingsWindow::onModelsChanged() {
 
 void SettingsWindow::destroyWindow() {
   const bool hadWindow = m_surface != nullptr;
+  m_selectedSection.clear();
+  m_detail.clear();
   syncPageHolds();
+  releaseHiddenParts();
   leavePrivacy();
   leaveSignIn();
+  if (m_agents != nullptr) {
+    m_agents->hide();
+  }
+  m_printers.reset();
+  m_android.reset();
+  m_colorProfiles = {};
+  m_localeNames = {};
+  m_localeNamesRequested = false;
+  m_replacedWallpapers = {};
   if (!m_newUser.busy) {
     clearNewUser();
   }
@@ -894,6 +915,7 @@ void SettingsWindow::destroyWindow() {
   }
   m_sceneRoot.reset();
   m_vpnPage.reset();
+  m_proxyPage.reset();
   m_vpnDropping = false;
   if (DragAndDrop* dnd = m_surface != nullptr ? m_wayland->dragAndDrop() : nullptr; dnd != nullptr) {
     dnd->clearTarget(m_surface->wlSurface());
@@ -981,6 +1003,11 @@ void SettingsWindow::prepareFrame(bool needsUpdate, bool needsLayout) {
   if (needsUpdate && m_modalHost.isOpen()) {
     UiPhaseScope updatePhase(UiPhase::Update);
     m_modalHost.update(renderer);
+  }
+  if (needsUpdate) {
+    UiPhaseScope updatePhase(UiPhase::Update);
+    updateAgentAtWork(renderer);
+    updateProxyPage();
   }
 
   // Rebuild the entire scene only on first build or when something explicitly

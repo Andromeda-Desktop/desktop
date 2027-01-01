@@ -36,6 +36,16 @@ namespace {
       sdbus::Struct<std::int64_t, std::vector<sdbus::Struct<std::string, std::string, std::string>>>;
   using NewsRow = sdbus::Struct<std::string, std::string, std::int64_t>;
 
+  SoftwareUpdateChannel updateChannel(std::string_view value) {
+    if (value == "stable") {
+      return SoftwareUpdateChannel::Stable;
+    }
+    if (value == "early") {
+      return SoftwareUpdateChannel::Early;
+    }
+    return SoftwareUpdateChannel::Other;
+  }
+
   void markNewsFailed(const sdbus::Error& e) {
     kLog.warn("mark news read: {}", e.what());
     service_notice::actionFailed(i18n::tr("settings.parts.software-update"), i18n::tr("settings.update.news-failed"),
@@ -224,8 +234,12 @@ void SoftwareUpdateService::loadHistory() {
 }
 
 void SoftwareUpdateService::checkFailed(const sdbus::Error& error) {
-  kLog.warn("check: {}", error.what());
   m_checking = false;
+  showCheckError(error);
+}
+
+void SoftwareUpdateService::showCheckError(const sdbus::Error& error) {
+  kLog.warn("Update1: {}", error.what());
   m_checkError = service_notice::failureReason(error.getName(), error.getMessage());
   m_checkFailure = {.name = error.getName(), .message = error.getMessage()};
   notify();
@@ -290,12 +304,13 @@ void SoftwareUpdateService::refresh() {
 
 void SoftwareUpdateService::load() {
   const std::weak_ptr<int> alive = m_lifetimeToken;
+  const std::uint64_t revision = ++m_loadRevision;
   try {
     m_update->callMethodAsync("GetAll")
         .onInterface(kPropertiesInterface)
         .withArguments(std::string{kUpdateName})
-        .uponReplyInvoke([this, alive](std::optional<sdbus::Error> error, const VariantMap& props) {
-          if (alive.expired()) {
+        .uponReplyInvoke([this, alive, revision](std::optional<sdbus::Error> error, const VariantMap& props) {
+          if (alive.expired() || revision != m_loadRevision) {
             return;
           }
           if (error.has_value()) {
@@ -306,6 +321,13 @@ void SoftwareUpdateService::load() {
           }
           m_available = true;
           try {
+            if (!m_changingChannel) {
+              const auto channel = props.find("Channel");
+              const auto waiting = props.find("WaitingForStable");
+              m_channel = channel == props.end() ? SoftwareUpdateChannel::Other
+                                                 : updateChannel(channel->second.get<std::string>());
+              m_waitingForStable = waiting != props.end() && waiting->second.get<bool>();
+            }
             m_updates.clear();
             for (const auto& row : props.at("Updates").get<std::vector<UpdateRow>>()) {
               m_updates.push_back({row.get<0>(), row.get<1>(), row.get<2>(), row.get<3>(), row.get<4>()});
@@ -339,6 +361,51 @@ void SoftwareUpdateService::load() {
         });
   } catch (const sdbus::Error& e) {
     kLog.warn("Update1: {}", e.what());
+  }
+}
+
+void SoftwareUpdateService::setChannel(SoftwareUpdateChannel channel) {
+  if (m_helper == nullptr || m_changingChannel || m_channel == SoftwareUpdateChannel::Other || channel == m_channel) {
+    return;
+  }
+  const char* name = nullptr;
+  switch (channel) {
+  case SoftwareUpdateChannel::Other:
+    return;
+  case SoftwareUpdateChannel::Stable:
+    name = "stable";
+    break;
+  case SoftwareUpdateChannel::Early:
+    name = "early";
+    break;
+  }
+  m_changingChannel = true;
+  m_checkError.clear();
+  notify();
+  const std::weak_ptr<int> alive = m_lifetimeToken;
+  const auto finished = [this, alive, channel](std::optional<sdbus::Error> error) {
+    if (alive.expired()) {
+      return;
+    }
+    ++m_loadRevision;
+    m_changingChannel = false;
+    if (error) {
+      showCheckError(*error);
+      return;
+    }
+    m_channel = channel;
+    m_waitingForStable = false;
+    notify();
+    load();
+  };
+  try {
+    m_helper->callMethodAsync("SetChannel")
+        .onInterface(kHelperName)
+        .withArguments(std::string{name})
+        .withTimeout(std::chrono::minutes(5))
+        .uponReplyInvoke(finished);
+  } catch (const sdbus::Error& e) {
+    finished(e);
   }
 }
 

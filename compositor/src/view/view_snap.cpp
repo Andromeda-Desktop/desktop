@@ -22,21 +22,27 @@ namespace andromeda {
         && (scratchpad == nullptr || !scratchpad->contains(this));
   }
 
-  std::optional<wlr_box>
-  View::floatingSnappedBox(const SnapSpot& spot, const wlr_box& usable, const ResolvedLayoutConfig* layout) const {
+  std::optional<wlr_box> View::floatingSnappedBox(
+      const SnapSpot& spot, const wlr_box& usable, const KeyboardRoom& keyboard, const ResolvedLayoutConfig* layout
+  ) const {
     const auto resolved = layout != nullptr ? *layout
         : m_workspace != nullptr            ? m_workspace->layoutConfig()
                                             : resolveGlobalLayout(config());
     const wlr_box tile = snapSpotBox(floatingMarginArea(usable, &resolved), spot, resolved.totalGap);
     // Snapping leaves maximize-to-edges, which makes the title bar visible again.
-    const int bar = wantsTitleBar(titleBarModeFor(m_titleBarMode, m_workspace)) ? windowTitleBarHeight() : 0;
+    const int bar = wantsTitleBar(titleBarModeFor(m_titleBarMode)) ? windowTitleBarHeight() : 0;
     if (tile.width <= 0 || tile.height <= bar) {
       return std::nullopt;
     }
-    const wlr_box content = contentBoxInTile(tile, bar);
+    wlr_box content = contentBoxInTile(tile, bar);
     const SizeHints hints = sizeHints();
     if (hints.minWidth > content.width || hints.minHeight > content.height) {
       return std::nullopt;
+    }
+    // Beside the on-screen keyboard it is smaller, unless the window cannot be: it stays snapped, under the keyboard.
+    if (const wlr_box beside = contentBoxInTile(keyboard.grown(resolved.edgePad).beside(tile), bar);
+        hints.minWidth <= beside.width && hints.minHeight <= beside.height) {
+      content = beside;
     }
     const int width = clampWidth(content.width, hints);
     const int height = clampHeight(content.height, hints);
@@ -56,7 +62,7 @@ namespace andromeda {
       unsnap();
       return true;
     }
-    const auto box = floatingSnappedBox(spot, floatingUsableArea());
+    const auto box = floatingSnappedBox(spot, floatingUsableArea(), homeKeyboard());
     if (!box) {
       return false;
     }
@@ -104,11 +110,11 @@ namespace andromeda {
     rememberFloatingPosition();
   }
 
-  void View::refitFloatingSnapped() {
+  void View::refitFloatingSnapped(bool animate) {
     if (!snapSpot() || !canSnap() || scheduledMaximized() || m_model.ports.pointer->isDraggingView(this)) {
       return;
     }
-    const auto box = floatingSnappedBox(*snapSpot(), floatingUsableArea());
+    const auto box = floatingSnappedBox(*snapSpot(), floatingUsableArea(), homeKeyboard());
     if (!box) {
       unsnap();
       return;
@@ -118,7 +124,12 @@ namespace andromeda {
     }
     m_floatReturn.placeSnapped(*box);
     requestFloatingSize(box->width, box->height);
-    setPosition(box->x, box->y);
+    if (animate) {
+      beginResizeAnimation(box->width, box->height);
+      animateTo(box->x, box->y);
+    } else {
+      setPosition(box->x, box->y);
+    }
     syncFloatingSurfaceClip();
   }
 } // namespace andromeda

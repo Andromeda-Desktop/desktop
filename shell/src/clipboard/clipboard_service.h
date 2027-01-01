@@ -177,6 +177,8 @@ public:
   // the live selection, not history: a copy history declines to keep (password
   // hint, duplicate of a pin, blank or oversized text) is still what pastes.
   [[nodiscard]] std::optional<std::string> clipboardText() override;
+  // Another number after each copy, also of the same text.
+  [[nodiscard]] std::uint64_t copies() const noexcept { return m_copies; }
   void setClipboardText(std::string text) override;
   // Middle-click paste in shell text fields, through the toolkit's primary selection on `wayland`.
   void setPrimarySelectionSource(WaylandConnection* wayland);
@@ -395,13 +397,14 @@ private:
     std::string storageId;
     std::string path;
     ClipboardBytes data;
+    bool synced = false;
   };
   // Moves the entry's payload to `payloads` unless it is on disk.
   void takePayload(ClipboardEntry& entry, std::vector<PayloadWrite>& payloads);
-  // One storage job: writes the payloads, then runs `save`, which throws when it fails.
+  // One storage job: writes the payloads, syncs those of `pins`, then runs `save`, which throws when it fails.
   void queueWrite(
-      std::vector<PayloadWrite> payloads, std::shared_ptr<const clipboard_journal::Position> journal,
-      std::function<void()> save
+      std::vector<PayloadWrite> payloads, std::vector<std::string> pins,
+      std::shared_ptr<const clipboard_journal::Position> journal, std::function<void()> save
   );
   // Bounded wait for queued storage jobs; only the destructor calls it (SharedWorker drops queued jobs at exit).
   void drainPendingWrites();
@@ -409,6 +412,7 @@ private:
     bool ok = false;
     std::string error;
     std::vector<std::string> payloadIds;
+    std::vector<std::string> pinIds; // whose payloads are synced
     std::size_t payloadBytes = 0;
     std::int64_t elapsedMs = 0;
     std::uint64_t generation = 0;
@@ -479,6 +483,7 @@ private:
   std::deque<ClipboardEntry> m_history;
   std::size_t m_historyBytes = 0;
   std::uint64_t m_changeVersion = 0;
+  std::uint64_t m_copies = 0;
   bool m_historyRetention = true;
   bool m_keepFromClosedApps = true;
   bool m_pendingOrphanAdopt = false;
@@ -511,6 +516,9 @@ private:
   std::unordered_set<std::string> m_evictAfterWrite;
   // Payloads queued but not yet confirmed written.
   std::unordered_set<std::string> m_queuedPayloads;
+  // Pins whose payload may not be on the disk yet, and whether the saved history can name a pin.
+  std::unordered_set<std::string> m_unsyncedPins;
+  bool m_savedPins = false;
   // The saved history has been read, or is to be replaced: before that a write would lose it.
   bool m_storeRead = false;
   // Storage jobs whose completion has not run on the main thread.

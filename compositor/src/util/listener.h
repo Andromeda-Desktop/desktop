@@ -38,6 +38,14 @@ namespace andromeda {
       wl_client_add_destroy_listener(client, &m_listener);
     }
 
+    // The signal is the destroy signal of the resource.
+    void connectResource(wl_resource* resource, std::function<void(void*)> fn) {
+      disconnect();
+      m_fn = std::move(fn);
+      m_listener.notify = &Listener::trampoline;
+      wl_resource_add_destroy_listener(resource, &m_listener);
+    }
+
     // add(wl_listener*) links the listener itself and returns false when it did not.
     template <class T, class Add> bool connectVia(T* self, void (*handler)(T*, void*), Add add) {
       disconnect();

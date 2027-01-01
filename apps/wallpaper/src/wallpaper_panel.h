@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/files/wallpaper_scanner.h"
+#include "core/latest_request.h"
 #include "core/timer_manager.h"
 #include "render/core/color.h"
 #include "render/core/thumbnail_service.h"
@@ -12,6 +13,7 @@
 #include <filesystem>
 #include <functional>
 #include <limits>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -77,6 +79,7 @@ private:
   // Copies them where every picker finds them. One picture becomes the wallpaper, more are shown.
   void addPictures(std::vector<std::filesystem::path> files);
   void picturesAdded(const wallpaper_library::Added& added);
+  void showNotAdded(const std::filesystem::path& file);
   void removeAdded(const std::string& path);
   // An added picture that is not in use.
   [[nodiscard]] bool canRemove(const std::string& path) const;
@@ -89,7 +92,13 @@ private:
   void syncFlattenButton();
   // Shows the state view (no shell, loading, empty, no matches, no favourites, missing folder) in place of the grid.
   void syncStateView();
+  // As the last scan saw it: no file call on the UI thread.
+  [[nodiscard]] bool folderGone(const std::filesystem::path& dir) const;
   void refreshVisibleEntries();
+  [[nodiscard]] wallpaper_model::Browse browse() const;
+  void lookAtFiles();
+  // Filters and orders again by what a worker saw.
+  void applySeen();
   void refreshScan();
   void onScanComplete();
   void syncLoadingState();
@@ -170,6 +179,11 @@ private:
   std::vector<std::filesystem::path> m_navStack;
   // The grid reads this through a pointer: rebindGrid() follows every change.
   std::vector<WallpaperEntry> m_visibleEntries;
+  wallpaper_model::Seen m_seen;
+  std::vector<std::filesystem::path> m_looking; // what a worker looks at now
+  LatestRequest m_look;
+  LatestRequest m_dropped;
+  std::map<std::uint64_t, Timer> m_dropLooks; // single dropped items a worker still looks at, by ticket
 
   std::string m_filterQuery;
   std::string m_pendingFilterQuery;

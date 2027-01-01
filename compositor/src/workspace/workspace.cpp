@@ -666,6 +666,9 @@ namespace andromeda {
     std::unique_ptr<Layout> preview = createLayout(m_layout->mode());
     preview->setConfig(&m_layoutConfig);
     preview->setConstraints(&viewLayoutConstraints);
+    if (m_group != nullptr && m_group->output() != nullptr) {
+      preview->setKeyboard(m_group->output()->keyboardRoom());
+    }
     if (capture.snapshot == nullptr || !preview->restoreState(*capture.snapshot, capture.members)) {
       kLog.error("failed to restore layout preview");
       return nullptr;
@@ -822,7 +825,7 @@ namespace andromeda {
       return {};
     }
     Output* output = m_group->output();
-    wlr_box area = output->usableArea();
+    wlr_box area = output->tilingArea();
     if (area.width <= 0 || area.height <= 0) {
       area = output->layoutBox();
     }
@@ -978,7 +981,7 @@ namespace andromeda {
     if (!view->mapped() || !view->tiled() || view->scheduledFullscreen() || m_layout->columnOf(view) < 0) {
       return;
     }
-    const View::ClientSize size = tiledClientSize(view, tiledTargetBox(view, m_group->output()->usableArea()));
+    const View::ClientSize size = tiledClientSize(view, tiledTargetBox(view, m_group->output()->tilingArea()));
     if (const View::ClientSize scheduled = view->scheduledSize();
         size.width > 0 && size.height > 0 && (scheduled.width != size.width || scheduled.height != size.height)) {
       view->requestTiledSize(size.width, size.height);
@@ -1028,7 +1031,7 @@ namespace andromeda {
       return;
     }
     Output* output = m_group->output();
-    wlr_box usable = output->usableArea();
+    wlr_box usable = output->tilingArea();
     if (usable.width <= 0 || usable.height <= 0) {
       wlr_output_layout_get_box(m_group->model().screens.layout(), output->wlr(), &usable);
     }
@@ -1037,6 +1040,7 @@ namespace andromeda {
     }
 
     arrangePhase("alone");
+    m_layout->setKeyboard(output->keyboardRoom());
     m_layout->arrange(applyLayoutStruts(usable, m_layoutConfig.struts));
     arrangePhase("layout");
     // Tab visibility follows the layout on hidden workspaces too, so a workspace always comes back showing the right
@@ -1046,8 +1050,8 @@ namespace andromeda {
     // border, struts, and the usable area.
     for (View* view : m_views) {
       if (view != nullptr && !view->tiled()) {
-        view->refitFloatingMaximized();
-        view->refitFloatingSnapped();
+        view->refitFloatingMaximized(animate);
+        view->refitFloatingSnapped(animate);
       }
     }
     // The map-time IPC event can fire before this arrange runs, leaving the previous window positions in the listing.
@@ -1135,7 +1139,7 @@ namespace andromeda {
     Output* output = m_group->output();
     wlr_box outputBox{};
     wlr_output_layout_get_box(m_group->model().screens.layout(), output->wlr(), &outputBox);
-    wlr_box usable = output->usableArea();
+    wlr_box usable = output->tilingArea();
     if (usable.width <= 0 || usable.height <= 0) {
       usable = outputBox;
     }
@@ -1198,7 +1202,7 @@ namespace andromeda {
     Output* output = m_group->output();
     wlr_box outputBox{};
     wlr_output_layout_get_box(m_group->model().screens.layout(), output->wlr(), &outputBox);
-    wlr_box usable = output->usableArea();
+    wlr_box usable = output->tilingArea();
     if (usable.width <= 0 || usable.height <= 0) {
       usable = outputBox;
     }
@@ -1268,8 +1272,8 @@ namespace andromeda {
       }
 
       if (m_layout->columnOf(view) < 0) {
-        // Floating (non-fullscreen): clip + enable against the home output.
-        if (floatsChanged && !keepInside(view)) {
+        // Floating (non-fullscreen): clip + enable against the home output. A maximized or snapped one was refit above.
+        if (floatsChanged && !view->fillsPlace() && !keepInside(view)) {
           view->clampFloatingPosition();
         }
         syncViewPresentation(view);
@@ -1820,7 +1824,8 @@ namespace andromeda {
     }
     target.width = usable.width;
     target.height = usable.height;
-    return contentBoxInTile(target, view->titleBarHeight());
+    const Layout& source = layout != nullptr ? *layout : *m_layout;
+    return contentBoxInTile(source.keyboard().beside(target, source.keyboardSides()), view->titleBarHeight());
   }
 
   wlr_box Workspace::fullscreenTargetBox(const View* view, const Layout* layout) const {
@@ -2951,10 +2956,6 @@ namespace andromeda {
         }
       }
     }
-    // A Free desktop can turn title bars on (View::titleBarModeFor).
-    for (View* view : allViews()) {
-      view->refreshTitleBar();
-    }
     // Restore previous extents
     if (isMovingToScroll) {
       ScrollingLayout* scrolling = scrollingLayout();
@@ -3776,7 +3777,7 @@ namespace andromeda {
     const bool covered = std::ranges::any_of(m_workspaces, [](const auto& workspace) {
       return std::ranges::any_of(workspace->allViews(), [](const View* view) { return view->layoutFullscreen(); });
     });
-    const wlr_box usable = m_output->usableArea();
+    const wlr_box usable = m_output->tilingArea();
     const double extent = slideExtent();
     const double free = m_workspaceAxis == WorkspaceAxis::Horizontal ? usable.width : usable.height;
     const double kept = covered || free <= 0 ? 0.0 : extent - free;

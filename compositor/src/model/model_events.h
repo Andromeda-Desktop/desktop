@@ -46,6 +46,8 @@ namespace andromeda {
     virtual void viewCommitted() = 0;
     // A settle input cleared without a commit or a frame.
     virtual void settleInputCleared() = 0;
+    // A window whose changes an agent reads changed.
+    virtual void observedWindowChanged(const View& view) = 0;
     // The programs a busy GL context held back are compiled: windows take them and the padding their rings need.
     virtual void effectProgramsReady() = 0;
 

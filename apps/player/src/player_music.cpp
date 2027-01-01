@@ -1,6 +1,7 @@
 #include "player_app.h"
 
 #include "clock_text.h"
+#include "core/blocking_pool.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "i18n/i18n.h"
@@ -265,6 +266,17 @@ void PlayerWindow::showSong() {
   }
 }
 
+StateStore& PlayerApp::queueStore() {
+  if (!std::exchange(m_queueRead, true)) {
+    m_queueStore->load();
+    const nlohmann::json& data = m_queueStore->data();
+    if (data.contains("queue") && PlayQueue::isNewer(data.at("queue"))) {
+      m_queueStore->damaged("its queue is of a newer version");
+    }
+  }
+  return *m_queueStore;
+}
+
 void PlayerWindow::saveQueue(bool now) {
   // Nothing plays or a video does: the music of before stays saved.
   if (m_queue.empty() || m_queue.items().size() > kMostSaved || m_app.m_selected != this) {
@@ -276,7 +288,7 @@ void PlayerWindow::saveQueue(bool now) {
   }
   nlohmann::json out = m_queue.save(m_queueAt);
   out["album-gain"] = m_queueAlbumGain;
-  m_app.m_queueStore->set(kQueue, std::move(out));
+  m_app.queueStore().set(kQueue, std::move(out));
 }
 
 void PlayerWindow::savePlaceInSong() {
@@ -289,28 +301,40 @@ void PlayerWindow::restoreQueue() {
   if (std::exchange(m_queueRestored, true) || !mpv().state().idle || mpv().ready() || !m_queue.empty()) {
     return;
   }
-  m_app.m_queueStore->load();
-  const auto& stored = m_app.m_queueStore->data();
+  const auto& stored = m_app.queueStore().data();
   if (!stored.contains("queue")) {
     return;
   }
   std::size_t at = 0;
   PlayQueue queue = PlayQueue::load(stored.at("queue"), at);
-  std::error_code ec;
-  if (queue.empty() || !std::filesystem::exists(queue.items()[at].path, ec) || !mpv().initialize()) {
+  if (queue.empty()) {
     return;
   }
-  restoreVolume();
-  m_queue = std::move(queue);
-  m_queueAt = at;
-  m_queueAlbumGain = m_app.m_queueStore->get<bool>("/queue/album-gain", false);
-  const std::string& path = m_queue.items()[at].path;
-  const double seconds = m_app.state().get<std::string>(std::string(kPlace) + "/key", {}) == resumeKey(path)
-      ? m_app.state().get<double>(std::string(kPlace) + "/pos", 0.0) : 0.0;
-  kLog.info("{} songs of the last start, at {:.1f} s", m_queue.items().size(), seconds);
-  mpv().loadListPaused(m_queue.paths(), m_queueAlbumGain, at, seconds, m_queue.shuffled());
-  if (m_app.state().get<bool>(kRepeatMusic, false)) {
-    mpv().setRepeat(MpvPlayer::Repeat::All);
-  }
-  dropEmptyNowPlaying();
+  // The song can be on a mount that does not answer: a worker looks for it.
+  const std::filesystem::path song = queue.items()[at].path;
+  BlockingPool::instance().run<bool>(
+      song, m_alive,
+      [song] {
+        std::error_code ec;
+        return std::filesystem::exists(song, ec);
+      },
+      [this, queue = std::move(queue), at](bool there) mutable {
+        // What was opened in the meantime stays.
+        if (!there || m_app.quitting() || !mpv().state().idle || mpv().ready() || !m_queue.empty() || !mpv().initialize()) {
+          return;
+        }
+        restoreVolume();
+        m_queue = std::move(queue);
+        m_queueAt = at;
+        m_queueAlbumGain = m_app.m_queueStore->get<bool>("/queue/album-gain", false);
+        const std::string& path = m_queue.items()[at].path;
+        const double seconds = m_app.state().get<std::string>(std::string(kPlace) + "/key", {}) == resumeKey(path)
+            ? m_app.state().get<double>(std::string(kPlace) + "/pos", 0.0) : 0.0;
+        kLog.info("{} songs of the last start, at {:.1f} s", m_queue.items().size(), seconds);
+        mpv().loadListPaused(m_queue.paths(), m_queueAlbumGain, at, seconds, m_queue.shuffled());
+        if (m_app.state().get<bool>(kRepeatMusic, false)) {
+          mpv().setRepeat(MpvPlayer::Repeat::All);
+        }
+        dropEmptyNowPlaying();
+      });
 }

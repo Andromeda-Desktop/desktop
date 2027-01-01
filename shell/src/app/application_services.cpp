@@ -13,6 +13,7 @@
 #include "app/modules/location_module.h"
 #include "app/modules/notifications_module.h"
 #include "app/modules/polkit_module.h"
+#include "app/modules/proxy_module.h"
 #include "app/modules/session_module.h"
 #include "app/modules/wallpaper_depth_module.h"
 #include "dbus/andromeda/people_service.h"
@@ -304,6 +305,7 @@ void Application::syncScheduledShutdown() {
 
 void Application::addLiveSources() {
   live_sources::addPhone(m_liveActivities, [this] { return m_linkService.get(); }, m_panelManager);
+  m_liveActivities.addOne(LiveRank::Agent, "agent", false, [this] { return agentActivity(); });
   live_sources::addRecording(m_liveActivities, [this] { return m_screenRecorder.get(); }, m_recordingInterface);
   live_sources::addSessionEnd(m_liveActivities, m_powerOverlay);
   live_sources::addTimers(m_liveActivities, countdownService(), [this] { syncLiveActivity(); });
@@ -328,6 +330,8 @@ void Application::syncLiveActivity() {
   m_liveActivities.setWatched(
       m_notificationManager.screenShared() || (m_screenRecorder != nullptr && m_screenRecorder->active())
   );
+  const bool hadItems = !m_liveActivities.items().empty();
+  const bool hadActivity = m_liveActivity.describeActivity() != "none";
   std::vector<LiveActivity> items = m_liveActivities.gather();
   std::optional<LiveActivity> first;
   // The open card of everything live already shows a ringing call, with both its buttons.
@@ -340,6 +344,11 @@ void Application::syncLiveActivity() {
     }
   }
   std::erase_if(items, [](const LiveActivity& item) { return item.card; });
+  const bool hasItems = !items.empty();
+  const bool hasActivity = first.has_value();
+  if (!hadItems && !hasItems && !hadActivity && !hasActivity) {
+    return;
+  }
   m_liveActivities.set(std::move(items));
   m_panelManager.refreshPanel("live");
   m_liveActivity.setActivity(std::move(first));
@@ -393,6 +402,7 @@ void Application::tellScreenFree() {
   for (const auto& feature : m_features) {
     feature->screenFree();
   }
+  syncAgentQuestion();
 }
 
 void Application::openPromptPanel(const char* panelId) {
@@ -793,6 +803,7 @@ void Application::initTextureCaches() {
   m_sharedTextureCache.initialize(sharedGlPtr);
   m_asyncTextureCache.initialize(sharedGlPtr);
   m_asyncTextureCache.releaseUnusedOn(m_renderContext.unusedCacheRelease());
+  m_asyncTextureCache.releaseIdleOn(m_renderContext.idleCacheExpiry());
   m_renderContext.setAsyncTextures(&m_asyncTextureCache);
 }
 
@@ -896,7 +907,7 @@ void Application::initWaylandCallbacks() {
     }
     m_bar.onWorkspaceChanged();
     m_dock.onWorkspaceChanged();
-    m_bar.refresh();
+    m_bar.refreshWindowState();
     m_windowSwitcher.onToplevelChange();
     m_recordingInterface.onWindowsChanged();
     m_powerOverlay.onToplevelChange();
@@ -937,7 +948,7 @@ void Application::initWaylandCallbacks() {
     m_appOpened.onFocusChange();
     m_bar.scheduleHidingUpdate();
     m_dock.scheduleSmartAutoHideReevaluation();
-    m_bar.refresh();
+    m_bar.refreshWindowState();
     m_dock.refresh();
     m_windowSwitcher.onToplevelChange();
     m_recordingInterface.onWindowsChanged();
@@ -954,7 +965,7 @@ void Application::initWaylandCallbacks() {
   // Only the focused window's title shows at rest (bar island, taskbar); the switcher lists every title.
   m_compositorPlatform.setToplevelTitleCallback([this](bool active) {
     if (active) {
-      m_bar.refresh();
+      m_bar.refreshWindowState();
     }
     m_windowSwitcher.onToplevelChange();
   });
@@ -1097,6 +1108,9 @@ void Application::initAuxServicesAndHooks() {
     ContextMenuPopup::relayoutOpen();
     m_settingsWindow.onThemeChanged();
     m_activityWindow.onThemeChanged();
+    for (const auto& window : m_agentDesktops) {
+      window->onThemeChanged();
+    }
     refreshWallpaperBus();
     m_greeterSync.scheduleAuto();
     updateIconColorScheme();
@@ -1394,6 +1408,7 @@ void Application::addPowerModules() {
                     batterySettings(m_configService.config()), *upower(), m_notificationManager
                 );
                 sleepAfterTimers();
+                tellBatteryFull();
                 if (bluetooth() != nullptr) {
                   bluetooth()->refreshBatteryFromUPower();
                 }
@@ -1410,6 +1425,7 @@ void Application::addPowerModules() {
                     batterySettings(m_configService.config()), *upower(), m_notificationManager
                 );
                 sleepAfterTimers();
+                tellBatteryFull();
                 m_bar.refresh();
               },
           .onBattery =
@@ -1457,6 +1473,9 @@ void Application::addNetworkModule() {
                   onNetworkStateChangedForEvents(state, origin);
                 }
                 m_settingsWindow.onConnectivityChanged();
+                if (m_proxyModule != nullptr) {
+                  m_proxyModule->setNetwork(state);
+                }
                 m_focusModule->applyTriggers();
                 m_bar.refresh();
                 m_desktopWidgetsController.requestUpdate();
@@ -1861,8 +1880,17 @@ void Application::initSessionBusServices() {
   startWaiting(*m_alarmsModule);
 
   m_notesModule = m_services.add<NotesModule>(m_configService, m_notificationManager);
+  if (m_bus != nullptr) {
+    m_proxyModule = m_services.add<ProxyModule>(
+        *m_bus, m_notificationManager,
+        ProxyModule::Hooks{.changed = [this] { m_settingsWindow.onProxyChanged(); }}
+    );
+  }
   if (!m_services.start(m_configService.config())) {
     kLog.error("service modules: {}", m_services.error());
+  }
+  if (m_proxyModule != nullptr && network() != nullptr && network()->hasStateSnapshot()) {
+    m_proxyModule->setNetwork(network()->state());
   }
   followLocationAndWeather();
 }
@@ -2141,6 +2169,13 @@ void Application::startTrayService() {
     m_trayService->start();
   } catch (const std::exception& e) {
     kLog.warn("tray watcher disabled: {}", e.what());
+  }
+}
+
+void Application::tellBatteryFull() {
+  const BatteryState now = upower()->state().state;
+  if (std::exchange(m_lastBatteryState, now) == BatteryState::Charging && now == BatteryState::FullyCharged) {
+    m_eyeFeed.tell(BarEyeFeed::News::Done);
   }
 }
 

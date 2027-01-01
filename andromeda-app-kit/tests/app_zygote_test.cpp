@@ -5,6 +5,7 @@
 #include "render/text/cairo_text_renderer.h"
 
 #include <poll.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <sys/wait.h>
@@ -15,6 +16,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <print>
@@ -58,10 +60,14 @@ namespace {
     text.initialize(nullptr, nullptr);
     const auto unseenSize = text.measureFont(1.0F, 31.0F);
     const auto unseenFamily = text.measureFont(1.0F, 22.0F, TextFont{.weight = FontWeight::Bold, .family = "serif"});
-    const char* token = std::getenv("XDG_ACTIVATION_TOKEN");
+    const auto variable = [](const char* name) {
+      const char* value = std::getenv(name);
+      return std::string(value != nullptr ? value : "-");
+    };
     std::ofstream(request.argv.at(1)) << (unseenSize.bottom > unseenSize.top && unseenFamily.bottom > unseenFamily.top)
                                       << ' ' << std::filesystem::current_path().string() << ' '
-                                      << (token != nullptr ? token : "-");
+                                      << variable("XDG_ACTIVATION_TOKEN") << ' ' << variable("http_proxy") << ' '
+                                      << variable("ALL_PROXY") << ' ' << variable("no_proxy");
     std::_Exit(0);
   }
 
@@ -154,6 +160,11 @@ int main(int argc, char** argv) {
     expect(false, "could not start unsafe warmup test");
   }
 
+  // The children see only the proxy a launch names, not one this computer has.
+  for (const char* name : {"http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY",
+                           "no_proxy", "NO_PROXY"}) {
+    unsetenv(name);
+  }
   const pid_t server = fork();
   if (server == 0) {
     execl(self.c_str(), self.c_str(), "--serve", dir.c_str(), nullptr);
@@ -169,8 +180,12 @@ int main(int argc, char** argv) {
          "zygote socket never appeared");
   for (int i = 0; i < 3; ++i) {
     const auto result = dir / std::format("result-{}", i);
+    // Only the launch that names the relay gets the variables.
+    const std::string relay = i == 1 ? "http://127.0.0.1:4000" : "";
     const process::zygote::Request request{
-        .argv = {self.string(), result.string()}, .workingDir = (dir / "work").string(), .activationToken = std::format("token-{}", i)};
+        .argv = {self.string(), result.string()}, .workingDir = (dir / "work").string(),
+        .activationToken = std::format("token-{}", i), .relayProxy = relay};
+    const std::string proxy = relay.empty() ? "- - -" : relay + ' ' + relay + " localhost,127.0.0.1,::1";
     process::zygote::LaunchResult launched;
     expect(waitFor([&] { return (launched = process::zygote::launch("test.zygote", request)).outcome == Started; }),
            "zygote never answered");
@@ -178,7 +193,7 @@ int main(int argc, char** argv) {
     // The pidfd names this child: it reports the exit, so a scope built from it never takes a reused pid.
     pollfd exited{.fd = launched.pidfd.get(), .events = POLLIN, .revents = 0};
     expect(launched.pidfd && poll(&exited, 1, 5000) == 1, std::format("child {} came with no pidfd that sees it exit", i));
-    expect(readFile(result) == std::format("1 {} token-{}", (dir / "work").string(), i),
+    expect(readFile(result) == std::format("1 {} token-{} {}", (dir / "work").string(), i, proxy),
            std::format("child {} result: '{}'", i, readFile(result)));
   }
 
@@ -229,6 +244,31 @@ int main(int argc, char** argv) {
              && WEXITSTATUS(replacedStatus) == 0,
          "a replaced zygote did not exit after refusing");
   expect(!std::filesystem::exists(replacedResult), "a replaced zygote started a child");
+
+  // A zygote out of descriptors rests instead of spinning in accept(), and serves again once it has them.
+  rlimit normal{};
+  expect(prlimit(server, RLIMIT_NOFILE, nullptr, &normal) == 0, "read the zygote's descriptor limit");
+  const rlimit none{.rlim_cur = 0, .rlim_max = normal.rlim_max};
+  expect(prlimit(server, RLIMIT_NOFILE, &none, nullptr) == 0, "take the zygote's descriptors");
+  // The accept() in progress already holds its descriptor: this connection moves the zygote on to the next one.
+  const int poke = ::socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
+  expect(connect(poke, reinterpret_cast<const sockaddr*>(&addr), sizeof(addr)) == 0, "connect to the zygote");
+  clockid_t serverClock{};
+  expect(clock_getcpuclockid(server, &serverClock) == 0, "find the zygote's CPU clock");
+  const auto serverCpu = [&] {
+    timespec spent{};
+    clock_gettime(serverClock, &spent);
+    return std::chrono::seconds(spent.tv_sec) + std::chrono::nanoseconds(spent.tv_nsec);
+  };
+  const auto spentBefore = serverCpu();
+  std::this_thread::sleep_for(std::chrono::milliseconds(500)); // the window the CPU time is measured over
+  expect(serverCpu() - spentBefore < std::chrono::milliseconds(100), "a zygote out of descriptors spins");
+  expect(prlimit(server, RLIMIT_NOFILE, &normal, nullptr) == 0, "give the zygote's descriptors back");
+  close(poke);
+  const auto recovered = dir / "result-recovered";
+  expect(waitFor([&] { return process::zygote::launch("test.zygote", {.argv = {self.string(), recovered.string()}}).outcome == Started; }),
+         "zygote never answered after it had descriptors again");
+  expect(waitFor([&] { return !readFile(recovered).empty(); }), "the launch after the shortage wrote no result");
 
   close(silent);
   kill(server, SIGTERM);

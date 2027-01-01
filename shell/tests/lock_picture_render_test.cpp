@@ -153,6 +153,21 @@ TEST_MAIN(lock_picture_render) {
       TEST_CHECK(search.run(on, [](std::span<const GlassCoverage>) { return false; }).kind != ClockSpot::Kind::Behind);
     }
 
+    // Where the user put it: there, in the look they gave it, and no nearer to an edge than it fits.
+    const auto put = [&](ClockAt at, bool reads) {
+      const ClockSearch fixed = clockSearch(renderer, look, kClock, {.sw = one.sw, .sh = one.sh, .size = 160.0F, .at = at});
+      TEST_CHECK(fixed.looks.size() == 1);
+      return fixed.run(on, [reads](std::span<const GlassCoverage>) { return reads; });
+    };
+    const ClockSpot put1 = put({.x = 400, .y = 450}, true);
+    TEST_CHECK(put1.cut == 0 && std::abs(put1.x - one.sw * 0.4F) <= 1.0F && put1.size == 160.0F);
+    TEST_CHECK(put1.y < one.sh * 0.45F && put1.y + put1.size > one.sh * 0.45F);
+    const ClockSpot corner = put({.x = 0, .y = 0}, true);
+    TEST_CHECK(corner.x > one.sw * 0.05F && corner.x < one.sw * 0.5F && corner.y > 0.0F);
+    const bool covered = one.kind == ClockSpot::Kind::Over;
+    TEST_CHECK(!covered || put1.kind == ClockSpot::Kind::Behind);
+    TEST_CHECK(put({.x = 400, .y = 450}, false).kind != ClockSpot::Kind::Behind);
+
     Node root;
     root.setSize(one.sw, one.sh);
     AnimationManager animations;

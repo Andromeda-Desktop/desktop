@@ -24,7 +24,7 @@
 #include "config/loader.h"
 #include "config/store.h"
 #include "protocols/toml.h"
-#include "server/agent_session.h"
+#include "core/agent_session.h"
 #include "shell_link/client_trust.h"
 #include "core/greeter_mode.h"
 #include "server/server.h"
@@ -64,7 +64,9 @@
 
 namespace {
   constexpr Logger kLog("main");
+  // Reads setup files in a sandbox.
   constexpr const char* kSetupHelper = "/usr/lib/andromeda/andromeda-setup";
+  constexpr const char* kAgentHelper = "/usr/lib/andromeda/andromeda-agent-broker";
 
   int validateConfig(int argc, char** argv) {
     const char* configPath = nullptr;
@@ -152,10 +154,10 @@ namespace {
     return EXIT_SUCCESS;
   }
 
-  // Becomes andromeda-setup, which reads setup files in a sandbox; returns only when it does not start.
-  int runSetup(char** argv) {
-    execv(kSetupHelper, argv);
-    std::println(stderr, "error: cannot start {}: {}", kSetupHelper, std::strerror(errno));
+  // Becomes `helper`, which gets the same arguments; returns only when it does not start.
+  int runHelper(const char* helper, char** argv) {
+    execv(helper, argv);
+    std::println(stderr, "error: cannot start {}: {}", helper, std::strerror(errno));
     return EXIT_FAILURE;
   }
 
@@ -205,6 +207,12 @@ namespace {
       row("subscribe <event>[,<event>…]", "stream events as JSON lines");
       std::println(stream, "{:>33}{}", "", "events: " + names);
     }
+
+    heading("Agents and scripts");
+    row("actions [--json]", "list the actions of the desktop and its apps");
+    row("act <action> [--arg value]...", "run an action");
+    row("state [path]", "print the desktop's state as JSON, such as windows");
+    row("mcp", "serve this desktop to an agent over MCP, on stdin and stdout");
 
     heading("Configuration, without a running compositor");
     row("config validate [-c <config>]", "check the config file");
@@ -392,7 +400,11 @@ int main(int argc, char** argv) {
       return help ? EXIT_SUCCESS : EXIT_FAILURE;
     }
     if (std::strcmp(argv[1], "setup") == 0) {
-      return runSetup(argv + 1);
+      return runHelper(kSetupHelper, argv + 1);
+    }
+    if (constexpr std::array<std::string_view, 4> kAgentCommands{"act", "state", "actions", "mcp"};
+        std::ranges::contains(kAgentCommands, std::string_view(argv[1]))) {
+      return runHelper(kAgentHelper, argv);
     }
     if (std::strcmp(argv[1], "help") == 0 || std::strcmp(argv[1], "-h") == 0 || std::strcmp(argv[1], "--help") == 0) {
       printHelp(stdout);
@@ -571,6 +583,7 @@ int main(int argc, char** argv) {
 
   const char* startupCmd = nullptr;
   const char* configPath = nullptr;
+  std::string_view agentOutput = "1920x1080";
   for (int i = 1; i < argc; ++i) {
     if (std::strcmp(argv[i], "-s") == 0 && i + 1 < argc) {
       startupCmd = argv[++i];
@@ -589,6 +602,8 @@ int main(int argc, char** argv) {
         return EXIT_FAILURE;
       }
       andromeda::setAgentSession(id);
+    } else if (std::strcmp(argv[i], "--agent-output") == 0 && i + 1 < argc) {
+      agentOutput = argv[++i];
     } else {
       printHelp(stderr);
       return EXIT_FAILURE;
@@ -663,7 +678,13 @@ int main(int argc, char** argv) {
       std::string errors;
       if (!andromeda::configLoader()
                .applyOverrides(
-                   toml::parse("[appearance]\nreduce_transparency = true\nreduce_motion = true\n[general]\nautostart = []\n"),
+                   toml::parse(
+                       std::format(
+                           "[appearance]\nreduce_transparency = true\nreduce_motion = true\n[general]\nautostart = []\n"
+                           "[output.HEADLESS-1]\nmode = \"{}\"\nscale = 1.0\n",
+                           agentOutput
+                       )
+                   ),
                    false, errors
                )
                .success) {
@@ -684,6 +705,15 @@ int main(int argc, char** argv) {
       return EXIT_FAILURE;
     }
     if (const std::optional<uint32_t> session = andromeda::agentSession()) {
+      // Its owner holds the other end of stdin: a compositor that is gone ends it.
+      wl_event_loop_add_fd(
+          wl_display_get_event_loop(server.display()), STDIN_FILENO, 0,
+          [](int /*fd*/, uint32_t /*mask*/, void* data) {
+            wl_display_terminate(static_cast<wl_display*>(data));
+            return 0;
+          },
+          server.display()
+      );
       std::println("agent-session ready {}/wayland-agent-{}", xdg::runtimeDir(), *session);
       std::fflush(stdout);
     }

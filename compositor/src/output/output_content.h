@@ -81,7 +81,7 @@ namespace andromeda {
     // Returns what the on-screen keyboard took from the bottom of `usableArea`.
     virtual int arrangeLayer(wlr_scene_tree* tree, const wlr_box* fullArea, wlr_box* usableArea, bool exclusive) = 0;
     virtual void layersArranged() = 0;
-    virtual void usableAreaChanged() = 0;
+    virtual void usableAreaChanged(bool animate) = 0;
     // The milliseconds until the next poll, 0 for none.
     virtual int pollBackdrops() = 0;
     [[nodiscard]] virtual bool showsNothing() const = 0;

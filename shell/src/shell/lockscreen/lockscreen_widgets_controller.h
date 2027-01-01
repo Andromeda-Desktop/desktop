@@ -3,13 +3,19 @@
 #include "config/config_types.h"
 #include "shell/desktop/desktop_widget_services.h"
 #include "ui/dialogs/layer_popup_host.h"
+#include "wallpaper/wallpaper_depth.h"
 #include "widgets/placed_widgets.h"
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <string>
 #include <unordered_map>
+
+namespace editor {
+  enum class Tab : std::uint8_t;
+}
 
 class ConfigService;
 class IpcService;
@@ -54,6 +60,10 @@ public:
   void requestRedraw();
 
   void enterEdit();
+  // From the desktop side of the editor, whose tools stand where these come, with the same tab open.
+  void enterEditFromDesktop(std::optional<editor::Tab> tab);
+  // See LockEditor::setDesktopCallback.
+  void setShowDesktopCallback(std::function<void(std::optional<editor::Tab>)> callback);
   void exitEdit();
   void toggleEdit();
   // The lock screen editor opened or closed.
@@ -61,6 +71,7 @@ public:
   // See LockEditor::setDepthWallpaperCallback and LockEditor::onDepthMasksChanged.
   void setLockEditorDepthCallback(std::function<void(const std::string&)> callback);
   void onDepthMasksChanged();
+  void setDepthStatus(std::function<std::optional<WallpaperDepth::Status>(const std::string& picture)> status);
 
   // The lock screen editor as the parent of a dialog.
   [[nodiscard]] std::optional<LayerPopupParentContext> popupParentContextForSurface(Surface* surface) const;
@@ -69,6 +80,7 @@ public:
   void onKeyboardEvent(const KeyboardEvent& event);
 
 private:
+  void openEdit(std::optional<editor::Tab> tab, bool fromDesktop);
   void loadSnapshotFromConfig();
   void saveSnapshotToConfig();
   void applyVisibility();

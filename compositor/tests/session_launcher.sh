@@ -84,6 +84,7 @@ if [ "${2:-}" = "import-environment" ]; then
 fi
 if [ "${3:-}" = "start" ] && [ "${4:-}" = "andromeda.service" ]; then
   printf '%s\n' "${ANDROMEDA_LOGIN_PROFILE_MARKER:-missing}" > "$ANDROMEDA_TEST_SERVICE_ENV"
+  printf '%s\n' "${XDG_CONFIG_DIRS-unset}" > "$HOME/service-config-dirs"
   {
     printf 'WAYLAND_DISPLAY=%s\n' "${WAYLAND_DISPLAY-unset}"
     printf 'WAYLAND_SOCKET=%s\n' "${WAYLAND_SOCKET-unset}"
@@ -121,6 +122,12 @@ EOF
 
 cat > "$TEST_BIN/dbus-update-activation-environment" <<'EOF'
 #!/bin/sh
+case "$1" in
+  *=*)
+    printf '%s\n' "$@" > "$HOME/dbus-values-at-end"
+    exit 0
+    ;;
+esac
 printf '%s\n' "$@" > "$ANDROMEDA_TEST_DBUS_IMPORT_TRACE"
 printf '%s\n' "${ANDROMEDA_LOGIN_PROFILE_MARKER:-missing}" > "$ANDROMEDA_TEST_DBUS_ENV"
 EOF
@@ -211,6 +218,18 @@ if [[ $(< "$SERVICE_PATH") != "$EXPECTED_LOGIN_PATH" ]]; then
 fi
 if [[ $(< "$DBUS_ENV") != 'from login profile' ]]; then
   echo "profile variable did not reach D-Bus activation"
+  exit 1
+fi
+if [[ $(< "$TEST_HOME/service-config-dirs") != */andromeda/session-config:/etc/xdg ]]; then
+  echo "the session's own settings are not first: $(< "$TEST_HOME/service-config-dirs")"
+  exit 1
+fi
+if ! grep -Fxq XDG_CONFIG_DIRS "$IMPORT_TRACE" || ! grep -Fxq XDG_CONFIG_DIRS "$DBUS_IMPORT_TRACE"; then
+  echo "programs started by systemd or D-Bus do not get the session's own settings"
+  exit 1
+fi
+if [[ $(< "$TEST_HOME/dbus-values-at-end") != XDG_CONFIG_DIRS=/etc/xdg ]]; then
+  echo "D-Bus keeps the session's own settings after the session ends"
   exit 1
 fi
 if grep -Fxq -- --all "$DBUS_IMPORT_TRACE"; then

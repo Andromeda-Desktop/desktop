@@ -24,7 +24,7 @@ title_bar_wait_box "$title" 480x300+493+289
 # Pressing close but releasing elsewhere cancels closure.
 "$ANDROMEDA_POINTER_CLIENT" 1280 720 move 959 275 press 272 move 750 350 release 272
 title_bar_wait_box "$title" 480x300+493+289
-"$ANDROMEDA_POINTER_CLIENT" 1280 720 move 937 275 click 272
+"$ANDROMEDA_POINTER_CLIENT" 1280 720 move 917 275 click 272
 title_bar_wait_box "$title" 1264x676+8+36
 
 # Clicking a maximized title bar is inert; dragging it restores its normal size under the pointer.

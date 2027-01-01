@@ -442,7 +442,6 @@ void MpvPlayer::dispatch(const std::vector<pollfd>& /*fds*/, std::size_t /*start
           changed = true;
         } else if (m_seekPhase == SeekPhase::Requested) {
           m_seekPhase = SeekPhase::Restart;
-          m_seekRuns = false;
         } else if (m_seekPhase == SeekPhase::CacheRequested) {
           m_seekPhase = SeekPhase::CacheAccepted;
           changed = true;
@@ -454,15 +453,24 @@ void MpvPlayer::dispatch(const std::vector<pollfd>& /*fds*/, std::size_t /*start
       if (m_seekPhase == SeekPhase::CacheAccepted) {
         m_seekPhase = SeekPhase::Restart;
       }
-      m_seekRuns = true;
       break;
     case MPV_EVENT_PLAYBACK_RESTART:
       checkSound(); // the outputs are open by now
       if (m_handoff == Handoff::Loaded) {
         m_handoff = Handoff::Ready;
       }
-      // A seek asked for while the file opens: the first restart is that of the opening, unless the seek began before it.
-      if (const bool opened = std::exchange(m_opens, false); m_seekPhase == SeekPhase::Restart && (!opened || m_seekRuns)) {
+      m_opens = false;
+      if (m_seekPhase == SeekPhase::Held) {
+        m_seekPhase = SeekPhase::Idle;
+        // The property changes of the opening can trail this event.
+        const auto flag = [this](const char* name) {
+          int value = 0;
+          return m_lib->getProperty(m_mpv, name, MPV_FORMAT_FLAG, &value) >= 0 && value != 0;
+        };
+        m_state.seekable = flag("seekable");
+        m_state.partiallySeekable = flag("partially-seekable");
+        seek(m_heldSeek.seconds, m_heldSeek.relative);
+      } else if (m_seekPhase == SeekPhase::Restart) {
         m_seekPhase = SeekPhase::Idle;
         seeked = true;
         double pos = 0.0;
@@ -514,6 +522,7 @@ void MpvPlayer::dispatch(const std::vector<pollfd>& /*fds*/, std::size_t /*start
         m_handoff = Handoff::Failed;
       }
       clearSeekState();
+      m_opens = false;
       if (const auto* end = static_cast<const mpv_event_end_file*>(event->data); end->reason == MPV_END_FILE_REASON_ERROR) {
         kLog.warn("playback failed: {}", m_lib->errorString(end->error));
       }
@@ -694,7 +703,7 @@ void MpvPlayer::onProperty(std::uint64_t id, const mpv_event_property& p) {
   case kMute: m_state.muted = flag(); break;
   case kEof: m_state.eof = flag(); break;
   case kSeekable:
-    if (m_state.seekable && !flag()) {
+    if (m_state.seekable && !flag() && m_seekPhase != SeekPhase::Held) {
       m_seekPhase = SeekPhase::Idle;
     }
     m_state.seekable = flag();
@@ -1359,6 +1368,13 @@ void MpvPlayer::clearSeekState() {
 }
 
 void MpvPlayer::seek(double seconds, bool relative) {
+  if (m_opens && std::isfinite(seconds)) {
+    const bool further = relative && m_seekPhase == SeekPhase::Held;
+    m_heldSeek = {.seconds = further ? m_heldSeek.seconds + seconds : seconds,
+                  .relative = further ? m_heldSeek.relative : relative};
+    m_seekPhase = SeekPhase::Held;
+    return;
+  }
   const double target = relative ? m_state.position + seconds : seconds;
   if (!m_mpv || !m_state.canSeekTo(target)) {
     return;

@@ -1,5 +1,6 @@
 #include "core/input/key_modifiers.h"
 #include "shell/osk/osk_model.h"
+#include "shell/osk/osk_spot.h"
 #include "tests/test_check.h"
 #include "tests/test_main.h"
 
@@ -438,7 +439,8 @@ namespace {
     rig.model.setDecimal(U',');
     rig.tap(OskAction::Ctrl);
     rig.model.setField(OskPage::Number);
-    TEST_CHECK(rig.model.page() == OskPage::Number && rig.model.board().keys.size() == 16);
+    // The handle is a key of its own.
+    TEST_CHECK(rig.model.page() == OskPage::Number && rig.model.board().keys.size() == 17);
     TEST_CHECK(rig.find(KEY_E, OskAction::None, 0) == nullptr);
     rig.events.clear();
     rig.tapSymbol(U'4');
@@ -468,7 +470,7 @@ namespace {
     TEST_CHECK(rig.find(0, OskAction::None, U'+') != nullptr && rig.find(0, OskAction::None, U'#') != nullptr);
     TEST_CHECK(rig.find(0, OskAction::None, U'-') == nullptr && rig.find(0, OskAction::None, U',') == nullptr);
     rig.model.setField(OskPage::Pin);
-    TEST_CHECK(rig.model.board().keys.size() == 14);
+    TEST_CHECK(rig.model.board().keys.size() == 15);
     TEST_CHECK(rig.find(0, OskAction::None, U'-') == nullptr && rig.find(0, OskAction::None, U',') == nullptr);
     // The digits keep their columns, and Enter fills its row.
     TEST_CHECK(rig.find(0, OskAction::None, U'4')->x == rig.find(0, OskAction::None, U'1')->x);
@@ -509,7 +511,39 @@ namespace {
 
 } // namespace
 
+namespace {
+
+  // Where Deck stands: a share of the way it can go.
+  void checkSpot() {
+    const OskField wide{.left = 8, .top = 38, .right = 2232, .bottom = 1392, .caseW = 1118, .caseH = 340};
+    // The bottom, in the middle.
+    TEST_CHECK((wide.cornerAt({}) == OskField::Corner{8 + (2224 - 1118) / 2, 1392 - 340}));
+    // Dragged to a corner it is in that corner of a smaller screen too.
+    const OskField small{.left = 8, .top = 38, .right = 1272, .bottom = 792, .caseW = 1016, .caseH = 308};
+    TEST_CHECK((small.cornerAt(wide.spotAt({8, 38})) == OskField::Corner{8, 38}));
+    TEST_CHECK((small.cornerAt(wide.spotAt({1114, 38})) == OskField::Corner{256, 38}));
+    // Any place comes back to within a pixel.
+    const OskField::Corner at = wide.cornerAt(wide.spotAt({411, 777}));
+    TEST_CHECK(std::abs(at.x - 411) <= 1 && std::abs(at.y - 777) <= 1);
+    // Close to an edge or the middle it goes there, and never past an edge.
+    TEST_CHECK((wide.pulled({30, 60}, 28) == OskField::Corner{8, 38}));
+    TEST_CHECK((wide.pulled({570, 700}, 28) == OskField::Corner{561, 700}));
+    TEST_CHECK((wide.pulled({400, 700}, 28) == OskField::Corner{400, 700}));
+    TEST_CHECK((wide.pulled({5000, 5000}, 28) == OskField::Corner{1114, 1052}));
+    // No way to go sideways: the share is kept for a wider screen.
+    const OskField tight{.left = 8, .top = 38, .right = 1024, .bottom = 792, .caseW = 1016, .caseH = 308};
+    TEST_CHECK((tight.spotAt({8, 38}, {0.25F, 1.0F}) == OskSpot{0.25F, 0.0F}));
+
+    TEST_CHECK(oskSpotFrom(oskSpotText({0.25F, 1.0F})) == std::optional(OskSpot{0.25F, 1.0F}));
+    for (const char* text : {"", "0.5", "0.5 ", "a b", "0.5 1.5", "-1 0", "0.5 1 2", "nan 0"}) {
+      TEST_CHECK(!oskSpotFrom(text).has_value());
+    }
+  }
+
+} // namespace
+
 TEST_MAIN(osk_model) {
+  checkSpot();
   checkRing();
   checkNepaliShortcut();
   checkAccents();
@@ -553,10 +587,13 @@ TEST_MAIN(osk_model) {
     // Deck fits a 1280 wide screen.
     const OskBoard lock = oskBoard({.place = OskPlace::Lock});
     TEST_CHECK(lock.w == 1016.0F && lock.h == 296.0F);
-    TEST_CHECK(oskBoard({.place = OskPlace::App}).h == lock.h);
+    // Over apps its top is a handle, in place of the padding.
+    const OskBoard app = oskBoard({.place = OskPlace::App});
+    TEST_CHECK(app.w == lock.w && app.h == lock.h + 12.0F);
+    TEST_CHECK(app.keys.front().action == OskAction::Move && app.keys.front().w > app.w * 0.9F);
     // Dots: the letters and digits are circles, in straight columns.
     Rig dots(OskPlace::App, OskDesign::Deck, OskLook::Dots);
-    TEST_CHECK(dots.model.board().w == 872.0F && dots.model.board().h == 332.0F);
+    TEST_CHECK(dots.model.board().w == 872.0F && dots.model.board().h == 340.0F);
     for (const OskKey& key : dots.model.board().keys) {
       TEST_CHECK(key.kind != OskKeyKind::Letter || (key.w == key.h && key.radius == key.h * 0.5F));
     }

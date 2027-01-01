@@ -59,6 +59,8 @@ _desk_ui_inc = [
   include_directories('.'),
   include_directories('third_party/wuffs', is_system: true),
 ]
+# Public generated headers are included relative to this root, including tokens/*.h.
+desk_ui_generated_include_root = meson.current_build_dir()
 desk_ui_assets_dir = meson.current_source_dir() / 'assets'
 desk_ui_themes_dir = meson.current_source_dir() / 'themes'
 # The meson sandbox lets another project name these files only as File objects from here.
@@ -71,6 +73,7 @@ desk_ui_asset_app_icons = files(
   'assets/andromeda.svg',
   'assets/dev.andromeda.Settings.svg',
   'assets/dev.andromeda.Activity.svg',
+  'assets/dev.andromeda.Agent.svg',
 )
 
 # Windows builds only the event loop core and its tests.
@@ -330,10 +333,16 @@ _desk_ui_sources = _loop_sources + files(
   'src/render/programs/texture_shader_program.cpp',
   'src/render/programs/galaxy_program.cpp',
   'src/render/programs/live_scene_program.cpp',
+  'src/render/programs/sakura_program.cpp',
+  'src/render/programs/turning_galaxy_program.cpp',
   'src/render/galaxy/galaxy_model.cpp',
   'src/render/galaxy/galaxy_view.cpp',
+  'src/render/live/live_art.cpp',
   'src/render/live/live_scene.cpp',
   'src/render/live/live_svg.cpp',
+  'src/render/live/sakura.cpp',
+  'src/render/live/turning_galaxy.cpp',
+  'src/render/live/wind.cpp',
   'src/render/programs/shader_scene_program.cpp',
   'src/render/programs/terminal_grid_program.cpp',
   'src/render/programs/wallpaper_mask_program.cpp',
@@ -560,6 +569,11 @@ if is_wayland and not meson.is_subproject()
   # Windows builds these two alone.
   test('poll_schedule', executable('poll_schedule_test', 'tests/poll_schedule_test.cpp', dependencies: desk_ui_dep))
   test('poll_loop', executable('poll_loop_test', 'tests/poll_loop_test.cpp', dependencies: desk_ui_dep))
+  _dbus_run_session = find_program('dbus-run-session', required: false)
+  if _dbus_run_session.found()
+    test('thumbnailer_deadline', _dbus_run_session, args: ['--',
+      executable('thumbnailer_deadline_test', 'tests/thumbnailer_deadline_test.cpp', dependencies: desk_ui_dep)])
+  endif
 
   _test_groups = {
     'test-photos': ['photo_edit', 'photo_fill', 'photo_marks', 'photo_parts', 'photo_rows', 'raw_preview'],

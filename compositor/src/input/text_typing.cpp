@@ -182,6 +182,12 @@ namespace andromeda {
     return state != nullptr ? findKey(state.get(), keysym) : std::nullopt;
   }
 
+  size_t characterCount(std::string_view text) {
+    return static_cast<size_t>(std::ranges::count_if(text, [](char c) {
+      return (static_cast<unsigned char>(c) & 0xC0U) != 0x80U;
+    }));
+  }
+
   TypingPlan planTyping(xkb_keymap* keymap, xkb_layout_index_t layout, std::string_view text, bool replaceKeymap) {
     TypingPlan plan;
     const State state = stateIn(keymap, layout);

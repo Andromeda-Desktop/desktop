@@ -74,6 +74,8 @@ _sources = files(
   'src/dbus/andromeda/software_update_service.cpp',
   'src/dbus/andromeda/store_reach.cpp',
   'src/dbus/andromeda/store_service.cpp',
+  'src/dbus/andromeda/proxy_notices.cpp',
+  'src/dbus/andromeda/proxy_service.cpp',
   'src/dbus/mpris/mpris_service.cpp',
   'src/dbus/picture_text/dbus_picture_text_client.cpp',
   'src/dbus/picture_text/picture_text.cpp',
@@ -132,6 +134,7 @@ _sources = files(
   'src/dbus/session_bus.cpp',
   'src/dbus/system_bus.cpp',
   'src/dbus/system_interactive_call.cpp',
+  'src/dbus/accounts/account_files.cpp',
   'src/dbus/accounts/accounts_service.cpp',
   'src/dbus/idle/screensaver_service.cpp',
   'src/dbus/locale/locale_service.cpp',
@@ -185,6 +188,8 @@ if not get_option('tests').disabled()
     dependencies: _deps, include_directories: _inc))
   test('requested', executable('requested_test', 'tests/requested_test.cpp', link_with: desk_system_lib,
     dependencies: _deps, include_directories: _inc))
+  test('index_search', executable('index_search_test', 'tests/index_search_test.cpp', link_with: desk_system_lib,
+    dependencies: _deps, include_directories: _inc))
   _notes_tests = ['notes_capture', 'notes_model', 'notes_phrase', 'notes_store']
   _notes_test_sources = []
   foreach _name : _notes_tests
@@ -214,6 +219,12 @@ if not get_option('tests').disabled()
         dependencies: _deps, include_directories: _inc)])
     test('network_manager', _dbus_run_session, args: ['--',
       executable('network_manager_test', 'tests/network_manager_test.cpp', link_with: desk_system_lib,
+        dependencies: _deps, include_directories: _inc)])
+    # The bus has no service directories, so no real proxy service is started.
+    test('proxy_service', _dbus_run_session, args: [
+      '--config-file=' + meson.current_source_dir() / '..' / 'tests' / 'e2e' / 'private-bus.conf',
+      '--',
+      executable('proxy_service_test', 'tests/proxy_service_test.cpp', link_with: desk_system_lib,
         dependencies: _deps, include_directories: _inc)])
   endif
 endif

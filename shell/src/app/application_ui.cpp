@@ -43,6 +43,7 @@
 #include "core/input/keybind_matcher.h"
 #include "core/log.h"
 #include "core/process/process.h"
+#include "core/shared_worker.h"
 #include "dbus/accounts/accounts_service.h"
 #include "dbus/andromeda/shell_service.h"
 #include "dbus/appmenu/app_menu_registrar.h"
@@ -95,6 +96,7 @@
 #include "pipewire/pipewire_spectrum.h"
 #include "pipewire/pipewire_spectrum_poll_source.h"
 #include "pipewire/sound_player.h"
+#include "protocols/window_list.h"
 #include "protocols/xdg_dirs.h"
 #include "render/backend/render_backend.h"
 #include "render/core/texture_manager.h"
@@ -124,6 +126,7 @@
 #include "shell/notifications/open_sender.h"
 #include "system/app_open.h"
 #include "system/brightness_service.h"
+#include "system/cache_limits.h"
 #include "system/crash_report.h"
 #include "system/day_night_schedule.h"
 #include "system/desktop_entry_launch.h"
@@ -158,7 +161,6 @@
 #include <cstdlib>
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
 #include <limits>
 #include <memory>
 #include <malloc.h>
@@ -169,7 +171,6 @@
 #include <utility>
 #include <vector>
 
-#include <nlohmann/json.hpp>
 #include <sdbus-c++/sdbus-c++.h>
 
 namespace {
@@ -180,13 +181,8 @@ namespace {
   // App ids of the windows open before the last compositor crash (written by the compositor, docs/resilience.md §5).
   std::vector<std::string> crashSessionAppIds() {
     const std::filesystem::path path = std::filesystem::path(xdg::stateHome()) / "andromeda/session-crash.json";
-    std::ifstream in(path);
-    const nlohmann::json session = nlohmann::json::parse(in, nullptr, false);
     std::vector<std::string> ids;
-    if (session.is_discarded() || !session.contains("windows") || !session["windows"].is_array()) {
-      return ids;
-    }
-    for (const auto& window : session["windows"]) {
+    for (const auto& window : andromeda::readWindowList(path)) {
       const std::string id = window.value("app_id", "");
       if (!id.empty() && std::ranges::find(ids, id) == ids.end()) {
         ids.push_back(id);
@@ -356,6 +352,7 @@ void Application::initLockScreenAndSession() {
           logind()->setSessionLockIntegrationEnabled(isLockScreenEnabled(m_configService.config()));
         }
         m_lockScreen.onConfigChanged();
+        syncLockStreamPause();
         m_lockscreenWidgetsController.onLockStateChanged();
         m_greeterSync.onConfigReload();
         m_focusModule->syncLockScreenDoNotDisturb();
@@ -538,6 +535,11 @@ void Application::initInputDispatch() {
     return m_lockScreen.isActive() ? m_lockScreen.onTouchEvent(event) : m_onScreenKeyboard.onTouchEvent(event);
   });
   m_wayland.setPointerEventCallback([this](const PointerEvent& event) {
+    // The lock screen and the overlays take every event: a leave goes here first, so that the cursor comes back.
+    if (event.type == PointerEvent::Type::Leave
+        && std::ranges::any_of(m_agentDesktops, [&](const auto& window) { return window->onPointerEvent(event); })) {
+      return;
+    }
     if (m_lockScreen.isActive()) {
       m_lockScreen.onPointerEvent(event);
       return;
@@ -603,6 +605,9 @@ void Application::initInputDispatch() {
       return;
     if (m_activityWindow.onPointerEvent(event))
       return;
+    if (std::ranges::any_of(m_agentDesktops, [&](const auto& window) { return window->onPointerEvent(event); })) {
+      return;
+    }
     if (m_liveActivity.onPointerEvent(event))
       return;
     if (m_bar.onPointerEvent(event))
@@ -682,6 +687,15 @@ void Application::initInputDispatch() {
          .persistInHistory = true}
     );
   });
+  m_wayland.setClipboardBlockedCallbacks(
+      [this](std::uint32_t serial, const std::string& app) {
+        const auto entry = app_identity::findDesktopEntry(app, windowDesktopEntries());
+        m_compositorNotices.askClipboard(serial, entry.has_value() ? entry->name : app, [this, serial](bool allow) {
+          m_wayland.answerClipboard(serial, allow);
+        });
+      },
+      [this](std::uint32_t serial) { m_compositorNotices.endClipboard(serial); }
+  );
   if (m_lockClient != nullptr) {
     m_lockClient->setPlainCallback([this, report] {
       kLog.info("the lock screen runs plain after crashes");
@@ -714,6 +728,14 @@ void Application::initInputDispatch() {
   });
   m_wayland.setKeyboardModifiersCallback([this](std::uint32_t modifiers) {
     m_windowSwitcher.onKeyboardModifiers(modifiers);
+    for (const auto& window : m_agentDesktops) {
+      window->onModifiers();
+    }
+  });
+  m_wayland.setRawKeyCallback([this](wl_surface* surface, std::uint32_t key, bool pressed) {
+    return std::ranges::any_of(m_agentDesktops, [&](const auto& window) {
+      return window->onKey(surface, key, pressed);
+    });
   });
   m_wayland.setKeyboardEventCallback([this](const KeyboardEvent& event) {
     if (m_lockScreen.isActive()) {
@@ -952,6 +974,7 @@ void Application::registerPanels() {
   for (const auto& feature : m_features) {
     feature->registerPanels(m_panelManager);
   }
+  registerAgentPanels();
   startWaiting(*m_clipboardModule);
 }
 
@@ -985,7 +1008,10 @@ void Application::initShellFocus() {
   m_shellFocus->setSurfaces(shell_focus::Area::Banner, &m_liveActivity);
   m_bar.setRowsChangedCallback([this] { m_shellFocus->rowsChanged(); });
   m_bar.setPointerCallback([this](const shell::PointerOnBar& pointer) { m_dock.onBarPointer(pointer); });
-  m_dock.setRowsChangedCallback([this] { m_shellFocus->rowsChanged(); });
+  m_dock.setRowsChangedCallback([this] {
+    m_shellFocus->rowsChanged();
+    m_onScreenKeyboard.onDockChanged();
+  });
   m_liveActivity.setRowsChangedCallback([this] { m_shellFocus->rowsChanged(); });
 }
 
@@ -1224,12 +1250,22 @@ void Application::initNotificationAndOsd() {
   m_idleGraceOverlay.initialize(m_wayland, &m_renderContext);
   m_screenFlash.initialize(m_wayland, &m_renderContext);
   m_pluginIdleWatches.initialize(m_wayland);
+  // Host 0 is the shell itself; script hosts count from 1. The caches are trimmed once, at the first long idle.
+  constexpr std::uint32_t kCacheTrimIdleMs = 5 * 60 * 1000;
+  m_pluginIdleWatches.watch(0, 0, kCacheTrimIdleMs, false, [trimmed = false](bool idle) mutable {
+    if (!idle || std::exchange(trimmed, true)) {
+      return;
+    }
+    SharedWorker::instance().post([cache = std::filesystem::path(xdg::cacheHome())] {
+      cache_limits::trimAll(cache, std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()));
+    });
+  });
   m_wayland.setIdleCapabilitiesReadyCallback([this] {
     idleManager().reload(idleSettings(m_configService.config()));
     m_pluginIdleWatches.onCapabilitiesReady();
   });
   startWaiting(*m_idleModule);
-  m_screenSaverModule = m_services.add<ScreenSaverModule>(m_systemBus.get());
+  m_screenSaverModule = m_services.add<ScreenSaverModule>(m_systemBus.get(), m_bus.get());
   if (!m_services.start(m_configService.config())) {
     kLog.error("service modules: {}", m_services.error());
   }
@@ -1267,6 +1303,7 @@ void Application::initNotificationAndOsd() {
   });
   // Here the banners are up: a run that ended while the shell was not running is told and seen.
   m_focusModule->restoreTimer();
+  m_focusTimerRan = std::holds_alternative<focus_timer::Running>(m_focusModule->timer().state());
 }
 
 std::vector<banner_corner::Taken> Application::bannerCornerTaken(wl_output* output) const {
@@ -1293,6 +1330,15 @@ std::vector<banner_corner::Taken> Application::bannerCornerTaken(wl_output* outp
     case DockEdge::Left: break;
     }
   }
+  if (const auto keyboard = m_onScreenKeyboard.rectOn(output); keyboard.has_value()) {
+    const bool upper = 2 * keyboard->y + keyboard->height < info->logicalHeight;
+    taken.push_back(
+        {.rect =
+             {static_cast<float>(keyboard->x), static_cast<float>(keyboard->y), static_cast<float>(keyboard->width),
+              static_cast<float>(keyboard->height)},
+         .edge = upper ? banner_corner::Edge::Top : banner_corner::Edge::Bottom}
+    );
+  }
   const auto lowerCorner = [&](float up, float in) {
     if (up > 0.0F && in > 0.0F) {
       taken.push_back({.rect = {width - in, height - up, in, up}, .edge = banner_corner::Edge::Bottom, .passing = true});
@@ -1309,6 +1355,19 @@ std::vector<banner_corner::Taken> Application::bannerCornerTaken(wl_output* outp
 }
 
 void Application::initBarDockAndLayout() {
+  m_eyeFeed.setQuiet([this] {
+    return m_notificationManager.doNotDisturb()
+        || m_notificationManager.screenShared()
+        || (powerProfiles() != nullptr && powerProfiles()->powerSaverActive());
+  });
+  // Only a run that reaches its end leaves Running for Idle.
+  FocusTimer& timer = m_focusModule->timer();
+  m_focusTimerEnds = timer.changed().connect([this, &timer] {
+    const bool ran = std::exchange(m_focusTimerRan, std::holds_alternative<focus_timer::Running>(timer.state()));
+    if (ran && std::holds_alternative<focus_timer::Idle>(timer.state())) {
+      m_eyeFeed.tell(BarEyeFeed::News::Done);
+    }
+  });
   m_trayMenu.initialize(m_wayland, &m_configService, m_trayService.get(), &m_renderContext, [this] {
     auto options = tray::resolvedTrayOptions(m_configService).options;
     return TrayMenuSettings{.drawer = options.drawerMode, .pinned = std::move(options.pinnedItems)};
@@ -1355,6 +1414,7 @@ void Application::initBarDockAndLayout() {
       .shelf = m_shellServices.find<shelf::Store>(),
       .trash = &m_dock.trashAccess(),
       .left = m_shellServices.find<LeftBehind>(),
+      .eyeFeed = &m_eyeFeed,
   });
   m_dock.trashAccess().changed = [this] { m_bar.refresh(); };
   if (m_appMenuRegistrar != nullptr) {
@@ -1569,6 +1629,7 @@ void Application::initDockAndWidgetControllers() {
   );
   m_desktopIcons.setSurfaceMadeHandler([this] { m_desktopWidgetsController.restack(); });
   m_desktopIcons.setEditWidgetsHandler([this] { m_desktopWidgetsController.enterEdit(); });
+  m_desktopIcons.setEditLockScreenHandler([this] { m_lockscreenWidgetsController.enterEdit(); });
   if (DesktopFileOps* ops = m_desktopIcons.fileOps(); ops != nullptr) {
     ops->setOnProgress([this] { syncLiveActivity(); });
     ops->setOnError([this](DesktopFileOps::Kind, const std::string& message) {
@@ -1615,13 +1676,30 @@ void Application::initDockAndWidgetControllers() {
     islandUnderEditor();
     m_settingsWindow.closeForWidgetEditor();
   });
+  // One editor with two sides: the desktop stays open under the lock screen, so that going back and forth shows no
+  // window in between, and leaving either side leaves the editor.
   m_lockscreenWidgetsController.setLockEditorOpenChangedCallback([this](bool open) {
+    if (!open && !std::exchange(m_editorChangesSides, false)) {
+      m_desktopWidgetsController.exitEdit();
+    }
     m_liveActivity.setUnderEditor(open || m_desktopWidgetsController.isEditing());
   });
-  startWaiting(*m_wallpaperDepthModule);
-  m_desktopWidgetsController.setDepthStatus([this](const std::string& picture) {
-    return m_wallpaperDepthModule->status(picture);
+  m_desktopWidgetsController.setShowLockScreenCallback([this](std::optional<editor::Tab> tab) {
+    m_lockscreenWidgetsController.enterEditFromDesktop(tab);
   });
+  m_lockscreenWidgetsController.setShowDesktopCallback([this](std::optional<editor::Tab> tab) {
+    m_desktopWidgetsController.enterEditFromLockScreen(tab);
+  });
+  m_desktopWidgetsController.setEditShownCallback([this] {
+    if (m_lockscreenWidgetsController.isEditing()) {
+      m_editorChangesSides = true;
+      m_lockscreenWidgetsController.exitEdit();
+    }
+  });
+  startWaiting(*m_wallpaperDepthModule);
+  const auto depthStatus = [this](const std::string& picture) { return m_wallpaperDepthModule->status(picture); };
+  m_desktopWidgetsController.setDepthStatus(depthStatus);
+  m_lockscreenWidgetsController.setDepthStatus(depthStatus);
   m_desktopWidgetsController.setOnExitEditCallback([this, islandUnderEditor] {
     islandUnderEditor();
     DeferredCall::callLaterIfAlive(m_alive, [this] {
@@ -1703,6 +1781,43 @@ void Application::initHotCornersAndKeyboard() {
           .output = [this] { return m_compositorPlatform.preferredInteractiveOutput(); },
           .dockHidden = [this](bool hidden) { hidden ? m_dock.suppressDisplay() : m_dock.unsuppressDisplay(); },
           .dockRoom = [this](wl_output* output) { return m_dock.reservedBottom(output); },
+          .dockPlace = [this](wl_output* output) -> std::optional<InputRect> {
+            auto dock = m_dock.restPlace(output);
+            if (!dock.has_value()) {
+              return std::nullopt;
+            }
+            // Its place counts from what a bar on the same edge keeps free.
+            switch (dock->edge) {
+            case DockEdge::Top:
+              dock->rect.y += m_bar.topReserved(output);
+              break;
+            case DockEdge::Bottom:
+              dock->rect.y -= m_bar.bottomReserved(output);
+              break;
+            case DockEdge::Left:
+              dock->rect.x += m_bar.leftReserved(output);
+              break;
+            case DockEdge::Right:
+              dock->rect.x -= m_bar.rightReserved(output);
+              break;
+            }
+            return InputRect{
+                .x = static_cast<int>(dock->rect.x),
+                .y = static_cast<int>(dock->rect.y),
+                .width = static_cast<int>(std::ceil(dock->rect.width)),
+                .height = static_cast<int>(std::ceil(dock->rect.height)),
+            };
+          },
+          .barRoom =
+              [this](wl_output* output) {
+                const auto px = [](float reserved) { return static_cast<int>(std::ceil(reserved)); };
+                return OskPanel::BarRoom{
+                    .left = px(m_bar.leftReserved(output)),
+                    .top = px(m_bar.topReserved(output)),
+                    .right = px(m_bar.rightReserved(output)),
+                    .bottom = px(m_bar.bottomReserved(output)),
+                };
+              },
           .layouts = [] { return oskLayoutsFor(i18n::Service::instance().language()); },
           .emoji =
               [this] {
@@ -1758,6 +1873,10 @@ void Application::syncLockStreamPause() {
   m_wallpaper.setLiveConditions(conditions);
   m_lockscreenWidgetsController.setStreamsPaused(powerSaver, m_compositorPlatform.outputPowerStates());
   m_lockScreen.setLiveConditions(conditions);
+  const auto& saver = lockscreenSettings(m_configService.config()).screensaver;
+  idleManager().setLockedScreenTime(
+      lockSaverPlays(saver, conditions.onBattery, conditions.powerSaver) ? saver.minutes * 60.0 : 0.0
+  );
 }
 
 void Application::syncAppActivity() {

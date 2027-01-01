@@ -4,6 +4,7 @@
 #include "render/core/glass_shape.h"
 #include "shell/auth/glass_clock.h"
 #include "wallpaper/depth_front.h"
+#include "wallpaper/wallpaper_depth.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -11,6 +12,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // What a glass clock stands over: the still wallpaper, drawn sharp. An empty path = nothing that can stand in front.
@@ -29,6 +31,8 @@ struct ClockFaces {
   std::string place;
   // GlassClock::clockGlassFaces, asked only when a cut has to be judged.
   std::function<ClockFacesJob()> draw;
+  // GlassClock::clockIsWords: whatever stands in front may.
+  bool words = false;
 };
 
 // What stands in front of a glass clock, as ClockGlassSync asks for it (the greeter has none and links no loader).
@@ -44,14 +48,18 @@ public:
 
 // The mask kept in `maskFile` with its picture; nullopt while there is none. Reads the disk.
 [[nodiscard]] std::optional<DepthMask> readDepthMask(const std::filesystem::path& maskFile);
+// The mask of a live wallpaper of our own at rest, which comes with it, `width` pixels wide;
+// nullopt for one where nothing stands in front.
+[[nodiscard]] std::optional<DepthMask> liveDepthMask(const std::string& wallpaper, int width);
 
 // The wallpaper's cached mask cut to one surface's clock box off the UI thread. It never makes a mask (WallpaperDepth
 // does).
 class ClockDepth final : public ClockFront {
 public:
   // What the last front() came to. Nothing: no wallpaper is asked for, or its mask is not there yet; Flat: nothing in
-  // the picture stands out in front; Beside: nothing does where the clock is; Hides: too much of the time would go.
-  enum class Answer : std::uint8_t { Nothing, Flat, Beside, Hides, Shown };
+  // the picture stands out in front; Beside: nothing does where the clock is; Hides: too much of the time would go;
+  // Crowded: shown, and little is left of the user's own words.
+  enum class Answer : std::uint8_t { Nothing, Flat, Beside, Hides, Crowded, Shown };
 
   explicit ClockDepth(std::filesystem::path cacheDir);
   ~ClockDepth() override;
@@ -78,6 +86,7 @@ private:
     ClockBackdrop backdrop;
     std::string place;
     bool readable = false;
+    bool crowded = false;
   };
   struct Loaded;
 
@@ -102,3 +111,7 @@ private:
   bool m_stale = false;
   std::shared_ptr<void> m_alive = std::make_shared<char>();
 };
+
+// Why nothing stands in front of a clock, as the key of a text; empty when something does or there is nothing to say.
+// `status`: of the wallpaper's mask; none = there is nothing that could make one.
+[[nodiscard]] std::string_view depthNoteFor(std::optional<WallpaperDepth::Status> status, ClockDepth::Answer answer);

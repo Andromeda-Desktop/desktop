@@ -73,7 +73,9 @@ namespace viewer::keys {
     }
 
     // Never readable for others.
-    bool writeFile(const fs::path& path, std::string_view bytes) { return andromeda::writeFileReplacing(path, bytes, 0600, 0700); }
+    bool writeFile(const fs::path& path, std::string_view bytes, bool synced = true) {
+      return andromeda::writeFileReplacing(path, bytes, {.fileMode = 0600, .dirMode = 0700, .synced = synced});
+    }
 
     std::string part(gnutls_x509_crt_t crt, const char* oid, bool issuer) {
       std::array<char, 1024> text{};
@@ -372,7 +374,7 @@ namespace viewer::keys {
     return name == nullptr || std::strcmp(name, "Unknown") == 0 ? std::string{} : std::string(name);
   }
 
-  void use(const std::string& id) { (void)writeFile(lastUsed(), id); }
+  void use(const std::string& id) { (void)writeFile(lastUsed(), id, false); }
 
   Signature sign(const std::string& id, const std::string& password, std::span<const std::span<const std::uint8_t>> parts) {
     std::vector<Cert> certs;
@@ -455,13 +457,13 @@ namespace viewer::keys {
     return file && file->contains(hex(print));
   }
 
-  void know(const Seal::Print& print, bool on) {
+  bool know(const Seal::Print& print, bool on) {
     std::string file = readFile(knownFile()).value_or(std::string{});
     const std::string line = hex(print) + "\n";
     if (const std::size_t at = file.find(line); at != std::string::npos) {
       file.erase(at, line.size());
     }
-    (void)writeFile(knownFile(), on ? file + line : file);
+    return writeFile(knownFile(), on ? file + line : file);
   }
 
   fs::path roots() {

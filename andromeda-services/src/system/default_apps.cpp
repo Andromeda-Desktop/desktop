@@ -142,24 +142,6 @@ namespace default_apps {
       return it == kCategories.end() ? std::vector<std::string>{} : defaultIdsForType(path, it->mimeType);
     }
 
-    // A mimeapps.list that is a link (a dotfiles checkout) keeps its link: the write goes to the file it points at.
-    bool writeThroughSymlink(const std::filesystem::path& path, const std::string& text) {
-      std::error_code ec;
-      std::filesystem::path target = path;
-      if (std::filesystem::is_symlink(path, ec)) {
-        target = std::filesystem::canonical(path, ec);
-        if (ec) {
-          ec.clear();
-          const std::filesystem::path link = std::filesystem::read_symlink(path, ec);
-          if (ec) {
-            return false;
-          }
-          target = (link.is_relative() ? path.parent_path() / link : link).lexically_normal();
-        }
-      }
-      return andromeda::writeFileReplacing(target, text);
-    }
-
     // Each of `types` to desktopId in the user's mimeapps.list and in each <desktop>-mimeapps.list that sets one of
     // them, since those are read first.
     void writeUserDefaults(const std::vector<std::string>& types, const std::string& desktopId, SetDefaultDone done) {
@@ -627,7 +609,7 @@ namespace default_apps {
     for (const std::string& line : lines) {
       text += line + '\n';
     }
-    andromeda::writeFileAsync(path, std::move(text), writeThroughSymlink, std::move(done));
+    andromeda::writeFileAsync(path, std::move(text), andromeda::writeSynced, std::move(done));
     return true;
   }
 

@@ -117,9 +117,9 @@ listed in `deviations.md`). Values are at scale 1 on a 1280 x 800 output; fracti
 | status island | §9.1 island at top 8, right 8: h 32, r 16, p 0 12 0 8, g 8; symbols 16; text headline; battery, network, keyboard layout; charging adds the bolt; at the battery warning level without a charger the battery reads "Battery low · 8%" in danger_text, and Minimal shows the island at once |
 | session button | icon button 40 (circle), regular glass, symbol 16; right 24, bottom 24; opens the power menu |
 | power menu | thick glass, r 20, p 4, w 256, E3; 8 above the session button, right-aligned with it; items h 36, r 16 (R7), p 0 / 12, symbol 16, g 12, body label_1; current item = fill_2. Sleep, Restart, Shut down; no Log out |
-| switch user | only with another account: a pill for one person, h 48, regular glass, left 24, bottom 24, p 8; avatar 32, g 10, name headline over footnote label_2 "Logged in"; with more people a button h 32 on fill_2 at its end, "N more" and a chevron. A press on the person switches |
-| people list | opens over the pill: thick glass, r 20, p 4, w 280, 8 above it, left-aligned with it; rows h 44, r 16, avatar 28, g 12, name headline, "Logged in" footnote label_2 at the end; logged-in people first, then the most recent; five rows, then it scrolls. The power menu shows the same person and list in its own materials |
-| the row | Picture has one row along the foot in place of the island, the session button and the pill: its middle 38 above the bottom, every control 40 high, no glass (the shade at the foot is behind it), fill_3 under the pointer. It comes and goes with the field. At the start, 12 in: up to three faces of 24, 19 apart, then the person's name or, with more people, "Other people", which opens the list of all of them; then the session where there is more than one. At the end: the keyboard layout by name (a press takes the next one), the on-screen keyboard, the network, the battery, and power on a 40 circle of fill_2. At rest a low battery is a chip with the other chips |
+| switch user | only with another account: a pill for one person, h 48, regular glass, left 24, bottom 24, p 8; avatar 32, g 10, name headline over footnote label_2 "Logged in"; with more people a button h 32 on fill_2 at its end, "N more" and a chevron. A press anywhere on it opens the people list, also with one person: one stray touch never switches |
+| people list | everybody else on the computer, the person in the pill too; a press on a row switches. Opens over the pill: thick glass, r 20, p 4, w 280, 8 above it, left-aligned with it; rows h 44, r 16, avatar 28, g 12, name headline, "Logged in" footnote label_2 at the end; logged-in people first, then the most recent; five rows, then it scrolls. The power menu shows the same person and list in its own materials |
+| the row | Picture has one row along the foot in place of the island, the session button and the pill: its middle 38 above the bottom, every control 40 high, no glass (the shade at the foot is behind it), fill_3 under the pointer. It comes and goes with the field. At the start, 12 in: up to three faces of 24, 19 apart, then the person's name or, with more people, "Other people"; a press opens the people list; then the session where there is more than one. At the end: the keyboard layout by name (a press takes the next one), the on-screen keyboard, the network, the battery, and power on a 40 circle of fill_2. At rest a low battery is a chip with the other chips |
 | keys | in every layout Tab and Shift+Tab walk the controls and end at the password; a 2 px ring in label_1 stands 2 outside the focused one. Arrows move along the row, or in the open menu; Enter and Space press; Escape closes the menu, then goes back to the password. A letter is always the password's. Every control has a name for a screen reader |
 | login screen | in Picture the same screen as the lock: the picture sharp and at half the dim, the time in its place behind the same front, the field and the row on any input. The row has the session where more than one is installed, and says the keyboard layout without a press. What stands in front comes with the synced picture, as one small picture with a mask (`shell/auth/still_front.h`): the login screen makes no mask and reads nothing of the user's |
 | avatar without a picture | one flat colour per account, by its number (`component.person.color_*`), white initial, no gradient; a success dot with a 2 px rim marks who is logged in |
@@ -136,17 +136,23 @@ listed in `deviations.md`). Values are at scale 1 on a 1280 x 800 output; fracti
 | call card | thick glass, w 400, r 24, p 16; avatar 48 on fill_2, g 12, title-3 "Incoming call", footnote label_2 device (caller only when content = shown); 16 below: two h 40 capsules, g 8, equal width: "Decline" on danger with a lock symbol (asks for auth), "Answer on phone" on success |
 | small widget | 112 x 56, p 12; value title-3, label footnote label_2 |
 
-**Editor** (only while unlocked: Settings › Lock Screen › Customize opens a full-screen preview on a normal layer surface)
+**Editor** (`shell/editor`; one for the desktop and the lock screen, only while unlocked: Settings › Lock Screen › Customize, "Edit Widgets" and "Edit Lock Screen" in the desktop's menu. Full screen; what it changes is the real picture, clock and widgets behind the tools)
 
 | Part | Spec |
 |---|---|
-| editor bar | thick glass capsule h 40, p 4, g 4, centred, top 16; segments h 32, r 16, p 0 / 16, body label_2; current segment white 92 % with dark text 600; "Done" small primary capsule, accent, 8 before it |
-| modes | Slots / Free (+ "Snap to zones" toggle segment) / Wallpaper / Layout ▾ / Theme ▾ |
-| slot | dashed 1.5 px white 55 %, r 16; selected: 2 px accent_text + 4 px accent_text 25 % ring; empty slot "+" 112 x 56 |
-| zones | inset 48 left and right, dashed 1.5 px white 40 %, r 20; label chip h 20 at top -10, inset 16; Auth zone solid white 20 % over black 10 %, "Auth · fixed" |
-| free grid | 32 px dot grid, moves snap to 4; selection 2 px accent_text + handles 10; dragging lifts (rotate -1°, E3); the auth area shows danger 10 % with "Auth area — widgets cannot be dropped here" |
-| gallery | thick glass, r 28, p 16, w 720 (wallpaper 880), bottom 24, centred; title-3 header, g 12; items fill_1 r 16 (72 high, 5 columns, g 8); current fill_2 + 1.5 px accent_text inset |
-| keyboard | Tab selects, arrows move 4 px (Shift 32), Ctrl+arrows resize, Delete removes, Enter or Done saves, Escape discards |
+| top capsule | thick glass, h 48, centred, top 8; Undo and Redo (32 round), "Desktop" / "Lock Screen" segments, "Done" small primary capsule |
+| tray, folded | thick glass, h 56, r 28, bottom 16, centred, as wide as its tabs; tabs Pictures, Looks, Clock, Text (desktop), Widgets: h 36 capsules, symbol + body 600, the open one white with dark text |
+| tray, open | up to 1240 wide, 16 from the edges; a strip of tiles 176 x 110, g 12, r 12, over the row of the tabs; at the row's end what belongs to the tab (filter, Blur, Dim; Layout, Keep This Look, Same as the other side; Snap to zones) |
+| tile | the picture itself with the clock as it would be; the one in use has a 2 px white ring; names under Looks and Widgets, a chip on a picture for "Same as Desktop" and "Live" |
+| clock card | thick glass, w 364, r 24, p 16, trailing edge, top 84: fonts 4 across, the shape pad (weight up, width across), sliders, switches as capsules, Glass / Tint / Solid, colours from the picture. On the lock screen's side the eighth font writes the time in Nepali digits, Depth lets the time stand behind things, and a font of plain digits can put the hours over the minutes |
+| text card | the clock card for the user's own words: a field of two lines (fill 35 %) that takes the keys as the tab opens, "Another", then the fonts that write them, each showing their first word; Spacing (not for Devanagari) and Tilt beside Size; on both sides. A first text that finds the time in its place on the lock screen takes it: the time stands small (56) over the words, in one step with writing them |
+| moving things | on the lock screen's side the clock and a text go where they are dragged and hold to the middle of the screen (a line shows it); the clock's corner and a text's corner size them, arrows move the picked one by 4 (Shift 32). While held they are whole; let go, they settle behind what stands in front. Nothing goes over the password's place |
+| shape pad | 172 x 132, r 12, a dot grid; one knob 22 for two values; arrows move it by a twentieth |
+| clock on the picture | 2 px white frame r 26, 18 around the digits: 50 % on hover, 92 % while its card is open, then with a round handle 18 at the bottom trailing corner that stretches it |
+| place | dashed 1.5 px white 55 %, r 16; selected: 2 px accent_text + 4 px accent_text 25 % ring; an empty one "+" 112 x 56 |
+| zones | inset 48 left and right, dashed 1.5 px white 40 %, r 20; the unlock area is solid and refuses drops |
+| a widget added | the tools fold, and the widget is picked: arrows move it 4 px (Shift 32), Ctrl+arrows size it, Delete takes it away |
+| keyboard | Tab walks the tools, Ctrl+Z / Ctrl+Shift+Z step back and on; Escape folds the tray, then leaves. On the lock screen Escape drops what Done has not saved; the desktop saves each step |
 
 Logo motion (`shell/auth/logo_motion.h`), where the logo is on: after sleep the eye hops in from the left and lands on the A, the ring spins once and settles (4.7 s); the login
 screen plays two peeks over the bottom and top left edges first (9.4 s); every other lock shows it still. The greeting
@@ -236,12 +242,23 @@ with the island's top, clamped to the output; same content.
 
 Two designs, picked in Settings; each in two looks. A new user starts on Deck in Soft.
 
-- **Deck**: a full keyboard along the bottom, 1016 x 296 in Soft and 872 x 332 in Dots. Over apps it is 8 from the
-  bottom edge, keeps its place free of windows and hides the dock.
+- **Deck**: a full keyboard, 1016 x 296 in Soft and 872 x 332 in Dots on the lock and login screens, where it stays at
+  the bottom. Over apps its top is a handle, so it is 1016 x 308 and 872 x 340. It starts 8 from the bottom edge, in the
+  middle, and is dragged anywhere between the bars; within 28 of an edge or of the middle it goes there. It hides the
+  dock only while it lies on the dock's place, and opens where it was left.
 - **Pocket**: small and floating, 572 x 252 in Soft and 579 x 259 in Dots. It covers what is under it, is dragged by its
   handle and hidden by the x beside it. Its symbols page is a row taller, and grows upward.
 - **Soft**: keys of radius 12 with 6 between them, one letter key 60 x 48 on Deck and 49 x 48 on Pocket. **Dots**: round
   letter keys, 52 across on Deck and 48 on Pocket, and pills for the wide ones; on Deck they stand in straight columns.
+
+Handle: a line of 40 x 4, `ink` quiet, in a head of 28. Deck's whole head drags it, Pocket's the 120 around the line. Two
+taps on it send the keyboard back to where it starts.
+
+Windows and Deck: a tiled, maximized or snapped window gives up only what the case covers of it, with 8 between them, and
+keeps the largest part of its place above, below, left or right of the case. It keeps half of its place at least, or 30 %
+beside a keyboard at the edge; else it stays whole under the case, as in the middle of the screen. Windows move once,
+on `move`, when the finger lifts or holds still for 300 ms. They never follow the finger: an app
+that lays out on every frame stutters.
 
 Keys: flat, on one sheet of glass, with no line, light or shadow of their own. Letters and digits have one fill, the
 other keys a quieter one, Enter among them (user, 2026-12-30), and only a key that is on (Shift, Caps Lock, Ctrl, Fn)
@@ -260,10 +277,10 @@ typed when the finger lifts, and in the hub or off every accent it stays plain.
 
 A number, phone or PIN field gets a pad of four by four in place of the letters, its digits 26: it is as high as the
 letters it takes the place of, 522 wide in Soft and 332 in Dots on Deck, 358 and 249 on Pocket, where it keeps the
-bottom edge. A window that floats or fills the screen moves up while the case would cover the line being typed in, and
-back when the keyboard goes.
+bottom edge. A window that floats, fills the screen or stayed whole under the case moves up while the case would cover the
+line being typed in, or down where there is no place above, and back when the keyboard goes.
 
-Motion: the case opens on `open` and closes on `close`, both from the bottom edge. A key answers a finger in the same
+Motion: the case opens on `open` and closes on `close`, both from below its place. A key answers a finger in the same
 frame and does not animate: typing is faster than any spring.
 
 **Passwords.** A typing key never lights up, grows or shows its letter anywhere else while the field holds a password, on

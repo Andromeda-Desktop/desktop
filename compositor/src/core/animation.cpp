@@ -332,6 +332,7 @@ namespace andromeda {
     m_startMsec = 0;
     m_progress = 0.0;
     m_animating = true;
+    MotionStarts::note();
     m_physics = false;
     m_initialVelocity = 0.0;
     m_velocity = 0.0;
@@ -367,6 +368,7 @@ namespace andromeda {
     m_startMsec = 0;
     m_progress = 0.0;
     m_animating = true;
+    MotionStarts::note();
     m_physics = true;
   }
 

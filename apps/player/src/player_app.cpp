@@ -4,6 +4,7 @@
 #include "cut_panel.h"
 #include "library_search.h"
 #include "library_sidebar.h"
+#include "per_file_state.h"
 #include "track_names.h"
 #include "track_panel.h"
 
@@ -658,8 +659,9 @@ void PlayerApp::resolved(Resolution result, const std::vector<std::string>& uris
   m_request->confirm = std::move(result.confirm);
   m_request->observeMap = std::move(result.observeMap);
   auto paths = decodeDocuments(uris);
+  const std::vector<std::filesystem::path> asked(paths.begin(), paths.end());
   BlockingPool::instance().run<bool>(
-      m_request,
+      asked, m_request,
       [paths] {
         return !paths.empty() && std::ranges::all_of(paths, [](const std::filesystem::path& path) {
           std::error_code ec;
@@ -1300,6 +1302,16 @@ std::string PlayerWindow::resumeKey(const std::string& path) {
   return out;
 }
 
+void PlayerWindow::keepForFile(const std::string& pointer, nlohmann::json value) {
+  keepPerFile(m_app.state(), pointer, std::move(value), [this] {
+    WatchedAt watched;
+    for (const WatchHistory::Entry& entry : m_app.m_watched.entries()) {
+      watched.emplace(resumeKey(entry.path).substr(std::string_view("/resume/").size()), entry.at);
+    }
+    return watched;
+  });
+}
+
 bool PlayerWindow::play(std::span<const std::string> paths, MpvPlayer::LoadMode mode) {
   if (paths.empty() || paths.front().empty()) {
     return false;
@@ -1379,7 +1391,7 @@ void PlayerWindow::findFolder(const std::string& path) {
     return;
   }
   BlockingPool::instance().run<FolderQueue>(
-      m_alive, [path] { return FolderQueue::around(path); },
+      path, m_alive, [path] { return FolderQueue::around(path); },
       [this, path, ticket = m_folderRequest.begin()](FolderQueue folder) {
         if (m_folderRequest.current(ticket)) {
           m_folderOf = path;
@@ -1455,9 +1467,9 @@ void PlayerWindow::saveResume() {
     }
   }
   if (done || song || r.position < kResumeMinimum) {
-    m_app.state().set(key, nullptr);
+    keepForFile(key, nullptr);
   } else {
-    m_app.state().set(key, {{"pos", r.position}, {"at", static_cast<std::int64_t>(std::time(nullptr))}});
+    keepForFile(key, {{"pos", r.position}, {"at", static_cast<std::int64_t>(std::time(nullptr))}});
   }
   kLog.debug("resume {} at {:.1f} s", r.path, r.position);
 }
@@ -1960,7 +1972,7 @@ void PlayerWindow::loadClips() {
   }
   m_clipBusy = true;
   BlockingPool::instance().run<UpNextPanel::Clip>(
-      m_alive,
+      path, m_alive,
       [path] {
         using Clip = UpNextPanel::Clip;
         Clip clip{.seconds = readMediaInfo(path).seconds.value_or(0.0)};
@@ -2139,7 +2151,7 @@ void PlayerWindow::delaySubtitles(double delay) {
     return;
   }
   mpv().setSubtitleDelay(delay);
-  m_app.state().set(subtitleKey(), delay == 0.0 ? nlohmann::json(nullptr) : nlohmann::json(delay));
+  keepForFile(subtitleKey(), delay == 0.0 ? nlohmann::json(nullptr) : nlohmann::json(delay));
   kLog.debug("subtitles: {:.1f} s later", delay);
 }
 
@@ -2708,19 +2720,28 @@ bool PlayerWindow::pickPlaylist(std::int32_t id, const Songs& songs) {
     return false;
   }
   const MusicPlaylist list = playlists[index]; // a change reads them all again
-  bool changed = false;
   if (songs.size() == 1 && holdsAll(list, songs)) {
     const auto at = static_cast<std::size_t>(std::ranges::find(list.entries, songs.front()) - list.entries.begin());
-    changed = m_app.m_library->removeFromPlaylist(list.file, at, songs.front());
+    m_app.m_library->removeFromPlaylist(list.file, at, songs.front(), afterPlaylistChange());
+    m_app.playlistsChanged();
   } else {
     Songs missing;
     std::ranges::copy_if(songs, std::back_inserter(missing), [&](const auto& song) { return !std::ranges::contains(list.entries, song); });
-    changed = !missing.empty() && m_app.m_library->addToPlaylist(list.file, missing);
-  }
-  if (changed) {
-    m_app.playlistsChanged();
+    if (!missing.empty()) {
+      m_app.m_library->addToPlaylist(list.file, missing, afterPlaylistChange());
+      m_app.playlistsChanged();
+    }
   }
   return true;
+}
+
+std::function<void(bool ok)> PlayerWindow::afterPlaylistChange() {
+  return [this, app = &m_app, alive = std::weak_ptr<int>(m_alive)](bool ok) {
+    if (!ok && !alive.expired()) {
+      toast(i18n::tr("player.playlist.save-failed"));
+    }
+    app->playlistsChanged();
+  };
 }
 
 void PlayerWindow::songMenu(std::size_t index, float sceneX, float sceneY) {
@@ -2807,18 +2828,28 @@ void PlayerWindow::playlistMenu(std::size_t index, float sceneX, float sceneY) {
 }
 
 void PlayerWindow::newPlaylist(const Songs& songs) {
-  const auto file = m_app.m_library->createPlaylist(i18n::tr("player.playlist.new-name"), songs);
-  if (!file.has_value()) {
-    return;
-  }
-  // With its name ready to type over, once the sidebar shows it.
-  m_app.playlistsChanged([this, file = *file] {
-    const auto& now = m_app.m_library->playlists();
-    const auto at = std::ranges::find(now, file, &MusicPlaylist::file);
-    if (at != now.end()) {
-      renamePlaylist(static_cast<std::size_t>(at - now.begin()));
-    }
-  });
+  m_app.m_library->createPlaylist(
+      i18n::tr("player.playlist.new-name"), songs,
+      [this, app = &m_app, alive = std::weak_ptr<int>(m_alive)](const std::optional<std::filesystem::path>& file) {
+        if (!file.has_value()) {
+          if (!alive.expired()) {
+            toast(i18n::tr("player.playlist.save-failed"));
+          }
+          return;
+        }
+        // With its name ready to type over, once the sidebar shows it.
+        app->playlistsChanged([this, alive, file = *file] {
+          if (alive.expired()) {
+            return;
+          }
+          const auto& now = m_app.m_library->playlists();
+          const auto at = std::ranges::find(now, file, &MusicPlaylist::file);
+          if (at != now.end()) {
+            renamePlaylist(static_cast<std::size_t>(at - now.begin()));
+          }
+        });
+      }
+  );
 }
 
 void PlayerWindow::renamePlaylist(std::size_t index) {
@@ -2827,12 +2858,24 @@ void PlayerWindow::renamePlaylist(std::size_t index) {
     return;
   }
   InputArea* field = m_sidebar->rename(kFirstPlaylist + static_cast<int>(index), [this, file = playlists[index].file](std::optional<std::string> name) {
-    // Only the name of the file changes hands here: the pages of the old one follow it.
-    const auto renamed = name.has_value() ? m_app.m_library->renamePlaylist(file, *name) : std::nullopt;
-    if (renamed.has_value() && *renamed != file) {
-      m_app.playlistMoved(file, *renamed);
+    if (!name.has_value()) {
+      m_app.playlistsChanged();
+      return;
     }
-    m_app.playlistsChanged();
+    // Only the name of the file changes hands here: the pages of the old one follow it.
+    m_app.m_library->renamePlaylist(
+        file, *name,
+        [this, app = &m_app, alive = std::weak_ptr<int>(m_alive), file](const std::optional<std::filesystem::path>& renamed) {
+          if (!renamed.has_value()) {
+            if (!alive.expired()) {
+              toast(i18n::tr("player.playlist.save-failed"));
+            }
+          } else if (*renamed != file) {
+            app->playlistMoved(file, *renamed);
+          }
+          app->playlistsChanged();
+        }
+    );
   });
   if (field != nullptr) {
     m_window->input().setFocus(field);
@@ -2845,8 +2888,9 @@ void PlayerWindow::removeFromPlaylist(std::size_t index) {
     return;
   }
   const std::filesystem::path* song = m_libraryPane->songAt(index);
-  if (song != nullptr && m_app.m_library->removeFromPlaylist(m_libraryPane->page().key, index, *song)) {
-    m_app.playlistsChanged();
+  if (song != nullptr) {
+    m_app.m_library->removeFromPlaylist(m_libraryPane->page().key, index, *song, afterPlaylistChange());
+    m_app.playlistsChanged(); // the next click is on what the list holds now
   }
 }
 
@@ -2855,7 +2899,8 @@ void PlayerWindow::moveInPlaylist(std::size_t from, std::size_t to) {
     return;
   }
   const std::filesystem::path* song = m_libraryPane->songAt(from);
-  if (song != nullptr && m_app.m_library->moveInPlaylist(m_libraryPane->page().key, from, to, *song)) {
+  if (song != nullptr) {
+    m_app.m_library->moveInPlaylist(m_libraryPane->page().key, from, to, *song, afterPlaylistChange());
     m_app.playlistsChanged();
   }
 }
@@ -3300,19 +3345,19 @@ const MusicTrack* PlayerWindow::trackOf(const std::string& path) const {
 }
 
 void PlayerWindow::readLoose(const std::string& path) {
-  std::error_code localError;
   // A local file outside the library: its tags and its cover are looked up once per file (headers only) on a worker,
-  // since that writes the cover cache. A URL never is: an http read has no timeout.
-  if (m_loosePath == path || !path.starts_with('/') || !std::filesystem::is_regular_file(path, localError)) {
+  // where the look at it can hang and the cover cache is written. A URL never is: an http read has no timeout.
+  if (m_loosePath == path || !path.starts_with('/')) {
     return;
   }
   m_loosePath = path;
   m_loose = {};
   BlockingPool::instance().run<Loose>(
-      m_alive,
+      path, m_alive,
       [path, cache = std::filesystem::path(g_get_user_cache_dir()) / "andromeda/player/art"] {
         Loose found;
-        if (MusicLibrary::readTags(path, found.track)) {
+        std::error_code localError;
+        if (std::filesystem::is_regular_file(path, localError) && MusicLibrary::readTags(path, found.track)) {
           MusicAlbum single{.title = found.track.album, .artist = found.track.artist, .tracks = {0}};
           MusicLibrary::findArt(single, {found.track}, cache);
           found.art = single.art;
@@ -3499,7 +3544,7 @@ void PlayerWindow::requestThumbnail() {
   const int width = static_cast<int>(std::round(Tokens::componentPlayerPreviewWidth));
   const int height = static_cast<int>(std::round(Tokens::componentPlayerPreviewHeight));
   BlockingPool::instance().run<std::vector<std::uint8_t>>(
-      m_alive,
+      st.path, m_alive,
       [path = st.path, second = m_previewSecond, width, height] { return MpvPlayer::preview(path, second, width, height); },
       [this, ticket, width, height](std::vector<std::uint8_t> pixels) {
         m_previewBusy = false;

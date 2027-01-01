@@ -1,6 +1,7 @@
 #pragma once
 
 #include "config/config_types.h"
+#include "core/latest_request.h"
 #include "render/core/shared_texture_cache.h"
 #include "render/core/wallpaper_types.h"
 #include "shell/wallpaper/external_outputs.h"
@@ -14,6 +15,7 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -107,13 +109,16 @@ private:
   [[nodiscard]] bool automationAllowed() const noexcept;
   // The part of the day it is now, and the minutes until the next.
   [[nodiscard]] wallpaper::DayTime dayTime() const;
-  // The picture for `part` that is there.
-  [[nodiscard]] std::string dayPicture(wallpaper::DayPart part) const;
   // Shows the picture of this part of the day when the part or the choice of pictures changed. A wallpaper picked by
   // hand stays until the next part.
   void followDay();
-  // The same over a login: the picture of this part was shown before it.
-  void restoreShownPart();
+  // followDay's second half, once a worker has found the part's picture. `before`: chosenPaths() when it was asked.
+  void showDayPicture(
+      wallpaper::DayPart part, const std::string& picture, const std::map<std::string, std::string>& before
+  );
+  void forgetShownDay();
+  // The default's path (empty key) and each output's.
+  [[nodiscard]] std::map<std::string, std::string> chosenPaths() const;
   [[nodiscard]] SwitchOutcome
   switchWallpaperTo(PickWallpaper action, std::optional<std::string_view> connector = std::nullopt);
   [[nodiscard]] ThemeMode directoryThemeMode() const noexcept;
@@ -179,6 +184,10 @@ private:
   LiveConditions m_liveConditions;
   SunTimes m_sunTimes;
   std::optional<wallpaper::DayPart> m_shownPart; // nullopt: followDay has not run with these pictures
+  std::optional<wallpaper::DayPart> m_lookingPart; // the part a worker looks for the picture of
+  LatestRequest m_dayLook;
+  bool m_restoreShownPart = false; // the first look after the start asks whether its picture was shown already
+  std::shared_ptr<int> m_alive = std::make_shared<int>(0);
   wallpaper::ShuffleState m_shuffleState;
   Signal<>::ScopedConnection m_paletteConn;
   std::vector<std::unique_ptr<WallpaperInstance>> m_instances;

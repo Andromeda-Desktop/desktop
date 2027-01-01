@@ -977,6 +977,8 @@ pure_sources = files(
   'src/assist/dictation.cpp',
   'src/input/text_typing.cpp',
   'src/input/screen_reader_rules.cpp',
+  'src/agent/session_state.cpp',
+  'src/view/change_map.cpp',
   'src/input/screen_reader.cpp',
   'src/surface/swipe_tracker.cpp',
   'src/input/key_pipeline.cpp',
@@ -1042,6 +1044,7 @@ pure_sources = files(
   'src/view/drag_physics.cpp',
   'src/xwayland/xsettings.cpp',
   'src/shell_link/client_trust.cpp',
+  'src/shell_link/clipboard_ask.cpp',
   'src/seat/settings_commits.cpp',
 )
 
@@ -1087,7 +1090,6 @@ core_sources = files(
   'src/core/bus_caller.cpp',
   'src/core/systemd_units.cpp',
   'src/qos/actuator.cpp',
-  'src/qos/file_text.cpp',
   'src/qos/reclaimer.cpp',
   'src/qos/controller.cpp',
   'src/qos/on_battery_watch.cpp',
@@ -1126,6 +1128,7 @@ core_sources = files(
   'src/seat/desktop_settings_manager.cpp',
   'src/server/desktop_output_manager.cpp',
   'src/shell_link/area_scroller.cpp',
+  'src/shell_link/clipboard_gate.cpp',
   'src/shell_link/desktop_shell.cpp',
   'src/seat/global_shortcut_service.cpp',
   'src/surface/background_effect.cpp',
@@ -1134,12 +1137,14 @@ core_sources = files(
   'src/surface/document_peer_registration.cpp',
   'src/server/dsk_tracker.cpp',
   'src/core/greeter_mode.cpp',
-  'src/server/agent_session.cpp',
+  'src/core/agent_session.cpp',
+  'src/agent/sessions.cpp',
   'src/surface/tracker_motion.cpp',
   'src/server/app_menu.cpp',
   'src/seat/focus_grab.cpp',
   'src/server/toplevel_thumbnail.cpp',
   'src/shell_link/still_capture.cpp',
+  'src/shell_link/shared_buffer.cpp',
   'src/surface/fifo.cpp',
   'src/surface/commit_timing.cpp',
   'src/surface/client_protocols.cpp',
@@ -1168,6 +1173,7 @@ core_sources = files(
   'src/output/screens.cpp',
   'src/output/stall_probe.cpp',
   'src/output/held_frame.cpp',
+  'src/output/held_planes.cpp',
   'src/output/login_pointer.cpp',
   'src/output/screen_freeze.cpp',
   'src/output/hdr_metadata.cpp',
@@ -1177,6 +1183,10 @@ core_sources = files(
   'src/seat/keyboards.cpp',
   'src/seat/keyboard.cpp',
   'src/input/key_dispatch.cpp',
+  'src/input/typed_run.cpp',
+  'src/input/selection_copy.cpp',
+  'src/input/agent_clipboard.cpp',
+  'src/input/agent_focus.cpp',
   'src/input/assist_keyboard.cpp',
   'src/assist/assist_pointer.cpp',
   'src/assist/hover_clicker.cpp',
@@ -1199,6 +1209,7 @@ core_sources = files(
   'src/view/view.cpp',
   'src/view/close_snapshots.cpp',
   'src/view/commit_look.cpp',
+  'src/view/agent_mark.cpp',
   'src/view/decoration.cpp',
   'src/view/effects.cpp',
   'src/view/presentation.cpp',
@@ -1217,6 +1228,7 @@ core_sources = files(
   'src/xwayland/outputs.cpp',
   'src/core/process.cpp',
   'src/core/process_syscall.cpp',
+  'src/core/relay_env.cpp',
   'src/view/view_foreign.cpp',
   'src/view/view_role.cpp',
   'src/view/view_animation.cpp',
@@ -1227,6 +1239,7 @@ core_sources = files(
   'src/view/view_floating.cpp',
   'src/view/view_snap.cpp',
   'src/output/frame_limit.cpp',
+  'src/view/view_changes.cpp',
   'src/view/view_lifecycle.cpp',
   'src/view/view_rules.cpp',
   'src/view/view_state.cpp',
@@ -1260,6 +1273,7 @@ core_sources = files(
   'src/scene/tab_bar_style.cpp',
   'src/scene/tab_label_cache.cpp',
   'src/lock/session_lock.cpp',
+  'src/model/agent_port.cpp',
   'src/model/color_port.cpp',
   'src/model/lock_port.cpp',
   'src/model/magnifier_port.cpp',
@@ -1294,6 +1308,9 @@ core_sources = files(
   'src/server/ipc_commands.cpp',
   'src/provider/provider.cpp',
   'src/provider/handlers.cpp',
+  'src/provider/late_replies.cpp',
+  'src/provider/agent_input.cpp',
+  'src/provider/agent_marks.cpp',
 )
 
 andromeda_core_deps = [
@@ -1404,6 +1421,8 @@ andromeda_session_config.set(
   'ANDROMEDA_EXECUTABLE',
   get_option('prefix') / get_option('bindir') / 'andromeda',
 )
+andromeda_session_config.set('ANDROMEDA_SESSION_CONFIG', andromeda_data_dir / 'andromeda' / 'session-config')
+install_data('data/session-config/kwalletrc', install_dir: get_option('datadir') / 'andromeda' / 'session-config')
 start_andromeda = configure_file(
   input: 'data/start-andromeda.in',
   output: 'start-andromeda',
@@ -1415,6 +1434,7 @@ start_andromeda = configure_file(
 if build_tests
   test_session_config = configuration_data()
   test_session_config.set('ANDROMEDA_EXECUTABLE', '/bin/sh')
+  test_session_config.set('ANDROMEDA_SESSION_CONFIG', '/session-config')
   test_start_andromeda = configure_file(
     input: 'data/start-andromeda.in',
     output: 'test-start-andromeda',

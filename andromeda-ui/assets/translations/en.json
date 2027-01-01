@@ -73,6 +73,7 @@
     "loading": "Reading processes…",
     "no": "No",
     "search": "Search",
+    "shared-memory": "Graphics and shared memory",
     "state-created": "Created",
     "state-exited": "Exited",
     "state-paused": "Paused",
@@ -175,6 +176,47 @@
     "time-now": "now",
     "user-system": "system",
     "user-you": "you"
+  },
+  "agents": {
+    "access": {
+      "all": "All windows",
+      "all-hint": "Every app window that is not marked private",
+      "allow": "Allow",
+      "as-you": "It acts as you: apps it opens can change your files.",
+      "back": "Back",
+      "from": "Runs in {program}",
+      "from-in": "Runs in {program}, in {folder}",
+      "no-windows": "No windows are open",
+      "own-words": "In its own words",
+      "pick": "Choose Windows...",
+      "refuse": "Don't Allow",
+      "remember": "Remember",
+      "separate": "Its own desktop",
+      "separate-hint": "Out of sight, apart from your windows",
+      "title": "Where may {agent} work?",
+      "windows": "Windows you pick",
+      "windows-hint": "Beside you, in those windows only"
+    },
+    "card": {
+      "all": "All windows",
+      "hand-back": "Hand Back",
+      "in-control": "You are in control",
+      "keys": "Super+Ctrl+Esc stops every agent",
+      "no-picture": "Nothing to see yet",
+      "pause": "Pause",
+      "paused": "Paused",
+      "resume": "Resume",
+      "separate": "Own desktop",
+      "smaller": "Smaller",
+      "stop": "Stop",
+      "take-over": "Take Over",
+      "watch": "Watch",
+      "windows": "Your chosen windows"
+    },
+    "desktop": {
+      "title": "{agent}'s desktop",
+      "waits": "{agent} waits"
+    }
   },
   "alarm": {
     "missed": {
@@ -1945,6 +1987,7 @@
         "visualizer": "Visualizer",
         "volume": "Volume",
         "weather": "Weather",
+        "words": "Text",
         "world-clock": "World clock"
       },
       "variants": {
@@ -1981,6 +2024,7 @@
         "visualizer": "sound audio spectrum bars wave",
         "volume": "sound speaker microphone mute loud audio",
         "weather": "forecast temperature rain sun snow sky",
+        "words": "text write quote name own letters",
         "world-clock": "time zone analog hands city travel"
       }
     },
@@ -2003,9 +2047,10 @@
       "date-year": "Year",
       "depth": "Depth effect",
       "depth-notes": {
-        "beside": "Drag the clock over something in front.",
+        "beside": "Drag it over something in front.",
+        "crowded": "Too much of the text would be hidden here. Move it a little.",
         "flat": "Nothing in this wallpaper stands out in front.",
-        "glass": "Only glass digits stand behind things.",
+        "glass": "Here only glass can stand behind things.",
         "hides": "Too much of the time would be hidden here. Move the clock a little.",
         "making": "Finding what stands in front…",
         "memory": "Waits for free memory.",
@@ -2521,11 +2566,14 @@
     "failed": "Recording failed",
     "export-failed": "Couldn't save the trimmed part",
     "disk-full": "The disk is almost full.",
+    "not-on-disk": "{file} could not be written to the disk.",
     "source-gone": "The window or screen is gone.",
     "outside-screen": "The area is not on a screen.",
     "leave-out-unavailable": "A window can't be left out yet."
   },
   "live-activity": {
+    "agent": "Agent",
+    "agents": "{count} agents",
     "call": "Phone call",
     "call-incoming": "Incoming call",
     "call-ringing": "Answer on {device}",
@@ -2653,34 +2701,8 @@
   },
   "lockscreen": {
     "editor": {
-      "slots": "Slots",
-      "free": "Free",
-      "wallpaper": "Wallpaper",
-      "layout": "Layout",
-      "theme": "Theme",
-      "done": "Done",
-      "clock-style": "Clock style",
-      "hour24": "24-hour",
-      "seconds": "Seconds",
-      "wallpaper-photos": "Photos",
-      "wallpaper-add": "Add Picture…",
-      "wallpaper-add-live": "Add Video or Shader…",
       "wallpaper-add-title": "Add a Picture",
-      "wallpaper-add-live-title": "Add a Video or Shader",
-      "wallpaper-folder": "Choose Folder…",
       "wallpaper-folder-title": "Choose a Folder for the Lock Screen",
-      "wallpaper-live": "Live",
-      "wallpaper-shader": "Shader",
-      "wallpaper-colours": "Colours",
-      "wallpaper-applies-to": "Applies to:",
-      "wallpaper-all-displays": "All displays",
-      "wallpaper-this-display": "This display",
-      "wallpaper-desktop": "Same as desktop",
-      "wallpaper-blur": "Blur",
-      "wallpaper-dim": "Dim",
-      "wallpaper-foot": "0 = sharp wallpaper · Same as desktop · Live wallpapers pause on battery saver and while the screen is off",
-      "wallpaper-foot-software": "This video plays without GPU decoding, which uses more battery. A VA-API driver for your graphics card may fix it.",
-      "wallpaper-empty": "No wallpapers in {dir}",
       "layouts": {
         "centered": "Centered",
         "glance": "Glance",
@@ -2692,44 +2714,19 @@
         "andromeda": "Andromeda",
         "ryoku": "Ryoku"
       },
-      "theme-note": "Blur · Dim · Clock colour follows the wallpaper",
-      "theme-note-ryoku": "The greeter's look; layouts and slots do not apply",
       "ryoku-preview": "Ryoku draws its own scene when the screen locks",
-      "widgets": "Widgets",
-      "remove": "Remove",
-      "bottom-slot": "Bottom slot",
       "snap-zones": "Snap to zones",
       "zone-top": "Top",
       "zone-middle": "Middle",
       "zone-auth": "Auth · fixed",
-      "layout-alert-title": "Use the {name} layout?",
-      "layout-alert-body": "The widgets you placed on this display are removed.",
-      "layout-alert-confirm": "Use Layout",
       "bottom": {
         "media": "Media",
         "phone": "Phone",
         "notifications": "Notifications",
         "none": "None"
       },
-      "filter-all": "All",
-      "filter-digital": "Digital",
-      "filter-serif": "Serif",
-      "filter-stacked": "Stacked",
-      "filter-analog": "Analog",
-      "filter-animated": "Animated",
-      "filter-matrix": "Matrix",
-      "axis-weight": "Weight",
-      "axis-width": "Width",
-      "axis-round": "Round",
-      "axis-slant": "Slant",
-      "axis-frost": "Frost",
-      "colour": "Colour",
-      "size-fill": "Fill",
-      "material": "Material",
-      "material-solid": "Solid",
-      "material-tint": "Tint",
-      "material-glass": "Glass",
-      "motion": "Motion"
+      "wallpaper-desktop": "Same as desktop",
+      "bottom-slot": "Bottom slot"
     },
     "widgets": {
       "weather": "Weather",
@@ -3075,6 +3072,11 @@
       "lock-plain-body": "It opened in a simple form this time. Your settings are safe.",
       "shell-restarted": "The desktop shell restarted",
       "shell-restarted-body": "It stopped unexpectedly. Your windows were not affected.",
+      "clipboard": "Clipboard",
+      "clipboard-blocked": "{app} tried to copy in the background",
+      "clipboard-blocked-unknown": "A program tried to copy in the background",
+      "clipboard-blocked-body": "Your clipboard was not changed.",
+      "clipboard-blocked-allow": "Allow this copy",
       "desktop-plain": "Your desktop kept stopping",
       "desktop-plain-body": "It started without effects and window rules. Your settings are safe.",
       "desktop-plain-again": "Use mine again",
@@ -3642,13 +3644,44 @@
       "summary-apps": "{count} app breaks through",
       "summary-apps-plural": "{count} apps break through",
       "summary-none": "No apps break through",
-      "apps": {"label": "Apps that break through", "description": "Their notifications show while this focus is on"},
-      "calls": {"label": "Phone calls", "description": "Whose calls to a linked phone show here", "everyone": "Everyone", "contacts": "Contacts", "nobody": "Nobody"},
-      "days": {"label": "Days", "description": "The days the schedule starts on", "sun": "Sun", "mon": "Mon", "tue": "Tue", "wed": "Wed", "thu": "Thu", "fri": "Fri", "sat": "Sat"},
-      "end": {"label": "Turn off at", "description": "An end before the start is on the next day"},
-      "repeated-calls": {"label": "Repeated calls", "description": "A second call from the same number within 3 minutes shows"},
-      "start": {"label": "Turn on at", "description": "Both times set turn this focus on by itself"},
-      "time-sensitive": {"label": "Alarms and critical alerts", "description": "They show in every case"}
+      "apps": {
+        "label": "Apps that break through",
+        "description": "Their notifications show while this focus is on"
+      },
+      "calls": {
+        "label": "Phone calls",
+        "description": "Whose calls to a linked phone show here",
+        "everyone": "Everyone",
+        "contacts": "Contacts",
+        "nobody": "Nobody"
+      },
+      "days": {
+        "label": "Days",
+        "description": "The days the schedule starts on",
+        "sun": "Sun",
+        "mon": "Mon",
+        "tue": "Tue",
+        "wed": "Wed",
+        "thu": "Thu",
+        "fri": "Fri",
+        "sat": "Sat"
+      },
+      "end": {
+        "label": "Turn off at",
+        "description": "An end before the start is on the next day"
+      },
+      "repeated-calls": {
+        "label": "Repeated calls",
+        "description": "A second call from the same number within 3 minutes shows"
+      },
+      "start": {
+        "label": "Turn on at",
+        "description": "Both times set turn this focus on by itself"
+      },
+      "time-sensitive": {
+        "label": "Alarms and critical alerts",
+        "description": "They show in every case"
+      }
     },
     "privacy": {
       "use-admin": "Admin prompts (sudo, apps)",
@@ -4699,6 +4732,7 @@
       "windows": "Windows",
       "launcher": "Launcher and search",
       "apps-tools": "Apps and tools",
+      "agents": "Agents",
       "games": "Games",
       "notifications": "Notifications",
       "users-password": "Users and password",
@@ -4707,6 +4741,62 @@
       "date-language": "Date and language",
       "updates-about": "Updates and about",
       "changes": "Your changes"
+    },
+    "agents-page": {
+      "a-window": "a window",
+      "after": "After",
+      "ask-again": "Ask Again",
+      "before": "Before",
+      "clicked": "Clicked",
+      "clicked-plural": "Clicked {count} times",
+      "closed": "Closed {app}",
+      "connect": "Connect another agent",
+      "connect-any": "Any agent that speaks MCP",
+      "connect-command": "Command: {command}",
+      "copy": "Copy",
+      "delete": "Delete",
+      "delete-all": "Delete All",
+      "delete-all-title": "Delete what all agents did?",
+      "delete-body": "The list and its pictures go. Nothing that an agent did is undone.",
+      "delete-one": "Delete This",
+      "delete-one-title": "Delete what this agent did?",
+      "dragged": "Dragged",
+      "failed": "Did not work",
+      "focused": "Brought {app} to the front",
+      "history": "Last 7 days",
+      "history-failed": "Some of what agents did could not be written down.",
+      "history-kept": "Only on this computer. Text that an agent typed is not kept, but a picture can show it.",
+      "interrupted": "Interrupted",
+      "locked": "Stop while the screen is locked",
+      "locked-hint": "Off: one with its own desktop goes on. Your windows are never seen while locked",
+      "looked": "Looked at {app}",
+      "may-ask": "Agents may ask to use this desktop",
+      "may-ask-hint": "You choose what each one gets",
+      "moved": "Moved the pointer",
+      "moved-window": "Moved {app} to another workspace",
+      "no-more": "It did more after this. Only the first 500 steps are kept.",
+      "not-deleted": "That could not be deleted. Try again.",
+      "not-read": "What agents did could not be read.",
+      "not-saved": "That could not be saved. Try again.",
+      "opened": "Opened {command}",
+      "opened-app": "Opened an app",
+      "own-only": "Its own desktop only",
+      "pressed": "Pressed {keys}",
+      "read-screens": "Read the list of screens",
+      "read-workspaces": "Read the list of workspaces",
+      "scrolled": "Scrolled",
+      "seen": "What it saw",
+      "session-gone": "This is no longer kept.",
+      "show-all": "Show All",
+      "still-works": "Still working",
+      "stop-all": "Stop every agent",
+      "switched": "Went to another workspace",
+      "typed": "Typed 1 character",
+      "typed-plural": "Typed {count} characters",
+      "unreachable": "The agent service does not answer.",
+      "used": "Used {app}",
+      "without-asking": "May start without asking",
+      "working": "Working now"
     },
     "accessibility-page": {
       "how-much": "How much",
@@ -5028,6 +5118,11 @@
       "password-after": "Ask for the password",
       "picture": "Picture",
       "quiet": "Do Not Disturb while locked",
+      "saver": "Screensaver",
+      "saver-clock": "Show the clock",
+      "saver-minutes": "Plays before the screen turns off",
+      "saver-picture": "Picture",
+      "saver-play": "Play",
       "screen-off": "When the screen turns off",
       "ways": "Unlock with",
       "when": "When it locks",
@@ -5214,6 +5309,7 @@
         "location": "Location",
         "lock-screen": "Lock Screen",
         "lock-look": "Look",
+        "screensaver": "Screensaver",
         "lock-greeting": "Greeting",
         "media": "Media",
         "monitor": "System Monitor",
@@ -5414,6 +5510,11 @@
         "top": "Top"
       },
       "lockscreen": {
+        "screensaver": {
+          "always": "Always",
+          "never": "Never",
+          "plugged-in": "When Plugged In"
+        },
         "transition": {
           "diamond": "Diamond",
           "disc": "Disc",
@@ -6315,7 +6416,8 @@
           "poster": "Poster",
           "word-grid": "Word grid",
           "orbit": "Orbit",
-          "casual": "Casual"
+          "casual": "Casual",
+          "devanagari": "Devanagari"
         },
         "enabled": {
           "description": "Enable session lock, logind integration, and lock actions",
@@ -6432,12 +6534,29 @@
           "label": "Lock Screen Theme",
           "ryoku": "Ryoku"
         },
+        "screensaver-clock": {
+          "description": "The clock stays while the rest of the lock screen fades away",
+          "label": "Show the Clock"
+        },
+        "screensaver-minutes": {
+          "description": "How long it plays before the screen turns off",
+          "label": "Screensaver Time"
+        },
+        "screensaver-picture": {
+          "description": "A picture or a live wallpaper of its own; leave empty to keep the lock screen's",
+          "label": "Screensaver Picture",
+          "placeholder": "Use the lock screen's"
+        },
+        "screensaver-play": {
+          "description": "When nobody uses the lock screen, it fades to its wallpaper and the clock",
+          "label": "Screensaver"
+        },
         "tint-intensity": {
           "description": "How much the lock screen background is dimmed behind the clock and password field",
           "label": "Background Dimming"
         },
         "transitions": {
-          "description": "Effects available when locking and unlocking (one is picked at random)",
+          "description": "Effects available when locking and unlocking (one is picked at random). With all of them on, the unlock fades into the desktop.",
           "label": "Transition Effects"
         },
         "wallpaper-folder": {
@@ -7564,7 +7683,7 @@
         },
         "appearance-title-bar-mode": {
           "label": "Show Title Bars",
-          "description": "Title bars on windows that do not draw their own; “When an app needs them” shows them on Free desktops only",
+          "description": "Title bars on windows that do not draw their own",
           "options": {
             "auto": "Automatic",
             "on": "On",
@@ -7888,6 +8007,63 @@
       "label": "Recover private storage",
       "success": "Private storage was reset successfully."
     },
+    "proxy": {
+      "add": "Add Proxy…",
+      "add-action": "Add",
+      "add-title": "Add Proxy",
+      "address-label": "Address or setup link",
+      "another": "Another proxy is in use",
+      "answers": "{kind} · it answers",
+      "asks": "{host} wants a name and password",
+      "cancel": "Cancel",
+      "direct": "Go directly to",
+      "direct-note": "This computer is always direct",
+      "every": "Every network",
+      "failed": "That could not be saved.",
+      "foreign": "Another program set a proxy ({address}). Apps use that one.",
+      "foreign-gnome": "GNOME's settings name another proxy ({address}). Firefox may use that one.",
+      "gone": "This proxy was removed.",
+      "in-use": "In use",
+      "in-use-on": "In use · only on {networks}",
+      "kind-http": "HTTP proxy",
+      "kind-https": "HTTPS proxy",
+      "kind-setup-file": "Setup file",
+      "kind-socks": "SOCKS proxy",
+      "more": "More",
+      "name": "Name",
+      "needs-password": "Needs a name and password",
+      "no-answer": "Does not answer",
+      "no-answer-add": "It does not answer from this network. You can add it anyway.",
+      "no-answer-save": "It does not answer from this network. You can save it anyway.",
+      "not-checked": "It could not be checked.",
+      "notice-broken-title": "The proxy {name} is not working",
+      "notice-title": "{name} does not answer",
+      "off": "Off",
+      "open-settings": "Open Settings",
+      "password": "Password",
+      "reenter": "The address changed, so enter the password again.",
+      "remove": "Remove",
+      "remove-body": "Apps stop using it, and its name and password are forgotten.",
+      "remove-title": "Remove {name}?",
+      "removed-network": "A removed network",
+      "reopen": "Apps that are open use it after you reopen them.",
+      "save": "Save",
+      "setup-file-failed": "The setup file could not be used",
+      "show-all": "Show all",
+      "sign-in": "Name and password",
+      "sign-in-add": "Add…",
+      "sign-in-note": "Only if the proxy asks",
+      "sign-in-send": "Sign In",
+      "title": "Proxy",
+      "turns-on": "It turns on when you join one of these and off when you leave.",
+      "unencrypted": "The way to this proxy is not encrypted, so others on the network could read the password.",
+      "unreadable": "Your saved proxies could not be read. The old file was kept.",
+      "use-on": "Use it on",
+      "user": "User name",
+      "waits": "Waits for {networks}",
+      "windows-sign-in": "Wants a Windows sign-in, which Andromeda cannot do",
+      "wrong-password": "The name or password is wrong"
+    },
     "vpn": {
       "add": "Add VPN…",
       "add-anyway": "Add Anyway",
@@ -7995,6 +8171,7 @@
       "route-nearby": "Devices nearby",
       "route-private": "Private network",
       "route-rest": "Everything else",
+      "rule-not-saved": "The VPN was added, but the choice to turn it on by itself could not be saved.",
       "save": "Save",
       "save-failed": "The VPN could not be saved.",
       "saved": "VPN",
@@ -8700,6 +8877,10 @@
           "description": "Up to three, in this order: cpu, memory, cpu_temperature, gpu, gpu_temperature, network",
           "label": "Values"
         },
+        "moves": {
+          "description": "Looks around, follows the pointer on the bar, turns to notifications and gets sleepy",
+          "label": "Moves on Its Own"
+        },
         "only-active-workspace": {
           "label": "Only Active Workspace"
         },
@@ -9354,6 +9535,7 @@
       "needs-choice-detail": "Nothing was changed. These questions need an answer first.",
       "accept": "Accept and update",
       "failed": "The update failed",
+      "partly-updated": "Some packages may already be updated. Run the update again to finish it.",
       "try-again": "Try again",
       "restart-needed": "Restart to finish the update",
       "restart-andromeda": "Andromeda was updated. The new version runs after a restart.",
@@ -9371,6 +9553,13 @@
       "lock-logout": "You will be logged out when it finishes.",
       "lock-restart": "The computer restarts when it finishes.",
       "lock-shutdown": "The computer shuts down when it finishes.",
+      "channel": "Update channel",
+      "channel-stable": "Stable",
+      "channel-early": "Early",
+      "channel-own": "Own source",
+      "channel-stable-note": "Tested for longer. New versions come less often.",
+      "channel-early-note": "New versions as soon as they are ready.",
+      "channel-catch-up": "You keep your version until Stable catches up.",
       "check-daily": "Check every day",
       "snapshots": "Snapshot before updates",
       "snapshots-off": "Not set up",
@@ -9483,7 +9672,7 @@
       "title-bars": "Title bars",
       "buttons-side": "Side",
       "title-bars-show": "Show them",
-      "title-bars-note": "For windows that draw none. “When an app needs them” shows them on Free desktops.",
+      "title-bars-note": "Apps that draw their own title bar keep only that one. “Always” also adds one to apps that don’t say which they want.",
       "focus-follows": "Follows the pointer",
       "focus-floating": "Also on Free desktops",
       "dim": "Dim the other windows",
@@ -10333,6 +10522,7 @@
     "sort-kind": "Kind",
     "sort-date": "Date Modified",
     "change-wallpaper": "Change Wallpaper…",
+    "edit-lock-screen": "Edit Lock Screen",
     "edit-widgets": "Edit Widgets",
     "settings": "Desktop Settings…",
     "open": "Open",
@@ -10759,5 +10949,126 @@
       "would-be-empty": "The name would be empty."
     },
     "wallpaper-live": "{name}, live"
+  },
+  "editor": {
+    "desktop": "Desktop",
+    "lock-screen": "Lock Screen",
+    "done": "Done",
+    "undo": "Undo",
+    "redo": "Redo",
+    "tabs": {
+      "pictures": "Pictures",
+      "looks": "Looks",
+      "clock": "Clock",
+      "text": "Text",
+      "widgets": "Widgets"
+    },
+    "pictures": {
+      "add": "Add a picture",
+      "drop": "from your files",
+      "all": "All pictures",
+      "photos": "Photos",
+      "live": "Live",
+      "colours": "Colours",
+      "folder": "Choose Folder…",
+      "all-displays": "All displays",
+      "this-display": "This display",
+      "blur": "Blur",
+      "dim": "Dim",
+      "live-badge": "Live",
+      "same-as-desktop": "Same as Desktop",
+      "same-as-lock": "Same as Lock Screen",
+      "none": "Nothing here yet"
+    },
+    "looks": {
+      "summit": "Summit",
+      "quiet": "Quiet",
+      "tall": "Tall",
+      "cover": "Cover",
+      "soft": "Soft",
+      "letter": "Letter",
+      "yours": "Yours {number}",
+      "layout": "Layout",
+      "keep": "Keep This Look",
+      "remove": "Remove This Look",
+      "same-as-desktop": "Same as Desktop",
+      "same-as-lock": "Same as Lock Screen"
+    },
+    "clock": {
+      "font": "Font",
+      "all-fonts": "All",
+      "fonts-close": "Done with fonts",
+      "shape": "Shape",
+      "heavy": "Heavy",
+      "thin": "Thin",
+      "weight": "Weight",
+      "width": "Width",
+      "round": "Round",
+      "size": "Size",
+      "slant": "Slant",
+      "frost": "Frost",
+      "auto-size": "Automatic size",
+      "auto-place": "Automatic place",
+      "seconds": "Seconds",
+      "hour24": "24-hour",
+      "motion": "Motion",
+      "stacked": "Stacked",
+      "date": "Date",
+      "depth": "Depth",
+      "glass": "Glass",
+      "tint": "Tint",
+      "solid": "Solid",
+      "colours": "Colours from this picture",
+      "white": "White",
+      "picture-colour": "Colour {number} of the picture",
+      "gradient": "Gradient",
+      "own-colour": "Your colour",
+      "any-colour": "Any colour"
+    },
+    "text": {
+      "words": "Your words",
+      "another": "Another",
+      "placeholder": "Write something…",
+      "sample": "Hello",
+      "spacing": "Spacing",
+      "tilt": "Tilt",
+      "fonts": {
+        "poster": "Poster",
+        "round": "Round",
+        "wide": "Wide",
+        "tall": "Tall",
+        "serif": "Soft serif",
+        "italic": "Italic",
+        "book": "Book",
+        "grotesk": "Grotesk",
+        "brush": "Brush",
+        "hand": "Hand",
+        "pen": "Pen",
+        "line": "Line",
+        "code": "Code",
+        "casual": "Casual",
+        "baloo": "Baloo",
+        "ranga": "Ranga",
+        "tillana": "Tillana",
+        "amita": "Amita",
+        "kalam": "Kalam",
+        "mukta": "Mukta",
+        "tiro": "Tiro"
+      }
+    },
+    "fonts": {
+      "bold": "Bold",
+      "light": "Light",
+      "soft": "Soft",
+      "slim": "Slim",
+      "serif": "Serif",
+      "italic": "Italic",
+      "poster": "Poster",
+      "grotesk": "Outline",
+      "devanagari": "Nepali"
+    },
+    "widgets": {
+      "card": "Card: {name}"
+    }
   }
 }

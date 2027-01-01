@@ -692,17 +692,6 @@ static bool link_shaders(struct fx_renderer* renderer) {
     goto error;
   }
 
-  // quad fragment shader with gradients
-  if (!link_quad_grad_program(&renderer->shaders.quad_grad, 16)) {
-    wlr_log(WLR_ERROR, "Could not link quad grad shader");
-    goto error;
-  }
-
-  if (!link_quad_grad_round_program(&renderer->shaders.quad_grad_round, 16)) {
-    wlr_log(WLR_ERROR, "Could not link quad grad round shader");
-    goto error;
-  }
-
   if (!link_quad_round_program(&renderer->shaders.quad_round)) {
     wlr_log(WLR_ERROR, "Could not link quad round shader");
     goto error;
@@ -740,20 +729,10 @@ static bool link_shaders(struct fx_renderer* renderer) {
   renderer->shaders.tex_persp_rgbx.variant = (struct tex_shader_variant){SHADER_SOURCE_TEXTURE_RGBX, false, true, false, FX_TEX_PERSPECTIVE_CARD};
   renderer->shaders.tex_persp_ext.variant = (struct tex_shader_variant){SHADER_SOURCE_TEXTURE_EXTERNAL, false, true, false, FX_TEX_PERSPECTIVE_CARD};
   renderer->shaders.tex_persp_body_rgbx.variant = (struct tex_shader_variant){SHADER_SOURCE_TEXTURE_RGBX, false, true, false, FX_TEX_PERSPECTIVE_BODY};
-  if (!link_output_program(&renderer->shaders.output)) {
-    wlr_log(WLR_ERROR, "Could not link output shader");
-    goto error;
-  }
-
   // box shadow shader
   if (!link_box_shadow_program(&renderer->shaders.box_shadow, false)
       || !link_box_shadow_program(&renderer->shaders.box_shadow_baked, true)) {
     wlr_log(WLR_ERROR, "Could not link box shadow shader");
-    goto error;
-  }
-
-  if (!link_box_shadow_persp_program(&renderer->shaders.box_shadow_persp)) {
-    wlr_log(WLR_ERROR, "Could not link perspective box shadow shader");
     goto error;
   }
 
@@ -955,6 +934,7 @@ struct wlr_renderer* fx_renderer_create_egl(struct wlr_egl* egl) {
   if (!link_shaders(renderer)) {
     goto error;
   }
+  release_shader_compiler();
 
   pop_fx_debug(renderer);
 
@@ -997,6 +977,7 @@ static bool warm_composite(void* shader) { return ensure_blur2_composite_program
 static bool warm_probe(void* shader) { return ensure_probe_program(shader); }
 static bool fill_tex(void* shader) { return fill_tex_program(shader); }
 static bool fill_glass(void* shader) { return fill_glass_program(shader); }
+static bool fill_rare(void* unused) { return fill_rare_programs(); }
 static bool fill_composite(void* shader) { return fill_blur2_composite_program(shader); }
 
 static void handle_warmup_wake(void* data) {
@@ -1256,20 +1237,27 @@ bool fx_renderer_warm_programs(struct wlr_renderer* wlr_renderer, bool glass_pro
       &renderer->shaders.tex_rgbx,
       &renderer->shaders.tex_effects_rgba,
       &renderer->shaders.tex_effects_rgbx,
+  };
+  // Only fractionally cropped surfaces draw with these: with a program cache they load at their first draw.
+  struct tex_shader* tex_clamp[] = {
       &renderer->shaders.tex_clamp_rgba,
       &renderer->shaders.tex_clamp_rgbx,
       &renderer->shaders.tex_clamp_effects_rgba,
       &renderer->shaders.tex_clamp_effects_rgbx,
   };
+  const bool cache = program_cache_usable();
   for (size_t i = 0; i < sizeof(tex) / sizeof(tex[0]); ++i) {
     jobs[count++] = (struct program_job){warm_tex, tex[i]};
+  }
+  for (size_t i = 0; i < sizeof(tex_clamp) / sizeof(tex_clamp[0]); ++i) {
+    jobs[count++] = (struct program_job){cache ? fill_tex : warm_tex, tex_clamp[i]};
   }
   if (glass_programs) {
     jobs[count++] = (struct program_job){warm_glass, &renderer->shaders.glass[GLASS_EDGE]};
     jobs[count++] = (struct program_job){warm_glass, &renderer->shaders.glass[GLASS_INTERIOR]};
     jobs[count++] = (struct program_job){warm_probe, &renderer->shaders.probe_point};
     jobs[count++] = (struct program_job){warm_probe, &renderer->shaders.probe_cell};
-    if (program_cache_usable()) {
+    if (cache) {
       jobs[count++] = (struct program_job){fill_glass, &renderer->shaders.glass[GLASS_SHAPED]};
       struct blur2_composite_shader* window[] = {
           &renderer->shaders.blur2_glass_composite,
@@ -1285,6 +1273,9 @@ bool fx_renderer_warm_programs(struct wlr_renderer* wlr_renderer, bool glass_pro
       jobs[count++] = (struct program_job){fill_tex, &renderer->shaders.window_glass[SHADER_SOURCE_TEXTURE_RGBA - 1][0][0]};
       jobs[count++] = (struct program_job){fill_tex, &renderer->shaders.window_glass[SHADER_SOURCE_TEXTURE_RGBX - 1][0][0]};
     }
+  }
+  if (cache) {
+    jobs[count++] = (struct program_job){fill_rare, NULL};
   }
   assert(count <= sizeof(jobs) / sizeof(jobs[0]));
   renderer->warmup = program_warmup_start(renderer->egl, renderer->loop, handle_warmup_wake, renderer, jobs, count);

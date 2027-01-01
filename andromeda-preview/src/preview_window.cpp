@@ -232,8 +232,9 @@ namespace preview {
     if (!m_failed && (m_kind == FileKind::Image || m_kind == FileKind::Pdf || m_kind == FileKind::Video)) {
       m_pendingOpen = windowHandle;
       if (m_kind != FileKind::Pdf) {
-        BlockingPool::instance().run([this, path, generation = m_generation, live = m_live,
-                                      alive = std::weak_ptr<const void>(m_alive), image = m_kind == FileKind::Image] {
+        BlockingPool::instance().run(path, [this, path, generation = m_generation, live = m_live,
+                                            alive = std::weak_ptr<const void>(m_alive),
+                                            image = m_kind == FileKind::Image] {
           if (live->load() != generation) {
             return;
           }
@@ -364,7 +365,8 @@ namespace preview {
       break;
     case FileKind::Folder:
       // Names and sizes only (no file contents), off the main thread; the result comes back on the main loop.
-      BlockingPool::instance().run([this, generation, path, live = m_live, alive = std::weak_ptr<const void>(m_alive)] {
+      BlockingPool::instance().run(path, [this, generation, path, live = m_live,
+                                          alive = std::weak_ptr<const void>(m_alive)] {
         namespace fs = std::filesystem;
         constexpr std::size_t kMaxWalk = 200000;
         std::size_t items = 0;
@@ -469,7 +471,7 @@ namespace preview {
       m_shownNote = "shown unsupported";
       return;
     }
-    BlockingPool::instance().run<OfficePdf>(m_alive, [source = m_path] { return officePdf(source); },
+    BlockingPool::instance().run<OfficePdf>(m_path, m_alive, [source = m_path] { return officePdf(source); },
                                             [this, generation = m_generation](const OfficePdf& made) {
                                               if (generation != m_generation) {
                                                 return;

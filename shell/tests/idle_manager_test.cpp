@@ -306,6 +306,30 @@ namespace {
     TEST_CHECK(fixture.server.notification(60000) != screen);
   }
 
+  // The screensaver plays before the screen turns off; what else waits on a lock keeps its time.
+  void checkScreensaverTime() {
+    Fixture fixture({
+        {.name = "screen-off", .timeoutSeconds = 600, .action = "screen_off", .lockedTimeoutSeconds = 30},
+        {.name = "later", .timeoutSeconds = 600, .action = "screen_off", .lockedTimeoutSeconds = 900},
+        {.name = "note", .timeoutSeconds = 60, .action = "command", .command = "x", .lockedTimeoutSeconds = 20},
+    });
+    const auto live = [&fixture](std::uint32_t timeoutMs) {
+      return std::ranges::count_if(fixture.server.notifications(), [timeoutMs](const auto& item) {
+        return item.timeoutMs == timeoutMs && item.resource != nullptr;
+      });
+    };
+    fixture.idle.setLockedScreenTime(300);
+    fixture.sync();
+    TEST_CHECK(live(600000) == 2 && live(300000) == 0);
+    fixture.idle.setSessionLocked(true);
+    fixture.sync();
+    TEST_CHECK(live(300000) == 1 && live(900000) == 1 && live(20000) == 1 && live(30000) == 0);
+    // Power saver came on.
+    fixture.idle.setLockedScreenTime(0);
+    fixture.sync();
+    TEST_CHECK(live(300000) == 0 && live(30000) == 1);
+  }
+
   void checkPowerSource() {
     Fixture fixture({
         {.name = "battery", .timeoutSeconds = 180, .action = "screen_off", .power = "battery"},
@@ -561,6 +585,7 @@ namespace {
 int main() {
   checkLockPreservesIdleActionsAndTimers();
   checkLockedTimeouts();
+  checkScreensaverTime();
   checkPowerSource();
   checkPowerSourceKeepsOtherCountdowns();
   checkPowerSourceEndsSharedFade();

@@ -257,12 +257,18 @@ namespace {
   constexpr org_kde_kwin_server_decoration_listener kLegacyListener{.mode = legacyMode};
 
   void handleDecorationCommand(State& state, std::string_view command) {
-    if (command == "xdg destroy" && state.decoration != nullptr) {
+    if (command == "xdg drop" && state.decoration != nullptr) {
+      // As a closing window does: no commit follows.
       zxdg_toplevel_decoration_v1_destroy(state.decoration);
       state.decoration = nullptr;
+    } else if (command == "xdg destroy" && state.decoration != nullptr) {
+      zxdg_toplevel_decoration_v1_destroy(state.decoration);
+      state.decoration = nullptr;
+      wl_surface_commit(state.surface);
     } else if (command == "legacy destroy" && state.legacyDecoration != nullptr) {
       org_kde_kwin_server_decoration_release(state.legacyDecoration);
       state.legacyDecoration = nullptr;
+      wl_surface_commit(state.surface);
     } else if (command.starts_with("xdg ") && state.decoration != nullptr) {
       if (command == "xdg unset")
         zxdg_toplevel_decoration_v1_unset_mode(state.decoration);

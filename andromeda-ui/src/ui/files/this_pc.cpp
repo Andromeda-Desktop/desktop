@@ -242,7 +242,7 @@ std::unique_ptr<Node> buildThisPc(float scale, ThisPcOptions options) {
 
   content->addChild(heading(i18n::tr("file-browser.place.drives"), s));
   auto drives = std::make_unique<CellGrid>(kDriveMinW * s, kDriveH * s, Tokens::spaceP8 * s, kDriveMaxW * s);
-  for (const Volume& v : listVolumes()) {
+  for (const Volume& v : shared->volumes) {
     const double used = v.totalBytes > 0 ? 1.0 - (static_cast<double>(v.freeBytes) / static_cast<double>(v.totalBytes)) : 0.0;
     ThisPcPlace place{.label = v.name,
                       .path = v.mountPoint,

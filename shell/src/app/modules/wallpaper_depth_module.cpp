@@ -7,9 +7,11 @@
 #include "core/process/async_process_manager.h"
 #include "lockscreen/lockscreen_settings.h"
 #include "shell/auth/clock_style.h"
+#include "shell/desktop/clock_model.h"
 #include "system/system_monitor_service.h"
 #include "ui/style.h"
 #include "wallpaper/wallpaper_settings.h"
+#include "widgets/placed_widgets.h"
 #include "wayland/wayland_connection.h"
 
 #include <algorithm>
@@ -61,6 +63,7 @@ void WallpaperDepthModule::start(const Config& /*config*/) {
       // Accessibility and theme decide reduced transparency.
       [](const ConfigChangeSet& change) {
         return change.changed<LockscreenConfig>()
+            || change.changed<LockscreenWidgetsConfig>()
             || change.changed<WallpaperConfig>()
             || change.changed<AccessibilityConfig>()
             || change.changed<ThemeConfig>();
@@ -82,12 +85,19 @@ void WallpaperDepthModule::sync() {
   }
   std::vector<std::string> paths;
   const LockscreenConfig& lock = lockscreenSettings(m_config.config());
-  const ClockLayout clock = clockStyleById(lock.clockStyle).layout;
+  const ClockStyle& clock = clockStyleById(lock.clockStyle);
+  const bool clockStands = lock.clockDepth
+      && (lock.clockMaterial == "glass" ? clock.layout != ClockLayout::Analog && clock.layout != ClockLayout::Orbit
+                                        : clock.inkIsDigits());
+  // A text of the user's own on it.
+  const auto& placed = m_config.config().features.get<LockscreenWidgetsConfig>().widgets;
+  const bool textStands = showsPlacedWidgets(lock) && std::ranges::any_of(placed, [](const DesktopWidgetState& widget) {
+    return widget.enabled && widget.type == desktop_clock::kWordsType
+        && desktop_clock::settingsFrom(widget.type, widget.settings).behind;
+  });
   if (isLockScreenEnabled(m_config.config())
       && lock.theme != "ryoku"
-      && lock.clockMaterial == "glass"
-      && clock != ClockLayout::Analog
-      && clock != ClockLayout::Orbit
+      && (clockStands || textStands)
       && !Style::reduceTransparency()) {
     for (const auto& output : m_wayland.outputs()) {
       if (std::string path = m_hooks.lockPicture(output.connectorName); !path.empty()) {

@@ -240,6 +240,7 @@ namespace settings {
         {"shelf", "glyph"},
         {"session", "glyph"},
         {"settings", "glyph"},
+        {"show_desktop", "moves", true},
         {"spacer", "length"},
         {"stats", "values"},
         {"taskbar", "pinned"},

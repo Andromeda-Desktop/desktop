@@ -117,6 +117,7 @@ namespace alarms {
     [[nodiscard]] const Alarm* find(std::uint32_t id) const;
     [[nodiscard]] bool has(State state) const;
 
+    [[nodiscard]] bool empty() const noexcept { return m_alarms.empty(); }
     [[nodiscard]] std::string store(const Now& now) const;
     [[nodiscard]] static List restore(std::string_view stored);
     // When the list was saved: a clock that shows an earlier time was not set yet.

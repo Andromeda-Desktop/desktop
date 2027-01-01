@@ -157,6 +157,10 @@ namespace freedesktop_thumbnails {
     g_free(mime);
     g_free(type);
 
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    const auto remaining = [deadline] {
+      return std::chrono::ceil<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
+    };
     try {
       auto connection = sdbus::createSessionBusConnection();
       auto proxy = sdbus::createProxy(*connection, sdbus::ServiceName{kService}, sdbus::ObjectPath{kPath});
@@ -180,20 +184,22 @@ namespace freedesktop_thumbnails {
           .call([&](std::uint32_t h) { finished = finished || h == handle; });
       proxy->callMethod("Queue")
           .onInterface(iface)
+          // A timeout of 0 would mean the bus default.
+          .withTimeout(std::max(remaining(), std::chrono::milliseconds(1)))
           .withArguments(std::vector<std::string>{id->uri}, std::vector<std::string>{mimeType},
                          std::string(kFlavors[flavorFor(targetPx)].name), std::string("background"), std::uint32_t{0})
           .storeResultsTo(handle);
 
-      const auto deadline = std::chrono::steady_clock::now() + timeout;
       while (!finished) {
         while (connection->processPendingEvent()) {
         }
         if (finished) {
           break;
         }
-        const auto left = std::chrono::ceil<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
+        const auto left = remaining();
         if (left.count() <= 0) {
           kLog.debug("thumbnailer timed out for {}", path.string());
+          proxy->callMethod("Dequeue").onInterface(iface).withArguments(handle).dontExpectReply();
           break;
         }
         const auto data = connection->getEventLoopPollData();
@@ -205,9 +211,10 @@ namespace freedesktop_thumbnails {
       }
       return answer;
     } catch (const sdbus::Error& e) {
-      // No session bus or no thumbnailer: the caller falls back to its own decoder.
+      // No session bus or no thumbnailer: the caller falls back to its own decoder. One that did not answer in time
+      // may still be at work on the file.
       kLog.debug("thumbnailer unavailable: {}", e.getMessage());
-      return Answer::None;
+      return remaining().count() <= 0 ? Answer::Failed : Answer::None;
     }
   }
 

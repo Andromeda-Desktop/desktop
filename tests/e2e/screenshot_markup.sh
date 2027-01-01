@@ -9,7 +9,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/screenshot-markup}
 source "$(dirname "$0")/lib.sh"
-MARKUP=${MARKUP:-$ROOT/apps/markup/build/andromeda-markup}
 export MARKUP
 boot_headless 1
 rm -rf "$OUT/pictures"

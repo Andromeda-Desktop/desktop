@@ -17,6 +17,13 @@ namespace wallpaper_library {
 
   // The wallpaper every install has. It lies among the program's other assets, so no folder lists it.
   [[nodiscard]] std::filesystem::path bundled();
+  // It and the live wallpapers of our own, those that are there. Every picker lists them.
+  [[nodiscard]] std::vector<std::filesystem::path> ours();
+  [[nodiscard]] bool isOurs(const std::filesystem::path& path);
+  // The still of a live wallpaper of our own: a program draws the rest (render/live/live_art.h).
+  [[nodiscard]] bool isArt(const std::filesystem::path& path);
+  // One that has a day and a night shows the one of the light or dark appearance. Any other path: itself.
+  [[nodiscard]] std::string themed(const std::string& path, bool light);
   // The files a wallpaper can be: pictures, SVGs included.
   [[nodiscard]] bool isPicture(const std::filesystem::path& path);
   [[nodiscard]] std::vector<std::string> pictureExtensions();

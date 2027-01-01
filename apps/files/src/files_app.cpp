@@ -17,6 +17,7 @@
 #include "tag_manager_sheet.h"
 #include "terminal_pane.h"
 #include "ui/controls/input.h"
+#include "ui/files/file_format.h"
 #include "select_pattern_sheet.h"
 #include "settings_window.h"
 #include "view_store.h"
@@ -165,8 +166,9 @@ void FilesApp::showFromFileManager(FileManager1::Show show, const std::vector<st
       }
     };
     if (std::ranges::any_of(paths, needsResolution)) {
+      const std::vector<fs::path> asked = paths;
       BlockingPool::instance().run<std::vector<RevealGroup>>(
-          m_alive, [paths = std::move(paths)]() mutable { return groupReveals(std::move(paths)); },
+          asked, m_alive, [paths = std::move(paths)]() mutable { return groupReveals(std::move(paths)); },
           [reveal, hold = std::make_shared<Lease>(lease())](const std::vector<RevealGroup>& groups) { reveal(groups); });
     } else {
       reveal(groupReveals(std::move(paths)));
@@ -210,6 +212,8 @@ void FilesApp::search(const void* pane, const fs::path& folder, const std::strin
 }
 
 FilesApp::~FilesApp() {
+  // A folder view changed just before the quit is still on a worker; a hung mount's holds the exit 2 s at most.
+  view_store::flush(std::chrono::seconds(2));
   if (m_fileOps != nullptr) {
     for (const std::string& job : m_unattended.take()) {
       m_fileOps->cancel(job); // as a window does with its jobs when Files quits
@@ -344,7 +348,8 @@ void FilesApp::startup() {
         std::filesystem::path(g_get_user_state_dir()) / "andromeda" / "print.ini");
     m_portal->claim();
     m_openFoldersOfFiles = std::make_unique<open_folders::Client>(*bus(), kAppId, [this] { foldersChanged(); });
-    scheduleIdleQuit();
+    // xdg-desktop-portal starts every backend at login only to read its properties.
+    scheduleIdleQuit(std::chrono::seconds(10));
     return;
   }
   if (bus() != nullptr) {
@@ -358,15 +363,15 @@ void FilesApp::startup() {
   }
 }
 
-void FilesApp::scheduleIdleQuit() {
+void FilesApp::scheduleIdleQuit(std::chrono::seconds wait) {
   // D-Bus activation starts the picker again for the next request.
-  m_idleQuit.start(std::chrono::minutes(2), [this] {
+  m_idleQuit.start(wait, [this] {
     if (windows().empty() && m_portal->idle() && m_chooserPortal->idle() && m_systemPortals->idle() && m_emailPortal->idle()
         && m_printPortal->idle()
         && m_pendingTags.empty()) {
       quitWhenIdle();
     } else {
-      scheduleIdleQuit();
+      scheduleIdleQuit(kIdleAfterDialog);
     }
   });
 }
@@ -390,11 +395,8 @@ void FilesApp::openPicker(std::uint64_t id, const PickerPortal::Request& request
       .contentFollowsSize = true,
       .stripInset = 2.0F,
   });
-  std::error_code ec;
-  const fs::path folder = request.currentFolder.is_absolute() && fs::is_directory(request.currentFolder, ec)
-      ? request.currentFolder
-      : fs::path(g_get_home_dir());
-  auto& files = m_windows[&window] = std::make_unique<FilesWindow>(*this, window, folder, FilesWindow::Mode::Picker);
+  // setPicker opens the start folder once it was looked at.
+  auto& files = m_windows[&window] = std::make_unique<FilesWindow>(*this, window, fs::path{}, FilesWindow::Mode::Picker);
   files->setPicker(id, request);
   window.setCloseRequestedCallback([] {});
   window.setParentLostCallback([this, &window] {
@@ -742,6 +744,74 @@ void FilesApp::refreshPlaces() {
   }
 }
 
+void FilesApp::readPlaceFacts() {
+  readVolumes();
+  readPins();
+}
+
+void FilesApp::readVolumes() {
+  if (std::exchange(m_volumeRead.busy, true)) {
+    m_volumeRead.again = true;
+    return;
+  }
+  BlockingPool::instance().run<std::vector<Volume>>(
+      m_alive, [] { return listVolumes(); },
+      [this](const std::vector<Volume>& volumes) {
+        m_volumeRead.busy = false;
+        // Only what shows counts: free bytes move all the time on a busy drive.
+        const bool changed = !std::ranges::equal(m_volumes, volumes, [](const Volume& a, const Volume& b) {
+          return a.mountPoint == b.mountPoint && a.name == b.name && a.removable == b.removable &&
+                 formatFileSize(a.totalBytes) == formatFileSize(b.totalBytes) &&
+                 formatFileSize(a.freeBytes) == formatFileSize(b.freeBytes);
+        });
+        m_volumes = volumes;
+        if (changed) {
+          placeFactsChanged();
+        }
+        if (std::exchange(m_volumeRead.again, false)) {
+          readVolumes();
+        }
+      }
+  );
+}
+
+void FilesApp::readPins() {
+  if (std::exchange(m_pinRead.busy, true)) {
+    m_pinRead.again = true;
+    return;
+  }
+  const std::vector<fs::path> pins = m_pins.paths();
+  BlockingPool::instance().run<std::set<fs::path>>(
+      pins, m_alive,
+      [pins] {
+        std::set<fs::path> gone;
+        for (const fs::path& pin : pins) {
+          std::error_code ec;
+          if (!fs::is_directory(pin, ec)) {
+            gone.insert(pin);
+          }
+        }
+        return gone;
+      },
+      [this](const std::set<fs::path>& gone) {
+        m_pinRead.busy = false;
+        if (gone != m_gonePins) {
+          m_gonePins = gone;
+          placeFactsChanged();
+        }
+        if (std::exchange(m_pinRead.again, false)) {
+          readPins();
+        }
+      }
+  );
+}
+
+void FilesApp::placeFactsChanged() {
+  for (auto& [window, files] : m_windows) {
+    files->placeFactsChanged();
+  }
+}
+
 void FilesApp::ejecting(const std::filesystem::path& mount) {
   if (FilesWindow* active = activeFilesWindow()) {
     active->ejecting(mount);
@@ -797,15 +867,17 @@ AppWindow& FilesApp::createWindow() {
   const bool reopen = plainLaunch && (photos || settings().start == FilesSettings::Start::Last);
   std::string last = plainLaunch && !photos && settings().start == FilesSettings::Start::Folder ? settings().startFolder
       : reopen ? state().get<std::string>("/files/last_place", "") : "";
-  std::error_code ec;
-  const bool lastFolder = last.starts_with('/') && fs::is_directory(last, ec);
+  // The folder is not looked at here (its mount may not answer): the browser gives way to home if it is not there.
+  const bool lastFolder = last.starts_with('/');
   fs::path location = !m_nextLocation.empty() ? m_nextLocation : lastFolder ? fs::path(last) : fs::path(g_get_home_dir());
   m_nextLocation.clear();
   // Read before the window exists: its first navigation saves its single tab over the saved ones.
   const nlohmann::json savedTabs = reopen && settings().restoreTabs ? state().get<nlohmann::json>("/files/tabs", nlohmann::json{}) : nlohmann::json{};
   auto& files = m_windows[&window] = std::make_unique<FilesWindow>(
       *this, window, std::move(location), photos ? FilesWindow::Mode::Photos : FilesWindow::Mode::Files);
-  if (!lastFolder && !last.empty()) {
+  if (lastFolder) {
+    files->fallBackTo(g_get_home_dir());
+  } else if (!last.empty()) {
     files->reopenPlace(last);
   }
   if (plainLaunch) {
@@ -832,6 +904,9 @@ void FilesApp::gpuLost() {
 }
 
 void FilesApp::windowClosed(AppWindow& window) {
+  if (m_picker) {
+    scheduleIdleQuit(kIdleAfterDialog);
+  }
   if (&window == m_settingsAppWindow) {
     m_settingsWindow.reset();
     m_settingsAppWindow = nullptr;
@@ -870,8 +945,10 @@ void FilesApp::windowClosed(AppWindow& window) {
 void FilesApp::rememberImport(std::vector<fs::path> files, fs::path dest) {
   // A conflict the user skipped copied nothing: only a photo that is now in the destination counts as imported (same
   // name and size), so a skipped one is offered again next time.
-  BlockingPool::instance().run([this, files = std::move(files), dest = std::move(dest),
-                                alive = std::weak_ptr<bool>(m_alive)] {
+  std::vector<fs::path> paths = files;
+  paths.push_back(dest);
+  BlockingPool::instance().run(paths, [this, files = std::move(files), dest = std::move(dest),
+                                       alive = std::weak_ptr<bool>(m_alive)] {
     std::vector<fs::path> done;
     for (const fs::path& f : files) {
       std::error_code a;
@@ -970,11 +1047,11 @@ void FilesApp::open(const std::vector<std::string>& uris, const std::string& act
   if (m_picker) {
     return;
   }
+  std::vector<fs::path> targets; // an empty one is Recents
+  std::vector<fs::path> paths;
   for (const std::string& uri : uris) {
     if (uri == "recent:///") {
-      auto& recent = openWindow({});
-      recent.goRecents();
-      if (auto* window = windows().back().get(); window->isOpen()) window->activate(activationToken);
+      targets.emplace_back();
       continue;
     }
     fs::path path = pathFromUri(uri);
@@ -982,30 +1059,67 @@ void FilesApp::open(const std::vector<std::string>& uris, const std::string& act
       kLog.warn("cannot open {}", uri);
       continue;
     }
-    std::error_code ec;
-    const bool folder = fs::is_directory(path, ec);
-    const fs::path dir = folder ? path : path.parent_path();
-    // A window that already shows the folder comes to the front instead of a second one.
-    const auto shown = std::ranges::find_if(m_windows, [&dir](const auto& entry) {
-      return entry.first->acceptsLaunch() && !entry.second->isPicker() && !entry.second->isPhotos()
-          && entry.second->location() == dir;
-    });
-    AppWindow* window = shown != m_windows.end() ? shown->first : nullptr;
-    FilesWindow& w = window != nullptr ? *shown->second : openWindow(dir);
-    if (window == nullptr) {
-      window = windows().back().get();
-    }
-    if (!folder) {
-      // A file opens its folder; selecting it there is the reveal behaviour.
-      w.selectNames({path.filename().string()});
-    }
-    if (window->isOpen()) {
-      window->activate(activationToken);
-    }
+    targets.push_back(path);
+    paths.push_back(std::move(path));
   }
-  if (windows().empty()) {
-    activate(activationToken);
+  askFolders(std::move(paths), [this, targets = std::move(targets), activationToken](const std::vector<bool>& folders) {
+    std::size_t looked = 0;
+    for (const fs::path& path : targets) {
+      if (path.empty()) {
+        auto& recent = openWindow({});
+        recent.goRecents();
+        if (auto* window = windows().back().get(); window->isOpen()) window->activate(activationToken);
+        continue;
+      }
+      const bool folder = folders[looked++];
+      const fs::path dir = folder ? path : path.parent_path();
+      // A window that already shows the folder comes to the front instead of a second one.
+      const auto shown = std::ranges::find_if(m_windows, [&dir](const auto& entry) {
+        return entry.first->acceptsLaunch() && !entry.second->isPicker() && !entry.second->isPhotos()
+            && entry.second->location() == dir;
+      });
+      AppWindow* window = shown != m_windows.end() ? shown->first : nullptr;
+      FilesWindow& w = window != nullptr ? *shown->second : openWindow(dir);
+      if (window == nullptr) {
+        window = windows().back().get();
+      }
+      if (!folder) {
+        // A file opens its folder; selecting it there is the reveal behaviour.
+        w.selectNames({path.filename().string()});
+      }
+      if (window->isOpen()) {
+        window->activate(activationToken);
+      }
+    }
+    if (windows().empty()) {
+      activate(activationToken);
+    }
+  });
+}
+
+void FilesApp::askFolders(std::vector<fs::path> paths, std::function<void(const std::vector<bool>&)> then) {
+  if (paths.empty()) {
+    then({});
+    return;
   }
+  // The lease keeps the app for the window that comes with the answer.
+  BlockingPool::instance().run<std::vector<bool>>(
+      paths, m_alive,
+      [paths] {
+        std::vector<bool> folders;
+        folders.reserve(paths.size());
+        for (const fs::path& path : paths) {
+          std::error_code ec;
+          folders.push_back(fs::is_directory(path, ec));
+        }
+        return folders;
+      },
+      [this, then = std::move(then), hold = std::make_shared<Lease>(lease())](const std::vector<bool>& folders) {
+        if (!quitting()) {
+          then(folders);
+        }
+      }
+  );
 }
 
 void FilesApp::action(const std::string& name, const std::vector<std::string>& parameter, const std::string& activationToken) {
@@ -1028,24 +1142,29 @@ void FilesApp::action(const std::string& name, const std::vector<std::string>& p
     return;
   }
   if (name == "gallery") { // Photos (dev.andromeda.Photos.desktop): a photo in the Gallery, else Pictures as a Gallery
-    fs::path photo = parameter.empty() ? fs::path() : pathFromUri(parameter.front());
-    std::error_code ec;
-    m_nextPhotos = true;
-    if (photo.empty()) {
-      // Photos opened on its own: the whole photo library, not the few files at the top of Pictures.
-      const char* pictures = g_get_user_special_dir(G_USER_DIRECTORY_PICTURES);
-      FilesWindow& w = openWindow(pictures != nullptr ? fs::path(pictures) : fs::path(g_get_home_dir()) / "Pictures");
-      w.showPhotos();
-    } else if (fs::is_directory(photo, ec)) {
-      FilesWindow& w = openWindow(photo);
-      w.setView(FileBrowser::View::Gallery);
-    } else {
-      FilesWindow& w = openWindow(photo.parent_path());
-      w.showInGallery(photo.filename().string());
+    const fs::path photo = parameter.empty() ? fs::path() : pathFromUri(parameter.front());
+    std::vector<fs::path> asked;
+    if (!photo.empty()) {
+      asked.push_back(photo);
     }
-    if (!windows().empty() && windows().back()->isOpen()) {
-      windows().back()->activate(activationToken);
-    }
+    askFolders(std::move(asked), [this, photo, activationToken](const std::vector<bool>& folder) {
+      m_nextPhotos = true;
+      if (photo.empty()) {
+        // Photos opened on its own: the whole photo library, not the few files at the top of Pictures.
+        const char* pictures = g_get_user_special_dir(G_USER_DIRECTORY_PICTURES);
+        FilesWindow& w = openWindow(pictures != nullptr ? fs::path(pictures) : fs::path(g_get_home_dir()) / "Pictures");
+        w.showPhotos();
+      } else if (folder.front()) {
+        FilesWindow& w = openWindow(photo);
+        w.setView(FileBrowser::View::Gallery);
+      } else {
+        FilesWindow& w = openWindow(photo.parent_path());
+        w.showInGallery(photo.filename().string());
+      }
+      if (!windows().empty() && windows().back()->isOpen()) {
+        windows().back()->activate(activationToken);
+      }
+    });
     return;
   }
   FilesWindow* window = activeFilesWindow();

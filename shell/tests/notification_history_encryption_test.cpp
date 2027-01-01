@@ -156,8 +156,11 @@ namespace {
     std::uint32_t nextId = 0;
     std::uint64_t serial = 0;
 
-    // An atomic-write failure preserves the source manifest and every old sidecar.
-    fs::create_directory(path.string() + ".tmp");
+    // A failed manifest write preserves the source manifest and every old sidecar. The manifest goes where the link
+    // points, and no folder can be made there: its name is a link that leads nowhere.
+    const auto blocked = dir / "blocked";
+    fs::create_symlink("nowhere", blocked);
+    fs::create_symlink(blocked / "history.enc", path);
     const auto originalJson = contents(legacy);
     const auto originalPixels = contents(assets / "n_1.rgba");
     TEST_CHECK(!loadNotificationHistoryFromFile(path, loaded, nextId, serial, key));
@@ -165,7 +168,8 @@ namespace {
     TEST_CHECK(contents(legacy) == originalJson);
     TEST_CHECK(contents(assets / "n_1.rgba") == originalPixels);
     TEST_CHECK(contents(legacy.string() + ".tmp") == "abandoned plaintext write");
-    fs::remove(path.string() + ".tmp");
+    fs::remove(path);
+    fs::remove(blocked);
     TEST_CHECK(loadNotificationHistoryFromFile(path, loaded, nextId, serial, key));
     TEST_CHECK(loaded.size() == 1);
     TEST_CHECK(loaded.front().notification.body == "legacy secret");

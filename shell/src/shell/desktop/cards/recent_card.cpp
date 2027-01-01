@@ -164,7 +164,7 @@ namespace desktop_cards {
 
   void RecentCard::read() {
     BlockingPool::instance().run<std::vector<RecentFile>>(
-        m_alive,
+        shelf::readPaths(shelf::Tab::Recent, screenshots()), m_alive,
         [folder = screenshots(), rows = recentRows(size())] {
           const shelf::Listing listing = shelf::list(shelf::Tab::Recent, folder, {});
           std::vector<RecentFile> files;

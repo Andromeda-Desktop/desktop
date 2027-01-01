@@ -1,0 +1,21 @@
+module = "compositor"
+platforms = ["linux"]
+release_group = "core"
+requires_session_restart = true
+status = "active"
+
+[package_name]
+arch = "andromeda-compositor-git"
+deb = "andromeda-compositor"
+
+[runtime]
+arch = [
+  "gnome-keyring",
+  "xwayland-satellite",
+]
+deb = [
+  "gnome-keyring",
+  "libcap2-bin",
+  "xwayland-satellite",
+  "systemd-oomd",
+]

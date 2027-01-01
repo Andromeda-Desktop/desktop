@@ -11,6 +11,8 @@ namespace andromeda {
     class Controller;
   }
 
+  class AgentFocus;
+  class AgentPart;
   class AssistKeyboard;
   class ColorManager;
   class Cursor;
@@ -56,6 +58,7 @@ namespace andromeda {
   // Each refers to the pointer Server owns: null before the part exists and after teardown dropped it. For the parts
   // below the one that asks; a part above it is in PolicyAbove.
   struct PolicyParts {
+    const std::unique_ptr<AgentFocus>& agentFocus;
     const std::unique_ptr<AssistKeyboard>& assistKeyboard;
     const std::unique_ptr<ColorManager>& colors;
     const std::unique_ptr<Cursor>& cursor;
@@ -86,6 +89,7 @@ namespace andromeda {
 
   // The parts that lower ones call too, each seen through the few functions they need. Null as in PolicyParts.
   struct PolicyAbove {
+    PartRef<AgentPart> agentFocus;
     PartRef<CursorPart> cursor;
     PartRef<DesktopShellPart> desktopShell;
     PartRef<EisPart> eisInput;

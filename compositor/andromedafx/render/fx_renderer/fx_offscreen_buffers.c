@@ -197,11 +197,10 @@ static bool trim_swapchain(struct fx_offscreen_buffers* fbos, int64_t now_ms, in
 
 // A mode change replaces the swapchain, so the note can be out of date: only a chain that shows frames and has no free
 // buffer beyond the next frame's gets one.
-static bool restore_screen_buffer(struct fx_offscreen_buffers* fbos) {
+static struct wlr_swapchain_slot* screen_buffer_to_restore(const struct fx_offscreen_buffers* fbos) {
   struct wlr_swapchain* swapchain = fbos->screen->swapchain;
-  fbos->trimmed_screen_buffer = false;
   if (swapchain == NULL || swapchain->allocator == NULL) {
-    return false;
+    return NULL;
   }
   struct wlr_swapchain_slot* empty = NULL;
   size_t used = 0;
@@ -212,12 +211,39 @@ static bool restore_screen_buffer(struct fx_offscreen_buffers* fbos) {
       empty = &swapchain->slots[i];
     }
   }
-  if (used != 2 || empty == NULL) {
+  return used == 2 ? empty : NULL;
+}
+
+static bool restore_screen_buffer(struct fx_offscreen_buffers* fbos) {
+  fbos->trimmed_screen_buffer = false;
+  struct wlr_swapchain_slot* empty = screen_buffer_to_restore(fbos);
+  if (empty == NULL) {
     return false;
   }
+  struct wlr_swapchain* swapchain = fbos->screen->swapchain;
   empty->buffer =
       wlr_allocator_create_buffer(swapchain->allocator, swapchain->width, swapchain->height, &swapchain->format);
   return empty->buffer != NULL && fx_framebuffer_get_or_create(fbos->renderer, empty->buffer) != NULL;
+}
+
+bool fx_renderer_has_trimmed_frame_buffers(struct fx_renderer* renderer) {
+  bool pending = false;
+  struct fx_offscreen_buffers* fbos;
+  wl_list_for_each(fbos, &renderer->offscreen_buffers, link) {
+    // A frame may already have made a dropped buffer again. Keep only notes of missing buffers.
+    size_t missing = 0;
+    for (size_t i = 0; i < fbos->trimmed_len; i++) {
+      if (*fbos->trimmed[i].slot == NULL) {
+        fbos->trimmed[missing++] = fbos->trimmed[i];
+      }
+    }
+    fbos->trimmed_len = missing;
+    if (fbos->trimmed_screen_buffer && screen_buffer_to_restore(fbos) == NULL) {
+      fbos->trimmed_screen_buffer = false;
+    }
+    pending |= missing != 0 || fbos->trimmed_screen_buffer;
+  }
+  return pending;
 }
 
 static bool restore_frame_buffer(struct fx_renderer* renderer) {
@@ -242,6 +268,9 @@ static bool restore_frame_buffer(struct fx_renderer* renderer) {
 }
 
 bool fx_renderer_restore_frame_buffer(struct fx_renderer* renderer) {
+  if (!fx_renderer_has_trimmed_frame_buffers(renderer)) {
+    return false;
+  }
   struct wlr_egl_context previous;
   if (!wlr_egl_make_current(renderer->egl, &previous)) {
     return false;

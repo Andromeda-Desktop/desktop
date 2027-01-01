@@ -52,12 +52,15 @@ mod wake;
 mod wifi;
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use anyhow::Result;
 
 pub const NAME: &str = "org.andromeda.System1";
 /// `StateDirectory=` of the service.
 const STATE: &str = "/var/lib/andromeda-system";
+/// How long a stop waits for state writes. With the other waits of a stop it fits a `TimeoutStopSec` of 10 s.
+const STOP_WRITES: Duration = Duration::from_secs(4);
 
 fn main() -> Result<()> {
     if std::env::args().nth(1).as_deref() == Some("--sleep-hook") {
@@ -77,12 +80,16 @@ fn main() -> Result<()> {
     let session = std::env::args().nth(1).as_deref() == Some("--session");
     andromeda_rt::crash::init(if session { "andromeda-system-session" } else { "andromeda-system" });
     andromeda_rt::run(andromeda_rt::BLOCKING_THREADS, |shutdown| async move {
-        if session {
+        let ended = if session {
             // It ends on `shutdown` itself, after the memory guard resumes a job it holds.
             Box::pin(session::run(shutdown)).await
         } else {
             serve(shutdown).await
+        };
+        if !store::finish(STOP_WRITES) {
+            log::warn!("store: a write did not end within {STOP_WRITES:?}");
         }
+        ended
     })
 }
 

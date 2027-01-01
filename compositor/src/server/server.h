@@ -182,11 +182,15 @@ namespace andromeda {
   class KeyDispatch;
   class Keyboards;
 
+  class AgentFocus;
   class AssistKeyboard;
   class AssistPointer;
   class HoverClicker;
   class LargeTextReader;
   class ScreenReader;
+  namespace agent {
+    class Sessions;
+  }
   class Magnifier;
   class Cursor;
   class EisInput;
@@ -289,6 +293,7 @@ namespace andromeda {
     [[nodiscard]] wlr_allocator* allocator() const { return m_device.allocator(); }
     [[nodiscard]] wlr_scene* scene() const { return m_layers.scene(); }
 
+    [[nodiscard]] const std::string& socketName() const { return m_socketName; }
     // The one app icon cache.
     ov::AppIcons& appIcons() override;
     [[nodiscard]] wlr_compositor* compositor() const { return m_compositor; }
@@ -304,6 +309,14 @@ namespace andromeda {
     [[nodiscard]] HoverClicker* hoverClicker() const { return m_hoverClicker.get(); }
     [[nodiscard]] LargeTextReader* largeText() const { return m_largeText.get(); }
     [[nodiscard]] ScreenReader* screenReader() const { return m_screenReader.get(); }
+    // Null on the login screen and in an agent session.
+    [[nodiscard]] agent::Sessions* agentSessions() const { return m_agentSessions.get(); }
+    // Null while the server stops.
+    [[nodiscard]] AgentFocus* agentFocus() const { return m_agentFocus.get(); }
+    // True when the agent service was told that no agent may go on.
+    bool stopAgentGrants();
+    // Null once the event loop's owners are gone.
+    [[nodiscard]] SystemdUnits* systemdUnits() const { return m_systemdUnits.get(); }
     [[nodiscard]] Magnifier& magnifier() const { return *m_magnifier; }
     [[nodiscard]] MagnifierPort& magnifierPort() const { return *m_ports.magnifier; }
     void setMagnifierPort(MagnifierPort& port) { m_ports.magnifier = &port; }
@@ -542,9 +555,12 @@ namespace andromeda {
     // Reconcile existing client inhibitors after a window's rule or the user's override changes.
     void refreshKeyboardShortcutsInhibitors() override;
     // Forks a program the session runs for itself into its own scope under app.slice, where app launches get theirs;
-    // it runs without one when the scope cannot be made. As forkChild: the pid, or -1 and errno.
-    [[nodiscard]] pid_t
-    forkInOwnScope(std::string_view name, const char* description, const std::function<void()>& child) override;
+    // it runs without one when the scope cannot be made. As forkChild: the pid, or -1 and errno. `scope` gets the
+    // name of the scope that was asked for, empty when none was.
+    [[nodiscard]] pid_t forkInOwnScope(
+        std::string_view name, const char* description, const std::function<void()>& child,
+        std::string* scope = nullptr
+    ) override;
     // A scroll, touch, pen tip or touchpad gesture: a held modifier key was used, not tapped.
     void otherInputUsed() override;
     void arrangeLayers(wlr_output* output);
@@ -752,6 +768,7 @@ namespace andromeda {
     void emitIpcWorkspacesEvent();
     void emitIpcLayersEvent();
     void emitIpcOutputsEvent();
+    [[nodiscard]] std::string focusedOutputName() const;
     static void onLayerKeyboardFocusChange(wl_listener* listener, void* data);
     static void onDataControlFocusChange(wl_listener* listener, void* data);
     static void onSuspensionSyncIdle(void* data);
@@ -881,11 +898,13 @@ namespace andromeda {
     void configuredWorkEnded() override;
     void viewCommitted() override;
     void settleInputCleared() override;
+    void observedWindowChanged(const View& view) override;
     void effectProgramsReady() override;
     void showScreenCorners(const wlr_output* output, bool shown) override;
     [[nodiscard]] std::string_view tearingBlocker() const override;
     void outputPresented(wlr_output* output, const wlr_output_event_present& event) override;
     [[nodiscard]] const wlr_surface* keyboardSurface() const override;
+    [[nodiscard]] std::optional<wlr_box> settleKeyboard(const Output& output) override;
     [[nodiscard]] std::vector<View*> snapGroupMates(const View* view) override;
     void viewUnmapped(const View* view) override;
     void viewHidden(const View* view) override;
@@ -951,6 +970,7 @@ namespace andromeda {
       ActivationContext context;
       bool compositorIssued = false;
       bool inputBacked = false;
+      bool agentBacked = false; // by input an agent sent: it raises nothing over the user's work
       bool pointerBacked = false;
       bool launchClaimed = false;
       // The app id an input-backed token names: QoS keeps that app thawed while the token lives.
@@ -1135,6 +1155,7 @@ namespace andromeda {
     void beginLaunchFeedback(const std::string& token, const std::string& appId);
     std::optional<wlr_box> finishLaunchFeedback(const std::string& token);
     std::unique_ptr<SystemdUnits> m_systemdUnits;
+    std::unique_ptr<agent::Sessions> m_agentSessions; // uses m_systemdUnits; removeEventSources() destroys it first
     std::unique_ptr<CpuBoost> m_cpuBoost;
     std::unique_ptr<qos::Controller> m_qos;
     // Open app switcher surfaces: the switcher lists every mapped window (its default scope), so all of them thaw.
@@ -1197,6 +1218,7 @@ namespace andromeda {
 
   private:
     void saveSession();
+    StateFile m_windowList; // session.json; of no file until start() reads it
     wl_event_source* m_sessionSaveTimer = nullptr;
     bool m_sessionSavePending = false;
     // docs/resilience.md §4: a crash must never show a locked desktop unlocked.
@@ -1223,6 +1245,7 @@ namespace andromeda {
     std::unique_ptr<EventPacer> m_ipcWorkspacesPacer;
     std::unique_ptr<EventPacer> m_ipcLayersPacer;
     std::unique_ptr<EventPacer> m_ipcOutputsPacer;
+    std::string m_ipcWorkspacesFocus; // the focused output of the last workspaces event
     wl_event_source* m_lidStateReconcileIdle = nullptr;
     wl_event_source* m_lidHoldReconcileIdle = nullptr;
     wl_event_source* m_lidResumeTimer = nullptr;
@@ -1412,6 +1435,7 @@ namespace andromeda {
     std::unique_ptr<Xwayland> m_xwayland;
     TeardownStep m_stepRegistry{this, &Server::clearRegistry};
     TeardownStep m_stepLayerSurfaces{this, &Server::clearLayerSurfaces};
+    std::unique_ptr<AgentFocus> m_agentFocus; // leaves its window while the seat and Xwayland live
     std::unique_ptr<SessionLock> m_sessionLock;
     std::unique_ptr<ConfigBanner> m_configBanner;
     std::unique_ptr<ShellNotice> m_shellNotice;

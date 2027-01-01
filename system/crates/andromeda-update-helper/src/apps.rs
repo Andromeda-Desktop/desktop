@@ -17,6 +17,7 @@ use zbus::object_server::SignalEmitter;
 use zbus::{Connection, interface};
 
 use andromeda_rt::logged::Logged;
+use andromeda_rt::proxy::Relay;
 
 use crate::guard;
 use crate::helper::{CallError, Helper, LoginProxy, authorize_for};
@@ -139,17 +140,7 @@ struct Task {
 }
 
 type Commit<'a> = &'a mut dyn FnMut(&[String]) -> Result<guard::Journal>;
-type Work = Box<dyn FnOnce(&Path, &Report, Commit) -> Result<()> + Send>;
-
-/// Gives the turn back also when the call is dropped.
-struct Turn(Arc<AtomicBool>, Arc<AtomicBool>);
-
-impl Drop for Turn {
-    fn drop(&mut self) {
-        self.1.store(false, Ordering::SeqCst);
-        self.0.store(false, Ordering::SeqCst);
-    }
-}
+type Work = Box<dyn FnOnce(&Path, Option<&Relay>, &Report, Commit) -> Result<()> + Send>;
 
 fn busy() -> anyhow::Error {
     Stop::error("busy", "another change of the system runs")
@@ -183,10 +174,11 @@ impl Apps {
         let message = format!("Authentication is required to {verb} {package}");
         let (id, stop) = (id.to_owned(), Arc::default());
         let task = if install {
-            let work: Work = Box::new(move |_, report, commit| transaction::install(&package, report, commit));
+            let work: Work =
+                Box::new(move |_, relay, report, commit| transaction::install(&package, relay, report, commit));
             Task { action: "org.andromeda.store.install", message, why: "Installing an app", id, stop, work }
         } else {
-            let work: Work = Box::new(move |_, _, commit| transaction::remove(&package, commit));
+            let work: Work = Box::new(move |_, _, _, commit| transaction::remove(&package, commit));
             Task { action: "org.andromeda.store.remove", message, why: "Removing an app", id, stop, work }
         };
         self.run(task, header, conn, emitter).await
@@ -207,11 +199,8 @@ impl Apps {
         self.free()?;
         let details = HashMap::from([("polkit.message", task.message.as_str())]);
         authorize_for(conn, header, task.action, &details, &task.stop).await?;
-        if self.helper.running.swap(true, Ordering::SeqCst) {
-            return Err(failed(&busy()));
-        }
-        self.helper.app.store(true, Ordering::SeqCst);
-        let turn = Turn(self.helper.running.clone(), self.helper.app.clone());
+        let user = andromeda_rt::bus::caller(conn, header).await?.uid;
+        let turn = self.helper.quiet_change().ok_or_else(|| failed(&busy()))?;
         let login = LoginProxy::new(conn).await.map_err(zbus::fdo::Error::from)?;
         let inhibitor =
             login.inhibit("shutdown:sleep", "Andromeda", task.why, "block").await.map_err(zbus::fdo::Error::from)?;
@@ -222,7 +211,8 @@ impl Apps {
         let work = tokio::task::spawn_blocking(move || -> Result<()> {
             // Held here: the change goes on when the caller is gone.
             let _held = (turn, inhibitor);
-            let questions = guard::recover(&state_dir, &[])?;
+            let relay = Relay::of(user);
+            let questions = guard::recover(&state_dir, &[], relay.as_ref())?;
             if !questions.is_empty() {
                 return Err(Stop::error("update-first", format!("the last update asks: {}", questions.join("; "))));
             }
@@ -234,7 +224,7 @@ impl Apps {
                 told.1.store(total, Ordering::Relaxed);
                 told.0.store(done, Ordering::Relaxed);
             };
-            let answer = change(&state_dir, &(Rc::new(report) as Report), &mut begin);
+            let answer = change(&state_dir, relay.as_ref(), &(Rc::new(report) as Report), &mut begin);
             // Only a change that was cut off is finished later. One that failed was one app, and the system is as whole as
             // before: a journal of it would try the same install again before every update.
             guard::end(&state_dir);
@@ -316,8 +306,8 @@ impl Apps {
         let named = named::of(&file).await.map_err(|e| failed(&e))?;
         let message = format!("Authentication is required to install {} {} from a file", named.package, named.version);
         let wanted = Wanted { sha256, accepted, named };
-        let work: Work = Box::new(move |state_dir, report, commit| {
-            transaction::file::install(file, &wanted, state_dir, &stopped, report, commit)
+        let work: Work = Box::new(move |state_dir, relay, report, commit| {
+            transaction::file::install(file, &wanted, state_dir, &stopped, relay, report, commit)
         });
         let action = "org.andromeda.store.install-file";
         let task = Task { action, message, why: "Installing an app", id: FILE.to_owned(), stop, work };
@@ -349,7 +339,8 @@ impl Apps {
             return Err(failed(&Stop::error("gone", format!("{package} did not come from a file"))));
         }
         let name = package.to_owned();
-        let work: Work = Box::new(move |state_dir, _, commit| transaction::file::remove(&name, state_dir, commit));
+        let work: Work =
+            Box::new(move |state_dir, relay, _, commit| transaction::file::remove(&name, state_dir, relay, commit));
         let message = format!("Authentication is required to remove {package}");
         let (id, stop) = (FILE.to_owned(), Arc::default());
         let task = Task { action: "org.andromeda.store.remove", message, why: "Removing an app", id, stop, work };

@@ -1,6 +1,6 @@
 // The wallpapers every picker shares: Andromeda's own, the added copies and the folder, each listed once.
 #include "core/files/wallpaper_library.h"
-#include "shell/lockscreen/lock_editor_wallpaper.h"
+#include "shell/editor/picture_list.h"
 #include "tests/test_check.h"
 #include "tests/test_deferred.h"
 #include "tests/test_main.h"
@@ -72,12 +72,30 @@ TEST_MAIN(wallpaper_library) {
   TEST_CHECK(fs::exists(own));
   TEST_CHECK(library::displayName(own) == "Andromeda");
   TEST_CHECK((library::add({own}, {}).files == std::vector<fs::path>{own}));
+  // So does a live one of our own, which has a day and a night.
+  const fs::path sakura = own.parent_path() / "live" / "sakura" / "day.jpg";
+  const fs::path galaxy = own.parent_path() / "live" / "galaxy" / "still.jpg";
+  TEST_CHECK((library::ours() == std::vector<fs::path>{own, sakura, galaxy}));
+  // One without a night stays what it is.
+  TEST_CHECK(library::displayName(galaxy) == "Galaxy" && library::isArt(galaxy));
+  TEST_CHECK(library::themed(galaxy.string(), true) == galaxy.string());
+  TEST_CHECK(library::displayName(sakura) == "Sakura" && library::mayMove(sakura) && library::isArt(sakura));
+  TEST_CHECK(library::themed(sakura.string(), false) == (sakura.parent_path() / "night.jpg").string());
+  TEST_CHECK(library::themed((sakura.parent_path() / "night.jpg").string(), true) == sakura.string());
+  TEST_CHECK(library::themed(own.string(), false) == own.string());
+  TEST_CHECK((library::add({sakura}, {}).files == std::vector<fs::path>{sakura}));
+  // Also by another name of the assets' folder, but not a file of the user's that is called the same.
+  fs::create_directory_symlink(own.parent_path(), root / "linked");
+  TEST_CHECK(library::isArt(root / "linked" / "live" / "sakura" / "day.jpg"));
+  fs::create_directories(root / "live" / "sakura");
+  write(root / "live" / "sakura" / "day.jpg", "a picture");
+  TEST_CHECK(!library::isArt(root / "live" / "sakura" / "day.jpg"));
   // A picture of the listed folder is set from there: a copy would show it twice.
   TEST_CHECK((library::add({folder / "hill.png"}, folder).files == std::vector<fs::path>{folder / "hill.png"}));
 
   WallpaperScanner scanner;
   const auto shelf = scan(scanner, folder);
-  TEST_CHECK(lists(shelf.shipped, own));
+  TEST_CHECK(lists(shelf.shipped, own) && lists(shelf.shipped, sakura));
   TEST_CHECK(shelf.added.size() == 3 && lists(shelf.added, kept / "sea 2.png"));
   TEST_CHECK(shelf.folder.size() == 2 && lists(shelf.folder, folder / "hill.png"));
   // The pickers mark what moves.
@@ -94,25 +112,28 @@ TEST_MAIN(wallpaper_library) {
   // The added ones as the chosen folder are listed once; a folder that is gone takes nothing else along.
   TEST_CHECK(scan(scanner, kept).folder.empty());
   TEST_CHECK(lists(scan(scanner, kept).pictures(), kept / "sea.png"));
+  // Also when it is chosen by another name.
+  fs::create_directory_symlink(kept, root / "kept-link");
+  TEST_CHECK(scan(scanner, root / "kept-link").folder.empty());
   TEST_CHECK(lists(scan(scanner, root / "gone").pictures(), own));
 
   // The lock screen editor lists the same, by kind.
   write(folder / "waves.mp4", "video");
-  const auto photos = LockEditorWallpaper::items(0, folder.string());
-  const auto shows = [](const auto& items, const fs::path& path) {
-    return std::ranges::count(items, path.string(), &LockEditorWallpaper::Item::value) == 1;
+  using editor::PictureKind;
+  const auto shows = [](const auto& items, const fs::path& path, PictureKind kind) {
+    return std::ranges::count_if(items, [&](const editor::PictureEntry& entry) {
+             return entry.value == path.string() && entry.kind == kind;
+           }) == 1;
   };
-  TEST_CHECK(photos.front().kind == LockEditorWallpaper::Item::Kind::Desktop);
-  TEST_CHECK(shows(photos, own) && shows(photos, kept / "sea.png") && shows(photos, folder / "hill.png"));
-  TEST_CHECK(!shows(photos, folder / "waves.mp4"));
-  const auto live = LockEditorWallpaper::items(1, folder.string());
-  TEST_CHECK(live.size() == 1 && shows(live, folder / "waves.mp4"));
-  // Colours come from no file, so they have no Add and no folder.
-  const LockEditorWallpaper::State colours{.open = true, .tab = 2};
-  const auto order = LockEditorWallpaper::focusOrder(colours, 1);
-  TEST_CHECK(std::ranges::none_of(order, [](const auto& hit) {
-    return hit.target == LockEditorWallpaper::Target::Add || hit.target == LockEditorWallpaper::Target::Folder;
-  }));
+  const auto lock = editor::pictureList(folder, true);
+  TEST_CHECK(shows(lock, kept / "sea.png", PictureKind::Photo) && shows(lock, folder / "hill.png", PictureKind::Photo));
+  TEST_CHECK(shows(lock, folder / "waves.mp4", PictureKind::Live) && shows(lock, folder / "waves.SVG", PictureKind::Live));
+  // Photos, then what moves, then the colours.
+  TEST_CHECK(std::ranges::is_sorted(lock, {}, &editor::PictureEntry::kind));
+  TEST_CHECK(lock.back().kind == PictureKind::Colour && lock.back().value == "color:#000000");
+  // The desktop plays no videos.
+  const auto desktop = editor::pictureList(folder, false);
+  TEST_CHECK(!shows(desktop, folder / "waves.mp4", PictureKind::Live) && desktop.size() + 1 == lock.size());
 
   fs::remove_all(root);
   return 0;

@@ -4,6 +4,7 @@
 #include "config/config_service.h"
 #include "config/locale_settings.h"
 #include "core/deferred_call.h"
+#include "core/files/wallpaper_library.h"
 #include "dbus/andromeda/software_update_service.h"
 #include "dbus/bluetooth/bluetooth_service.h"
 #include "dbus/network/inetwork_service.h"
@@ -18,6 +19,7 @@
 #include "shell/desktop_layout/desktop_layout.h"
 #include "shell/settings/bar_shown_lanes.h"
 #include "shell/settings/printers_model.h"
+#include "shell/settings/proxy_page.h"
 #include "shell/settings/settings_content_changes.h"
 #include "shell/settings/settings_content_datetime.h"
 #include "shell/settings/settings_group.h"
@@ -82,7 +84,9 @@ std::string SettingsWindow::homeValue(std::string_view page) const {
   }
   if (page == "wallpaper") {
     const std::string path = wallpaperChoices(*m_config).getWallpaperPath({});
-    std::string name = path.starts_with("color:") ? std::string{} : std::filesystem::path(path).stem().string();
+    std::string name = path.starts_with("color:")
+        ? std::string{}
+        : std::filesystem::path(wallpaper_library::displayName(path)).stem().string();
     std::ranges::replace(name, '_', ' ');
     std::ranges::replace(name, '-', ' ');
     if (!name.empty() && name[0] >= 'a' && name[0] <= 'z') {
@@ -377,6 +381,9 @@ std::string SettingsWindow::pageTitle() const {
   if (m_detail == settings::VpnPage::kAddDetail) {
     return i18n::tr("settings.vpn.add-title");
   }
+  if (m_detail == settings::ProxyPage::kAddDetail) {
+    return i18n::tr("settings.proxy.add-title");
+  }
   if (m_detail == "hotspot") {
     return i18n::tr("settings.wifi.hotspot");
   }
@@ -393,6 +400,12 @@ std::string SettingsWindow::pageTitle() const {
     const std::string queue = m_detail.substr(m_detail.find('\t') + 1);
     if (const auto it = std::ranges::find(printers, queue, &PrinterInfo::name); it != printers.end()) {
       name = it->label;
+    }
+  }
+  // A proxy that was renamed here has its new name.
+  if (m_detail.starts_with(settings::ProxyPage::kProxyDetail) && m_proxyPage != nullptr) {
+    if (const ProxyEntry* proxy = m_proxyPage->entry(); proxy != nullptr) {
+      name = proxy->name;
     }
   }
   return name.empty() ? label : name;

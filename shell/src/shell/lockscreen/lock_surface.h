@@ -1,5 +1,6 @@
 #pragma once
 
+#include "shell/lockscreen/lock_glass.h"
 #include "shell/lockscreen/lock_prompt_hint.h"
 
 #include "compositors/screencopy_capture.h"
@@ -18,7 +19,6 @@
 #include "shell/auth/auth_clock.h"
 #include "shell/auth/auth_column.h"
 #include "shell/auth/password_peek.h"
-#include "shell/auth/clock_glass_sync.h"
 #include "shell/auth/clock_placer.h"
 #include "shell/auth/clock_style.h"
 #include "shell/auth/ryoku_auth_scene.h"
@@ -27,6 +27,7 @@
 #include "shell/lockscreen/lock_cards.h"
 #include "shell/lockscreen/lock_intro.h"
 #include "shell/lockscreen/lock_phone_row.h"
+#include "shell/lockscreen/lock_saver.h"
 #include "shell/lockscreen/lock_timer_card.h"
 #include "widgets/lockscreen_login_box.h"
 #include "shell/lockscreen/lockscreen_transition.h"
@@ -118,7 +119,7 @@ public:
   // Escape: the layouts that always show the column drop the blur at once; Glance keeps its sheet until it is idle.
   void endUnlocking();
   // A depth mask that is not there yet is waited for on `files`.
-  void setFileWatcher(FileWatcher* files) { m_clockDepth.setFileWatcher(files); }
+  void setFileWatcher(FileWatcher* files) { m_clockGlass.setFileWatcher(files); }
   // Auth facts the Andromeda column shows beyond the status line.
   struct AuthExtras {
     PasswordRequirement::Reason passwordReason = PasswordRequirement::Reason::None;
@@ -163,7 +164,8 @@ public:
   void configureTransition(std::optional<LockscreenTransitionKind> transition, const LockscreenTransitionParams& params);
   void startEnterTransition();
   void suppressEntryTransition();
-  void startExitTransition();
+  // `fades`: fade into the desktop where the compositor can, in place of the transition played backwards.
+  void startExitTransition(bool fades);
   [[nodiscard]] bool transitionInputReady() const noexcept;
   [[nodiscard]] bool exitTransitionComplete() const noexcept;
   void setTransitionCallback(std::function<void()> callback) { m_transitionCallback = std::move(callback); }
@@ -172,7 +174,13 @@ public:
   void setLiveWallpaper(bool live);
   // An animated SVG plays over its still at this pace.
   void setLivePace(const LivePace& pace);
-  void tickLivePicture() { m_live->tick(); }
+  void tickLivePicture();
+  // The screensaver (lock_saver.h), with a picture of its own or, empty, over the lock's wallpaper.
+  void showSaver(const std::string& picture, bool clock);
+  void hideSaver(bool instant = false);
+  [[nodiscard]] bool saverShown() const noexcept { return m_saver->wanted(); }
+  // Nothing on it is open or in use.
+  [[nodiscard]] bool restsForSaver() const;
   // The frame ticks of a surface whose widgets need none.
   void useLiveTicks();
   // A depth mask may have been made for the wallpaper shown.
@@ -229,6 +237,10 @@ public:
   // Above the wallpaper, below the tint: a video or shader wallpaper from the lock helper.
   [[nodiscard]] Node* liveWallpaperLayer() noexcept { return m_liveWallpaperLayer; }
   void setOutputKey(std::string outputKey) { m_outputKey = std::move(outputKey); }
+  // How bright the picture is, as it is shown.
+  [[nodiscard]] LumaGrid wallpaperLuma(float sw, float sh) const;
+  // The clock's glass and that of the texts on it.
+  [[nodiscard]] LockGlass& glass() noexcept { return m_clockGlass; }
   void setWidgetsHost(LockscreenWidgetsHost* host) noexcept { m_widgetsHost = host; }
 
   [[nodiscard]] bool readyForSleep() const noexcept { return m_sleepFrameReady; }
@@ -300,7 +312,6 @@ private:
   // Which pictures show under the dim, and whether the compositor blurs behind the surface.
   void applyBackdrop();
   // The brightness of the sharp wallpaper as it lies on the output; empty = unknown.
-  [[nodiscard]] LumaGrid wallpaperLuma(float sw, float sh) const;
   // Black at tint_intensity (rulebook 9.15), raised until the text of `place` reaches 4.5:1, at rest and unlocked.
   void updateBackdropDim(const AuthPlacement& place, AuthDimSlots slots, float sw, float sh);
   void applyBackdropDim();
@@ -325,6 +336,7 @@ private:
   void layoutRyoku(
       RyokuScene& ryoku, Renderer& renderer, float sw, float sh, const lockscreen_login_box::LoginBoxStyle& style
   );
+  void layoutSaver(Renderer& renderer, float sw, float sh);
   void layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer, float sw, float sh);
   // The layout as set; the auth column goes by it.
   [[nodiscard]] AuthLayout authLayout() const;
@@ -373,9 +385,12 @@ private:
   AnimationManager m_animations;
   Node m_root;
   Node* m_backgroundLayer = nullptr;
+  Node* m_clockHolder = nullptr; // Andromeda's clock and date, which stay in the screensaver
+  Node* m_content = nullptr;     // all but the wallpaper, that clock and the transition's cover
   Node* m_widgetLayer = nullptr;
   Node* m_liveWallpaperLayer = nullptr;
   std::unique_ptr<LivePicture> m_live; // in m_liveWallpaperLayer
+  std::unique_ptr<LockSaver> m_saver;
   LockscreenTransitionCover* m_transitionCover = nullptr;
   WallpaperNode* m_wallpaper = nullptr;
   Box* m_tintOverlay = nullptr;
@@ -451,8 +466,7 @@ private:
   Button* m_loginButton = nullptr;
   // lockscreen.theme at construction picks the scene; it stays for the surface's life.
   std::variant<AndromedaScene, RyokuScene> m_scene;
-  ClockDepth m_clockDepth{WallpaperDepth::defaultCacheDir()};
-  ClockGlassSync m_clockGlass{&m_clockDepth};
+  LockGlass m_clockGlass;
   // Picture layout: where the time goes in the wallpaper.
   ClockPlacer m_clockPlacer{WallpaperDepth::defaultCacheDir()};
   // The clock has no place yet, or what stands in front of it there is not cut yet.

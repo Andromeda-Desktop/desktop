@@ -8,7 +8,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/player-pip-subs}
 source "$(dirname "$0")/lib.sh"
-PLAYER=${PLAYER:-$ROOT/apps/player/build/andromeda-player}
 APP=dev.andromeda.Player
 HOME_DIR=$RUNTIME/home
 CLIP=$HOME_DIR/clip.mkv

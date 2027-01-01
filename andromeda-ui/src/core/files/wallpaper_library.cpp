@@ -123,13 +123,49 @@ namespace wallpaper_library {
     return own != nullptr && own[0] != '\0' ? own : "/usr/share/backgrounds/andromeda";
   }
 
-  fs::path bundled() {return paths::assetPath("andromeda-wallpaper.png"); }
+  fs::path bundled() { return paths::assetPath("andromeda-wallpaper.png"); }
+
+  bool isArt(const fs::path& path) {
+    const fs::path folder = path.parent_path().parent_path();
+    if (folder.filename() != "live") {
+      return false;
+    }
+    // The assets have more than one name where they are linked into another folder.
+    static const fs::path ours = [] {
+      std::error_code ec;
+      return fs::weakly_canonical(paths::assetPath("live"), ec);
+    }();
+    std::error_code ec;
+    return folder == ours || fs::weakly_canonical(folder, ec) == ours;
+  }
+
+  std::vector<fs::path> ours() {
+    std::vector<fs::path> all{
+        bundled(), paths::assetPath("live/sakura/day.jpg"), paths::assetPath("live/galaxy/still.jpg")
+    };
+    std::erase_if(all, [](const fs::path& path) {
+      std::error_code ec;
+      return !fs::exists(path, ec);
+    });
+    return all;
+  }
+
+  bool isOurs(const fs::path& path) { return path == bundled() || isArt(path); }
+
+  std::string themed(const std::string& path, bool light) {
+    const fs::path file(path);
+    const bool both = file.filename() == "day.jpg" || file.filename() == "night.jpg";
+    return both && isArt(file) ? (file.parent_path() / (light ? "day.jpg" : "night.jpg")).string() : path;
+  }
 
   bool isPicture(const fs::path& path) { return DirectoryScanner::isImagePath(path) || isSvg(path); }
 
   std::vector<std::string> pictureExtensions() { return DirectoryScanner::imageExtensionFilter(true); }
 
   bool mayMove(const fs::path& path) {
+    if (isArt(path)) {
+      return true;
+    }
     constexpr std::size_t kMost = 16UZ * 1024UZ * 1024UZ; // what live::readSvgFile takes
     std::error_code ec;
     if (!isSvg(path) || fs::file_size(path, ec) > kMost || ec) {
@@ -154,7 +190,15 @@ namespace wallpaper_library {
   }
 
   std::string displayName(const fs::path& path) {
-    return path == bundled() ? std::string("Andromeda") : path.filename().string();
+    if (path == bundled()) {
+      return "Andromeda";
+    }
+    // Its folder names it.
+    std::string name = isArt(path) ? path.parent_path().filename().string() : path.filename().string();
+    if (isArt(path)) {
+      name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
+    }
+    return name;
   }
 
   std::vector<WallpaperEntry> Shelf::pictures() const {
@@ -178,29 +222,36 @@ namespace wallpaper_library {
   Shelf shelf(const WallpaperScanner& scanner, const fs::path& folder, bool flatten) {
     Shelf shelf;
     std::error_code ec;
-    if (const fs::path own = bundled(); fs::exists(own, ec)) {
-      WallpaperEntry entry{.name = displayName(own), .absPath = own};
+    for (const fs::path& own : ours()) {
+      WallpaperEntry entry{.name = displayName(own), .absPath = own, .live = isArt(own)};
       entry.mtime = fs::last_write_time(own, ec);
       entry.hasMtime = !ec;
       shelf.shipped.push_back(std::move(entry));
     }
     std::ranges::move(filesOf(scanner.cached(packagedDirectory(), false)), std::back_inserter(shelf.shipped));
     shelf.added = filesOf(scanner.cached(addedDirectory(), false));
-    if (sameFolder(folder, packagedDirectory()) || sameFolder(folder, addedDirectory())) {
-      // Their files are on the shelf already; their folders are not.
-      if (const WallpaperScanResult* scan = scanner.cached(folder, flatten); scan != nullptr) {
-        std::ranges::copy_if(scan->entries, std::back_inserter(shelf.folder), [&folder](const WallpaperEntry& e) {
-          return e.isDir || e.absPath.parent_path() != folder;
-        });
-      }
+    const WallpaperScanResult* scan = scanner.cached(folder, flatten);
+    if (scan == nullptr) {
       return shelf;
     }
-    if (const WallpaperScanResult* scan = scanner.cached(folder, flatten); scan != nullptr) {
-      const fs::path added = addedDirectory();
-      std::ranges::copy_if(scan->entries, std::back_inserter(shelf.folder), [&added](const WallpaperEntry& e) {
-        return e.absPath.parent_path() != added;
+    // By name, or by what the scans saw of the two: no file call on the UI thread.
+    const auto isFolder = [&](const fs::path& own) {
+      const WallpaperScanResult* other = scanner.cached(own, false);
+      return folder == own
+          || (other != nullptr && scan->stamp.directory && other->stamp.directory
+              && other->stamp.device == scan->stamp.device && other->stamp.inode == scan->stamp.inode);
+    };
+    const fs::path added = addedDirectory();
+    if (isFolder(packagedDirectory()) || isFolder(added)) {
+      // Their files are on the shelf already; their folders are not.
+      std::ranges::copy_if(scan->entries, std::back_inserter(shelf.folder), [&folder](const WallpaperEntry& e) {
+        return e.isDir || e.absPath.parent_path() != folder;
       });
+      return shelf;
     }
+    std::ranges::copy_if(scan->entries, std::back_inserter(shelf.folder), [&added](const WallpaperEntry& e) {
+      return e.absPath.parent_path() != added;
+    });
     return shelf;
   }
 
@@ -219,7 +270,9 @@ namespace wallpaper_library {
         result.failed.push_back(file);
         continue;
       }
-      if (file == bundled() || sameFolder(file.parent_path(), packagedDirectory()) || sameFolder(file.parent_path(), folder)) {
+      if (isOurs(file)
+          || sameFolder(file.parent_path(), packagedDirectory())
+          || sameFolder(file.parent_path(), folder)) {
         result.files.push_back(file);
         continue;
       }

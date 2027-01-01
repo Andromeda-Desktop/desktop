@@ -253,14 +253,14 @@ std::optional<Words> chosen(const Song& song, const fs::path& kept) {
   return lyrics.empty() ? std::nullopt : std::optional(Words{.lyrics = std::move(lyrics), .where = Where::Chosen});
 }
 
-bool choose(const Song& song, const fs::path& kept, const fs::path& file) {
+Chose choose(const Song& song, const fs::path& kept, const fs::path& file) {
   const std::string text = utf8(readFile(file));
   if (Lyrics::parse(text).empty()) {
-    return false;
+    return Chose::NoWords;
   }
   std::error_code ec;
   fs::create_directories(kept, ec);
-  return andromeda::writeFileReplacing(songFile(song, kept, ".lrc"), text);
+  return andromeda::writeSynced(songFile(song, kept, ".lrc"), text) ? Chose::Kept : Chose::NotKept;
 }
 
 void forgetChosen(const Song& song, const fs::path& kept) {

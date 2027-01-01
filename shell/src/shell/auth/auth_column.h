@@ -4,6 +4,7 @@
 #include "render/animation/animation_manager.h"
 #include "shell/auth/auth_layout.h"
 #include "shell/auth/clock_view.h"
+#include "shell/auth/cut_ink.h"
 #include "shell/auth/greeting_line.h"
 #include "shell/auth/lock_eye.h"
 #include "shell/auth/logo_mark.h"
@@ -26,10 +27,6 @@ class Renderer;
 // and the auth state; this class only draws. The column never moves between states; only the capsule and the hint
 // change.
 class Image;
-
-// The account picture of `login`: AccountsService's copy (GNOME and KDE settings write it, every user may read it),
-// else `home`/.face when `home` is set; empty = none.
-[[nodiscard]] std::string accountPicturePath(const std::string& login, const std::string& home = {});
 
 class AuthColumn final : public GlassClock {
 public:
@@ -118,7 +115,9 @@ public:
 
   using Rect = AuthRect;
 
-  void build(Node& root, AnimationManager& animations);
+  // The clock and date go into `clockRoot`, under everything else, where there is one: they can then stay while `root`
+  // fades.
+  void build(Node& root, AnimationManager& animations, Node* clockRoot = nullptr);
   void setState(State state);
   // Centered layout; scale = accessibility.ui_scale.
   void layout(Renderer& renderer, float sw, float sh, float scale);
@@ -128,12 +127,23 @@ public:
   void layout(
       Renderer& renderer, const AuthPlacement& place, float sw, float scale, std::string_view shown = {}
   );
+  // Where the digits lie, after layout(); empty for a clock without digits.
+  [[nodiscard]] AuthRect digitsBounds(Renderer& renderer) const { return m_clock.digitsBounds(renderer); }
   // GlassClock, after layout(). No mask where an open sheet reaches the clock.
   [[nodiscard]] GlassCoverage clockGlassMask(Renderer& renderer) const override;
   [[nodiscard]] std::string clockPlace() const override;
   [[nodiscard]] ClockFacesJob clockGlassFaces(Renderer& renderer) const override;
   void setClockGlassDrawn(bool drawn) override;
   void setClockGlassInk(glass::Ink ink, bool animate) override;
+  // Tinted and solid digits that something may stand in front of: their coverage, like clockGlassMask(), which is empty
+  // for them. Empty for glass and for a style that is more than its digits' ink (neon, two inks).
+  [[nodiscard]] GlassCoverage clockInkMask(Renderer& renderer) const;
+  // What stands in front of `mask` = clockInkMask(), its size; empty: nothing.
+  void setClockInkFront(Renderer& renderer, const GlassCoverage& mask, std::vector<std::uint8_t> front);
+  // The picture behind is drawn blurred: such digits come out whole in front of it, and go back.
+  void setClockInkWhole(bool whole);
+  // Frees the textures of such digits, with their context current: before the scene goes.
+  void dropClockInk();
   // A key press or touch: a playing greeting jumps to its end, and a playing logo eases into the finished one.
   void finishIntro();
   // The lock screen's eye (State::eye): the host tells it of the pointer and the unlock.
@@ -157,6 +167,10 @@ public:
   // The clock and date are hidden until they can show as they stay, then fade in: the picture's part in front of them
   // is still being cut.
   void setClockWaiting(bool waiting);
+  // How far the clock and date have faded for something that takes their place, 0 to 1.
+  void setClockGone(float gone);
+  // Where layout() put the clock.
+  [[nodiscard]] const ClockPlacement& clockPlacement() const noexcept { return m_clockPlace; }
   // What the state shows, for the wallpaper's dim (authBackdropDim); ask after the clock glass is synced.
   [[nodiscard]] AuthDimSlots dimSlots(float scale) const;
 
@@ -182,6 +196,7 @@ private:
   [[nodiscard]] bool clockShows() const;
   void applySheet();
   void applyRest();
+  void applyClock();
   void notifyUnlockShown() const;
 
   std::function<void()> m_onUnlockShown;
@@ -199,6 +214,9 @@ private:
   Node* m_glanceGroup = nullptr;
   Node* m_restGroup = nullptr;
   Node* m_clockGroup = nullptr;
+  bool m_clockApart = false; // in a parent of its own
+  float m_clockReady = 1.0F;
+  float m_clockGone = 0.0F;
   bool m_clockWaiting = false;
   AnimationManager::Id m_clockAnim = 0;
   AuthRect m_cardOver;
@@ -266,6 +284,17 @@ private:
   Glyph* m_networkGlyph = nullptr;
   Label* m_layoutText = nullptr;
   ClockView m_clock;
+  bool m_glassDrawn = false;
+  // Ink with what stands in front cut out of it, and what it was drawn from.
+  struct InkDrawn {
+    GlassCoverage mask;
+    std::vector<std::uint8_t> front;
+    CutInk::Ink ink;
+    bool operator==(const InkDrawn&) const = default;
+  };
+  CutInk m_cutInk;
+  InkDrawn m_inkDrawn;
+  ClockPlacement m_clockPlace;
   GreetingLine m_greeting;
   // The greetingPlay last started.
   std::uint32_t m_greetingPlayed = 0;

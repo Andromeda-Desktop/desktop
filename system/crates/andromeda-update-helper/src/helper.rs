@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use andromeda_update::news;
+use andromeda_update::{news, repo::Channel};
 use zbus::message::Header;
 use zbus::object_server::SignalEmitter;
 use zbus::{Connection, interface};
@@ -19,6 +19,7 @@ use crate::snapshot;
 use crate::transaction::{self, Event, Scope};
 use crate::{guard, migrations};
 use andromeda_rt::logged::Logged;
+use andromeda_rt::proxy::Relay;
 
 pub const PATH: &str = "/org/andromeda/UpdateHelper1";
 
@@ -29,8 +30,8 @@ pub struct Helper {
     pub running: Arc<AtomicBool>,
     /// A preview runs; one at a time. It needs no password and changes nothing, so it never stands in the way of a change.
     previewing: Arc<AtomicBool>,
-    /// The one that runs is of a single app (apps.rs), not an update.
-    pub app: Arc<AtomicBool>,
+    /// The change has no upgrade progress to report.
+    quiet: Arc<AtomicBool>,
     /// Calls without an answer yet: a password prompt can stay open for as long as the user needs.
     calls: Arc<AtomicUsize>,
     /// Seconds since start when a call last began or ended, for the idle exit.
@@ -38,8 +39,27 @@ pub struct Helper {
     started: Instant,
 }
 
+/// One upgrade that was asked for.
+struct Request {
+    scope: Scope,
+    add: Vec<String>,
+    dry_run: bool,
+    accepted: Vec<String>,
+    /// Whose proxy relay its downloads go through, when that person has one.
+    user: Option<u32>,
+}
+
 /// One open call, or the result of a run that is still to be told.
 pub struct Call(Helper);
+
+pub struct QuietChange(Helper);
+
+impl Drop for QuietChange {
+    fn drop(&mut self) {
+        self.0.quiet.store(false, Ordering::SeqCst);
+        self.0.running.store(false, Ordering::SeqCst);
+    }
+}
 
 impl Drop for Call {
     fn drop(&mut self) {
@@ -341,7 +361,7 @@ impl Helper {
             state_dir,
             running: Arc::default(),
             previewing: Arc::default(),
-            app: Arc::default(),
+            quiet: Arc::default(),
             calls: Arc::default(),
             last_call: Arc::default(),
             started: Instant::now(),
@@ -349,18 +369,12 @@ impl Helper {
     }
 
     /// After authorization: the news gate, the inhibitor, then the transaction on its own thread.
-    async fn start(
-        &self,
-        scope: Scope,
-        mut add: Vec<String>,
-        dry_run: bool,
-        accepted: Vec<String>,
-        conn: &Connection,
-        emitter: SignalEmitter<'_>,
-    ) -> zbus::fdo::Result<()> {
+    async fn start(&self, request: Request, conn: &Connection, emitter: SignalEmitter<'_>) -> zbus::fdo::Result<()> {
+        let Request { scope, mut add, dry_run, accepted, user } = request;
+        let relay = user.and_then(Relay::of);
         // The Arch news is about Arch packages; an Andromeda-only update is not gated by it.
         if !dry_run && scope == Scope::All {
-            self.news_gate().await?;
+            self.news_gate(relay.clone()).await?;
         }
         self.refuse_if_running()?;
         // An upgrade never runs without the inhibitor: a power-off mid-transaction can break the system.
@@ -387,7 +401,7 @@ impl Helper {
             // The pre snapshot is taken only once the transaction is sure to commit.
             let mut pre = None;
             if !dry_run {
-                match guard::recover(&state_dir, &accepted) {
+                match guard::recover(&state_dir, &accepted, relay.as_ref()) {
                     Ok(questions) if questions.is_empty() => {}
                     Ok(questions) => {
                         let asks = transaction::Outcome { targets: Vec::new(), questions, committed: false };
@@ -396,7 +410,7 @@ impl Helper {
                     Err(e) => add.extend(taken_over(Err(e), scope, &state_dir)?),
                 }
             }
-            let outcome = transaction::upgrade(scope, &add, dry_run, &accepted, &tx, &mut |targets| {
+            let outcome = transaction::upgrade(scope, &add, dry_run, &accepted, relay.as_ref(), &tx, &mut |targets| {
                 guard::boot_mounted()?;
                 pre = runtime
                     .block_on(snapshot::pre(&snapper_conn))
@@ -465,9 +479,25 @@ impl Helper {
         self.state_dir.join("tonight")
     }
 
-    /// When the user scheduled tonight's run (unix seconds), if they did.
-    async fn tonight_token(&self) -> Option<i64> {
-        read_number(&self.tonight_file()).await
+    /// When tonight's run was scheduled (unix seconds), if it was, and by whom. A token of an earlier release names
+    /// nobody.
+    async fn tonight_token(&self) -> Option<(i64, Option<u32>)> {
+        let text = match tokio::fs::read_to_string(self.tonight_file()).await {
+            Ok(text) => text,
+            Err(e) => {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    log::warn!("cannot read the tonight token: {e}");
+                }
+                return None;
+            }
+        };
+        let mut words = text.split_whitespace();
+        Some((words.next()?.parse().ok()?, words.next().and_then(|uid| uid.parse().ok())))
+    }
+
+    async fn keep_tonight(&self, scheduled: i64, user: u32) -> std::io::Result<()> {
+        tokio::fs::create_dir_all(&self.state_dir).await?;
+        tokio::fs::write(self.tonight_file(), format!("{scheduled} {user}")).await
     }
 
     async fn remove_tonight(&self) {
@@ -486,6 +516,14 @@ impl Helper {
         self.touch();
         self.calls.fetch_add(1, Ordering::SeqCst);
         Call(self.clone())
+    }
+
+    pub fn quiet_change(&self) -> Option<QuietChange> {
+        if self.running.swap(true, Ordering::SeqCst) {
+            return None;
+        }
+        self.quiet.store(true, Ordering::SeqCst);
+        Some(QuietChange(self.clone()))
     }
 
     /// Nothing runs, and nobody has waited or asked for `idle`. A stop of the service waits only for what runs.
@@ -521,11 +559,11 @@ impl Helper {
     }
 
     /// Unread news blocks an upgrade; so does a feed that cannot be read.
-    async fn news_gate(&self) -> zbus::fdo::Result<()> {
+    async fn news_gate(&self, relay: Option<Relay>) -> zbus::fdo::Result<()> {
         if !news::GATES {
             return Ok(());
         }
-        let items = tokio::task::spawn_blocking(news::fetch)
+        let items = tokio::task::spawn_blocking(move || news::fetch(relay.as_ref()))
             .await
             .map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?
             .map_err(|e| zbus::fdo::Error::Failed(format!("Arch news could not be read: {e:#}")))?;
@@ -541,8 +579,38 @@ impl Helper {
 impl Helper {
     #[zbus(property)]
     fn running(&self) -> bool {
-        self.running.load(Ordering::Relaxed) && !self.app.load(Ordering::Relaxed)
+        self.running.load(Ordering::Relaxed) && !self.quiet.load(Ordering::Relaxed)
     }
+
+    /// Changes the Andromeda repository between `early` and `stable` without installing packages.
+    async fn set_channel(
+        &self,
+        channel: &str,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> Result<(), CallError> {
+        let _call = self.call();
+        let channel = Channel::parse(channel)
+            .ok_or_else(|| zbus::fdo::Error::InvalidArgs("channel must be early or stable".into()))?;
+        self.refuse_if_running()?;
+        authorize(conn, &header, "org.andromeda.update.set-channel").await?;
+        let turn = self.quiet_change().ok_or_else(|| zbus::fdo::Error::Failed("an update already runs".into()))?;
+        let changed = tokio::task::spawn_blocking(move || {
+            let _turn = turn;
+            crate::channel::set(channel)
+        })
+        .await
+        .map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?
+        .map_err(|e| zbus::fdo::Error::Failed(format!("{e:#}")))?;
+        if changed {
+            Self::channel_changed(&emitter).await.logged("emit ChannelChanged");
+        }
+        Ok(())
+    }
+
+    #[zbus(signal)]
+    async fn channel_changed(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
 
     /// Starts a full system upgrade (`dry_run`: list what it would do, from the current databases, change nothing; the
     /// signals go to the caller alone, and `Running` stays as it is).
@@ -559,7 +627,9 @@ impl Helper {
         authorize(conn, &header, if dry_run { "org.andromeda.update.preview" } else { "org.andromeda.update.upgrade" })
             .await?;
         let emitter = if dry_run { only_to_caller(emitter, &header) } else { emitter };
-        Ok(self.start(Scope::All, Vec::new(), dry_run, Vec::new(), conn, emitter).await?)
+        let user = Some(andromeda_rt::bus::caller(conn, &header).await?.uid);
+        let request = Request { scope: Scope::All, add: Vec::new(), dry_run, accepted: Vec::new(), user };
+        Ok(self.start(request, conn, emitter).await?)
     }
 
     /// The full system upgrade with `packages` installed by the same transaction; signals and news gate as `Upgrade`.
@@ -581,7 +651,9 @@ impl Helper {
         let message = install_message(&packages);
         let details = HashMap::from([("polkit.message", message.as_str())]);
         authorize_for(conn, &header, "org.andromeda.update.install", &details, &AtomicBool::new(false)).await?;
-        Ok(self.start(Scope::All, packages, false, questions, conn, emitter).await?)
+        let user = Some(andromeda_rt::bus::caller(conn, &header).await?.uid);
+        let request = Request { scope: Scope::All, add: packages, dry_run: false, accepted: questions, user };
+        Ok(self.start(request, conn, emitter).await?)
     }
 
     /// Lists what `Install` would do, from the current databases; changes nothing. Its signals go to the caller alone.
@@ -597,7 +669,9 @@ impl Helper {
         self.refuse_if_running()?;
         authorize(conn, &header, "org.andromeda.update.preview").await?;
         let emitter = only_to_caller(emitter, &header);
-        Ok(self.start(Scope::All, packages, true, Vec::new(), conn, emitter).await?)
+        let user = Some(andromeda_rt::bus::caller(conn, &header).await?.uid);
+        let request = Request { scope: Scope::All, add: packages, dry_run: true, accepted: Vec::new(), user };
+        Ok(self.start(request, conn, emitter).await?)
     }
 
     /// Starts an update of the Andromeda repository packages only. Not gated by the Arch news. Fails with a message
@@ -611,7 +685,9 @@ impl Helper {
         let _call = self.call();
         self.refuse_if_running()?;
         authorize(conn, &header, "org.andromeda.update.upgrade").await?;
-        Ok(self.start(Scope::Andromeda, Vec::new(), false, Vec::new(), conn, emitter).await?)
+        let user = Some(andromeda_rt::bus::caller(conn, &header).await?.uid);
+        let request = Request { scope: Scope::Andromeda, add: Vec::new(), dry_run: false, accepted: Vec::new(), user };
+        Ok(self.start(request, conn, emitter).await?)
     }
 
     /// The user's "yes" to the `questions` a `Finished` listed: runs that update again (`andromeda`: the
@@ -633,7 +709,9 @@ impl Helper {
         self.refuse_if_running()?;
         authorize(conn, &header, "org.andromeda.update.upgrade").await?;
         let scope = if andromeda { Scope::Andromeda } else { Scope::All };
-        Ok(self.start(scope, Vec::new(), false, questions, conn, emitter).await?)
+        let user = Some(andromeda_rt::bus::caller(conn, &header).await?.uid);
+        let request = Request { scope, add: Vec::new(), dry_run: false, accepted: questions, user };
+        Ok(self.start(request, conn, emitter).await?)
     }
 
     /// The user authenticates now for tonight's 02:00 run (`andromeda-update-tonight.timer`); `false` cancels.
@@ -648,10 +726,8 @@ impl Helper {
         // Cancelling someone's scheduled update needs the same right as scheduling it.
         authorize(conn, &header, "org.andromeda.update.upgrade").await?;
         if enable {
-            tokio::fs::create_dir_all(&self.state_dir).await.map_err(|e| zbus::fdo::Error::IOError(e.to_string()))?;
-            tokio::fs::write(self.tonight_file(), now_secs().to_string())
-                .await
-                .map_err(|e| zbus::fdo::Error::IOError(e.to_string()))?;
+            let user = andromeda_rt::bus::caller(conn, &header).await?.uid;
+            self.keep_tonight(now_secs(), user).await.map_err(|e| zbus::fdo::Error::IOError(e.to_string()))?;
         } else {
             self.remove_tonight().await;
         }
@@ -668,7 +744,7 @@ impl Helper {
 
     #[zbus(property)]
     async fn tonight(&self) -> bool {
-        self.tonight_token().await.is_some_and(|t| now_secs() - t <= TONIGHT_MAX_AGE)
+        self.tonight_token().await.is_some_and(|(scheduled, _)| now_secs() - scheduled <= TONIGHT_MAX_AGE)
     }
 
     /// Called by andromeda-update-tonight.service (root). Consumes the token, on battery too: while it is there, the
@@ -684,7 +760,7 @@ impl Helper {
         if andromeda_rt::bus::caller(conn, &header).await?.uid != 0 {
             return Err(zbus::fdo::Error::AccessDenied("RunTonight is for the timer".into()));
         }
-        let Some(scheduled) = self.tonight_token().await else { return Ok(()) };
+        let Some((scheduled, user)) = self.tonight_token().await else { return Ok(()) };
         self.remove_tonight().await;
         set_tonight_timer(conn, false).await;
         self.tonight_changed(&emitter).await.logged("emit tonight_changed");
@@ -696,7 +772,8 @@ impl Helper {
         let refused = if on_battery(Path::new("/sys/class/power_supply")) {
             Some("the computer ran on battery at 02:00".to_owned())
         } else if all_sessions_locked(conn).await {
-            let started = self.start(Scope::All, Vec::new(), false, Vec::new(), conn, emitter.clone()).await;
+            let request = Request { scope: Scope::All, add: Vec::new(), dry_run: false, accepted: Vec::new(), user };
+            let started = self.start(request, conn, emitter.clone()).await;
             started.err().map(|e| e.to_string())
         } else {
             Some("a session was unlocked at 02:00".to_owned())
@@ -718,7 +795,8 @@ impl Helper {
     ) -> Result<(), CallError> {
         let _call = self.call();
         authorize(conn, &header, "org.andromeda.update.news").await?;
-        let items = tokio::task::spawn_blocking(news::fetch)
+        let relay = Relay::of(andromeda_rt::bus::caller(conn, &header).await?.uid);
+        let items = tokio::task::spawn_blocking(move || news::fetch(relay.as_ref()))
             .await
             .map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?
             .map_err(|e| zbus::fdo::Error::Failed(format!("{e:#}")))?;
@@ -836,6 +914,22 @@ mod tests {
         assert!(helper.may_exit(false, Duration::ZERO));
         helper.running.store(true, Ordering::SeqCst);
         assert!(!helper.may_exit(false, Duration::ZERO) && !helper.may_exit(true, Duration::ZERO));
+    }
+
+    #[test]
+    fn tonights_token_names_who_asked_and_an_older_one_names_nobody() {
+        let dir = tempfile::tempdir().unwrap();
+        let helper = Helper::new(dir.path().join("state"));
+        andromeda_rt::runtime(1).unwrap().block_on(async {
+            assert_eq!(helper.tonight_token().await, None);
+            helper.keep_tonight(super::now_secs(), 1000).await.unwrap();
+            assert_eq!(helper.tonight_token().await.and_then(|(_, user)| user), Some(1000));
+            assert!(helper.tonight().await);
+            let earlier = super::now_secs();
+            tokio::fs::write(helper.tonight_file(), earlier.to_string()).await.unwrap();
+            assert_eq!(helper.tonight_token().await, Some((earlier, None)));
+            assert!(helper.tonight().await);
+        });
     }
 
     #[test]

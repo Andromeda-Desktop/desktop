@@ -11,6 +11,7 @@
 #include "layout/create_layout.h"
 #include "layout/scrolling.h"
 #include "model/activity_port.h"
+#include "model/agent_port.h"
 #include "model/focus_port.h"
 #include "model/model_context.h"
 #include "model/model_events.h"
@@ -302,6 +303,7 @@ namespace andromeda {
     if (watch->subsurface != nullptr) {
       watch->view->refreshSubsurfaceCrop();
     }
+    watch->view->noteChanges(watch->surface);
   }
 
   void View::onViewSurfaceMap(wl_listener* listener, void* /*data*/) {
@@ -310,6 +312,7 @@ namespace andromeda {
     // The corner walk skips hidden surfaces, so the next commit of the window rounds this one.
     watch->view->m_commitLook.forget();
     watch->view->refreshCaptureHidden();
+    watch->view->noteChanges(nullptr);
   }
 
   void View::onViewSurfaceUnmap(wl_listener* listener, void* /*data*/) {
@@ -317,6 +320,7 @@ namespace andromeda {
     watch = wl_container_of(listener, watch, unmap);
     watch->view->m_commitLook.forget();
     watch->view->refreshCaptureHidden();
+    watch->view->noteChanges(nullptr);
   }
 
   void View::onViewSurfaceNewSubsurface(wl_listener* listener, void* data) {
@@ -627,10 +631,14 @@ namespace andromeda {
         && m_workspace != nullptr
         && ((previousFocus != nullptr && previousFocus->scheduledFullscreen()) || m_workspace->floatingLayerRaised());
     const bool trusted = deferredActivation == DeferredActivationKind::Trusted;
-    const auto focusOnMap = mapFocus(
-        deferredActivation, rule.focusOnActivate.value_or(trusted || config().general.focusOnActivate),
-        rule.defaultFocused.value_or(!protectsFullscreen)
-    );
+    // What an agent opens never takes the user's focus.
+    const bool agentOpened = m_model.ports.agent->drives(rootSurface()) && !trusted;
+    const auto focusOnMap = agentOpened
+        ? MapFocus::Background
+        : mapFocus(
+              deferredActivation, rule.focusOnActivate.value_or(trusted || config().general.focusOnActivate),
+              rule.defaultFocused.value_or(!protectsFullscreen)
+          );
     const bool hiddenScratchpad = assignedScratchpad && !m_onActiveWorkspace;
     // A dialog of a window on a hidden workspace asks for attention there: it never takes the user off the workspace
     // they are on. A focus rule or a trusted activation still does.
@@ -933,6 +941,7 @@ namespace andromeda {
     cancelPositionAnimation();
     dropLift();
     m_ssdFrame.reset();
+    m_agentMark.reset();
     m_decoration.setBordersEnabled(false);
     m_decoration.hideEffects();
     m_presentation.setBackdropEnabled(false);
@@ -1098,6 +1107,7 @@ namespace andromeda {
 
   void View::handleCommit(bool reconfigureOpeningState) {
     ANDROMEDA_ZONE("View::handleCommit");
+    dropReleasedDecorations();
     // Client transparency can change on any commit. An unmap commit reaches here after handleUnmap hid the backdrop.
     if (mapped()) {
       m_presentation.setFullscreenOpaque(fullscreenOpaque());
@@ -1234,7 +1244,7 @@ namespace andromeda {
         const auto* state = dsk->state(rootSurface());
         m_cardFrame = state != nullptr ? state->cardFrame : std::nullopt;
         if (m_cardFrame.has_value()) {
-          m_decoration.applyRule(rule, *m_cardFrame && !wantsTitleBar(titleBarModeFor(rule.titleBar, target)));
+          m_decoration.applyRule(rule, *m_cardFrame && !wantsTitleBar(titleBarModeFor(rule.titleBar)));
           const int radius = nestedRadius(m_decoration.cornerRadius(), m_decoration.totalBorderWidth());
           dsk->sendFrameRadius(rootSurface(), wantFullscreen || wantMaximizeToEdges ? 0 : radius);
         }
@@ -1305,7 +1315,7 @@ namespace andromeda {
         const bool opensTabbed = openingLayout.tabs.defaultDisplay == ColumnDisplay::Tabbed
             || rule.defaultColumnDisplay.value_or(ColumnDisplay::Normal) == ColumnDisplay::Tabbed;
         if (!wantMaximizeToEdges
-            && wantsTitleBar(titleBarModeFor(rule.titleBar, target))
+            && wantsTitleBar(titleBarModeFor(rule.titleBar))
             && !opensTabbed) {
           initial.height = std::max(1, initial.height - windowTitleBarHeight());
         }
@@ -1330,7 +1340,7 @@ namespace andromeda {
       } else {
         if (wantMaximized) {
           // The maximized box, as placeFloatingMaximized sizes it after map: not a floating size the client may adopt.
-          const int titleBar = wantsTitleBar(titleBarModeFor(rule.titleBar, target)) ? windowTitleBarHeight() : 0;
+          const int titleBar = wantsTitleBar(titleBarModeFor(rule.titleBar)) ? windowTitleBarHeight() : 0;
           const wlr_box box = wantMaximizeToEdges
               ? usable
               : floatingMaximizedBox(usable, target != nullptr ? &target->layoutConfig() : nullptr, titleBar);

@@ -37,8 +37,8 @@ title_bar_wait_box assist-hover-b 400x300+700+300
 title_bar_wait_box assist-hover-a 480x300+173+109
 "$ANDROMEDA" settle > /dev/null
 pointer() { "$ANDROMEDA_POINTER_CLIENT" 1280 720 "$@"; }
-# Maximize sits 36 px left of the right edge in the 28 px title row above the content.
-max_x=$((173 + 480 - 36)) max_y=$((109 - 14))
+# Maximize sits 56 px left of the right edge in the 28 px title row above the content.
+max_x=$((173 + 480 - 56)) max_y=$((109 - 14))
 pointer move "$max_x" "$max_y"
 sleep 0.6 # real time: the 400 ms maximize dwell timer
 "$ANDROMEDA" settle > /dev/null

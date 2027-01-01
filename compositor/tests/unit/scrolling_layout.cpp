@@ -2159,4 +2159,29 @@ ANDROMEDA_TEST(snapshotRoundTripKeepsWideFractions) {
   CHECK(restored.layout.widthFraction(0) == 1.5);
 }
 
+// the on-screen keyboard
+ANDROMEDA_TEST(aStripThatFitsGivesTheKeyboardRoomColumnByColumn) {
+  Fixture fixture;
+  fixture.addColumns(2);
+  fixture.layout.setKeyboard(andromeda::KeyboardRoom({.x = 700, .y = 480, .width = 580, .height = 240}));
+  fixture.layout.arrange(kUsable);
+  CHECK_EQ(fixture.layout.targetBox(stub(0)).height, 700);
+  const wlr_box right = fixture.layout.targetBox(stub(1));
+  CHECK_EQ(right.y + right.height, 480 - fixture.config.edgePad);
+  CHECK_EQ(fixture.layout.columnCross(1, 700), right.height);
+}
+
+ANDROMEDA_TEST(aStripThatScrollsMakesTheSameRoomEverywhere) {
+  Fixture fixture;
+  fixture.addColumns(3);
+  fixture.layout.setKeyboard(andromeda::KeyboardRoom({.x = 700, .y = 480, .width = 580, .height = 240}));
+  for (const double scroll : {0.0, 300.0}) {
+    fixture.layout.setScroll(scroll);
+    fixture.layout.arrange(kUsable);
+    for (int i = 0; i < 3; ++i) {
+      CHECK_EQ(fixture.layout.targetBox(stub(i)).height, 480 - 2 * fixture.config.edgePad);
+    }
+  }
+}
+
 int main() { return RUN_TESTS(); }

@@ -2,6 +2,7 @@
 #include "compositors/shell_wayland_connection.h"
 #include "dbus/network/inetwork_service.h"
 #include "net/uri.h"
+#include "shell/settings/proxy_page.h"
 #include "shell/settings/settings_content_network.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_pages.h"
@@ -42,6 +43,55 @@ settings::VpnPage& SettingsWindow::vpnPage() {
   return *m_vpnPage;
 }
 
+settings::ProxyPage& SettingsWindow::proxyPage() {
+  if (m_proxyPage == nullptr) {
+    m_proxyPage = std::make_unique<settings::ProxyPage>(settings::ProxyPage::Host{
+        .service = [this] { return m_proxyProvider ? m_proxyProvider() : nullptr; },
+        .network = [this] { return m_networkProvider ? m_networkProvider() : nullptr; },
+        .rebuild =
+            [this] {
+              if (isOpen() && pageHasPart("network")) {
+                requestContentRebuild();
+              }
+            },
+        .update =
+            [this] {
+              if (m_surface != nullptr) {
+                m_surface->requestUpdate();
+              }
+            },
+        .retitle =
+            [this] {
+              if (isOpen() && pageHasPart("network")) {
+                requestSceneRebuild();
+              }
+            },
+        .back =
+            [this] {
+              if (isOpen() && pageHasPart("network")) {
+                leaveDetail();
+              }
+            },
+    });
+  }
+  return *m_proxyPage;
+}
+
+void SettingsWindow::onProxyChanged() {
+  if (isOpen() && m_proxyPage != nullptr && pageHasPart("network")) {
+    m_proxyPage->onNews();
+  }
+}
+
+void SettingsWindow::updateProxyPage() {
+  if (m_proxyPage != nullptr && m_proxyPage->stale()) {
+    // What it builds anew keeps the keyboard focus.
+    m_inputDispatcher.stashTabFocus();
+    m_proxyPage->updateShown();
+    m_inputDispatcher.restoreStashedTabFocus();
+  }
+}
+
 void SettingsWindow::addNetworkContent(
     float scale, const std::function<settings::SettingsContentContext()>& contentContext
 ) {
@@ -49,6 +99,7 @@ void SettingsWindow::addNetworkContent(
     return;
   }
   vpnPage().show(m_detail);
+  proxyPage().show(m_detail);
   settings::SettingsControlFactory factory(contentContext());
   const auto offline = std::ranges::find_if(m_settingsRegistry, [](const settings::SettingEntry& entry) {
     return settings::settingRowKey(entry) == "shell.offline_mode";
@@ -59,6 +110,7 @@ void SettingsWindow::addNetworkContent(
           .scale = scale,
           .network = m_networkProvider ? m_networkProvider() : nullptr,
           .vpn = m_vpnPage.get(),
+          .proxy = m_proxyPage.get(),
           .detail = m_detail,
           .dropping = m_vpnDropping,
           .factory = &factory,

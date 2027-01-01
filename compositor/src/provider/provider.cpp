@@ -2,8 +2,10 @@
 
 #include "core/log.h"
 #include "core/render_device.h"
+#include "core/session_state.h"
 #include "policy/policy_context.h"
 #include "protocols/xdg_dirs.h"
+#include "shell_link/client_trust.h"
 
 #include <array>
 #include <cerrno>
@@ -45,11 +47,15 @@ namespace andromeda {
       m_socketPath.clear();
       return;
     }
-    m_listenSource = wl_event_loop_add_fd(
-        wl_display_get_event_loop(context.model.device.display()), m_listenFd, WL_EVENT_READABLE, onListenReadable, this
-    );
-    if (m_listenSource == nullptr) {
+    wl_event_loop* loop = wl_display_get_event_loop(context.model.device.display());
+    m_listenSource = wl_event_loop_add_fd(loop, m_listenFd, WL_EVENT_READABLE, onListenReadable, this);
+    m_acceptRest = wl_event_loop_add_timer(loop, onAcceptRested, this);
+    if (m_listenSource == nullptr || m_acceptRest == nullptr) {
       kLog.error("failed to register provider socket");
+      if (m_listenSource != nullptr) {
+        wl_event_source_remove(m_listenSource);
+        m_listenSource = nullptr;
+      }
       close(m_listenFd);
       m_listenFd = -1;
       unlink(m_socketPath.c_str());
@@ -67,6 +73,9 @@ namespace andromeda {
     if (m_listenSource != nullptr) {
       wl_event_source_remove(m_listenSource);
     }
+    if (m_acceptRest != nullptr) {
+      wl_event_source_remove(m_acceptRest);
+    }
     if (m_listenFd >= 0) {
       close(m_listenFd);
     }
@@ -77,6 +86,11 @@ namespace andromeda {
 
   int Provider::onListenReadable(int /*fd*/, uint32_t /*mask*/, void* data) {
     static_cast<Provider*>(data)->acceptConnections();
+    return 0;
+  }
+
+  int Provider::onAcceptRested(void* data) {
+    wl_event_source_fd_update(static_cast<Provider*>(data)->m_listenSource, WL_EVENT_READABLE);
     return 0;
   }
 
@@ -92,7 +106,12 @@ namespace andromeda {
           continue;
         }
         if (errno != EAGAIN && errno != EWOULDBLOCK) {
-          kLog.warn("failed to accept a provider connection: {}", strerror(errno));
+          const int error = errno;
+          kLog.warn("failed to accept a provider connection: {}", strerror(error));
+          if (ipc::acceptShortage(error)
+              && wl_event_source_timer_update(m_acceptRest, static_cast<int>(ipc::kAcceptRest.count())) == 0) {
+            wl_event_source_fd_update(m_listenSource, 0);
+          }
         }
         break;
       }
@@ -107,9 +126,10 @@ namespace andromeda {
       for (const Family family : kFamilies) {
         refresh(family, nullptr);
       }
-      auto connection = std::make_unique<Connection>();
+      auto connection = std::make_shared<Connection>();
       connection->owner = this;
       connection->fd = fd;
+      connection->agentService = isAgentService(peerBinary(*peer), testBinaries());
       connection->slot = std::move(*slot);
       connection->source = wl_event_loop_add_fd(
           wl_display_get_event_loop(m_policy.model.device.display()), fd, WL_EVENT_READABLE, onConnectionEvent,
@@ -129,6 +149,9 @@ namespace andromeda {
           {"actions", nlohmann::json::parse(idl::kHelpActions)},
       });
       send(added, {{"op", "snapshot"}, {"seq", 0}, {"state", m_state}, {"schema_version", idl::kSchemaVersion}});
+      if (m_policy.model.session.locked()) {
+        send(added, {{"op", "locked"}, {"locked", true}});
+      }
     }
     reap();
   }
@@ -213,13 +236,30 @@ namespace andromeda {
       );
       return;
     }
+    if (entry->internal && !connection.agentService) {
+      fail(idl::ErrorCode::PermissionDenied, name + " is for the agent service alone", "", "andromeda mcp");
+      return;
+    }
     const auto args = request.find("args");
     const nlohmann::json noArgs = nlohmann::json::object();
     // Changes from before this call reach the clients without its cause.
     for (const Family family : kFamilies) {
       refresh(family, nullptr);
     }
-    const idl::Outcome outcome = entry->invoke(m_context, args == request.end() || args->is_null() ? noArgs : *args);
+    const nlohmann::json& given = args == request.end() || args->is_null() ? noArgs : *args;
+    if (entry->invokeLate == nullptr) {
+      answer(connection, id, entry->invoke(m_context, given));
+      return;
+    }
+    const auto held = std::ranges::find(m_connections, &connection, &std::shared_ptr<Connection>::get);
+    entry->invokeLate(m_context, given, [this, id, target = std::weak_ptr(*held)](idl::Outcome outcome) {
+      if (const auto alive = target.lock()) {
+        answer(*alive, id, std::move(outcome));
+      }
+    });
+  }
+
+  void Provider::answer(Connection& connection, const nlohmann::json& id, idl::Outcome outcome) {
     nlohmann::json changed = nlohmann::json::object();
     for (const Family family : kFamilies) {
       if (refresh(family, id)) {
@@ -241,7 +281,7 @@ namespace andromeda {
         {"op", "result"},
         {"id", id},
         {"ok", true},
-        {"value", *outcome},
+        {"value", std::move(*outcome)},
         {"changed", std::move(changed)},
         {"schema_version", idl::kSchemaVersion},
     });
@@ -252,6 +292,26 @@ namespace andromeda {
       return;
     }
     refresh(family, nullptr);
+    if (family == Family::Windows) {
+      m_context.marks().sync();
+    }
+    reap();
+  }
+
+  bool Provider::stopAgents() {
+    m_context.input().stop();
+    const bool told = !m_connections.empty();
+    for (const std::shared_ptr<Connection>& connection : m_connections) {
+      send(*connection, {{"op", "stop_agents"}});
+    }
+    reap();
+    return told;
+  }
+
+  void Provider::setLocked(bool locked) {
+    for (const std::shared_ptr<Connection>& connection : m_connections) {
+      send(*connection, {{"op", "locked"}, {"locked", locked}});
+    }
     reap();
   }
 
@@ -274,6 +334,9 @@ namespace andromeda {
       return false;
     }
     m_state[key] = std::move(next);
+    if (family == Family::Windows) {
+      m_context.input().changed();
+    }
     const nlohmann::json delta{{key, m_state[key]}};
     for (const auto& connection : m_connections) {
       send(*connection, {
@@ -336,14 +399,20 @@ namespace andromeda {
   }
 
   void Provider::reap() {
-    std::erase_if(m_connections, [](const std::unique_ptr<Connection>& connection) {
+    bool lostService = false;
+    std::erase_if(m_connections, [&lostService](const std::shared_ptr<Connection>& connection) {
       if (!connection->dead) {
         return false;
       }
+      lostService = lostService || connection->agentService;
       wl_event_source_remove(connection->source);
       close(connection->fd);
       return true;
     });
+    if (lostService) {
+      m_context.input().stop();
+      m_context.marks().clear();
+    }
   }
 
 } // namespace andromeda

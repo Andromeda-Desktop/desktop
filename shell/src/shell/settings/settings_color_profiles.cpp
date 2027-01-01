@@ -1,5 +1,6 @@
 #include "shell/settings/settings_color_profiles.h"
 
+#include "protocols/async_file_writer.h"
 #include "protocols/xdg_dirs.h"
 
 #include <algorithm>
@@ -264,6 +265,10 @@ namespace settings {
       target = folder / std::format("{} {}{}", file.stem().string(), copy, file.extension().string());
     }
     if (!fs::copy_file(file, target, code) || code) {
+      return std::unexpected(ColorProfileProblem::NotSaved);
+    }
+    if (!andromeda::syncPublishedPath(target) || !andromeda::syncPublishedPath(folder)) {
+      fs::remove(target, code);
       return std::unexpected(ColorProfileProblem::NotSaved);
     }
     return target;

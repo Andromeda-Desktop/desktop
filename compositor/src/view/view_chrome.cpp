@@ -33,7 +33,7 @@ extern "C" {
 
 namespace andromeda {
   int View::titleBarHeight() const {
-    if (!wantsTitleBar(titleBarModeFor(m_titleBarMode, m_workspace))
+    if (!wantsTitleBar(titleBarModeFor(m_titleBarMode))
         || scheduledFullscreen()
         || (tiled() && m_workspace != nullptr && m_workspace->inTabGroup(this))) {
       return 0;
@@ -41,16 +41,8 @@ namespace andromeda {
     return windowTitleBarHeight();
   }
 
-  TitleBarMode View::titleBarModeFor(std::optional<TitleBarMode> rule, const Workspace* workspace) {
-    if (rule.has_value()) {
-      return *rule;
-    }
-    const TitleBarMode global = appearanceSettings().titleBar.mode;
-    if (global == TitleBarMode::Auto) {
-      return workspace != nullptr && workspace->layoutMode() == LayoutMode::Floating ? TitleBarMode::On
-                                                                                     : TitleBarMode::Off;
-    }
-    return global;
+  TitleBarMode View::titleBarModeFor(std::optional<TitleBarMode> rule) {
+    return rule.value_or(appearanceSettings().titleBar.mode);
   }
 
   bool View::wantsTitleBar(TitleBarMode mode) const {
@@ -73,7 +65,15 @@ namespace andromeda {
     refitFloatingMaximized();
   }
 
+  void View::dropReleasedDecorations() {
+    if (m_xdgDecorationReleased)
+      setXdgDecorationPreference(std::nullopt);
+    if (m_legacyDecorationReleased)
+      setLegacyDecorationPreference(std::nullopt);
+  }
+
   void View::setXdgDecorationPreference(std::optional<bool> serverSide) {
+    m_xdgDecorationReleased = false;
     if (m_xdgDecorationPreference == serverSide)
       return;
     m_xdgDecorationPreference = serverSide;
@@ -81,6 +81,7 @@ namespace andromeda {
   }
 
   void View::setLegacyDecorationPreference(std::optional<bool> serverSide) {
+    m_legacyDecorationReleased = false;
     if (m_legacyDecorationPreference == serverSide)
       return;
     m_legacyDecorationPreference = serverSide;
@@ -502,6 +503,22 @@ namespace andromeda {
     geometry.suppressed = geometry.suppressed || maximizedToEdges();
     if (m_chromeAttachment != nullptr)
       m_chromeAttachment->layout(geometry);
+    if (m_agentMark != nullptr)
+      m_agentMark->layout(geometry, geometry.suppressed);
+  }
+
+  void View::setAgentMark(const std::optional<AgentMark::Look>& look) {
+    if (!look || m_contentTree == nullptr || !mapped()) {
+      m_agentMark.reset();
+      return;
+    }
+    if (m_agentMark == nullptr) {
+      m_agentMark = std::make_unique<AgentMark>(m_contentTree);
+      m_agentMark->setAlpha(chromeAlpha());
+      const ClientSize size = chromeContentSize();
+      layoutChromeAttachment(size.width, size.height);
+    }
+    m_agentMark->setLook(*look);
   }
 
   void View::refreshConfigChrome() {
@@ -510,6 +527,9 @@ namespace andromeda {
       m_ssdFrame->reloadConfig();
     if (m_chromeAttachment != nullptr) {
       m_chromeAttachment->reloadConfig();
+    }
+    if (m_agentMark != nullptr) {
+      m_agentMark->reload();
     }
     m_focusDimInitialized = false;
     // Temporary unfocus would consume pool selections during an unrelated reload.

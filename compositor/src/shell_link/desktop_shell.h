@@ -27,6 +27,7 @@ struct wl_resource;
 namespace andromeda {
 
   class AreaScroller;
+  class ClipboardGate;
   class Output;
   class SeatPart;
   struct PolicyContext;
@@ -103,6 +104,7 @@ namespace andromeda {
     // the set is empty the other windows fade back in.
     void viewHidden(const View* view);
     [[nodiscard]] AreaScroller& areaScroller() const { return *m_areaScroller; }
+    [[nodiscard]] ClipboardGate& clipboardGate() const { return *m_clipboardGate; }
 
   private:
     // The scanner also declares a wl_interface variable of this name, so the struct needs its elaborated form.
@@ -143,10 +145,15 @@ namespace andromeda {
         wl_client* client, wl_resource* resource, wl_resource* surface, int32_t x, int32_t y, int32_t width,
         int32_t height
     );
+    static void handleSetOnScreenKeyboardRoom(wl_client* client, wl_resource* resource, uint32_t around);
     static void handleGetAreaScroller(
         wl_client* client, wl_resource* resource, uint32_t id, wl_resource* output, int32_t x, int32_t y
     );
+    static void handleClipboardAnswer(wl_client* client, wl_resource* resource, uint32_t serial, uint32_t allow);
     static void handleResourceDestroyed(wl_resource* resource);
+    // False when no session shell can show the question, and while the session is locked.
+    [[nodiscard]] bool sendClipboardBlocked(uint32_t serial, const std::string& app);
+    void sendClipboardBlockedEnd(uint32_t serial);
     struct UtilityRegistration {
       wl_resource* owner = nullptr;
       Ref<View> view;
@@ -169,6 +176,7 @@ namespace andromeda {
 
     const PolicyContext& m_context;
     std::unique_ptr<AreaScroller> m_areaScroller;
+    std::unique_ptr<ClipboardGate> m_clipboardGate;
     wl_global* m_global = nullptr;
     std::vector<wl_resource*> m_resources;
     // The ones of the session's own shell; the greeter and test tools bind too.
@@ -205,6 +213,8 @@ namespace andromeda {
     wl_resource* m_tapOwner = nullptr;
     // The shell that named its on-screen keyboard's surface.
     wl_resource* m_keyboardOwner = nullptr;
+    // The shell whose windows make room around it.
+    wl_resource* m_keyboardRoomOwner = nullptr;
     // The shell that named the hover to click panel.
     wl_resource* m_hoverPanelOwner = nullptr;
     struct TextInputState {

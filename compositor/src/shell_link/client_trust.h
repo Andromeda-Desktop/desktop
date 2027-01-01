@@ -5,6 +5,10 @@
 #include <string>
 #include <string_view>
 
+namespace ipc {
+  struct Peer;
+}
+
 namespace andromeda {
 
   // What a client connection may bind among the privileged globals (capture, the input method, input injection, window
@@ -30,6 +34,10 @@ namespace andromeda {
 
   [[nodiscard]] Grant grantFor(const TrustInputs& in);
 
+  // The agent service: the one program that may call the provider's internal actions, which read windows and click and
+  // type in them. It asks the user first; nothing else that calls them would.
+  [[nodiscard]] bool isAgentService(std::string_view exe, std::span<const std::string> testBinaries);
+
   // Rule CB1, the one place it is stated: a client may use data-control (see the selections, receive their content,
   // set them) iff
   //  (a) its grant includes the clipboard (shell, test, portal, link, user grants), or
@@ -47,5 +55,8 @@ namespace andromeda {
 
   // /proc/<pid>/exe text of a process whose binary was replaced or deleted ends in " (deleted)".
   [[nodiscard]] std::string_view stripDeleted(std::string_view exe);
+
+  // The binary of the process behind a socket, as TrustInputs::exe takes it.
+  [[nodiscard]] std::string peerBinary(const ipc::Peer& peer);
 
 } // namespace andromeda

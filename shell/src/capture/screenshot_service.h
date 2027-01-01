@@ -101,8 +101,6 @@ public:
   [[nodiscard]] bool overlayBusy() const noexcept;
 
   void onOutputChange();
-  // For an idle moment after the start, so that the first screenshot builds nothing.
-  void prepare() { m_stillPort.prepare(); }
   // A screenshot that waits for its picture or its selection ends without a word.
   void onSessionLocked();
   // Releases every held screen and ends every read; the render context and the text reader must still live.

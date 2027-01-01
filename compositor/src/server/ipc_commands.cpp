@@ -1,5 +1,7 @@
 #include "server/ipc_commands.h"
 
+#include "agent/sessions.h"
+
 #include "config/change.h"
 #include "config/config.h"
 #include "config/loader.h"
@@ -109,6 +111,77 @@ namespace andromeda {
               : nlohmann::json{{"err", "unable to revoke input capture permission (invalid id or state write failed)"}}
       );
     });
+  }
+
+  namespace {
+    nlohmann::json agentSessionJson(const agent::SessionInfo& session) {
+      return {
+          {"id", session.id},
+          {"state", agent::stateName(session.state)},
+          {"pid", session.pid},
+          {"display", session.display},
+      };
+    }
+  } // namespace
+
+  nlohmann::json IpcCommands::agentSessions(Server& server, std::string_view) {
+    auto sessions = nlohmann::json::array();
+    if (const agent::Sessions* owner = server.agentSessions()) {
+      for (const agent::SessionInfo& session : owner->list()) {
+        sessions.push_back(agentSessionJson(session));
+      }
+    }
+    return nlohmann::json{{"ok", std::move(sessions)}};
+  }
+
+  void IpcCommands::agentSessionStart(Server& server, std::string_view arg, IpcReply reply) {
+    agent::Sessions* sessions = server.agentSessions();
+    if (sessions == nullptr) {
+      reply(nlohmann::json{{"err", "agent sessions start only from the user's own session"}});
+      return;
+    }
+    OutputMode mode;
+    if (!parseOutputMode(arg, mode)) {
+      reply(nlohmann::json{{"err", "usage: agent-session-start <WIDTHxHEIGHT>"}});
+      return;
+    }
+    sessions->start(
+        mode.width, mode.height, [reply = std::move(reply)](std::expected<agent::SessionInfo, std::string> started) {
+          reply(started ? nlohmann::json{{"ok", agentSessionJson(*started)}} : nlohmann::json{{"err", started.error()}});
+        }
+    );
+  }
+
+  namespace {
+    std::optional<std::uint32_t> agentSessionId(std::string_view arg) {
+      std::uint32_t id = 0;
+      const auto [end, error] = std::from_chars(arg.data(), arg.data() + arg.size(), id);
+      return error == std::errc{} && end == arg.data() + arg.size() ? std::optional(id) : std::nullopt;
+    }
+  } // namespace
+
+  nlohmann::json IpcCommands::agentSessionEnd(Server& server, std::string_view arg) {
+    const std::optional<std::uint32_t> id = agentSessionId(arg);
+    if (!id.has_value()) {
+      return nlohmann::json{{"err", "usage: agent-session-end <id>"}};
+    }
+    agent::Sessions* sessions = server.agentSessions();
+    if (sessions == nullptr || !sessions->end(*id)) {
+      return nlohmann::json{{"err", "no such agent session, or it is ending"}};
+    }
+    return nlohmann::json{{"ok", nullptr}};
+  }
+
+  nlohmann::json IpcCommands::agentSessionResume(Server& server, std::string_view arg) {
+    const std::optional<std::uint32_t> id = agentSessionId(arg);
+    if (!id.has_value()) {
+      return nlohmann::json{{"err", "usage: agent-session-resume <id>"}};
+    }
+    agent::Sessions* sessions = server.agentSessions();
+    if (sessions == nullptr || !sessions->resume(*id)) {
+      return nlohmann::json{{"err", "no such stopped agent session"}};
+    }
+    return nlohmann::json{{"ok", nullptr}};
   }
 
   nlohmann::json IpcCommands::trustedBinaries(Server& server, std::string_view) {
@@ -1987,9 +2060,11 @@ namespace andromeda {
     wlr_box plane{};
     input >> action;
     const bool pointed = static_cast<bool>(input >> pointerOutput);
-    if ((action != "hold" && action != "show")
+    const bool onPlanes = action == "hold-planes";
+    const bool hold = action == "hold" || onPlanes;
+    if ((!hold && action != "show")
         || (pointed && !(input >> plane.x >> plane.y >> plane.width >> plane.height))) {
-      return nlohmann::json{{"err", "expected show or hold [<output> <x> <y> <w> <h>]"}};
+      return nlohmann::json{{"err", "expected show, or hold or hold-planes [<output> <x> <y> <w> <h>]"}};
     }
     for (const auto& output : server.outputs()) {
       if (action == "show") {
@@ -2000,11 +2075,11 @@ namespace andromeda {
       if (output->wlr()->name == pointerOutput) {
         pointer = {.plane = plane, .modeWidth = output->wlr()->width, .modeHeight = output->wlr()->height};
       }
-      if (!output->holdLoginPictureForTest(pointer)) {
+      if (!output->holdLoginPictureForTest(pointer, onPlanes)) {
         return nlohmann::json{{"err", "no picture to hold"}};
       }
     }
-    if (action == "hold") {
+    if (hold) {
       server.keyboards().clearFocus();
       server.cursor()->followLoginPlaceForTest();
     }
@@ -2303,6 +2378,14 @@ namespace andromeda {
       {"input-capture-revoke", "<id|all>", "forget capture permission and stop sessions using it",
        IpcCommandGroup::Control, true, IpcDeferredHandler{&IpcCommands::inputCaptureRevoke}, nullptr,
        kSaveReplyTimeoutSec},
+      {"agent-sessions", "", "list the AI agent sessions", IpcCommandGroup::Inspect, false, &IpcCommands::agentSessions,
+       nullptr},
+      {"agent-session-start", "<WIDTHxHEIGHT>", "start a separate, invisible desktop for an AI agent",
+       IpcCommandGroup::Control, true, IpcDeferredHandler{&IpcCommands::agentSessionStart}, nullptr, 15},
+      {"agent-session-end", "<id>", "end an AI agent session and its apps", IpcCommandGroup::Control, true,
+       &IpcCommands::agentSessionEnd, nullptr},
+      {"agent-session-resume", "<id>", "let an AI agent session that the stop key stopped go on",
+       IpcCommandGroup::Control, true, &IpcCommands::agentSessionResume, nullptr},
       {"trusted-binaries", "", "list apps the user gave screen and input access", IpcCommandGroup::Inspect, false,
        &IpcCommands::trustedBinaries, nullptr},
       {"trusted-binary-add", "<path>", "give an app screen and input access from its next start",
@@ -2400,7 +2483,7 @@ namespace andromeda {
        IpcCommandGroup::Harness, true, &IpcCommands::animationCaptureFail, nullptr},
       {"lock-hide-test", "<on|off>", "hide the lock surfaces from the scene, so their frame callbacks go unanswered",
        IpcCommandGroup::Harness, true, &IpcCommands::lockHideForTest, nullptr},
-      {"login-picture-test", "<hold [<output> <x> <y> <w> <h>]|show>",
+      {"login-picture-test", "<hold|hold-planes [<output> <x> <y> <w> <h>]|show>",
        "cover the desktop as the login screen's last picture does, with its pointer's plane on one output, or cross into "
        "the desktop; prints where the pointer is (harness only)",
        IpcCommandGroup::Harness, true, &IpcCommands::loginPictureForTest, nullptr},

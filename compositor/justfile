@@ -15,6 +15,11 @@ configure m=mode install_prefix=prefix:
     #!/usr/bin/env bash
     set -euo pipefail
     args=(-Dcpp_std={{cpp-std}} -Dtests=auto --prefix "{{install_prefix}}")
+    # The compositor builds only against the wlroots and libliftoff the package ships: the wraps with our patches, as
+    # pkg/PKGBUILD.
+    args+=(--wrap-mode=default --force-fallback-for=wlroots-0.20,libliftoff)
+    args+=(-Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=shared -Dlibliftoff:werror=false)
+    args+=(-Dwlroots:renderers=gles2)
     case "{{m}}" in
       release)
         args+=(--buildtype=release -Db_lto=true)
@@ -22,10 +27,6 @@ configure m=mode install_prefix=prefix:
       asan)
         # jemalloc replaces malloc underneath ASan's allocator and crashes at startup.
         args+=(--buildtype=debug -Db_sanitize=address -Djemalloc=disabled -Dwerror=true -Dtests=enabled)
-        # The compositor builds only against the patched wraps, as in debug.
-        args+=(--wrap-mode=default --force-fallback-for=wlroots-0.20,libliftoff)
-        args+=(-Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=shared -Dlibliftoff:werror=false)
-        args+=(-Dwlroots:renderers=gles2)
         ;;
       tracy)
         # Packaged Tracy clients are the no-op stub; build one under ~/.local.
@@ -35,10 +36,7 @@ configure m=mode install_prefix=prefix:
         args+=(-Dpkg_config_path="$HOME/.local/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}")
         ;;
       debug)
-        # The harness tests the wlroots and libliftoff the package ships: the wraps with our patches, as pkg/PKGBUILD.
-        args+=(--buildtype=debug -Dwerror=true --wrap-mode=default --force-fallback-for=wlroots-0.20,libliftoff)
-        args+=(-Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=shared -Dlibliftoff:werror=false)
-        args+=(-Dwlroots:renderers=gles2)
+        args+=(--buildtype=debug -Dwerror=true)
         ;;
       *)
         # Recipes that build take the mode as their first argument, so a stray

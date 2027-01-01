@@ -32,7 +32,7 @@ namespace andromeda {
     void removed(Keyboard& keyboard) override;
     std::optional<uint32_t> injectKeysym(Keyboard& keyboard, xkb_keysym_t keysym, uint32_t state) override;
     void injectKeycode(Keyboard& keyboard, uint32_t keycode, uint32_t state) override;
-    void typeText(Keyboard& keyboard, std::string_view text) override;
+    size_t typeText(Keyboard& keyboard, std::string_view text) override;
 
     // An input capture that takes the keys begins, or is `ending`.
     void prepareInputCapture(Keyboard& keyboard, bool ending);
@@ -53,7 +53,8 @@ namespace andromeda {
     KeyResult inputMethodStage(KeyEvent& event);
     KeyResult focusedClientStage(KeyEvent& event);
 
-    void typeRun(Keyboard& keyboard, const TypedRun& run);
+    // False when it typed nothing.
+    bool typeRun(Keyboard& keyboard, const TypedRun& run);
     void sendSeatModifiers(Keyboard& keyboard, wlr_keyboard_modifiers modifiers);
     [[nodiscard]] bool inputCaptureOwnsKeyboard() const;
     // The input-method grab for this keyboard, or null when none applies. Always null while locked, so an IME cannot
@@ -62,8 +63,9 @@ namespace andromeda {
 
     const PolicyContext& m_context;
     KeyPipeline m_pipeline;
-    // Keys that went down before the desktop showed, by keyboard: their releases belong to nobody either.
-    std::set<std::pair<const Keyboard*, uint32_t>> m_keysBeforeDesktop;
+    // Keys that went down before the desktop showed, or as the stop key past an input capture, by keyboard: their
+    // releases belong to nobody either.
+    std::set<std::pair<const Keyboard*, uint32_t>> m_keysForNobody;
   };
 
 } // namespace andromeda

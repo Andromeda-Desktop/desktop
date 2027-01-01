@@ -460,6 +460,8 @@ detail_header = 48.0 # 9.16 detail page header
 size = 212.0         # the desktop-widgets mockup
 size_min = 40.0
 size_max = 320.0
+words = 84.0          # the capitals of a text of the user's own
+words_min = 24.0
 
 [component.share_qr]  # a Wi-Fi join code on its white card (Share network, Hotspot)
 size = 216.0         # Share: the code
@@ -632,27 +634,60 @@ close_round_inset = 8.0  # a round widget's button moves in this far from the bo
 ring = 2.0               # the selection outline
 ring_gap = 4.0           # from the widget to the outer edge of the outline
 drop_stroke = 2.0        # the dashed place
-panel_gap = 8.0          # popover to widget, and padding inside the bar and popover
-panel_height = 48.0      # the bar and the popover
+panel_gap = 8.0          # popover to widget, and padding inside the popover
+panel_height = 48.0      # the popover
 button_height = 32.0
-button = 88.0            # Undo and Done
-button_wide = 120.0      # Tidy Up
 segment = 40.0           # one size in the popover
-edge = 16.0              # bar to the top, gallery to the bottom of the screen
-gallery_side = 32.0      # gallery to the sides of the screen
-gallery_width = 1376.0   # at most
-gallery_height = 228.0
-gallery_radius = 28.0
-gallery_padding = 24.0
-search_width = 240.0
-chips_left = 288.0       # where the categories start
+edge = 16.0              # a panel to the edge of the screen
+search_width = 180.0
 chip_gap = 8.0
-preview_top = 64.0
-preview_height = 120.0
-preview_gap = 24.0
-caption_top = 192.0
+preview_height = 110.0
+preview_gap = 16.0
+caption_gap = 6.0        # from a preview to its name
 style_width = 360.0      # the panel of a widget's settings
 style_row = 36.0         # one setting in it
+
+[component.editor]  # 9.10 Editor: the tools of the one editor for the desktop and the lock screen
+edge = 16.0              # a tool to the edge of the screen
+top = 48.0
+top_edge = 8.0            # close to the edge: the date of a large clock starts under it
+tray_width = 1240.0      # at most
+tray_closed = 56.0       # its height with the tabs alone
+tray_radius = 28.0
+row = 36.0               # the tabs, and what stands beside them
+row_bottom = 10.0
+content_top = 14.0
+tile_width = 176.0       # a picture, a look, a widget
+tile_height = 110.0
+tile_gap = 12.0
+tile_gap_most = 30.0
+name = 28.0              # under a tile
+add_width = 168.0        # "Add a picture"
+card_width = 364.0       # the clock's card
+card_top = 84.0
+font_tile = 52.0
+words = 64.0             # the field of a text of the user's own: two lines
+pad_width = 172.0        # the shape pad
+pad_height = 132.0
+swatch = 28.0
+swatch_cell = 36.0
+all_tile_width = 142.0   # all fonts
+all_tile_height = 104.0
+all_height = 420.0
+slider_width = 140.0     # Blur and Dim
+slider_least = 64.0
+slider_name = 64.0       # with the gaps beside it
+filter_width = 148.0
+wordy_row = 1120.0       # below this width the tabs of the open tray show their symbols alone
+knob = 22.0              # of the shape pad
+knob_inset = 16.0        # the knob to the edge of the pad
+dot = 2.0
+frame_gap = 18.0         # the frame around the picked clock
+frame_radius = 26.0
+frame_line = 2.0
+handle = 18.0            # the dot to pull
+placed_width = 160.0     # a widget on the lock screen before it is sized
+placed_height = 96.0
 
 [component.page_dots]
 row = 16.0
@@ -1006,6 +1041,20 @@ auth_width = 360.0  # polkit dialog (concept C .o-dialog)
 auth_padding = 20.0
 header = 40.0
 
+[component.agents]  # AI agents: the access sheet, the pill's panel and the agent's own desktop
+access_width = 560.0
+access_picture_height = 84.0
+panel_width = 336.0
+panel_large_width = 800.0
+desktop_header = 40.0
+desktop_bar = 48.0
+desktop_width = 1280.0
+desktop_height = 720.0
+desktop_min_width = 480.0
+desktop_min_height = 270.0
+settings_live_width = 224.0
+settings_picture_width = 288.0
+
 [component.hover_ring]  # hover to click: the ring around the pointer fills while it rests
 size = 48.0
 radius = 20.0
@@ -1305,7 +1354,7 @@ dots_deck_padding = 20.0
 dots_pocket_unit = 55.0
 dots_pocket_key = 48.0
 dots_pocket_padding = 18.0
-pocket_head = 28.0  # its handle and its x
+head = 28.0  # the handle, and Pocket's x beside it; not on the lock and login screens' Deck
 letter = 21.0
 label = 14.0        # Esc, Ctrl, F1
 # A digit or sign of the number, phone and PIN pads.
@@ -1515,8 +1564,9 @@ margin_max = 72.0  # Settings: a two-column page's side margin; past it the side
 
 [component.settings]  # the Settings window, 8
 window_width = 1160.0  # the sidebar shows every name at this size
-window_height = 888.0
+window_height = 922.0
 search_min = 160.0     # the search field in the title bar never gets narrower
+proxy_field_width = 240.0
 sidebar_row = 34.0
 sidebar_row_padding = 14.0
 sidebar_row_gap = 14.0

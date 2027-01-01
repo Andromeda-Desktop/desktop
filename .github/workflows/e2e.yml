@@ -13,6 +13,10 @@ on:
         description: "Runners to split the scripts over: 1, 2, 3, 4 or 8; empty: 8 for every script, 1 for named ones"
         required: false
         default: ""
+      commit:
+        description: "Full SHA of a commit on main; empty tests the workflow ref"
+        required: false
+        default: ""
 
 concurrency:
   group: e2e-${{ github.ref }}
@@ -37,8 +41,16 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       CACHE: .cache/andromeda-ubuntu/e2e-26.04
     steps:
+      - if: inputs.commit != ''
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          [[ $COMMIT =~ ^[a-f0-9]{40}$ && $GITHUB_REF == refs/heads/main ]]
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$COMMIT...$GITHUB_SHA?per_page=1" -q .status)
+          [[ $status == ahead || $status == identical ]]
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.commit || github.sha }}
           submodules: true
       # Without a login the run builds everything itself.
       - name: Log in to ghcr.io
@@ -50,7 +62,7 @@ jobs:
         id: cache
         continue-on-error: true
         run: |
-          tools/ci-cache.sh pull e2e-26.04 "$HOME/$CACHE/cache"
+          tools/ci-cache.sh pull e2e-root-26.04 "$HOME/$CACHE/cache"
           if [[ -d $HOME/$CACHE/cache/link-target/debug ]]; then
             echo 'link-target=true' >> "$GITHUB_OUTPUT"
           fi
@@ -91,7 +103,7 @@ jobs:
         run: |
           misses=$(cat "$HOME/$CACHE/ccache-misses" || echo 0)
           if [[ $misses -gt 300 || $HELPERS_RESTORED != true || ( $LINK_TARGET_RESTORED != true && -d $HOME/$CACHE/cache/link-target/debug ) ]]; then
-            tools/ci-cache.sh push e2e-26.04 "$HOME/$CACHE/cache"
+            tools/ci-cache.sh push e2e-root-26.04 "$HOME/$CACHE/cache"
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -101,3 +113,19 @@ jobs:
             ~/.cache/andromeda-ubuntu/e2e-26.04/src/*.log
             ~/.cache/andromeda-ubuntu/e2e-26.04/src/e2e-failed.txt
             ~/.cache/andromeda-ubuntu/e2e-26.04/src/e2e-logs/
+
+  complete:
+    if: inputs.names == '' && github.ref == 'refs/heads/main'
+    needs: e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          COMMIT: ${{ inputs.commit || github.sha }}
+        run: printf '%s %s\n' "$COMMIT" "$GITHUB_RUN_ATTEMPT" > e2e-complete
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-complete-${{ inputs.commit || github.sha }}
+          path: e2e-complete
+          if-no-files-found: error
+          overwrite: true

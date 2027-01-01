@@ -38,6 +38,7 @@ class SystemMonitorService;
 class UPowerService;
 class WeatherService;
 struct wl_output;
+class BarEyeFeed;
 class LeftBehind;
 namespace shell::dock {
   struct TrashAccess;
@@ -101,4 +102,5 @@ private:
   shelf::Store* m_shelf = nullptr;
   const shell::dock::TrashAccess* m_trash = nullptr;
   LeftBehind* m_left = nullptr;
+  BarEyeFeed* m_eyeFeed = nullptr;
 };

@@ -32,6 +32,7 @@ extern "C" {
 #include "scene/border_rect.h"
 #include "scene/buffer_copy.h"
 #include "scene/scene_layers.h"
+#include "scene/update_batch.h"
 #include "surface/client_protocols.h"
 #include "surface/dsk_surface.h"
 #include "view/close_snapshots.h"
@@ -608,6 +609,8 @@ namespace andromeda {
     const int coverY = static_cast<int>(std::lround(cover.y * scale));
     wlr_scene_subsurface_tree_set_scale(&tree->node, 1.0 / (scale * cover.scale));
     wlr_scene_node_set_position(&tree->node, baseX + coverX, baseY + coverY);
+    // The regions are cut at the shown size, so each step of a scale animation cuts them anew.
+    applyVisibleRegion();
 
     // The protocol's clip is in surface-local px; the tree clip and corner box are in scene units.
     const wlr_box clipBox{
@@ -1102,6 +1105,9 @@ namespace andromeda {
     if (sampled && active != nullptr) {
       m_inksSampledOn = active->id();
     }
+    if (m_inksRest && !sampled && !moving && active != nullptr && m_inksSampledOn == active->id()) {
+      return 0;
+    }
     if (active != nullptr && group->slideSettling() && m_inksRecalled != active->id()) {
       m_inksRecalled = active->id();
       m_inksSampledOn.clear();
@@ -1129,8 +1135,10 @@ namespace andromeda {
       }
     }
     int dueMs = 0;
-    m_inks.measure(moving, std::chrono::steady_clock::now(), dueMs);
+    const auto now = std::chrono::steady_clock::now();
+    m_inks.measure(moving, now, dueMs);
     applyInks();
+    m_inksRest = !moving && dueMs == 0 && m_inks.rests(now);
     if (!moving && !m_inks.flipHeld() && active != nullptr && m_inksSampledOn == active->id()) {
       if (m_inks.rememberedWorkspaces() > group->workspaceCount() * 2) {
         std::vector<std::string> known;
@@ -1225,6 +1233,7 @@ namespace andromeda {
   }
 
   void LayerSurface::updateBlur() {
+    m_inksRest = false;
     const wlr_box box{0, 0, m_layerSurface->surface->current.width, m_layerSurface->surface->current.height};
     SurfaceBlurOptions options = blurOptions();
     // A client blur region (ext-background-effect-v1) turns blur on unless a layer rule turns it off; the blur draws
@@ -1862,15 +1871,18 @@ namespace andromeda {
   }
 
   void LayerSurface::handleCommit() {
-    updateBlur();
-    // dsk_surface_v1 state applied on this commit: show set values now, and run the frame loop for animations.
-    if (const DskSurfaceManager* dsk = m_model.protocols.dskSurfaces.get();
-        dsk != nullptr && dsk->state(m_layerSurface->surface) != nullptr) {
-      applyVisibleRegion();
-      applySurfaceMotion();
-      applyFadeAlpha();
-      if (Output* out = hasActiveAnimations() ? output() : nullptr) {
-        out->requestTick();
+    {
+      // A panel is many glass and shadow nodes: one visibility pass for all of them.
+      const SceneUpdateBatch batch(m_model.layers.scene());
+      updateBlur();
+      // dsk_surface_v1 state applied on this commit: show set values now, and run the frame loop for animations.
+      if (const DskSurfaceManager* dsk = m_model.protocols.dskSurfaces.get();
+          dsk != nullptr && dsk->state(m_layerSurface->surface) != nullptr) {
+        applySurfaceMotion();
+        applyFadeAlpha();
+        if (Output* out = hasActiveAnimations() ? output() : nullptr) {
+          out->requestTick();
+        }
       }
     }
     if (m_layerSurface->initial_commit) {

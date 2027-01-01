@@ -3,7 +3,6 @@
 #include "core/input/cursor_shape.h"
 
 #include "platform/a11y_roots.h"
-#include "config/atomic_file.h"
 #include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "config/safe_layer.h"
@@ -13,6 +12,7 @@
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "i18n/i18n.h"
+#include "lockscreen/lockscreen_settings.h"
 #include "net/uri.h"
 #include "net/url_open.h"
 #include "protocols/async_file_writer.h"
@@ -43,7 +43,6 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "util/file_utils.h"
-#include "util/json_text.h"
 #include "wayland/drag_and_drop.h"
 #include "wayland/drag_icon_surface.h"
 #include "wayland/dsk_surface_client.h"
@@ -59,10 +58,8 @@
 #include <cstdlib>
 #include <fcntl.h>
 #include <format>
-#include <fstream>
 #include <set>
 #include <unistd.h>
-#include <nlohmann/json.hpp>
 #include <sdbus-c++/sdbus-c++.h>
 #include <gio/gdesktopappinfo.h>
 #include <gio/gio.h>
@@ -103,6 +100,7 @@ namespace {
     Properties,
     DeletePermanently,
     EditWidgets,
+    EditLockScreen,
     OpenFastGraphics,
     AlwaysFastGraphics,
     StartProgram,
@@ -1085,6 +1083,13 @@ void DesktopIcons::rebuildCells() {
   for (const Cell& cell : m_cells) {
     present.insert(keyOf(cell));
   }
+  // Only a finished listing says which files are gone.
+  if (m_view->model().status() == FileModel::Status::Ready && m_slots.size() > desktop_icon_places::kMostPlaces) {
+    desktop_icon_places::Places held{.slots = std::move(m_slots), .freeAt = std::move(m_freeAt)};
+    desktop_icon_places::trim(held, present);
+    m_slots = std::move(held.slots);
+    m_freeAt = std::move(held.freeAt);
+  }
   // A new folder is selected and renamed before the listing shows it.
   std::erase_if(m_selected, [&](const std::string& key) { return !present.contains(key) && key != m_renaming; });
   // Cell indices change with the rebuild.
@@ -1163,48 +1168,14 @@ std::filesystem::path DesktopIcons::slotsFile() const {
   return std::filesystem::path(xdg::stateHome()) / "andromeda" / "desktop-icons.json";
 }
 
-// A queued save wins over the disk: saveSlots rewrites the whole file from what it reads.
-static nlohmann::json readSlotsJson(const std::filesystem::path& file) {
-  if (const auto pending = andromeda::pendingFileText(file)) {
-    return nlohmann::json::parse(*pending, nullptr, false);
-  }
-  std::ifstream in(file);
-  return nlohmann::json::parse(in, nullptr, false);
-}
-
 void DesktopIcons::loadSlots() {
-  m_slots.clear();
-  m_freeAt.clear();
-  const auto json = readSlotsJson(slotsFile());
-  const auto output = json.is_object() ? json.find(outputKey()) : json.end();
-  if (!json.is_object() || output == json.end() || !output->is_object()) {
-    return;
-  }
-  for (const auto& [name, place] : output->items()) {
-    // [column, row] or, for a freely placed icon, [column, row, x, y].
-    if (place.is_array() && place.size() >= 2 && place[0].is_number_integer() && place[1].is_number_integer()) {
-      m_slots[name] = {.column = place[0].get<int>(), .row = place[1].get<int>()};
-      if (place.size() == 4 && place[2].is_number() && place[3].is_number()) {
-        m_freeAt[name] = {place[2].get<float>(), place[3].get<float>()};
-      }
-    }
-  }
+  auto places = desktop_icon_places::read(slotsFile(), outputKey());
+  m_slots = std::move(places.slots);
+  m_freeAt = std::move(places.freeAt);
 }
 
 void DesktopIcons::saveSlots() const {
-  const std::filesystem::path file = slotsFile();
-  auto json = readSlotsJson(file);
-  if (!json.is_object()) {
-    json = nlohmann::json::object();
-  }
-  auto& output = json[outputKey()];
-  output = nlohmann::json::object();
-  for (const auto& [name, slot] : m_slots) {
-    const auto free = m_freeAt.find(name);
-    output[name] = free != m_freeAt.end() ? nlohmann::json{slot.column, slot.row, free->second.first, free->second.second}
-                                          : nlohmann::json{slot.column, slot.row};
-  }
-  writeTextFileAtomicAsync(file, jsonText(json, 2) + '\n');
+  desktop_icon_places::write(slotsFile(), outputKey(), {.slots = m_slots, .freeAt = m_freeAt});
 }
 
 void DesktopIcons::onCellMotion(float sceneX, float sceneY) {
@@ -1919,6 +1890,9 @@ void DesktopIcons::openDesktopMenu(LayerSurface& surface, wl_output* output, flo
   if (m_editWidgets && m_config->config().features.get<DesktopWidgetsConfig>().enabled) {
     entries.insert(entries.end() - 1, {.id = EditWidgets, .label = i18n::tr("desktop-icons.edit-widgets")});
   }
+  if (m_editLockScreen && isLockScreenEnabled(m_config->config())) {
+    entries.insert(entries.end() - 1, {.id = EditLockScreen, .label = i18n::tr("desktop-icons.edit-lock-screen")});
+  }
   if (m_menu == nullptr) {
     m_menu = std::make_unique<ContextMenuPopup>(*m_wayland, *m_renderContext);
   }
@@ -1961,6 +1935,9 @@ void DesktopIcons::openDesktopMenu(LayerSurface& surface, wl_output* output, flo
       break;
     case EditWidgets:
       m_editWidgets();
+      break;
+    case EditLockScreen:
+      m_editLockScreen();
       break;
     case IconSmall:
     case IconMedium:

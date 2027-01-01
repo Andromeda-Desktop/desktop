@@ -115,6 +115,12 @@ namespace andromeda {
     [[nodiscard]] double heightWeight(int columnIndex, int row) const;
     [[nodiscard]] double topGapWeight(int columnIndex) const;
     [[nodiscard]] double bottomGapWeight(int columnIndex) const;
+    // The cross extent the last arrange gave a column, `whole` for a column it has not seen.
+    [[nodiscard]] KeyboardRoom::Sides keyboardSides() const override { return m_keyboardSides; }
+    [[nodiscard]] int columnCross(int columnIndex, int whole) const {
+      const auto index = static_cast<size_t>(columnIndex);
+      return columnIndex >= 0 && index < m_columnCross.size() ? m_columnCross[index] : whole;
+    }
 
     [[nodiscard]] TabbedContainers* tabbedContainers() override { return this; }
     [[nodiscard]] ColumnOps* columnOps() override { return this; }
@@ -216,6 +222,9 @@ namespace andromeda {
     // Cross extent available during the last arrange, used to preserve existing
     // pixel sizes when a drop converts an outer gap into another stacked view.
     int m_lastAvailableCross = 0;
+    // The part of it each column has, less than all of it beside the on-screen keyboard.
+    std::vector<int> m_columnCross;
+    KeyboardRoom::Sides m_keyboardSides = KeyboardRoom::Sides::All;
   };
 
 } // namespace andromeda

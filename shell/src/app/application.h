@@ -4,6 +4,7 @@
 #include "alarm/alarm_wake.h"
 #include "alerts/background_activity_monitor.h"
 #include "alerts/battery_warning_monitor.h"
+#include "agents/agent_link.h"
 #include "app/app_poll_sources.h"
 #include "app/app_settings.h"
 #include "app/bluetooth_pairing_notice.h"
@@ -61,7 +62,9 @@
 #include "security/secret_store.h"
 #include "security/storage_key_provider.h"
 #include "shell/activity/activity_window.h"
+#include "shell/agents/agent_desktop_window.h"
 #include "shell/bar/bar.h"
+#include "shell/bar/bar_eye_feed.h"
 #include "shell/shortcuts/shortcut_services.h"
 #include "shell/desktop_layer/desktop_icons.h"
 #include "shell/desktop/desktop_widget_services.h"
@@ -122,6 +125,8 @@ namespace sdbus {
   class IProxy;
 }
 
+class AgentAccessPanel;
+class AgentPanel;
 class AccountsService;
 class FileManager1;
 class BluetoothAgent;
@@ -131,6 +136,7 @@ class BrightnessModule;
 class HooksModule;
 class NightLightModule;
 class NotesModule;
+class ProxyModule;
 class ScreenTimeModule;
 class KeyboardBacklightService;
 class DebugService;
@@ -236,6 +242,8 @@ private:
   // The app id of a fullscreen window on an output's active workspace (compositor fact), else nullopt.
   [[nodiscard]] std::optional<std::string> fullscreenApp() const;
   void syncFullscreenOutputs();
+  // The eye in the bar is happy about a battery that has just become full.
+  void tellBatteryFull();
   // Sub-phases of initServices(), called in order.
   void initStyleThemeAndWayland();
   void openDisplay();
@@ -314,6 +322,11 @@ private:
   void registerFeatureCommands();
   void registerStateCommands();
   void registerActivityCommands();
+  void registerAgentPanels();
+  void syncAgentDesktops();
+  void onAgentsChanged();
+  void syncAgentQuestion();
+  [[nodiscard]] std::optional<LiveActivity> agentActivity();
   void reloadCompositorConfig();
   void writeShellHandoff() const;
   void restoreShellHandoff();
@@ -504,6 +517,7 @@ private:
   NightLightModule* m_nightLightModule = nullptr;
   BrightnessModule* m_brightnessModule = nullptr;
   NotesModule* m_notesModule = nullptr;
+  ProxyModule* m_proxyModule = nullptr;
   scripting::PluginServiceHost m_pluginServiceHost{m_scriptApi, &m_httpClient, &clipboardService(), &m_fileWatcher};
   std::optional<IdleActionRequest> m_sleepAfterTimers;
   RefusedSleep m_refusedSleep;
@@ -511,6 +525,7 @@ private:
   // Declared before its clients, so it is destroyed after them.
   AccessibilityBus m_accessibilityBus;
   std::unique_ptr<AccessibilityFollow> m_accessibilityFollow;
+  AccessibilityHold m_agentText{m_accessibilityBus}; // apps give agents their text only through it
   std::unique_ptr<SessionActivityWatch> m_sessionActivity;
   // Set when the early session bus connection fails. Reported once i18n has been
   // initialized in initStyleThemeAndWayland().
@@ -604,6 +619,7 @@ private:
   PixelStreamService m_pixelStreamService;
   ThumbnailService m_thumbnailService;
   LiveActivities m_liveActivities; // before every surface that reads it
+  AgentLink m_agentLink{[this] { onAgentsChanged(); }}; // before m_panelManager, whose panels read it
   UserSwitch m_userSwitch{[this](const std::string& login, const std::string& name) { switchUser(login, name); }};
   PromptHost m_promptHost{
       .open = [this](const char* panelId) { openPromptPanel(panelId); },
@@ -619,14 +635,24 @@ private:
   std::vector<std::unique_ptr<shell_features::Feature>> m_features;
   // Before the bar and dock, which tell it of their layouts until they are gone.
   std::unique_ptr<ShellFocus> m_shellFocus;
+  // What the eye in the bar hears of; before the bar, whose eyes listen.
+  BarEyeFeed m_eyeFeed;
+  BatteryState m_lastBatteryState = BatteryState::Unknown;
+  bool m_focusTimerRan = false;
+  Signal<>::ScopedConnection m_focusTimerEnds;
   Bar m_bar;
   Dock m_dock;
   // Before the controller: its host sets this and clears it as it goes.
   DesktopWidgetKeys m_desktopWidgetKeys;
+  AgentPanel* m_agentPanel = nullptr; // the panel manager owns it; null until first opened
+  std::vector<std::unique_ptr<AgentDesktopWindow>> m_agentDesktops;
+  AgentAccessPanel* m_agentAccessPanel = nullptr;
   DesktopWidgetsController m_desktopWidgetsController;
   DesktopIcons m_desktopIcons;
   LockScreen m_lockScreen;
   LockscreenWidgetsController m_lockscreenWidgetsController;
+  // The lock screen side of the editor closes because the user goes to its desktop side.
+  bool m_editorChangesSides = false;
   SessionActionRunner m_sessionActionRunner{m_compositorPlatform, sessionLockOf(m_lockScreen)};
   // Before m_panelManager: the polkit panel holds a pointer to it.
   AskpassBroker m_askpassBroker;

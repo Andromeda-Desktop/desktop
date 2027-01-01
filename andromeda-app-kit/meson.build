@@ -140,11 +140,12 @@ if get_option('devel') and not meson.is_subproject()
     variables: {'assetsdir': '${prefix}' / _assets_dir},
   )
   meson.add_install_script('tools/install-headers.sh', _inc_dir, _dev_src, '--protocols', _dev_protocols,
-    '--generated', _ui_sp_dev.get_variable('_protocol_headers'),
+    '--generated', _ui_sp_dev.get_variable('desk_ui_generated_include_root'), _ui_sp_dev.get_variable('_protocol_headers'),
     install_tag: 'devel',
   )
+  test('sdk_generated_headers', find_program('bash'), args: [files('tests/install_headers.sh'), files('tools/install-headers.sh')] + cpp.cmd_array())
   install_subdir(_ui_sp_dev.get_variable('desk_ui_assets_dir'), install_dir: _assets_dir, strip_directory: true,
-    exclude_files: ['andromeda-wallpaper.png'], install_tag: 'devel')
+    exclude_files: ['andromeda-wallpaper.png'], exclude_directories: ['live'], install_tag: 'devel')
 endif
 
 if not is_wayland or (meson.is_subproject() and not get_option('shared_app_lib'))
@@ -272,6 +273,11 @@ test('file_chooser_concurrent', _dbus_run_session,
 test('print_dialog', _dbus_run_session,
   args: ['--config-file=' + meson.current_source_dir() / 'tests/isolated-bus.conf', '--',
     executable('print_dialog_test', 'tests/print_dialog_test.cpp', dependencies: desk_app_dep, cpp_args: _warnings)],
+  timeout: 30,
+)
+test('link_share', _dbus_run_session,
+  args: ['--config-file=' + meson.current_source_dir() / 'tests/isolated-bus.conf', '--',
+    executable('link_share_test', 'tests/link_share_test.cpp', dependencies: desk_app_dep, cpp_args: _warnings)],
   timeout: 30,
 )
 test('file_ops_client', _dbus_run_session,

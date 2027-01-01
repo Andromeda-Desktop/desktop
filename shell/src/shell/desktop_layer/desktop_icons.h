@@ -6,6 +6,7 @@
 #include "render/animation/animation_manager.h"
 #include "render/core/thumbnail_service.h"
 #include "render/scene/input_dispatcher.h"
+#include "shell/desktop_layer/desktop_icon_places.h"
 #include "system/icon_resolver.h"
 
 #include <chrono>
@@ -77,13 +78,10 @@ public:
   void setSurfaceMadeHandler(std::function<void()> handler) { m_surfaceMade = std::move(handler); }
   // The desktop menu's "Edit Widgets".
   void setEditWidgetsHandler(std::function<void()> handler) { m_editWidgets = std::move(handler); }
+  void setEditLockScreenHandler(std::function<void()> handler) { m_editLockScreen = std::move(handler); }
 
 private:
-  struct Slot {
-    int column = 0;
-    int row = 0;
-    bool operator==(const Slot&) const = default;
-  };
+  using Slot = desktop_icon_places::Slot;
   // Use Stacks kinds (FILES-UI-SPEC §20), in grid order.
   enum class StackKind : std::uint8_t {
     Images,
@@ -285,6 +283,7 @@ private:
   std::unique_ptr<DesktopFileOps> m_fileOps;
   FileDropHandler m_fileDropHandler;
   std::function<void()> m_editWidgets;
+  std::function<void()> m_editLockScreen;
   std::function<void()> m_surfaceMade;
   SessionBus* m_bus = nullptr;
   std::unique_ptr<sdbus::IProxy> m_fileManager;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/files/file_watcher.h"
 #include "core/timer_manager.h"
 #include "app/state_store.h"
 #include "autosave.h"
@@ -53,6 +54,9 @@ namespace editor {
     Autosave autosave=Autosave::Idle;
     Timer autosaveTimer; // runs only in Autosave::Armed
     unsigned prompts=0;  // save sheets and confirmations open for this tab
+    Path followed;       // the path `watch` is on; empty: none
+    FileWatcher::WatchId watch=-1;
+    std::uint64_t looks=0; // at the file: only the last one's answer counts
     [[nodiscard]] Draft capture() const { return {path, original, view, buffer->text(), bom, ending, sequence, split, split && secondary, split ? other : Selection{},encoding}; }
     [[nodiscard]] std::string title() const;
     // Autosave waits for the user's choice after another program changed the file; a Conflict with autosave off is
@@ -82,8 +86,14 @@ namespace editor {
     using Tab = std::shared_ptr<Page>;
     // A document's outline for its language, on a worker; nullopt: out of time, keep the last one. Null: no outline.
     using Outliner=std::optional<Page::Symbols>(*)(std::string_view language,std::string_view text);
-    Session(Path directory,StateStore& state,Outliner outliner=nullptr)
-        : m_folder(std::move(directory)),m_store(state),m_outliner(outliner) {}
+    // `files`: tabs follow their file on disk as it changes; it outlives the session. Null: only checkFiles() looks.
+    Session(Path directory,StateStore& state,Outliner outliner=nullptr,FileWatcher* files=nullptr)
+        : m_folder(std::move(directory)),m_store(state),m_outliner(outliner),m_files(files) {}
+    ~Session();
+    Session(const Session&)=delete;
+    Session& operator=(const Session&)=delete;
+    // Looks at every open file: for when events may be missing, as on a network drive.
+    void checkFiles();
     void viewChanged();
     void setSettings(EditorSettings settings);
     [[nodiscard]] const EditorSettings& settings() const { return m_settings; }
@@ -141,6 +151,8 @@ namespace editor {
     std::function<void(Tab, std::function<void(Answer)>)> confirm;
     std::function<void(Tab, Done)> chooseSave;
     std::function<void()> redraw, update, finish;
+    // The tab now shows what another program wrote, at the places its views were.
+    std::function<void(const Tab&)> reloaded;
     // A write to the focused tab found the file changed (nullopt: deleted); a background tab gets conflictNotice and
     // keeps its place until the user opens it.
     std::function<void(Tab, Path, std::optional<Version>)> conflict;
@@ -152,6 +164,16 @@ namespace editor {
 
   private:
     void queueOutline(const Tab& page);
+    // Watches the file of a tab that joined or whose path changed, and looks at it once.
+    void follow(const Tab& tab);
+    void unfollow(Page& page);
+    // Reads what is on disk now: a tab without unsaved work shows it, one with work keeps its own and says so.
+    void look(const Tab& tab);
+    struct Seen;
+    void take(const Tab& tab,Seen& seen);
+    void reload(const Tab& tab,Seen& seen);
+    void diverged(const Tab& tab,std::optional<Version> external);
+    void agreed(const Tab& tab);
     void flush(const Tab& tab);
     void erase(const Tab& tab);
     void drain();
@@ -172,6 +194,7 @@ namespace editor {
     Path m_folder;
     StateStore& m_store;
     Outliner m_outliner;
+    FileWatcher* m_files;
     Timer m_viewTimer;
     bool m_restoring=false;
     std::size_t m_opening=0; // files being read

@@ -1,0 +1,10 @@
+id = "dev.andromeda.Calculator"
+platforms = ["linux"]
+release_group = "libdesk"
+abi_group = "libdesk"
+requires_session_restart = false
+status = "active"
+
+[package_name]
+arch = "andromeda-calculator-git"
+deb = "andromeda-calculator"

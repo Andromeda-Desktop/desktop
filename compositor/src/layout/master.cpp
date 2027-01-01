@@ -771,11 +771,13 @@ namespace andromeda {
     m_targets.clear();
     const wlr_box content = contentArea(usable);
     const int gap = m_config != nullptr ? m_config->totalGap : 0;
+    const KeyboardRoom keyboard = contentKeyboard();
 
-    const auto arrangeArea = [&](const Area& area, const wlr_box& box) {
+    const auto arrangeArea = [&](const Area& area, const wlr_box& whole) {
       if (area.views.empty()) {
         return;
       }
+      const wlr_box box = keyboard.beside(whole);
       if (area.tabs.tabbed()) {
         // Every tab takes the whole area less its bar.
         const wlr_box shared = tabbedBox(box, area.views.size(), area.tabs.bar());

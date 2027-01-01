@@ -25,6 +25,10 @@ namespace andromeda {
     static nlohmann::json trustedBinaries(Server& server, std::string_view arg);
     static void trustedBinaryAdd(Server& server, std::string_view arg, IpcReply reply);
     static void trustedBinaryRemove(Server& server, std::string_view arg, IpcReply reply);
+    static nlohmann::json agentSessions(Server& server, std::string_view arg);
+    static void agentSessionStart(Server& server, std::string_view arg, IpcReply reply);
+    static nlohmann::json agentSessionEnd(Server& server, std::string_view arg);
+    static nlohmann::json agentSessionResume(Server& server, std::string_view arg);
     static nlohmann::json layerShellPermissions(Server& server, std::string_view arg);
     static void layerShellRevoke(Server& server, std::string_view arg, IpcReply reply);
     static nlohmann::json globalShortcuts(Server& server, std::string_view arg);

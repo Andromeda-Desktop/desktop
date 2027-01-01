@@ -1,13 +1,18 @@
 #pragma once
 
 #include "compositor_actions.h"
+#include "policy/policy_context.h"
 #include "protocols/ipc_channel.h"
+#include "provider/agent_input.h"
+#include "provider/agent_marks.h"
+#include "provider/late_replies.h"
+#include "provider/provider_port.h"
 
 #include <cstdint>
 #include <expected>
 #include <memory>
-#include <optional>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -27,21 +32,26 @@ namespace andromeda {
   // The (at most) three of `candidates` nearest to `wanted` by edit distance, comma separated.
   std::string closestMatches(std::string_view wanted, std::vector<std::string> candidates);
 
-  class ProviderContext {
+  class ProviderContext final : public ProviderPort {
   public:
-    explicit ProviderContext(const PolicyContext& context) : m_context(context) {}
+    explicit ProviderContext(const PolicyContext& context)
+        : m_context(context), m_waits(context.model), m_pictures(context.model), m_input(*this), m_marks(*this) {}
 
-    [[nodiscard]] const PolicyContext& policy() const { return m_context; }
+    [[nodiscard]] const PolicyContext& policy() const override { return m_context; }
+    [[nodiscard]] AgentInput& input() { return m_input; }
+    [[nodiscard]] AgentMarks& marks() { return m_marks; }
+    [[nodiscard]] ChangeWaits& waits() { return m_waits; }
+    [[nodiscard]] WindowPictures& pictures() { return m_pictures; }
 
-    std::vector<idl::Window> windows();
+    std::vector<idl::Window> windows() override;
     std::vector<idl::Workspace> workspaces();
     std::vector<idl::Output> outputs();
 
-    std::expected<View*, idl::Error> resolveWindow(const idl::Id& id, std::string_view example);
-    idl::Window windowEntry(const View& view);
+    std::expected<View*, idl::Error> resolveWindow(const idl::Id& id, std::string_view example) override;
+    idl::Window windowEntry(const View& view) override;
     idl::Workspace workspaceEntry(const Workspace& workspace);
-    // Runs the existing msg action `binds` with `arg`, as `andromeda msg <binds>:<arg>` does.
-    std::expected<void, idl::Error> runBound(std::string_view binds, std::string_view arg, std::string_view example);
+    std::expected<void, idl::Error>
+    runBound(std::string_view binds, std::string_view arg, std::string_view example) override;
 
   private:
     idl::Id windowId(const View& view);
@@ -54,6 +64,10 @@ namespace andromeda {
     std::unordered_map<std::string, uint32_t> m_workspaceIds;
     uint32_t m_nextWindowId = 1;
     uint32_t m_nextWorkspaceId = 1;
+    ChangeWaits m_waits;
+    WindowPictures m_pictures;
+    AgentInput m_input;
+    AgentMarks m_marks;
   };
 
   // The provider socket ($XDG_RUNTIME_DIR/andromeda-provider-<display>.sock): JSON lines, see tools/idl/gen.py and
@@ -70,6 +84,16 @@ namespace andromeda {
 
     // Called from the server's coalesced IPC idle sources. Costs nothing while no client is connected.
     void notifyChanged(Family family);
+    // A window that a client observes changed.
+    void windowChanged(const View& view) {
+      m_context.waits().windowChanged(view);
+      m_context.input().changed();
+    }
+    // The user pressed the stop key: an agent's input ends at once, and the agent service pauses the agents in the
+    // user's windows too. False without a client.
+    bool stopAgents();
+    // The agent service may have to pause the agents while the screen is locked.
+    void setLocked(bool locked);
 
   private:
     static constexpr size_t kMaxLineSize = 65536;
@@ -85,13 +109,16 @@ namespace andromeda {
       uint64_t seq = 0;
       bool wantsWrite = false;
       bool dead = false;
+      bool agentService = false; // isAgentService: it may call internal actions, and agents stop when it goes
     };
     static int onListenReadable(int fd, uint32_t mask, void* data);
     static int onConnectionEvent(int fd, uint32_t mask, void* data);
+    static int onAcceptRested(void* data);
 
     void acceptConnections();
     void readLines(Connection& connection);
     void handleLine(Connection& connection, std::string_view line);
+    void answer(Connection& connection, const nlohmann::json& id, idl::Outcome outcome);
     void send(Connection& connection, const nlohmann::json& message);
     void flush(Connection& connection);
     void reap();
@@ -105,8 +132,10 @@ namespace andromeda {
     std::string m_socketPath;
     int m_listenFd = -1;
     wl_event_source* m_listenSource = nullptr;
+    wl_event_source* m_acceptRest = nullptr;
     ipc::ClientSlots m_slots{16};
-    std::vector<std::unique_ptr<Connection>> m_connections;
+    // A late reply holds a weak reference.
+    std::vector<std::shared_ptr<Connection>> m_connections;
     // Snapshot state: {"windows": [...], "workspaces": [...], "outputs": [...]} as last sent.
     nlohmann::json m_state = nlohmann::json::object();
   };

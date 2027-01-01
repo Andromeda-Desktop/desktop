@@ -1,8 +1,9 @@
 #include "system/launch_files.h"
 
-#include "config/atomic_file.h"
 #include "core/blocking_pool.h"
 #include "core/timer_manager.h"
+#include "protocols/async_file_writer.h"
+#include "protocols/file_text.h"
 #include "protocols/xdg_dirs.h"
 
 #include <algorithm>
@@ -42,11 +43,6 @@ namespace launch_files {
     State& state() {
       static State& shared = *new State; // outlives the timer manager at exit
       return shared;
-    }
-
-    std::string slurp(const std::filesystem::path& path) {
-      std::ifstream file(path);
-      return {std::istreambuf_iterator<char>(file), {}};
     }
 
     std::filesystem::path listPath(std::string_view appId) {
@@ -90,7 +86,7 @@ namespace launch_files {
       // Not the SharedWorker: WILLNEED waits for a full disk queue, and the launch itself goes through that worker.
       BlockingPool::instance().run([path] {
         const auto reading = std::make_shared<Reading>();
-        std::istringstream lines(slurp(path));
+        std::istringstream lines(file_text::readFile(path));
         for (std::string line; reading->files.size() < kMaxFiles && std::getline(lines, line);) {
           reading->files.push_back(std::move(line));
         }
@@ -103,7 +99,7 @@ namespace launch_files {
 
     void note(const std::string& appId) {
       const std::filesystem::path path = listPath(appId);
-      const std::string own = slurp("/proc/self/cgroup");
+      const std::string own = file_text::readFile("/proc/self/cgroup");
       const std::string manager = "/user@" + std::to_string(::getuid()) + ".service/";
       const std::size_t start = own.find("::/");
       const std::size_t end = own.find(manager);
@@ -121,7 +117,7 @@ namespace launch_files {
         }
         std::ifstream pids(unit.path() / "cgroup.procs");
         for (std::string pid; std::getline(pids, pid);) {
-          std::ranges::move(startFiles(slurp("/proc/" + pid + "/maps"), home != nullptr ? home : ""),
+          std::ranges::move(startFiles(file_text::readFile("/proc/" + pid + "/maps"), home != nullptr ? home : ""),
                             std::inserter(files, files.end()));
         }
       }
@@ -132,9 +128,9 @@ namespace launch_files {
       for (const std::string& file : files) {
         text += file + '\n';
       }
-      if (text != slurp(path)) {
+      if (text != file_text::readFile(path)) {
         std::filesystem::create_directories(path.parent_path(), error);
-        (void)writeTextFileAtomic(path, text, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
+        (void)andromeda::writeFileReplacing(path, text, 0600);
       }
     }
   } // namespace

@@ -393,7 +393,7 @@ namespace qr_scan {
       deliverResultLater(session, failed("no-helper"));
       return;
     }
-    BlockingPool::instance().run([session, path] {
+    BlockingPool::instance().run(path, [session, path] {
       std::string error;
       std::optional<std::string> bytes = readPicture(path, error);
       DeferredCall::callLater([session, bytes = std::move(bytes), error = std::move(error)]() mutable {

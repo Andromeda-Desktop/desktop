@@ -189,6 +189,21 @@ namespace {
 
   // A handoff older than this belongs to a log-out, not a crash.
   constexpr auto kHandoffMaxAge = std::chrono::seconds(30);
+
+  // The log of a version that named it noctalia.log goes on as shell.log, so a report still shows the time before.
+  void adoptOldLog() {
+    const std::string cache = xdg::cacheHome();
+    if (cache.empty()) {
+      return;
+    }
+    const std::filesystem::path dir = std::filesystem::path(cache) / "andromeda" / "shell";
+    std::error_code ec;
+    if (std::filesystem::exists(dir / "shell.log", ec)) {
+      return;
+    }
+    std::filesystem::rename(dir / "noctalia.log.1", dir / "shell.log.1", ec);
+    std::filesystem::rename(dir / "noctalia.log", dir / "shell.log", ec);
+  }
 } // namespace
 
 void Application::writeShellHandoff() const {
@@ -346,7 +361,9 @@ Application::Application()
                     m_sleepAfterTimers.reset();
                     m_refusedSleep.drop();
                     m_screenOnForAlarm = false;
+                    m_eyeFeed.tell(BarEyeFeed::News::Active);
                   },
+              .userResting = [this] { m_eyeFeed.tell(BarEyeFeed::News::Resting); },
               .dim =
                   [this](bool dimmed) {
                     m_brightnessModule->applyIdleDim(BrightnessModule::IdleDimSource::Presence, dimmed);
@@ -376,6 +393,7 @@ Application::Application()
                     for (const auto& feature : m_features) {
                       feature->syncAuthPrompt();
                     }
+                    m_eyeFeed.setPromptOpen(m_polkitModule->mode() != AuthDialogMode::Closed);
                   },
               .noSession =
                   [] {
@@ -512,6 +530,7 @@ Application::Application()
     const char* kind = "updated";
     if (event == NotificationEvent::Added) {
       kind = "added";
+      m_eyeFeed.tell(BarEyeFeed::News::Notice);
     } else if (event == NotificationEvent::Listed) {
       kind = "listed";
     } else if (event == NotificationEvent::Closed) {
@@ -625,6 +644,7 @@ Application::~Application() {
   m_settingsWindow.shutdownDialogPresenter();
   // m_activityWindow outlives m_renderContext and the activity monitor (declared before them): close it while they live.
   m_activityWindow.close();
+  m_agentDesktops.clear();
   // m_systemMonitor is declared after the plugin hosts, so it is destroyed first; drop the script
   // API's pointer to it here, while both are still alive, or a plugin that used noctalia.cpuCores
   // releases its reference through a dangling pointer as its host is torn down.
@@ -641,8 +661,9 @@ Application::~Application() {
 }
 
 void Application::run(const std::function<void()>& startupReadyCallback) {
-  const andromeda::run_record::LogEnd lastLog = andromeda::run_record::logEnd("shell/noctalia.log");
-  initLogFile("shell/noctalia.log");
+  adoptOldLog();
+  const andromeda::run_record::LogEnd lastLog = andromeda::run_record::logEnd("shell/shell.log");
+  initLogFile("shell/shell.log");
   andromeda::run_record::RunRecord runRecord("andromeda-shell", noctalia::build_info::displayVersion(), lastLog);
   initLogLevelFromEnvironment();
   kLog.info("andromeda-shell {}", noctalia::build_info::displayVersion());
@@ -751,9 +772,9 @@ void Application::startUp(const std::function<void()>& startupReadyCallback) {
 
   m_polkitInitTimer.start(std::chrono::milliseconds(1000), [this] { startWaiting(*m_polkitModule); });
   // After the first frame and the bar settle, before the launcher's icon prefetch at 3 s.
+  // Only prewarm the launcher; control-center builds on first open so its tabs, fonts, and code pages stay cold until needed.
   m_panelPrewarmTimer.start(std::chrono::seconds(2), [this] {
-    m_panelManager.prewarmPanels({"launcher", "control-center"});
-    m_screenshotService.prepare();
+    m_panelManager.prewarmPanels({"launcher"});
   });
 
   m_mainLoop = std::make_unique<MainLoop>(

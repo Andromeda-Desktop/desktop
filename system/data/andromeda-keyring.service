@@ -1,0 +1,12 @@
+[Unit]
+Description=Andromeda saved passwords (brings KWallet's over once)
+PartOf=andromeda-session.target
+After=andromeda-session.target
+
+[Service]
+Slice=background.slice
+ExecStart=/usr/lib/andromeda/andromeda-keyring
+# It holds passwords while it copies them.
+LimitCORE=0
+MemorySwapMax=0
+NoNewPrivileges=yes

@@ -8,7 +8,6 @@ set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/player-no-sound-server}
 source "$(dirname "$0")/lib.sh"
 rm -rf "$OUT"; mkdir -p "$OUT"
-PLAYER=${PLAYER:-$ROOT/apps/player/build/andromeda-player}
 CLIP=$RUNTIME/clip.mkv
 cc -shared -fPIC -O2 -o "$RUNTIME/pipewire-stop.so" "$(dirname "$0")/pipewire_stop_shim.c"
 ffmpeg -loglevel error -f lavfi -i testsrc=size=320x240:rate=25 -f lavfi -i sine=frequency=440 -t 60 \

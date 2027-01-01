@@ -199,6 +199,7 @@ namespace andromeda {
   }
 
   void OutputZoom::redraw() {
+    m_model.animation.wake();
     if (magnifies()) {
       // Nothing of the scene changed: the frame draws only what its buffer still misses, then the magnifying pass.
       wlr_output_schedule_frame(m_frame.wlr());
@@ -217,6 +218,7 @@ namespace andromeda {
       }
       wlr_damage_ring_add_whole(&m_frame.sceneOutput()->damage_ring);
     }
+    m_model.animation.wake();
     wlr_output_schedule_frame(m_frame.wlr());
   }
 

@@ -10,7 +10,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/files-rename}
 source "$(dirname "$0")/lib.sh"
-FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
 FILEOPS=${FILEOPS:-$ROOT/system/target/debug/andromeda-fileops}
 POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 APP=dev.andromeda.Files
@@ -134,5 +133,11 @@ wait_log "$m" "rename New Folder" || fail "the new folder did not open in rename
 type_word drafts
 keys tap 28
 wait_file '[[ -d $SRC/drafts && ! -e "$SRC/New Folder" ]]' || fail "the new folder was not renamed to drafts"
+# A name that is taken, also by a link to nothing, is numbered.
+ln -s nowhere "$SRC/New Folder"
+m=$(mark); keys mod control+shift tap 49 mod none
+wait_file '[[ -d "$SRC/New Folder 2" ]]' || fail "New Folder beside a taken name is not New Folder 2"
+wait_log "$m" "rename New Folder 2" || fail "the numbered folder did not open in rename"
+keys tap 1
 shot 3-end
 echo "pass files_rename"

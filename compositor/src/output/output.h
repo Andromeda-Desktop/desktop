@@ -2,6 +2,7 @@
 
 #include "core/dirty.h"
 #include "core/precise_timer.h"
+#include "layout/keyboard_room.h"
 #include "model/still_port.h"
 #include "output/color_profile.h"
 #include "output/configured_commit.h"
@@ -116,6 +117,11 @@ namespace andromeda {
     [[nodiscard]] wlr_box usableArea() const;
     // The usable area as if the on-screen keyboard reserved nothing: floating windows keep their places in it.
     [[nodiscard]] wlr_box floatingArea() const;
+    // The usable area under an on-screen keyboard that windows make room for one by one, with keyboardRoom().
+    // usableArea() is what a maximized window keeps of it.
+    [[nodiscard]] wlr_box tilingArea() const;
+    // What that keyboard takes, in layout coordinates.
+    [[nodiscard]] KeyboardRoom keyboardRoom() const;
     [[nodiscard]] OutputZoom& zoom() { return m_zoom; }
     [[nodiscard]] const OutputZoom& zoom() const { return m_zoom; }
     [[nodiscard]] OutputContent& content() const { return *m_content; }
@@ -371,7 +377,9 @@ namespace andromeda {
     void restoreCursorPlane();
 #ifdef ANDROMEDA_TEST_IPC
     // Harness-only: a headless output has no picture of a login screen to hold. False when it could not make one.
-    bool holdLoginPictureForTest(std::optional<LoginPointer> pointer);
+    // `onPlanes` holds one of two planes: a red strip along the top of a picture that is black below it, where the
+    // other plane is green.
+    bool holdLoginPictureForTest(std::optional<LoginPointer> pointer, bool onPlanes);
     void releaseLoginPictureForTest() { advanceHeldFrame(HeldFrameEvent::TimerFired); }
     // Harness-only: synthesize the plane sample a headless backend cannot produce.
     void setSyntheticPlaneCursorForTest(
@@ -591,9 +599,14 @@ namespace andromeda {
     bool m_blurWasOn = false;
     std::unique_ptr<OutputContent> m_content;
     wlr_box m_localUsableArea{};
+    wlr_box m_localTilingArea{};
+    KeyboardRoom m_localKeyboard;
     int m_keyboardZone = 0; // what the on-screen keyboard reserves at the bottom of the usable area
     int m_arrangedKeyboardZone = 0;
     wlr_box m_arrangedUsableArea{};
+    wlr_box m_arrangedTilingArea{};
+    KeyboardRoom m_arrangedKeyboard;
+    uint64_t m_keyboardMovedMs = 0;
     int m_arrangedLayoutX = 0;
     int m_arrangedLayoutY = 0;
 

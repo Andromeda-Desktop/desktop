@@ -13,6 +13,9 @@ namespace preview {
   namespace {
     constexpr Logger kLog("preview-image");
 
+    // 1 GB of pixels: loaders that ignore the asked size decode the whole picture, and phones take 200 Mpx.
+    constexpr std::uint64_t kMaxPreviewPixels = 256'000'000;
+
     template <typename T> struct GObjectDeleter {
       void operator()(T* p) const noexcept { g_object_unref(p); }
     };
@@ -46,6 +49,12 @@ namespace preview {
       if (!image) {
         kLog.info("cannot load {}: {}", path, error != nullptr ? error->message : "unknown");
         g_clear_error(&error);
+        return {};
+      }
+      const std::uint32_t fullWidth = gly_image_get_width(image.get());
+      const std::uint32_t fullHeight = gly_image_get_height(image.get());
+      if (static_cast<std::uint64_t>(fullWidth) * fullHeight > kMaxPreviewPixels) {
+        kLog.warn("{} is too large to show: {}x{} pixels", path, fullWidth, fullHeight);
         return {};
       }
       GPtr<GlyFrameRequest> request(gly_frame_request_new());

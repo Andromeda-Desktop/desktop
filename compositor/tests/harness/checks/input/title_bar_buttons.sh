@@ -8,6 +8,7 @@ cat >> "$ANDROMEDA_CONFIG" <<'EOF'
 [animation]
 enabled = false
 [appearance]
+ui_scale = 1.0
 border_width = 0
 outer_border_width = 0
 corner_radius = 0
@@ -36,23 +37,18 @@ readonly IMAGE=$ANDROMEDA_RUNTIME_DIR/title-bar-buttons.png
 window() { "$ANDROMEDA" windows --json | jq -c --arg title "$TITLE" '.[] | select(.title == $title)'; }
 
 
-# The color at the button slot `offset` pixels left of the bar's right edge: blue, yellow, green, or bar.
+# The ink of the mark centred `offset` pixels left of the bar's right edge: blue, yellow, green, or bar.
 slot() {
-  local x y w red green blue
+  local x y w ink
   read -r x y w < <(window | jq -r '"\(.x) \(.y) \(.w)"')
-  grim "$IMAGE"
-  read -r red green blue < <("$ANDROMEDA_PIXEL_PROBE" "$IMAGE" pixel "$((x + w - $1))" "$((y - 14))")
-  if ((red > 200 && green < 60 && blue > 200)); then
-    echo bar
-  elif ((red < 100 && green < 100 && blue > 200)); then
-    echo blue
-  elif ((red > 200 && green > 150 && blue < 100)); then
-    echo yellow
-  elif ((red < 100 && green > 200 && blue < 100)); then
-    echo green
-  else
-    echo "rgb($red,$green,$blue)"
-  fi
+  grim -g "$((x + w - $1 - 8)),$((y - 22)) 16x16" "$IMAGE"
+  for ink in 'blue:r < 0.4 && g < 0.4' 'yellow:r > 0.6 && g > 0.6' 'green:r < 0.4 && g > 0.6'; do
+    if (($("$ANDROMEDA_PIXEL_PROBE" "$IMAGE" count "${ink#*:} && b $([[ $ink == blue* ]] && echo '> 0.8' || echo '< 0.4')") > 3)); then
+      echo "${ink%%:*}"
+      return
+    fi
+  done
+  echo bar
 }
 
 expect_slots() {
@@ -74,10 +70,10 @@ await_field "$TITLE" title_bar true
 id=$(window | jq -r .id)
 
 # Default buttons from the title outward: minimize, maximize, close.
-expect_slots 18=green 38=yellow 58=blue
+expect_slots 24=green 56=yellow 88=blue
 
 # Clicking minimize hides the window; naming it brings it back.
-"$ANDROMEDA_POINTER_CLIENT" 1280 720 move 595 95 click 272
+"$ANDROMEDA_POINTER_CLIENT" 1280 720 move 565 95 click 272
 await_field "$TITLE" minimized true
 "$ANDROMEDA" msg "window-focus:$id" > /dev/null
 await_field "$TITLE" minimized false
@@ -85,7 +81,7 @@ await_field "$TITLE" minimized false
 # A tiled window can minimize too, so its bar keeps the minimize button.
 "$ANDROMEDA" msg window-toggle-floating > /dev/null
 await_field "$TITLE" floating false
-expect_slots 18=green 38=yellow 58=blue
+expect_slots 24=green 56=yellow 88=blue
 
 # A rule keeping only close replaces the configured buttons on reload.
 cat >> "$ANDROMEDA_CONFIG" <<'EOF'
@@ -94,6 +90,6 @@ match.title = "^ssd-buttons$"
 title_bar_buttons = ["close"]
 EOF
 "$ANDROMEDA" msg config-reload > /dev/null
-expect_slots 18=green 38=bar
+expect_slots 24=green 56=bar
 
 echo "the minimize button minimizes a floating window, tiled bars keep it, and title_bar_buttons rules apply live"

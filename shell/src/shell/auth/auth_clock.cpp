@@ -74,7 +74,7 @@ void fillAuthClock(
   const std::time_t now = std::time(nullptr);
   std::tm local{};
   localtime_r(&now, &local);
-  state.clockLines = clockLines(clock, local, {.h24 = options.h24, .seconds = options.seconds});
+  state.clockLines = clockLines(clock, local, {.h24 = options.h24, .seconds = options.seconds, .stacked = options.stacked});
   state.clockFamily = clockFontFamily(clock);
   state.clockWeight = clockWeightFor(clock, options.axes, local.tm_sec);
   state.clockTracking = clock.tracking;
@@ -87,6 +87,8 @@ void fillAuthClock(
     state.clockInk = Tokens::schemeDark.accentText;
   } else if (options.color == "wallpaper") {
     state.clockInk = gradientFrom;
+  } else if (Color own; options.color.starts_with('#') && tryParseHexColor(options.color, own)) {
+    state.clockInk = packRgba(withAlpha(own, 1.0F));
   }
   state.clockVariations = clockVariationsFor(clock, options.axes);
   if (clock.breatheWidth && options.motion && options.axes.width <= 0) {

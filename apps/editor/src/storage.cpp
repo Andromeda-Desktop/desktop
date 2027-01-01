@@ -92,6 +92,8 @@ namespace editor {
     }
   }
 
+  Result<Version> peek(const Path& path) { return inspect(path,nullptr,true); }
+
   Result<Version> version(const Path& path, bool follow) {
     auto before=inspect(path,nullptr,follow);
     if (!before || before->bytes>kEditableBytes) return before;

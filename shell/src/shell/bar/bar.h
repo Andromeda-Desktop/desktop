@@ -99,6 +99,8 @@ public:
   // time source should wake on second boundaries.
   [[nodiscard]] bool wantsSecondTicks() const;
   void refresh();
+  // Refreshes only widgets that track toplevel/workspace state (active window, workspaces, taskbar, app menu).
+  void refreshWindowState();
   void requestLayout();
   // Mounts the sticky modifier item on every bar while a modifier sticks, updates it, and removes it after.
   void syncStickyModifiers();
@@ -120,6 +122,7 @@ public:
   // What shown bars reserve at the upper, lower and right ends of this output.
   [[nodiscard]] float topReserved(wl_output* output) const { return reservedAt(output, "top"); }
   [[nodiscard]] float bottomReserved(wl_output* output) const { return reservedAt(output, "bottom"); }
+  [[nodiscard]] float leftReserved(wl_output* output) const { return reservedAt(output, "left"); }
   [[nodiscard]] float rightReserved(wl_output* output) const { return reservedAt(output, "right"); }
   // IPC: the live places of the first bar that has any, one per line, or "none".
   [[nodiscard]] std::string describeLivePlaces() const;
@@ -209,7 +212,7 @@ private:
   void rebuildInstanceContents(BarInstance& instance, const BarConfig& newConfig);
   void buildScene(BarInstance& instance, std::uint32_t width, std::uint32_t height);
   void prepareFrame(BarInstance& instance, bool needsUpdate, bool needsLayout);
-  void updateWidgets(BarInstance& instance);
+  void updateWidgets(BarInstance& instance, bool fullLayout = true);
   void pauseStats(BarInstance& instance) const;
   void applyBarCompositorBlur(BarInstance& instance) const;
   void syncBarSlideLayerTransform(BarInstance& instance) const;

@@ -1,5 +1,6 @@
 #include "dbus/polkit/polkit_agent.h"
 
+#include "dbus/accounts/account_files.h"
 #include "core/log.h"
 #include "core/process/process.h"
 #include "core/sys/secure_wipe.h"
@@ -77,19 +78,6 @@ namespace {
     return std::string(result->pw_name);
   }
 
-  // The GECOS full name (the field before the first comma); empty when unset.
-  std::string realNameFromUid(uid_t uid) {
-    passwd pwd{};
-    passwd* result = nullptr;
-    std::array<char, 4096> buffer{};
-    if (getpwuid_r(uid, &pwd, buffer.data(), buffer.size(), &result) != 0 || result == nullptr
-        || result->pw_gecos == nullptr) {
-      return {};
-    }
-    const std::string_view gecos = result->pw_gecos;
-    return std::string(gecos.substr(0, gecos.find(',')));
-  }
-
   std::optional<std::uint32_t> variantId(const sdbus::Variant& value) {
     if (value.containsValueOfType<std::uint32_t>()) {
       return value.get<std::uint32_t>();
@@ -117,7 +105,7 @@ namespace {
       PolkitRequestIdentity entry{.kind = kind, .uid = *id};
       if (kind == "unix-user") {
         entry.userName = usernameFromUid(static_cast<uid_t>(*id)).value_or(std::to_string(*id));
-        entry.realName = realNameFromUid(static_cast<uid_t>(*id));
+        entry.realName = accountRealName(static_cast<uid_t>(*id));
       }
       const bool duplicate = std::ranges::any_of(out, [&entry](const PolkitRequestIdentity& existing) {
         return existing.kind == entry.kind && existing.uid == entry.uid;
@@ -591,7 +579,7 @@ struct PolkitAgent::Impl {
     registerAgain.start(registerDelay.nextDelay(), [this] {
       // A call that timed out may have registered this agent after all: polkitd asks through it, or takes no second
       // one.
-      if (pending != nullptr) {
+      if (pending != nullptr || !waiting.empty()) {
         registration = Registration::Registered;
         ready(true, std::string{});
         return;
@@ -821,6 +809,7 @@ struct PolkitAgent::Impl {
       face = PolkitFaceState::Verified;
       faceConfirm = true;
       faceConfirmIsPrompt = true;
+      faceOnRequest = false;
       inputPrompt = i18n::tr("auth.face.verified-confirm");
       responseVisible = false;
       attempt.prompt();

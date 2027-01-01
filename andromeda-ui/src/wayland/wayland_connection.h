@@ -193,12 +193,19 @@ public:
   void setAxisStopCallback(WaylandSeat::AxisStopCallback callback) override;
   void setKeyboardEventCallback(WaylandSeat::KeyboardEventCallback callback) override;
   void setKeyboardModifiersCallback(WaylandSeat::KeyboardModifiersCallback callback);
+  void setRawKeyCallback(WaylandSeat::RawKeyCallback callback) { m_seatHandler.setRawKeyCallback(std::move(callback)); }
   void setLockKeysChangeCallback(WaylandSeat::LockKeysChangeCallback callback);
   void setKeyboardLayoutChangeCallback(WaylandSeat::KeyboardLayoutChangeCallback callback);
   /// Fired when both `ext_idle_notifier_v1` and `wl_seat` are bound (including late registry globals).
   void setIdleCapabilitiesReadyCallback(ChangeCallback callback);
   void setTextInputService(TextInputService* textInputService) override;
+  [[nodiscard]] std::optional<double> interfaceScale() const noexcept override { return m_interfaceScale; }
+  void setInterfaceScaleCallback(std::function<void(double scale)> changed) override {
+    m_interfaceScaleChanged = std::move(changed);
+  }
+  void onInterfaceScale(double scale);
   void setCursorShape(std::uint32_t serial, std::uint32_t shape) override;
+  void setCursorHidden(bool hidden) { m_seatHandler.setCursorHidden(hidden); }
 
   [[nodiscard]] int repeatPollTimeoutMs() const override;
   void repeatTick() override;
@@ -310,6 +317,8 @@ public:
   // Keyboard focus entered (true) or left (false) a surface of this connection.
   [[nodiscard]] Signal<wl_surface*, bool>& keyboardFocusChanged() noexcept { return m_keyboardFocusChanged; }
   [[nodiscard]] std::uint32_t keyboardModifiers() const noexcept override;
+  [[nodiscard]] WaylandSeat::ModifierMasks modifierMasks() const noexcept { return m_seatHandler.modifierMasks(); }
+  [[nodiscard]] std::uint32_t shortcutSym(std::uint32_t key) const { return m_seatHandler.shortcutSym(key); }
   [[nodiscard]] bool hasPointerPosition() const noexcept override;
   [[nodiscard]] double lastPointerX() const noexcept override;
   [[nodiscard]] double lastPointerY() const noexcept override;
@@ -430,6 +439,8 @@ private:
   zwp_keyboard_shortcuts_inhibit_manager_v1* m_shortcutsInhibitManager = nullptr;
   ext_background_effect_manager_v1* m_backgroundEffectManager = nullptr;
   dsk_surface_manager_v1* m_dskSurfaceManager = nullptr;
+  std::optional<double> m_interfaceScale; // outlives the connection
+  std::function<void(double scale)> m_interfaceScaleChanged;
   dsk_app_menu_manager_v1* m_dskAppMenuManager = nullptr;
   zxdg_exporter_v2* m_foreignExporter = nullptr;
   zxdg_importer_v2* m_foreignImporter = nullptr;

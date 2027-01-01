@@ -27,7 +27,7 @@ struct queued_op {
   struct fx_submit_op op;
   struct wlr_dmabuf_attributes dmabuf; // FX_SUBMIT_IMPLICIT: read on the main thread, fds owned by the locked buffer
   bool has_dmabuf;
-  EGLSyncKHR probe_sync; // FX_SUBMIT_PROBE_FENCE: made on the render thread, handed to the probes on the main thread
+  EGLSyncKHR probe_sync; // the op's render fence, made on the render thread, handed to the probes on the main thread
   GLuint shadow;         // FX_SUBMIT_SHADOW_COPY: likewise, handed to the buffer; 0 = no copy
 };
 
@@ -63,7 +63,7 @@ struct fx_render_thread {
   struct wl_event_source* idle_kick;
   struct wl_event_source* slot_trim; // fires FX_SHM_SLOT_IDLE_MS after the last job: frees idle shm staging slots
   struct wl_event_source* restore;   // makes the trimmed frame buffers again, one per firing
-  bool trimmed;                      // the trim has run since the last restore
+  bool trimmed;                     // the idle trim left buffers to restore
   pthread_t thread;
 
   // Main thread only.
@@ -171,8 +171,8 @@ static bool run_op(struct fx_renderer* renderer, struct queued_op* queued) {
     if (sync == EGL_NO_SYNC_KHR) {
       return false;
     }
+    queued->probe_sync = sync;
     int fd = wlr_egl_dup_fence_fd(egl, sync);
-    wlr_egl_destroy_sync(egl, sync);
     if (fd < 0) {
       return false;
     }
@@ -183,16 +183,17 @@ static bool run_op(struct fx_renderer* renderer, struct queued_op* queued) {
   case FX_SUBMIT_IMPLICIT: {
     EGLSyncKHR sync = wlr_egl_create_sync(egl, -1);
     if (sync == EGL_NO_SYNC_KHR) {
+      queued->probe_sync = wlr_egl_create_fence(egl);
       glFinish();
       return true;
     }
+    queued->probe_sync = sync;
     // The native fence has no fd until flushed.
     glFlush();
     bool ok = attach_implicit_fence(egl, queued, sync) && !egl->ignores_implicit_fences;
     if (!ok && egl->eglClientWaitSyncKHR != NULL) {
       ok = egl->eglClientWaitSyncKHR(egl->display, sync, 0, EGL_FOREVER_KHR) == EGL_CONDITION_SATISFIED_KHR;
     }
-    wlr_egl_destroy_sync(egl, sync);
     if (!ok) {
       glFinish();
     }
@@ -263,7 +264,7 @@ static void* thread_main(void* data) {
 static void release_ops(struct fx_render_thread* thread, struct op_list* list) {
   for (size_t i = 0; i < list->len; i++) {
     struct fx_submit_op* op = &list->ops[i].op;
-    if (op->kind == FX_SUBMIT_PROBE_FENCE && list->ops[i].probe_sync != EGL_NO_SYNC_KHR) {
+    if (list->ops[i].probe_sync != EGL_NO_SYNC_KHR) {
       fx_backdrop_probes_attach_fence(thread->renderer, list->ops[i].probe_sync);
     }
     if (op->kind == FX_SUBMIT_SHADOW_COPY) {
@@ -302,7 +303,16 @@ static void start_job(struct fx_render_thread* thread) {
 
 static int restore_buffers(void* data) {
   struct fx_render_thread* thread = data;
-  if (thread->location != FX_CONTEXT_HOME || fx_renderer_restore_frame_buffer(thread->renderer)) {
+  if (thread->location != FX_CONTEXT_HOME) {
+    wl_event_source_timer_update(thread->restore, RESTORE_STEP_MS);
+    return 0;
+  }
+  const bool restored = fx_renderer_restore_frame_buffer(thread->renderer);
+  const bool pending = fx_renderer_has_trimmed_frame_buffers(thread->renderer);
+  if (!pending) {
+    thread->trimmed = false;
+  }
+  if (restored && pending) {
     wl_event_source_timer_update(thread->restore, RESTORE_STEP_MS);
   } else if (thread->slot_trim != NULL) {
     wl_event_source_timer_update(thread->slot_trim, FX_SHM_SLOT_IDLE_MS);
@@ -315,6 +325,9 @@ void fx_render_thread_expect_frames(struct fx_render_thread* thread) {
     return;
   }
   thread->trimmed = false;
+  if (thread->location == FX_CONTEXT_HOME && !fx_renderer_has_trimmed_frame_buffers(thread->renderer)) {
+    return;
+  }
   if (thread->restore == NULL) {
     thread->restore = wl_event_loop_add_timer(thread->loop, restore_buffers, thread);
   }
@@ -334,7 +347,7 @@ static int trim_slots(void* data) {
   fx_renderer_share_backdrops(thread->renderer);
   const bool imports = fx_renderer_trim_client_imports(thread->renderer, now, FX_CLIENT_IMPORT_IDLE_MS);
   const bool frame_buffers = fx_renderer_trim_frame_buffers(thread->renderer, now, FX_FRAME_BUFFER_IDLE_MS);
-  thread->trimmed = true;
+  thread->trimmed = fx_renderer_has_trimmed_frame_buffers(thread->renderer);
   if (slots || imports) {
     wl_event_source_timer_update(thread->slot_trim, FX_SHM_SLOT_IDLE_MS);
   } else if (frame_buffers) {
@@ -347,6 +360,8 @@ static int trim_slots(void* data) {
 static void finish_job(struct fx_render_thread* thread, bool ok) {
   thread->location = FX_CONTEXT_HOME;
   wlr_egl_set_lent(thread->renderer->egl, false);
+  // Stays current until start_job lends it out, so the GL calls in between switch no context.
+  wlr_egl_make_current(thread->renderer->egl, NULL);
   fx_renderer_collect_gl_garbage(thread->renderer);
   fx_renderer_upload_pending_textures(thread->renderer);
   if (thread->slot_trim == NULL) {

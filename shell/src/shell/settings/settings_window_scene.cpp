@@ -66,6 +66,7 @@
 #include "shell/settings/android_model.h"
 #include "shell/settings/bar_shown_lanes.h"
 #include "shell/settings/printers_model.h"
+#include "shell/settings/proxy_page.h"
 #include "shell/settings/settings_alert.h"
 #include "shell/settings/settings_bar_management.h"
 #include "shell/settings/settings_content.h"
@@ -86,6 +87,7 @@
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_selection_style.h"
 #include "shell/settings/settings_sidebar.h"
+#include "shell/settings/agents_model.h"
 #include "shell/settings/settings_window.h"
 #include "shell/settings/speaker_tuning.h"
 #include "shell/settings/vpn_page.h"
@@ -729,7 +731,7 @@ void SettingsWindow::scrollFocusedAreaIntoView(InputArea* area) {
   }
 }
 
-settings::RegistryEnvironment SettingsWindow::buildRegistryEnvironment() const {
+settings::RegistryEnvironment SettingsWindow::buildRegistryEnvironment(bool triggerWallpaperAccent) const {
   settings::RegistryEnvironment env;
   if (m_config != nullptr) {
     env.shellAvatarPath = shell::resolvedAvatarPath(m_accounts, m_config->config());
@@ -739,7 +741,7 @@ settings::RegistryEnvironment SettingsWindow::buildRegistryEnvironment() const {
   if (m_compositorSettings != nullptr && m_compositorSettings->ready()) {
     env.compositorSettings = m_compositorSettings.get();
   }
-  if (m_wallpaperAccent) {
+  if (triggerWallpaperAccent && m_wallpaperAccent) {
     env.wallpaperAccent = m_wallpaperAccent();
   }
   if (m_accentChoices) {
@@ -1096,6 +1098,12 @@ void SettingsWindow::releaseHiddenParts() {
   }
   if (!pageHasPart("network") && m_vpnPage != nullptr) {
     m_vpnPage->hide();
+  }
+  if (!pageHasPart("network") && m_proxyPage != nullptr) {
+    m_proxyPage->hide();
+  }
+  if (!pageHasPart("agents") && m_agents != nullptr) {
+    m_agents->hide();
   }
   if (!pageHasPart("problems")) {
     m_crashRecords.reset();
@@ -1599,6 +1607,9 @@ void SettingsWindow::rebuildSettingsContent() {
   const bool pageRows = m_searchQuery.empty() && !detailOpen;
 
   if (!m_searchQuery.empty()) {
+    if (m_agents != nullptr) {
+      m_agents->hide();
+    }
     m_contentContainer->addChild(makeLabel(
         i18n::tr("settings.window.search-results"), Style::fontSizeHeader * scale, colorSpecFromRole(ColorRole::Label1),
         FontWeight::Bold
@@ -1718,6 +1729,7 @@ void SettingsWindow::rebuildSettingsContent() {
       addAutomationContent(scale);
       addServicesContent(scale, content);
       addAndroidContent(scale);
+      addAgentsContent(scale);
       if (detailOpen) {
         addWorkspacesContent(scale);
       }

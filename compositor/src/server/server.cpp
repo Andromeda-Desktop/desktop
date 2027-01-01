@@ -1,5 +1,6 @@
 #include "server/server.h"
 
+#include "agent/sessions.h"
 #include "assist/assist_pointer.h"
 #include "assist/hover_clicker.h"
 #include "assist/keyboard_lift.h"
@@ -27,11 +28,13 @@
 #include "core/greeter_mode.h"
 #include "core/log.h"
 #include "core/process.h"
+#include "core/relay_env.h"
 #include "core/scanout_keeper.h"
 #include "core/systemd_units.h"
 #include "core/tracy.h"
 #include "design_tokens.h"
 #include "i18n/strings.h"
+#include "input/agent_focus.h"
 #include "input/assist_keyboard.h"
 #include "input/cursor.h"
 #include "input/eis.h"
@@ -55,8 +58,10 @@
 #include "overview/snap_assist.h"
 #include "overview/snap_flyout.h"
 #include "protocols/async_file_writer.h"
+#include "protocols/file_text.h"
 #include "protocols/glass_material.h"
 #include "protocols/ipc_channel.h"
+#include "protocols/window_list.h"
 #include "protocols/xdg_dirs.h"
 #include "provider/provider.h"
 #include "qos/controller.h"
@@ -73,7 +78,7 @@
 #include "seat/keyboard_leds.h"
 #include "seat/keyboards.h"
 #include "seat/system_keymap.h"
-#include "server/agent_session.h"
+#include "core/agent_session.h"
 #include "server/allocator.h"
 #include "server/app_menu.h"
 #include "server/apps_bus.h"
@@ -91,6 +96,7 @@
 #include "server/xdg_session.h"
 #include "settings/config_diag.h"
 #include "shell_link/client_trust.h"
+#include "shell_link/clipboard_gate.h"
 #include "shell_link/color_manager.h"
 #include "shell_link/desktop_shell.h"
 #include "shell_link/still_capture.h"
@@ -278,40 +284,15 @@ namespace andromeda {
     bool processRunning(const ipc::Fd& pidfd) {
       return syscall(SYS_pidfd_send_signal, pidfd.get(), 0, nullptr, 0) == 0;
     }
-    bool peerAlive(const ipc::Peer& peer) { return processRunning(peer.pidfd); }
 
-    // A container or sandbox chooses what lies at a path inside it. A process with mounts of its own counts as `exe`
-    // only when that is the very file this process sees there.
-    bool sameBinary(pid_t pid, std::string_view exe) {
-      struct stat theirs{};
-      struct stat ours{};
-      const auto same = [&] { return theirs.st_dev == ours.st_dev && theirs.st_ino == ours.st_ino; };
-      if (stat(std::format("/proc/{}/ns/mnt", pid).c_str(), &theirs) == 0 && stat("/proc/self/ns/mnt", &ours) == 0 && same()) {
-        return true;
-      }
-      return stat(std::format("/proc/{}/exe", pid).c_str(), &theirs) == 0 && stat(std::string(exe).c_str(), &ours) == 0
-          && same();
-    }
-
-    // The client's binary: SO_PEERPIDFD on its socket, /proc/<pid>/exe, then the pidfd must still name a live
-    // process. No pidfd, no identity.
+    // No pidfd, no identity.
     std::string clientBinary(const wl_client* client) {
       const std::optional<ipc::Peer> peer = clientPeer(client);
-      if (!peer) {
-        return {};
-      }
-      std::error_code ec;
-      const std::string exe = std::filesystem::read_symlink(std::format("/proc/{}/exe", peer->pid), ec).native();
-      const std::string path(stripDeleted(exe));
-      if (ec || !sameBinary(peer->pid, path) || !peerAlive(*peer)) {
-        return {};
-      }
-      return path;
+      return peer ? peerBinary(*peer) : std::string{};
     }
 
     std::string readProcFile(pid_t pid, std::string_view name) {
-      std::ifstream stream(std::format("/proc/{}/{}", pid, name));
-      return {std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
+      return file_text::readFile(std::format("/proc/{}/{}", pid, name));
     }
 
     // A program in a terminal tab sits a few processes under the terminal; the bound only stops a runaway walk.
@@ -416,6 +397,14 @@ namespace andromeda {
       const std::string group = appGroupOf(client);
       const std::string focusedGroup = focused != nullptr ? appGroupOf(focused->client) : std::string{};
       return dataControlAllowed(clientGrant(*server, client, *clientGlobalPolicy(client)), group, focusedGroup);
+    }
+
+    // A copy that the filter refused: the shell asks the user about it.
+    template <void (*End)(wl_resource*, wl_resource*, bool)>
+    bool dataControlRefused(wl_resource* device, wl_resource* source, void* data) {
+      DesktopShell* shell = static_cast<Server*>(data)->desktopShell();
+      return shell != nullptr
+          && shell->clipboardGate().refused(appGroupOf(wl_resource_get_client(source)), End, device, source);
     }
 
     bool denyAllDataControl(wl_client* /*client*/, void* /*data*/) { return false; }
@@ -1112,6 +1101,7 @@ namespace andromeda {
             .ports = m_ports,
             .parts =
                 {
+                    .agentFocus = m_agentFocus,
                     .assistKeyboard = m_assistKeyboard,
                     .colors = m_colorManager,
                     .cursor = m_cursor,
@@ -1141,6 +1131,7 @@ namespace andromeda {
                 },
             .above =
                 {
+                    .agentFocus = m_agentFocus,
                     .cursor = m_cursor,
                     .desktopShell = m_desktopShell,
                     .eisInput = m_eisInput,
@@ -1318,6 +1309,8 @@ namespace andromeda {
     m_protocols.dskSurfaces->setSecureHandler([this](wlr_surface* surface, bool /*secure*/) {
       if (View* view = View::fromSurface(wlr_surface_get_root_surface(surface))) {
         view->refreshCaptureHidden();
+        // An agent may not use it now, or may again.
+        scheduleIpcWindowsEvent();
       }
       if (m_overview != nullptr) {
         m_overview->guardDeckPictures();
@@ -1387,6 +1380,12 @@ namespace andromeda {
     }
     wlr_ext_data_control_manager_v1_set_filter(m_extDataControlManager, dataControlFilter, this);
     wlr_data_control_manager_v1_set_filter(m_dataControlManager, dataControlFilter, this);
+    wlr_ext_data_control_manager_v1_set_refused(
+        m_extDataControlManager, dataControlRefused<wlr_ext_data_control_device_v1_end_held>, this
+    );
+    wlr_data_control_manager_v1_set_refused(
+        m_dataControlManager, dataControlRefused<wlr_data_control_device_v1_end_held>, this
+    );
 
     wlr_output_layout* layout = wlr_output_layout_create(m_device.display());
     m_screens.setLayout(*layout);
@@ -1618,6 +1617,7 @@ namespace andromeda {
     wl_signal_add(&m_seat->wlr()->keyboard_state.events.focus_change, &m_layerKeyboardFocusChange);
     m_dataControlFocusChange.notify = onDataControlFocusChange;
     wl_signal_add(&m_seat->wlr()->keyboard_state.events.focus_change, &m_dataControlFocusChange);
+    m_agentFocus = std::make_unique<AgentFocus>(m_policy);
     m_inputMethodRelay = std::make_unique<InputMethodRelay>(m_policy);
     m_keyboardLift = std::make_unique<KeyboardLift>(m_policy);
     m_keyboards->startLeds();
@@ -1866,6 +1866,9 @@ namespace andromeda {
     if (clientOf(event->old_surface) == clientOf(event->new_surface)) {
       return;
     }
+    if (wl_client* client = clientOf(event->new_surface); client != nullptr && self->m_desktopShell != nullptr) {
+      self->m_desktopShell->clipboardGate().focused(appGroupOf(client));
+    }
     wlr_ext_data_control_manager_v1_refresh(self->m_extDataControlManager);
     wlr_data_control_manager_v1_refresh(self->m_dataControlManager);
   }
@@ -1955,6 +1958,7 @@ namespace andromeda {
   void Server::removeEventSources() {
     // Its bus fd and launch timer live on the display's event loop, which destroyDisplay frees.
     m_appsBus.reset();
+    m_agentSessions.reset();
     m_qos.reset();
     m_cpuBoost.reset();
     m_systemdUnits.reset();
@@ -2010,6 +2014,8 @@ namespace andromeda {
   void Server::denyDataControl() {
     wlr_ext_data_control_manager_v1_set_filter(m_extDataControlManager, denyAllDataControl, nullptr);
     wlr_data_control_manager_v1_set_filter(m_dataControlManager, denyAllDataControl, nullptr);
+    wlr_ext_data_control_manager_v1_set_refused(m_extDataControlManager, nullptr, nullptr);
+    wlr_data_control_manager_v1_set_refused(m_dataControlManager, nullptr, nullptr);
   }
 
   // Runs after the desktop globals are gone and before the managers that clients still reference.
@@ -2284,12 +2290,7 @@ namespace andromeda {
   }
 
   void Server::loadRestorePlacements(const std::filesystem::path& crashList) {
-    std::ifstream in(crashList);
-    const nlohmann::json session = nlohmann::json::parse(in, nullptr, false);
-    if (session.is_discarded() || !session.contains("windows") || !session["windows"].is_array()) {
-      return;
-    }
-    for (const auto& window : session["windows"]) {
+    for (const auto& window : readWindowList(crashList)) {
       const auto appId = window.is_object() ? window.find("app_id") : window.end();
       const auto saved = window.is_object() ? window.find("placement") : window.end();
       if (appId == window.end() || !appId->is_string() || appId->get_ref<const std::string&>().empty()
@@ -2469,6 +2470,9 @@ namespace andromeda {
             dir / "session.json", dir / "session-crash.json", std::filesystem::copy_options::overwrite_existing, error
         );
         loadRestorePlacements(dir / "session-crash.json");
+      }
+      if (const std::string state = xdg::stateHome(); !state.empty()) {
+        m_windowList = openWindowList(std::filesystem::path(state) / "andromeda" / "session.json");
       }
       mkdir(running.substr(0, running.rfind('/')).c_str(), 0700);
       if (const int fd = open(running.c_str(), O_WRONLY | O_CREAT | O_CLOEXEC, 0600); fd >= 0) {
@@ -2722,6 +2726,9 @@ namespace andromeda {
     // Armed only while a hidden window has a background_render rule (see Server::armBackgroundRenderTimer).
     m_backgroundRenderTimer =
         wl_event_loop_add_timer(wl_display_get_event_loop(m_device.display()), onBackgroundRenderTimer, this);
+    if (!greeterMode() && !agentSession()) {
+      m_agentSessions = std::make_unique<agent::Sessions>(m_policy, m_systemdUnits.get(), m_socketName);
+    }
     // The login screen exposes no control socket.
     if (!greeterMode()) {
       m_frontDoor->listen(m_socketName);
@@ -3260,6 +3267,7 @@ namespace andromeda {
     std::array<int, 2> gate{-1, -1};
     const bool scopeOverBus = scopeRequired && m_systemdUnits != nullptr && m_systemdUnits->active()
         && pipe2(gate.data(), O_CLOEXEC) == 0;
+    const relay_proxy::Environment proxyEnvironment = relayProxyEnvironment();
     const auto requested = std::chrono::steady_clock::now();
     const pid_t pid = forkChild([&] {
       if (scopeOverBus) {
@@ -3290,6 +3298,9 @@ namespace andromeda {
         unsetenv("XDG_ACTIVATION_TOKEN");
         unsetenv("DESKTOP_STARTUP_ID");
         unsetenv(kLaunchTokenEnvironment.data());
+      }
+      for (const auto& [name, value] : proxyEnvironment) {
+        setenv(name, value.c_str(), 1);
       }
       if (scopeOverBus) {
         applyApplicationScopeEnvironment(m_applicationScopeEnvironmentArguments);
@@ -3371,7 +3382,9 @@ namespace andromeda {
     }
   }
 
-  pid_t Server::forkInOwnScope(std::string_view name, const char* description, const std::function<void()>& child) {
+  pid_t Server::forkInOwnScope(
+      std::string_view name, const char* description, const std::function<void()>& child, std::string* scope
+  ) {
     std::string unit;
     std::array<int, 2> gate{-1, -1};
     if (m_applicationScopesRequired) {
@@ -3399,6 +3412,9 @@ namespace andromeda {
       } else {
         startGatedScope(unit, pid, gate[1], description, std::nullopt, requested);
       }
+    }
+    if (scope != nullptr) {
+      *scope = unit;
     }
     return pid;
   }
@@ -3435,7 +3451,7 @@ namespace andromeda {
     // focusView, which reorders the view registry after every view has already ticked.
     {
       const SceneUpdateBatch batch(m_layers.scene());
-      active = m_animationLoop->tick(nowMsec);
+      active = m_animationLoop->tick(nowMsec, wlr_scene_hit_serial(m_layers.scene()));
     }
 
     std::erase_if(m_launchFeedback, [](const auto& entry) { return entry.second->finished(); });
@@ -3607,6 +3623,10 @@ namespace andromeda {
 
   const wlr_surface* Server::keyboardSurface() const {
     return m_keyboardLift != nullptr ? m_keyboardLift->surface() : nullptr;
+  }
+
+  std::optional<wlr_box> Server::settleKeyboard(const Output& output) {
+    return m_keyboardLift != nullptr ? m_keyboardLift->settle(output) : std::nullopt;
   }
 
   void Server::showScreenCorners(const wlr_output* output, bool shown) {
