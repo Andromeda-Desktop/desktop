@@ -377,6 +377,13 @@ namespace andromeda {
     return std::ranges::any_of(m_groups, [](const Group& group) { return group.ink->hold.held(); });
   }
 
+  bool RoleInks::rests(adapt::Clock::time_point now) const {
+    return !m_placed && (!m_placedAt || now - *m_placedAt >= kPlaceRest)
+        && std::ranges::none_of(m_groups, [](const Group& group) {
+             return group.ink->hold.held() || group.ink->hold.guesses();
+           });
+  }
+
   bool RoleInks::tick(double nowMsec) {
     const bool opening = m_open.shown.tick(nowMsec);
     bool moved = m_scheme.tick(nowMsec) || opening;

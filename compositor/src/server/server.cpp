@@ -3451,7 +3451,7 @@ namespace andromeda {
     // focusView, which reorders the view registry after every view has already ticked.
     {
       const SceneUpdateBatch batch(m_layers.scene());
-      active = m_animationLoop->tick(nowMsec);
+      active = m_animationLoop->tick(nowMsec, wlr_scene_hit_serial(m_layers.scene()));
     }
 
     std::erase_if(m_launchFeedback, [](const auto& entry) { return entry.second->finished(); });

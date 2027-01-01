@@ -132,6 +132,8 @@ namespace andromeda {
     [[nodiscard]] std::vector<Change> takeChanges();
     [[nodiscard]] bool followsBackdrop() const;
     [[nodiscard]] bool flipHeld() const;
+    // measure() with the same patches changes nothing more: every group decided, no flip held, the glass in its place.
+    [[nodiscard]] bool rests(adapt::Clock::time_point now) const;
 
     // True when an ink moved since the last tick, also by another surface of its group.
     bool tick(double nowMsec);

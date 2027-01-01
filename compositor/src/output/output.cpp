@@ -2606,6 +2606,7 @@ namespace andromeda {
   }
 
   void Output::requestTick() {
+    m_model.animation.wake();
     if (m_frameState != FrameState::Idle) {
       m_tickWanted = true;
       return;
@@ -3220,6 +3221,7 @@ namespace andromeda {
   }
 
   void Output::requestFrame() {
+    m_model.animation.wake();
     if (m_output->enabled && outputFrameAllowed(m_model.session.stopping(), m_model.device.session())) {
       wlr_output_schedule_frame(m_output);
     }
@@ -3412,6 +3414,8 @@ namespace andromeda {
 #endif
     if (stampEffectTime) {
       m_effectSeconds = effects.clockSeconds();
+      // Views hand the new time to their effects in the pass.
+      m_model.animation.wake();
     }
     if (effectFrame) {
       m_effectAudio = effects.audio();
