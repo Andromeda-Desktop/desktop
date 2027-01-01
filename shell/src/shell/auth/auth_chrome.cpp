@@ -262,7 +262,6 @@ void AuthChrome::layoutFoot(Renderer& renderer, float sw, float y, float s) {
   }
   m_first.avatar.setVisible(false);
   m_pillRect = {};
-  m_moreRect = {};
   float x = std::round(kFootEdge * s);
   if (const std::size_t count = m_state.people.size(); count > 0) {
     const std::size_t faces = std::min(count, m_faces.size());
@@ -283,12 +282,9 @@ void AuthChrome::layoutFoot(Renderer& renderer, float sw, float y, float s) {
     );
     const float textX = faceX + 10.0F * s;
     m_first.name->setPosition(std::round(textX), middle(*m_first.name));
-    const Rect rect{x, y, std::round(textX + m_first.name->width() + pad - x), h};
-    (count == 1 ? m_pillRect : m_moreRect) = rect;
-    pill(
-        *m_pill, rect, count == 1 ? Hit{Target::Person, 0} : Hit{Target::People, -1}, m_state.menu == Menu::People, none
-    );
-    x = rect.right() + 4.0F * s;
+    m_pillRect = {x, y, std::round(textX + m_first.name->width() + pad - x), h};
+    pill(*m_pill, m_pillRect, {Target::People, -1}, m_state.menu == Menu::People, none);
+    x = m_pillRect.right() + 4.0F * s;
   }
   // The session, where there is more than one: its name and a chevron.
   m_session.rect = {};
@@ -364,8 +360,8 @@ void AuthChrome::layoutFoot(Renderer& renderer, float sw, float y, float s) {
 
 std::vector<AuthChrome::Hit> AuthChrome::controls() const {
   std::vector<Hit> shown;
-  for (const Hit& hit : {Hit{Target::Peek, -1}, Hit{Target::Person, 0}, Hit{Target::People, -1}, Hit{Target::Session, -1},
-                         Hit{Target::Layout, -1}, Hit{Target::Keyboard, -1}, Hit{Target::Power, -1}}) {
+  for (const Hit& hit : {Hit{Target::Peek, -1}, Hit{Target::People, -1}, Hit{Target::Session, -1}, Hit{Target::Layout, -1},
+                         Hit{Target::Keyboard, -1}, Hit{Target::Power, -1}}) {
     if (!rectOf(hit).empty()) {
       shown.push_back(hit);
     }
@@ -377,10 +373,8 @@ AuthChrome::Rect AuthChrome::rectOf(const Hit& control) const {
   switch (control.target) {
   case Target::Peek:
     return m_state.peek;
-  case Target::Person:
-    return m_pillRect;
   case Target::People:
-    return m_moreRect;
+    return m_pillRect;
   case Target::Session:
     return m_state.sessionLabel.empty() ? Rect{} : m_session.rect;
   case Target::Layout:
@@ -390,6 +384,7 @@ AuthChrome::Rect AuthChrome::rectOf(const Hit& control) const {
   case Target::Power:
     return m_power.rect;
   case Target::None:
+  case Target::Person:
   case Target::Item:
   case Target::Menu:
     break;
@@ -418,11 +413,8 @@ void AuthChrome::layoutControls(float s) {
     case Target::Peek:
       name = m_state.peekName;
       break;
-    case Target::Person:
-      name = m_state.people.front().name;
-      break;
     case Target::People:
-      name = m_state.otherPeople.empty() ? m_state.more : m_state.otherPeople;
+      name = m_state.people.size() == 1 ? m_state.people.front().name : m_state.otherPeople;
       menu = Menu::People;
       break;
     case Target::Session:
@@ -506,23 +498,22 @@ AuthChrome::KeyAnswer AuthChrome::key(std::uint32_t sym, std::uint32_t modifiers
     return {.result = m_state.menu != Menu::None ? KeyResult::Close : KeyResult::Used};
   }
   if (const int items = itemCount(); items > 0) {
-    const int first = m_state.menu == Menu::People ? static_cast<int>(listFirst()) : 0;
     const int now = m_state.hover;
     switch (sym) {
     case XKB_KEY_Up:
     case XKB_KEY_KP_Up:
-      return {.result = KeyResult::Used, .hit = {Target::Item, now <= first ? items - 1 : now - 1}};
+      return {.result = KeyResult::Used, .hit = {Target::Item, now <= 0 ? items - 1 : now - 1}};
     case XKB_KEY_Down:
     case XKB_KEY_KP_Down:
-      return {.result = KeyResult::Used, .hit = {Target::Item, now < first || now + 1 >= items ? first : now + 1}};
+      return {.result = KeyResult::Used, .hit = {Target::Item, now < 0 || now + 1 >= items ? 0 : now + 1}};
     case XKB_KEY_Home:
-      return {.result = KeyResult::Used, .hit = {Target::Item, first}};
+      return {.result = KeyResult::Used, .hit = {Target::Item, 0}};
     case XKB_KEY_End:
       return {.result = KeyResult::Used, .hit = {Target::Item, items - 1}};
     case XKB_KEY_Return:
     case XKB_KEY_KP_Enter:
     case XKB_KEY_space:
-      if (now < first) {
+      if (now < 0) {
         return {.result = KeyResult::Close};
       }
       return {.result = KeyResult::Press, .hit = {m_state.menu == Menu::People ? Target::Person : Target::Item, now}};
@@ -651,7 +642,6 @@ void AuthChrome::layoutPeople(Renderer& renderer, float bottom, float s) {
     m_first.avatar.setVisible(false);
     m_first.state->setVisible(false);
     m_pillRect = {};
-    m_moreRect = {};
     return;
   }
 
@@ -692,7 +682,6 @@ void AuthChrome::layoutPeople(Renderer& renderer, float bottom, float s) {
     const float bw = std::round(12.0F * s + m_more->width() + (6.0F + 14.0F + 10.0F) * s);
     const float bx = std::round(x + w);
     const float by = std::round(y + (h - bh) * 0.5F);
-    m_moreRect = {bx, by, bw, bh};
     m_moreBg->setPosition(bx, by);
     m_moreBg->setSize(bw, bh);
     m_moreBg->setStyle(
@@ -703,8 +692,6 @@ void AuthChrome::layoutPeople(Renderer& renderer, float bottom, float s) {
         std::round(bx + bw - 24.0F * s), std::round(by + (bh - m_moreGlyph->height()) * 0.5F)
     );
     w += bw + pad;
-  } else {
-    m_moreRect = {};
   }
   w = std::round(w);
   m_pillRect = {x, y, w, h};
@@ -726,11 +713,10 @@ void AuthChrome::layoutPeople(Renderer& renderer, float bottom, float s) {
   }
 }
 
-// The others: rows of 44 over the pill, five at a time; one more shows by scrolling.
+// Everybody: rows of 44 over the pill, five at a time; one more shows by scrolling.
 void AuthChrome::layoutPeopleList(Renderer& renderer, float s) {
-  const std::size_t first = listFirst();
-  const std::size_t count = m_state.people.size() > first ? m_state.people.size() - first : 0;
-  const Rect& anchor = m_state.row ? m_moreRect : m_pillRect;
+  const std::size_t count = m_state.people.size();
+  const Rect& anchor = m_pillRect;
   const bool open = m_state.menu == Menu::People && count > 0;
   m_list->setVisible(open);
   m_thumb->setVisible(false);
@@ -768,9 +754,9 @@ void AuthChrome::layoutPeopleList(Renderer& renderer, float s) {
   const float y = std::round(anchor.y - kGap * s - h);
   m_scrollMax = std::max(0.0F, static_cast<float>(count) * rowH - viewH);
   m_scroll = std::clamp(m_scroll, 0.0F, m_scrollMax);
-  if (m_state.hover >= static_cast<int>(first) && m_state.hover != m_shownHover) {
+  if (m_state.hover >= 0 && m_state.hover != m_shownHover) {
     // The arrows may go past what shows.
-    const float at = static_cast<float>(m_state.hover - static_cast<int>(first)) * rowH;
+    const float at = static_cast<float>(m_state.hover) * rowH;
     // Not std::clamp: rounded to whole pixels, a list of one row can be lower than its row.
     m_scroll = std::min(std::max(m_scroll, at + rowH - viewH), at);
     m_scroll = std::clamp(m_scroll, 0.0F, m_scrollMax);
@@ -793,14 +779,14 @@ void AuthChrome::layoutPeopleList(Renderer& renderer, float s) {
     const float top = std::round(static_cast<float>(i) * rowH - m_scroll);
     const bool shown = i < count && top + rowH > 0.0F && top < viewH;
     row.name->setVisible(shown);
-    row.state->setVisible(shown && m_state.people[i + first].loggedIn);
-    row.bg->setVisible(shown && m_state.hover == static_cast<int>(i + first));
+    row.state->setVisible(shown && m_state.people[i].loggedIn);
+    row.bg->setVisible(shown && m_state.hover == static_cast<int>(i));
     if (!shown) {
       row.avatar.setVisible(false);
       row.rect = {};
       continue;
     }
-    layoutPersonRow(renderer, row, m_state.people[i + first], {pad, top, rowW, rowH}, s);
+    layoutPersonRow(renderer, row, m_state.people[i],{pad, top, rowW, rowH}, s);
     // Where the pointer finds it: the part inside the list, on the surface.
     const float from = std::max(top, 0.0F);
     row.rect = {x + pad, y + pad + from, rowW, std::min(top + rowH, viewH) - from};
@@ -864,7 +850,7 @@ AuthChrome::Hit AuthChrome::hitTest(float x, float y) const {
   if (m_state.menu != Menu::None && m_menuRect.contains(x, y)) {
     for (std::size_t i = 0; m_state.menu == Menu::People && i < m_people.size(); ++i) {
       if (m_people[i].rect.contains(x, y)) {
-        return {Target::Person, static_cast<int>(i + listFirst())};
+        return {Target::Person, static_cast<int>(i)};
       }
     }
     for (std::size_t i = 0; i < m_rowRects.size(); ++i) {
@@ -889,11 +875,8 @@ AuthChrome::Hit AuthChrome::hitTest(float x, float y) const {
   if (!m_state.sessionLabel.empty() && m_session.rect.contains(x, y)) {
     return {Target::Session, -1};
   }
-  if (m_moreRect.contains(x, y)) {
-    return {Target::People, -1};
-  }
   if (m_pillRect.contains(x, y)) {
-    return {Target::Person, 0};
+    return {Target::People, -1};
   }
   return {};
 }
