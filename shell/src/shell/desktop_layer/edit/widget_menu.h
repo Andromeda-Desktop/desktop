@@ -13,8 +13,6 @@ namespace desktop_edit {
 
   enum class MenuCommand : std::int32_t { None = 0, Own, Settings, Remove, EditWidgets, Small, Medium, Large };
 
-  // What a widget of this type is called.
-  [[nodiscard]] std::string widgetName(std::string_view type);
   // The named sizes of the shown widget `id`; none for one that has a size of its own.
   [[nodiscard]] std::vector<desktop_widgets::WidgetSize>
   sizesOf(const desktop_widgets::WidgetLayout& layout, std::string_view id);

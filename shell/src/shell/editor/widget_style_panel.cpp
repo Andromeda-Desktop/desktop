@@ -1,4 +1,4 @@
-#include "shell/desktop_layer/edit/widget_style_panel.h"
+#include "shell/editor/widget_style_panel.h"
 
 #include "design_tokens.h"
 #include "i18n/i18n.h"

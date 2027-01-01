@@ -4,7 +4,7 @@
 #include "shell/desktop/desktop_widget_settings_registry.h"
 #include "shell/desktop/widget_catalogue.h"
 #include "shell/desktop/desktop_widget_looks.h"
-#include "shell/desktop_layer/edit/widget_style.h"
+#include "shell/editor/widget_style.h"
 #include "tests/test_check.h"
 #include "tests/test_main.h"
 

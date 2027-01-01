@@ -14,6 +14,7 @@
 #include "shell/editor/editor_chrome.h"
 #include "shell/editor/picture_shelf.h"
 #include "shell/editor/text_tools.h"
+#include "shell/editor/widget_style_panel.h"
 #include "shell/lockscreen/lock_glass.h"
 #include "shell/lockscreen/lock_cards.h"
 #include "shell/lockscreen/lock_editor_free.h"
@@ -216,6 +217,8 @@ private:
   [[nodiscard]] std::string depthNote() const;
   // The same for digits or letters of glass or of ink that can be cut; `answer`: what the cut came to.
   [[nodiscard]] std::string depthNoteOf(bool glass, bool cuts, ClockDepth::Answer answer) const;
+  // The same for a placed clock or text; none for another widget and in a drag.
+  [[nodiscard]] std::string depthNoteOf(const LockEditorFree::Item& item) const;
 
   // The user's own texts (lock_editor_text.cpp).
   [[nodiscard]] bool onText() const noexcept { return m_tab == editor::Tab::Text; }
@@ -232,6 +235,11 @@ private:
   // Its box goes round it as its settings draw it, about the same middle.
   void fitText(LockEditorFree::Item& item);
   void stretchText(LockEditorFree::Item& item, float x, float y);
+  // The settings of the picked widget (lock_editor_style.cpp). None: nothing is picked, or a tab is open.
+  [[nodiscard]] LockEditorFree::Item* styledItem();
+  void layoutStyle(Renderer& renderer);
+  [[nodiscard]] bool styleCovers(float x, float y) const;
+  void changeStyle(const std::string& key, WidgetSettingValue value);
   void save();
   void refresh();
   void startClock();
@@ -294,6 +302,16 @@ private:
   GlassSurface m_toolGlass;
   std::unique_ptr<SelectDropdownPopup> m_selects;
   std::unique_ptr<editor::EditorChrome> m_chrome;
+  // Holds the panel, over the other tools.
+  Node* m_styleGroup = nullptr;
+  std::unique_ptr<WidgetStylePanel> m_style;
+  bool m_styleLeft = false;
+  // What the panel offers for the widget as it is: some read the time zone database.
+  struct StyleSpecs {
+    LockEditorFree::Item item;
+    std::vector<settings::WidgetSettingSpec> specs;
+  };
+  std::optional<StyleSpecs> m_styleSpecs;
   std::vector<Node*> m_toolGrounds;
   Signal<>::ScopedConnection m_glassChanged;
 

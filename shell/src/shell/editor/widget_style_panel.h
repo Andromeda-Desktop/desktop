@@ -1,6 +1,6 @@
 #pragma once
 
-#include "shell/desktop_layer/edit/widget_style.h"
+#include "shell/editor/widget_style.h"
 #include "widgets/widget_grid.h"
 
 #include <functional>

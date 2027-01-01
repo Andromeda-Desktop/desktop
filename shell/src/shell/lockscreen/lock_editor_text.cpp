@@ -48,16 +48,21 @@ editor::WidgetSettings LockEditor::textSettings() const {
   return at >= 0 ? m_draft.placed[static_cast<std::size_t>(at)].settings : editor::newText();
 }
 
+std::string LockEditor::depthNoteOf(const LockEditorFree::Item& item) const {
+  if (!desktop_clock::drawn(item.type, item.settings) || m_free.dragging()) {
+    return {};
+  }
+  const desktop_clock::Settings drawn = desktop_clock::settingsFrom(item.type, item.settings);
+  if (!drawn.behind) {
+    return {};
+  }
+  return depthNoteOf(drawn.material == desktop_clock::Material::Glass, true, m_free.answerOf(item.id));
+}
+
 editor::ClockTools LockEditor::textTools() const {
   const desktop_clock::Settings text = desktop_clock::settingsFrom(desktop_clock::kWordsType, textSettings());
   const int at = textAt();
-  std::string note;
-  if (at >= 0 && text.behind && !m_free.dragging()) {
-    note = depthNoteOf(
-        text.material == desktop_clock::Material::Glass, true,
-        m_free.answerOf(m_draft.placed[static_cast<std::size_t>(at)].id)
-    );
-  }
+  std::string note = at >= 0 ? depthNoteOf(m_draft.placed[static_cast<std::size_t>(at)]) : std::string{};
   return editor::textTools(text, m_shelf->colours(), std::move(note));
 }
 

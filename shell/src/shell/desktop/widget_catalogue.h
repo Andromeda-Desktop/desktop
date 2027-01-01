@@ -54,6 +54,8 @@ namespace desktop_edit {
   [[nodiscard]] const std::vector<CatalogueEntry>& catalogue();
   // Null for a type without an entry: a plugin's, or one that is no longer offered.
   [[nodiscard]] const CatalogueEntry* entryOf(std::string_view type);
+  // As the user reads it, also for a type without an entry.
+  [[nodiscard]] std::string widgetName(std::string_view type);
   // The design that fills the saved box of `widget` best, of those its type has.
   [[nodiscard]] desktop_widgets::WidgetSize shapeOf(const GridWidgetState& widget);
   // A larger box shows larger content: the scale at which the design of its shape fills the saved box of `widget`, and

@@ -20,7 +20,7 @@
 #include "shell/desktop/widget_catalogue.h"
 #include "shell/desktop_layer/desktop_widgets_host.h"
 #include "shell/desktop_layer/edit/widget_menu.h"
-#include "shell/desktop_layer/edit/widget_style.h"
+#include "shell/editor/widget_style.h"
 #include "tokens/menu.h"
 #include "ui/controls/context_menu_popup.h"
 #include "wallpaper/wallpaper_choices.h"

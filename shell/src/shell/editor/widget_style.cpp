@@ -1,4 +1,4 @@
-#include "shell/desktop_layer/edit/widget_style.h"
+#include "shell/editor/widget_style.h"
 
 #include "core/files/directory_scanner.h"
 #include "design_tokens.h"
@@ -8,6 +8,7 @@
 #include "shell/desktop/clock_model.h"
 #include "shell/desktop/desktop_widget_looks.h"
 #include "shell/desktop/desktop_widget_settings_registry.h"
+#include "shell/desktop/widget_catalogue.h"
 #include "shell/shortcuts/shortcut_registry.h"
 #include "tokens/desktop_clock.h"
 #include "util/string_utils.h"
@@ -211,6 +212,15 @@ namespace desktop_edit {
       }
     }
     std::ranges::move(background, std::back_inserter(specs));
+    return specs;
+  }
+
+  std::vector<WidgetSettingSpec> styleSpecs(const GridWidgetState& widget, const Config& config) {
+    std::vector<WidgetSettingSpec> specs = styleSpecs(widget.type, widget.settings, config);
+    if (widget.type == "world_clock" && shapeOf(widget) == desktop_widgets::WidgetSize::Small) {
+      // One dial has one place.
+      return only(std::move(specs), "zone");
+    }
     return specs;
   }
 

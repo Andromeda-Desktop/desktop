@@ -1,7 +1,6 @@
 #include "shell/desktop_layer/edit/widget_menu.h"
 
 #include "i18n/i18n.h"
-#include "shell/desktop/desktop_widget_settings_registry.h"
 #include "shell/desktop/widget_catalogue.h"
 
 #include <algorithm>
@@ -27,11 +26,6 @@ namespace desktop_edit {
     };
 
   } // namespace
-
-  std::string widgetName(std::string_view type) {
-    const CatalogueEntry* entry = entryOf(type);
-    return entry != nullptr ? i18n::tr(entry->nameKey) : desktop_settings::desktopWidgetTypeLabel(type);
-  }
 
   std::vector<WidgetSize> sizesOf(const desktop_widgets::WidgetLayout& layout, std::string_view id) {
     const auto shown = layout.shown();

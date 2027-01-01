@@ -303,6 +303,8 @@ namespace editor {
     void addGlass(std::vector<GlassCard>& cards) const;
     [[nodiscard]] AuthRect top() const noexcept { return m_topRect; }
     [[nodiscard]] AuthRect card() const noexcept { return m_cardRect; }
+    // Where a card may go, at the left or the right, as high as it may be.
+    [[nodiscard]] AuthRect cardRoom(bool left) const noexcept;
     [[nodiscard]] bool cardShown() const noexcept { return m_cardOpen > 0.0F; }
     // Tab and Shift+Tab walk the tools; false past their end.
     bool moveFocus(bool backwards);
@@ -332,7 +334,7 @@ namespace editor {
     void syncCard();
     void layoutTop(Renderer& renderer, const AuthRect& area);
     void layoutTray(Renderer& renderer, const AuthRect& area);
-    void layoutCard(Renderer& renderer, const AuthRect& area);
+    void layoutCard(Renderer& renderer);
     void loadPictures(Renderer& renderer);
     void place();
     void drive(AnimationManager::Id& id, float& value, float to);

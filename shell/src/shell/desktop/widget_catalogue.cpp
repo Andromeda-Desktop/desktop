@@ -2,6 +2,7 @@
 
 #include "i18n/i18n.h"
 #include "shell/desktop/desktop_widget_looks.h"
+#include "shell/desktop/desktop_widget_settings_registry.h"
 #include "shell/desktop/widget_layout.h"
 #include "util/string_utils.h"
 
@@ -346,6 +347,11 @@ namespace desktop_edit {
     const auto& all = catalogue();
     const auto it = std::ranges::find(all, type, &CatalogueEntry::type);
     return it == all.end() ? nullptr : &*it;
+  }
+
+  std::string widgetName(std::string_view type) {
+    const CatalogueEntry* entry = entryOf(type);
+    return entry != nullptr ? i18n::tr(entry->nameKey) : desktop_settings::desktopWidgetTypeLabel(type);
   }
 
   namespace {

@@ -34,10 +34,10 @@
 #include "shell/desktop_layer/edit/desktop_tools.h"
 #include "shell/desktop_layer/edit/drop_frame.h"
 #include "shell/desktop_layer/edit/widget_menu.h"
-#include "shell/desktop_layer/edit/widget_style.h"
-#include "shell/desktop_layer/edit/widget_style_panel.h"
 #include "shell/desktop/glass_clock_widget.h"
 #include "shell/editor/editor_chrome.h"
+#include "shell/editor/widget_style.h"
+#include "shell/editor/widget_style_panel.h"
 #include "wallpaper/shown_wallpaper.h"
 #include "wallpaper/wallpaper_depth.h"
 #include "ui/builders.h"
@@ -816,14 +816,8 @@ const std::vector<settings::WidgetSettingSpec>& WidgetEditOverlay::styleSpecsOf(
         .id = id,
         .settings = widget->settings,
         .spot = widget->spot,
-        .specs = desktop_edit::styleSpecs(widget->type, widget->settings, m_services.config->config()),
+        .specs = desktop_edit::styleSpecs(*widget, m_services.config->config()),
     };
-    if (widget->type == "world_clock" && desktop_edit::shapeOf(*widget) == WidgetSize::Small) {
-      // One dial has one place.
-      std::erase_if(m_styleSpecs->specs, [](const settings::WidgetSettingSpec& spec) {
-        return spec.schema.key != "zone";
-      });
-    }
   }
   return m_styleSpecs->specs;
 }

@@ -1,6 +1,5 @@
 #include "shell/lockscreen/lock_editor_free.h"
 
-#include "i18n/i18n.h"
 #include "render/core/color.h"
 #include "render/core/render_styles.h"
 #include "render/core/renderer.h"
@@ -45,12 +44,6 @@ namespace {
   }
 
   bool inside(const AuthRect& r, float x, float y) { return x >= r.x && x < r.right() && y >= r.y && y < r.bottom(); }
-
-  std::string typeLabel(const std::string& type) {
-    std::string key = type;
-    std::ranges::replace(key, '_', '-');
-    return i18n::tr("desktop-widgets.editor.types." + key);
-  }
 
 } // namespace
 
@@ -280,7 +273,7 @@ void LockEditorFree::layout(Renderer& renderer, const State& state, float scale)
       box.name->setVisible(false);
       continue;
     }
-    box.name->setText(typeLabel(item.type));
+    box.name->setText(desktop_edit::widgetName(item.type));
     box.name->setFontSize(Tokens::typeFootnote.size * s);
     box.name->setColor(lock_ink::ink1());
     box.name->setMaxWidth(std::max(0.0F, box.rect.w - 16.0F * s));

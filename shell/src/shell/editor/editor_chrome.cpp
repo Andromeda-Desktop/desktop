@@ -1632,19 +1632,27 @@ namespace editor {
     }
   }
 
-  void EditorChrome::layoutCard(Renderer& renderer, const AuthRect& area) {
+  AuthRect EditorChrome::cardRoom(bool left) const noexcept {
+    const float top = m_area.y + kCardTop * m_scale;
+    const float side = Tokens::spaceP24 * m_scale;
+    const float width = kCardWidth * m_scale;
+    return {
+        left ? m_area.x + side : m_area.right() - side - width, top, width,
+        m_area.bottom() - (kEdge * 2.0F + kTrayClosed) * m_scale - top
+    };
+  }
+
+  void EditorChrome::layoutCard(Renderer& renderer) {
     const bool wanted = opensCard(m_tools.tab) && !m_tools.allFonts;
     if (!wanted && m_cardOpen <= 0.0F && m_cardAnim == 0) {
       m_card->setVisible(false);
       return;
     }
-    const float leftX = area.x + 24.0F * m_scale;
-    const float rightX = area.right() - (24.0F + kCardWidth) * m_scale;
     if (m_cardOpen <= 0.0F && m_cardAnim == 0) {
-      const auto hidden = [this](float x) {
-        return std::max(0.0F, std::min(x + kCardWidth * m_scale, m_clockAt.right()) - std::max(x, m_clockAt.x));
+      const auto hidden = [this](const AuthRect& room) {
+        return std::max(0.0F, std::min(room.right(), m_clockAt.right()) - std::max(room.x, m_clockAt.x));
       };
-      m_cardLeft = !m_clockAt.empty() && hidden(leftX) < hidden(rightX);
+      m_cardLeft = !m_clockAt.empty() && hidden(cardRoom(true)) < hidden(cardRoom(false));
     }
     const bool rescaled = m_builtScale != m_scale;
     if (m_cardScroll == nullptr
@@ -1653,11 +1661,8 @@ namespace editor {
       rebuildCard(renderer);
     }
     syncCard();
-    const float s = m_scale;
-    const float top = area.y + kCardTop * s;
-    const float room = area.bottom() - (kEdge * 2.0F + kTrayClosed) * s - top;
-    const float height = std::min(m_cardHeight, room);
-    m_cardRect = {m_cardLeft ? leftX : rightX, top, kCardWidth * s, height};
+    m_cardRect = cardRoom(m_cardLeft);
+    m_cardRect.h = std::min(m_cardHeight, m_cardRect.h);
     m_card->setSize(m_cardRect.w, m_cardRect.h);
     m_cardScroll->setPosition(0.0F, 0.0F);
     m_cardScroll->setSize(m_cardRect.w, m_cardRect.h);
@@ -1677,7 +1682,7 @@ namespace editor {
     m_root->setSize(area.right(), area.bottom());
     layoutTop(renderer, area);
     layoutTray(renderer, area);
-    layoutCard(renderer, area);
+    layoutCard(renderer);
     m_builtScale = scale;
     drive(m_shownAnim, m_shown, m_away ? 0.0F : 1.0F);
     drive(m_trayAnim, m_trayOpenness, open() ? 1.0F : 0.0F);

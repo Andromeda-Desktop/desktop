@@ -349,6 +349,9 @@ void LockEditor::close() {
   m_clockTimer.stop();
   m_selects.reset();
   m_glassChanged = {};
+  m_style.reset();
+  m_styleGroup = nullptr;
+  m_styleSpecs.reset();
   m_chrome.reset();
   m_dispatcher.setSceneRoot(nullptr);
   if (m_toolSurface != nullptr) {
@@ -913,6 +916,7 @@ void LockEditor::prepareTools() {
     m_toolRoot->setAnimationManager(&m_toolAnimations);
     m_toolRoot->setPopupContext(m_selects.get());
     m_chrome->build(*m_toolRoot);
+    m_styleGroup = m_toolRoot->addChild(std::make_unique<Node>());
     m_dispatcher.setSceneRoot(m_toolRoot.get());
     m_toolSurface->setSceneRoot(m_toolRoot.get());
   }
@@ -932,8 +936,20 @@ void LockEditor::prepareTools() {
       m_toolSurface->renderTarget().renderer(), {0.0F, 0.0F, width, height},
       accessibilitySettings(m_config->config()).uiScale
   );
+  layoutStyle(m_toolSurface->renderTarget().renderer());
   std::vector<GlassCard> cards;
   m_chrome->addGlass(cards);
+  if (m_style != nullptr && m_styleGroup->visible()) {
+    const desktop_widgets::WidgetBox& box = *m_style->box();
+    cards.push_back({
+        .rect = {box.x, box.y, box.width, box.height},
+        .radius = Style::scaledRadius(Tokens::radiusR20, m_scale),
+        .node = m_styleGroup,
+        .role = glass::Role::Panel,
+        .shadow = true,
+        .inkRoot = m_styleGroup,
+    });
+  }
   for (Node* old : m_toolGrounds) {
     (void)m_toolRoot->removeChild(old);
   }
@@ -1383,8 +1399,14 @@ void LockEditor::settled() {
 
 void LockEditor::restore(Draft draft) {
   m_free.cancel();
+  const int picked = m_freeState.selected;
+  const std::string id = picked >= 0 && picked < static_cast<int>(m_draft.placed.size())
+      ? m_draft.placed[static_cast<std::size_t>(picked)].id
+      : std::string{};
   m_draft = std::move(draft);
-  m_freeState.selected = -1;
+  // What was picked stays so while it is there.
+  const auto same = std::ranges::find(m_draft.placed, id, &LockEditorFree::Item::id);
+  m_freeState.selected = same != m_draft.placed.end() ? static_cast<int>(same - m_draft.placed.begin()) : -1;
   if (onText()) {
     m_freeState.selected = textAt();
   }
@@ -2143,7 +2165,8 @@ bool LockEditor::toolsPointer(const PointerEvent& event) {
   const auto x = static_cast<float>(event.sx);
   const auto y = static_cast<float>(event.sy);
   const bool canvasHolds = m_stretchDrag || m_moveDrag || m_free.dragging();
-  const bool over = !canvasHolds && (m_dispatcher.pointerCaptured() || m_chrome->covers(x, y));
+  const bool over =
+      !canvasHolds && (m_dispatcher.pointerCaptured() || m_chrome->covers(x, y) || styleCovers(x, y));
   switch (event.type) {
   case PointerEvent::Type::Enter:
     m_dispatcher.pointerEnter(x, y, event.serial);
@@ -2407,6 +2430,10 @@ void LockEditor::onKeyboardEvent(const KeyboardEvent& event) {
     } else if (m_tab.has_value()) {
       showTab(std::nullopt);
       m_dispatcher.setFocus(nullptr);
+    } else if (m_style != nullptr) {
+      m_dispatcher.setFocus(nullptr);
+      m_freeState.selected = -1;
+      refresh();
     } else {
       close();
     }
@@ -2414,6 +2441,11 @@ void LockEditor::onKeyboardEvent(const KeyboardEvent& event) {
   }
   if (down && (event.sym == XKB_KEY_Tab || event.sym == XKB_KEY_ISO_Left_Tab)) {
     const bool backwards = shift || event.sym == XKB_KEY_ISO_Left_Tab;
+    if (m_style != nullptr) {
+      m_style->cycleFocus(backwards);
+      m_toolSurface->requestLayout();
+      return;
+    }
     if (!m_chrome->moveFocus(backwards)) {
       (void)m_chrome->moveFocus(backwards);
     }
@@ -2427,7 +2459,7 @@ void LockEditor::onKeyboardEvent(const KeyboardEvent& event) {
     }
     return;
   }
-  if (m_chrome->focused()) {
+  if (m_chrome->focused() || (m_style != nullptr && m_style->focused())) {
     m_dispatcher.keyEvent(event.sym, event.utf32, event.modifiers, event.pressed, event.preedit);
     if (m_toolSurface != nullptr) {
       m_toolSurface->requestLayout();
