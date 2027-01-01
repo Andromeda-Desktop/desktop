@@ -16,6 +16,9 @@ public:
   [[nodiscard]] static std::optional<DistroInfo> detect();
 };
 
+// A system started from a USB stick to try it (VARIANT_ID=live in os-release): nothing on it is kept.
+[[nodiscard]] bool isLiveSystem();
+
 // Best-effort pretty label for the running distribution.
 [[nodiscard]] std::string distroLabel();
 

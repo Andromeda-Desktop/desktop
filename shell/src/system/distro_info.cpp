@@ -123,6 +123,15 @@ std::optional<DistroInfo> DistroDetector::detect() {
   return std::nullopt;
 }
 
+bool isLiveSystem() {
+  const auto values = parseOsRelease("/etc/os-release");
+  if (!values) {
+    return false;
+  }
+  const auto variant = values->find("VARIANT_ID");
+  return variant != values->end() && variant->second == "live";
+}
+
 std::string distroLabel() {
   if (const auto distro = DistroDetector::detect(); distro.has_value()) {
     if (!distro->prettyName.empty()) {
