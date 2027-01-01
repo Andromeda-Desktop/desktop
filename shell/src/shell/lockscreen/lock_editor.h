@@ -185,7 +185,7 @@ private:
   // What else is on the screen beside the widget at `index`, or beside the clock (none), to lie in line with.
   [[nodiscard]] std::vector<AuthRect> besides(std::optional<std::size_t> index) const;
   [[nodiscard]] lock_free::Field field(const std::vector<AuthRect>& others) const;
-  void savePlaced();
+  [[nodiscard]] bool savePlaced();
   // Gives the widget the shape or the size with which it fills its box, by the rules of the desktop.
   void fitPlaced(LockEditorFree::Item& item);
   // The widget list as the row shows it: an empty list in Split = that layout's own row.
@@ -240,7 +240,8 @@ private:
   void layoutStyle(Renderer& renderer);
   [[nodiscard]] bool styleCovers(float x, float y) const;
   void changeStyle(const std::string& key, WidgetSettingValue value);
-  void save();
+  // False when the settings refused the draft: the user is told and the draft stays unsaved.
+  [[nodiscard]] bool save();
   void refresh();
   void startClock();
 
@@ -318,6 +319,8 @@ private:
   Draft m_draft;
   // As it was when this opened.
   Draft m_opened;
+  // The settings refused the draft as it stands.
+  bool m_saveRefused = false;
   std::vector<Draft> m_undo;
   std::vector<Draft> m_redo;
   std::string m_run;

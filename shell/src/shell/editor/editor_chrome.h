@@ -208,6 +208,8 @@ namespace editor {
     bool allFonts = false;
     // Whether this side has texts of the user's own.
     bool text = true;
+    // A line under the top bar, for a host that covers the notifications. Empty: none.
+    std::string message;
     PictureTools pictures;
     LookTools looks;
     ClockTools clock;
@@ -358,6 +360,9 @@ namespace editor {
     Node* m_parent = nullptr;
     Node* m_root = nullptr;
     Flex* m_top = nullptr;
+    Flex* m_message = nullptr;
+    Label* m_messageText = nullptr;
+    AuthRect m_messageRect;
     Segmented* m_sides = nullptr;
     Button* m_undo = nullptr;
     Button* m_redo = nullptr;

@@ -2716,6 +2716,7 @@
         "ryoku": "Ryoku"
       },
       "ryoku-preview": "Ryoku draws its own scene when the screen locks",
+      "save-refused": "Not saved. Done tries again, Escape leaves without saving.",
       "bottom": {
         "media": "Media",
         "phone": "Phone",

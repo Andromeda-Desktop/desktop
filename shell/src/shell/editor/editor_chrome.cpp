@@ -199,6 +199,9 @@ namespace editor {
     m_syncing = false;
     m_root = nullptr;
     m_top = nullptr;
+    m_message = nullptr;
+    m_messageText = nullptr;
+    m_messageRect = {};
     m_sides = nullptr;
     m_undo = m_redo = nullptr;
     m_tray = nullptr;
@@ -362,6 +365,22 @@ namespace editor {
         std::move(done)
     );
     m_root->insertChildAt(0, std::move(row));
+    if (m_message != nullptr) {
+      (void)m_root->removeChild(m_message);
+    }
+    auto message = ui::row(
+        {.out = &m_message, .align = FlexAlign::Center, .paddingV = Tokens::spaceP8 * s,
+         .paddingH = Tokens::spaceP16 * s},
+        ui::label({
+            .out = &m_messageText,
+            .text = m_tools.message,
+            .fontSize = Tokens::typeBody.size * s,
+            .color = colorSpecFromRole(ColorRole::Label1),
+            .maxLines = 2,
+        })
+    );
+    message->setHitTestVisible(false);
+    m_root->insertChildAt(1, std::move(message));
   }
 
   void EditorChrome::buildTray() {
@@ -1508,6 +1527,21 @@ namespace editor {
     };
     m_top->setSize(m_topRect.w, m_topRect.h);
     m_top->layout(renderer);
+
+    m_message->setVisible(!m_tools.message.empty());
+    if (m_tools.message.empty()) {
+      m_messageRect = {};
+      return;
+    }
+    m_messageText->setText(m_tools.message);
+    m_messageText->setMaxWidth(std::min(kTrayWidth * m_scale, area.w) - 2.0F * (kEdge + Tokens::spaceP16) * m_scale);
+    const LayoutSize line = m_message->measure(renderer, {});
+    m_messageRect = {
+        std::round(area.x + (area.w - line.width) * 0.5F), m_topRect.bottom() + glass::kMergeReach * m_scale,
+        std::ceil(line.width), std::ceil(line.height)
+    };
+    m_message->setSize(m_messageRect.w, m_messageRect.h);
+    m_message->layout(renderer);
   }
 
   void EditorChrome::layoutTray(Renderer& renderer, const AuthRect& area) {
@@ -1713,6 +1747,8 @@ namespace editor {
     const float s = m_scale;
     const float rise = (1.0F - m_shown) * (m_topRect.bottom() - m_area.y + kTopEdge * s);
     m_top->setPosition(m_topRect.x, m_topRect.y - rise);
+    m_message->setPosition(m_messageRect.x, m_messageRect.y - rise);
+    m_message->setOpacity(std::clamp(m_shown, 0.0F, 1.0F));
     const AuthRect tray = trayNow();
     m_tray->setPosition(tray.x, tray.y);
     m_tray->setSize(tray.w, tray.h);
@@ -1763,6 +1799,9 @@ namespace editor {
           {m_top->x(), m_top->y(), m_topRect.w, m_topRect.h}, m_topRect.h * 0.5F, glass::Role::Notice, m_top, 1.0F
       );
       card(trayNow(), kTrayRadius * s, glass::Role::Panel, m_tray, 1.0F);
+    }
+    if (!m_messageRect.empty() && m_shown >= 1.0F) {
+      card(m_messageRect, Tokens::spaceP16 * s, glass::Role::Notice, m_message, 1.0F);
     }
     if (contentOpacity() >= 1.0F && m_shown > 0.0F) {
       for (const auto& [tile, still] : m_stills) {

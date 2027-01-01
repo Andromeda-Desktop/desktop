@@ -23,6 +23,7 @@
 #include "render/scene/node.h"
 #include "render/scene/rect_node.h"
 #include "render/scene/wallpaper_node.h"
+#include "shell/announcer.h"
 #include "shell/auth/auth_clock.h"
 #include "shell/auth/auth_layout.h"
 #include "shell/auth/clock_style.h"
@@ -208,6 +209,7 @@ void LockEditor::open(std::optional<editor::Tab> tab, bool fromDesktop) {
   }
   m_left.reset();
   m_opened = m_draft;
+  m_saveRefused = false;
   m_run.clear();
   m_tab = tab;
   m_allFonts = false;
@@ -999,6 +1001,7 @@ editor::EditorTools LockEditor::tools() const {
       .tab = m_tab,
       .allFonts = m_allFonts,
       .text = m_draft.lock.theme != kRyoku,
+      .message = m_saveRefused ? i18n::tr("lockscreen.editor.save-refused") : std::string(),
       .widgets = editor::WidgetTools{},
   };
   if (m_tab == editor::Tab::Pictures) {
@@ -1319,6 +1322,7 @@ void LockEditor::change(std::string_view run) {
     }
   }
   m_redo.clear();
+  m_saveRefused = false;
   m_run = run;
   refresh();
 }
@@ -1404,6 +1408,7 @@ void LockEditor::settled() {
 
 void LockEditor::restore(Draft draft) {
   m_free.cancel();
+  m_saveRefused = false;
   const int picked = m_freeState.selected;
   const std::string id = picked >= 0 && picked < static_cast<int>(m_draft.placed.size())
       ? m_draft.placed[static_cast<std::size_t>(picked)].id
@@ -1441,7 +1446,9 @@ void LockEditor::redoStep() {
 }
 
 void LockEditor::finishEditing() {
-  save();
+  if (!save()) {
+    return;
+  }
   // The press that ends it is still being handled.
   DeferredCall::callLaterIfAlive(m_alive, [this] { close(); });
 }
@@ -1450,7 +1457,9 @@ void LockEditor::showSide(editor::Side side) {
   if (side == editor::Side::LockScreen || !m_showDesktop) {
     return;
   }
-  save();
+  if (!save()) {
+    return;
+  }
   m_left = savedDraft();
   DeferredCall::callLaterIfAlive(m_alive, [this] {
     if (isOpen() && m_showDesktop) {
@@ -2010,7 +2019,7 @@ void LockEditor::fitPlaced(LockEditorFree::Item& item) {
 }
 
 // This output's lock widgets become the placed ones; other outputs, the login box and what is off keep theirs.
-void LockEditor::savePlaced() {
+bool LockEditor::savePlaced() {
   LockscreenWidgetsConfig widgets = m_config->config().features.get<LockscreenWidgetsConfig>();
   std::vector<GridWidgetState> kept;
   const auto shownHere = m_widgetLayout.place(widgets);
@@ -2033,17 +2042,22 @@ void LockEditor::savePlaced() {
   widgets.widgets = std::move(kept);
   widgets.schemaVersion = kDesktopWidgetsSchemaVersion;
   widgets.enabled = std::ranges::any_of(widgets.widgets, [](const GridWidgetState& w) { return w.type != "login_box"; });
-  if (!widgets::setLockscreenWidgetsState(*m_config, widgets)) {
-    kLog.warn("failed to save the lock screen widgets");
-  }
+  return widgets::setLockscreenWidgetsState(*m_config, widgets);
 }
 
-void LockEditor::save() {
+bool LockEditor::save() {
   if (m_draft == m_opened) {
-    return;
+    return true;
   }
-  if (m_draft.placed != m_opened.placed) {
-    savePlaced();
+  const auto refused = [this](const char* what) {
+    kLog.warn("the settings refused the {}: {}", what, m_config->lastMutationError());
+    m_saveRefused = true;
+    Announcer::instance().say(i18n::tr("lockscreen.editor.save-refused"), true);
+    refresh();
+    return false;
+  };
+  if (m_draft.placed != m_opened.placed && !savePlaced()) {
+    return refused("lock screen widgets");
   }
   const LockscreenConfig& next = m_draft.lock;
   const LockscreenConfig lock = lockscreenSettings(m_config->config());
@@ -2112,9 +2126,11 @@ void LockEditor::save() {
     }
   }
   if (!changes.empty() && !m_config->setOverrides(changes)) {
-    kLog.warn("failed to save the lock screen editor draft");
+    return refused("lock screen look");
   }
   m_opened = m_draft;
+  m_saveRefused = false;
+  return true;
 }
 
 void LockEditor::refresh() {
