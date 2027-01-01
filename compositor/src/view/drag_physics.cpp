@@ -1,5 +1,7 @@
 #include "view/drag_physics.h"
 
+#include "core/animation.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -175,6 +177,7 @@ namespace andromeda {
     }
     constrain();
     m_active = true;
+    MotionStarts::note();
   }
 
   void DragPhysics::release() {

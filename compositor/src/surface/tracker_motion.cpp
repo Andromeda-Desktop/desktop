@@ -40,6 +40,7 @@ namespace andromeda {
     m_tracker.reset();
     m_origin = m_position;
     m_phase = Phase::Interacting;
+    MotionStarts::note();
     m_events.push_back({.kind = Event::Kind::Interacting, .timeMs = timeMs, .position = m_position});
   }
 
@@ -93,6 +94,7 @@ namespace andromeda {
     m_spring = desk::motion::Spring(m_position, target, spring, velocity);
     m_spring.setThreshold(kSpringEndPx);
     m_phase = Phase::Inertia;
+    MotionStarts::note();
     m_events.push_back({.kind = Event::Kind::Inertia, .timeMs = timeMs, .position = target});
   }
 

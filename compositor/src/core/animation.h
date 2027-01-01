@@ -53,6 +53,16 @@ namespace andromeda {
     [[nodiscard]] static std::optional<AnimationCurve> parse(std::string_view str);
   };
 
+  // Counts every motion that begins, so a frame after which none did asks no owner whether it moves (AnimationLoop).
+  class MotionStarts {
+  public:
+    static void note() { ++s_count; }
+    [[nodiscard]] static uint64_t count() { return s_count; }
+
+  private:
+    static inline uint64_t s_count = 0;
+  };
+
   // Owners tick in phase order, and the order is load-bearing. Finishing an overview animation calls Server::focusView,
   // which moves the focused view to the front of the view registry; views must therefore be done with their pass before
   // any overlay runs. Within a phase the order does not matter.
