@@ -22,20 +22,37 @@ jobs:
       - name: Build packages
         run: cd /root/desktop && time apt-get build-dep -yq ./ 2>&1 | tail -3
       - name: Build everything
-        run: cd /root/desktop && time just build 2>&1 | tail -40
-      - name: What the build made
-        if: always()
-        run: cd /root/desktop && ls -la compositor/build-debug/andromeda compositor/build-live/andromeda build/subprojects/shell/andromeda-shell 2>&1; du -sh build compositor/build-debug 2>/dev/null || true
-      - name: Run it in a window
+        run: |
+          export PATH=/usr/lib/rust-1.97/bin:$PATH; cd /root/desktop; (time just build) > /tmp/build.log 2>&1 || { tail -60 /tmp/build.log; exit 1; }
+          tail -5 /tmp/build.log; ls -la compositor/build-debug/andromeda build/subprojects/shell/andromeda-shell; du -sh build compositor/build-debug
+      - name: Get a screen
         if: always()
         run: |
-          apt-get install -yq weston grim libgl1-mesa-dri libegl-mesa0 libgles2 dbus foot fonts-inter pipewire > /dev/null
-          export XDG_RUNTIME_DIR=/tmp/run LIBGL_ALWAYS_SOFTWARE=1 WLR_RENDERER_ALLOW_SOFTWARE=1; mkdir -p -m 700 $XDG_RUNTIME_DIR /tmp/out
-          weston --backend=headless --renderer=gl --width=1600 --height=1000 --socket=parent > /tmp/out/weston.log 2>&1 & sleep 4
-          cd /root/desktop; export WAYLAND_DISPLAY=parent
-          echo "== with the fix"; (timeout 60 just dev-nested > /tmp/out/nested.log 2>&1 || echo "exit $?" >> /tmp/out/nested.log) & sleep 40
-          d=$(ls -d /tmp/dsk-nested.* | tail -1); ls $d; XDG_RUNTIME_DIR=$d WAYLAND_DISPLAY=wayland-0 grim /tmp/out/nested.png || true
-          tail -5 $d/*.log || true; cp $d/*.log /tmp/out/ || true; cat /tmp/out/nested.log; wait %2 || true
+          apt-get install -yq weston grim libgl1-mesa-dri libegl-mesa0 libgles2 dbus foot fonts-inter pipewire > /dev/null; mkdir -p /tmp/out
+          cat > /root/nest.sh <<'X'
+          #!/bin/bash
+          # nest.sh NAME: just dev-nested in a window of a headless desktop, and pictures of it
+          export XDG_RUNTIME_DIR=/tmp/run LIBGL_ALWAYS_SOFTWARE=1 WLR_RENDERER_ALLOW_SOFTWARE=1; mkdir -p -m 700 $XDG_RUNTIME_DIR
+          weston --backend=headless --renderer=gl --width=1600 --height=1000 --socket=parent > /tmp/out/weston.log 2>&1 & W=$!; sleep 4
+          cd /root/desktop; export WAYLAND_DISPLAY=parent; setsid just dev-nested > /tmp/out/$1.log 2>&1 & N=$!; sleep 40
+          d=$(ls -dt /tmp/dsk-nested.* | head -1); ls $d; export XDG_RUNTIME_DIR=$d WAYLAND_DISPLAY=$(basename $(ls -d $d/wayland-[0-9] | head -1))
+          S=build/subprojects/shell/andromeda-shell; grim /tmp/out/$1.png; $S msg panel-close; $S msg panel-open calendar; sleep 3; grim /tmp/out/$1-clock.png
+          cp $d/*.log /tmp/out/; tail -5 /tmp/out/$1.log; kill -- -$N; sleep 3; kill $W; true
+          X
+          chmod +x /root/nest.sh
+      - name: Run it in a window
+        run: /root/nest.sh before
+      - name: Change the bar
+        run: |
+          export PATH=/usr/lib/rust-1.97/bin:$PATH; cd /root/desktop
+          sed -i 's/({5min, 10min, 15min, 25min})/({5min, 10min, 15min, 45min})/' shell/src/shell/timer_card.cpp; git diff --stat
+          time just build shell; /root/nest.sh after; time just test shell timer || true
+      - name: The first app in a new folder
+        if: always()
+        run: |
+          export PATH=/usr/lib/rust-1.97/bin:$PATH; cd /root/desktop; git fetch -q origin fix/first-app; git checkout FETCH_HEAD -- shell/tests/desktop_entry_watch_test.cpp
+          echo "== the test without the fix"; just test shell desktop_entry_watch || true
+          git checkout FETCH_HEAD -- shell/src/app_catalog/desktop_entry.cpp; echo "== with it"; just test shell desktop_entry
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: nested, path: /tmp/out }
