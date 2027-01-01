@@ -223,7 +223,7 @@ namespace andromeda {
       if (!taken) {
         return refuse(
             idl::ErrorCode::Conflict, "user_active: " + std::string(taken.error()),
-            "work in another window, or try again later", example
+            "wait 3 seconds, look at the window again and go on, or work in another window", example
         );
       }
       if (*taken == AgentFocus::Taken::Settle) {
@@ -406,10 +406,13 @@ namespace andromeda {
     const double lx = left + static_cast<double>(args.x) + 0.5;
     const double ly = top + static_cast<double>(args.y) + 0.5;
     if (own != nullptr) {
-      if (drag && own->sharesPointer(*admitted->view)) {
+      // It would paste what the user selected last, wherever that was.
+      if (*button == BTN_MIDDLE
+          && own->sharesKeyboard(*admitted->view)
+          && m_context.policy().parts.seat->wlr()->primary_selection_source != nullptr) {
         reply(refuse(
-            idl::ErrorCode::Conflict, "user_active: the user's pointer is over this app, and a drag would take it",
-            "use the keyboard, or try again later", example
+            idl::ErrorCode::Conflict, "user_active: a middle click here would paste the user's selection",
+            "use another button, or the keyboard", example
         ));
         return;
       }

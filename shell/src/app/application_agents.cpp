@@ -3,6 +3,7 @@
 
 #include "agents/agent_link.h"
 #include "app/modules/polkit_module.h"
+#include "dbus/session_bus.h"
 #include "i18n/i18n.h"
 #include "shell/agents/agent_access_panel.h"
 #include "shell/agents/agent_panel.h"
@@ -106,6 +107,11 @@ void Application::syncAgentDesktops() {
 
 void Application::onAgentsChanged() {
   DeferredCall::callLaterIfAlive(m_alive, [this] { syncAgentDesktops(); });
+  if (m_agentLink.list().active().empty()) {
+    m_agentText.release();
+  } else if (m_bus != nullptr) {
+    m_agentText.hold(m_bus->connection());
+  }
   syncLiveActivity();
   if (m_agentPanel != nullptr) {
     m_agentPanel->refresh();

@@ -75,6 +75,12 @@ namespace andromeda {
     return rev <= m_observed->map.rev() && rev >= std::max(m_observed->map.sizedRev(), m_observed->placedRev);
   }
 
+  void View::noteUserAction() {
+    if (m_observed != nullptr) {
+      m_observed->placedRev = m_observed->map.touch();
+    }
+  }
+
   void View::noteDialogs() {
     std::vector<const View*> dialogs;
     for (const auto& view : m_model.windows.all()) {
