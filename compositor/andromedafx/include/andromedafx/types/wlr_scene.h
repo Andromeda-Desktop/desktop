@@ -669,8 +669,17 @@ struct wlr_scene_output {
     uint32_t overlay_video_rejected_format;
     uint64_t overlay_video_rejected_modifier;
     uint16_t overlay_video_block;
-    // Frames left before the next overlay attempt after a rejected one.
+    // Frames left before the next overlay attempt after a refused commit.
     uint16_t overlay_backoff;
+    // The window whose buffers of this format and size no plane took, and how often in a row: it waits longer each time.
+    struct {
+        const void* window;
+        uint32_t format;
+        uint64_t modifier;
+        int width, height;
+        uint8_t times;
+        int64_t until_ms;
+    } plane_rejected;
     // The frames with layers in a row that passed their test and were then refused.
     uint8_t plane_refusals;
     // Why the latest composited frame did not use overlay planes; NULL when no frame composited a candidate.
