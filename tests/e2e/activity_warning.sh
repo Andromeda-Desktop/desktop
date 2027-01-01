@@ -3,7 +3,7 @@
 # systemd: copyq.service, a clipboard manager enabled from ~/.config. opencode.service, which the user set up too and
 # which holds 2 GB in the fake cgroup tree (ANDROMEDA_CGROUP_ROOT), does its own work and gets no warning.
 # `msg activity-check` must post exactly one finding, a second check none (state survives in
-# ~/.local/state/.../activity.json), and the notification's "stop" action must call StopUnit. Writes artifacts to $OUT
+# ~/.local/state/.../activity.json), and the notification's "stop-disable" action must call StopUnit. Writes artifacts to $OUT
 # (default ./artifacts/activity-warning), with settings.png: the Settings search for the Background Activity row.
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/activity-warning}
@@ -57,7 +57,7 @@ with_noctalia '
   echo "findings=$(findings)" > "$OUT/result.txt"
   [[ -s $HOME/.local/state/andromeda/shell/activity.json || -n $(find "$HOME/.local/state" -name activity.json 2>/dev/null) ]] \
     && echo "state=saved" >> "$OUT/result.txt"
-  echo "action=$("$NOCTALIA" msg notification-action-latest stop)" >> "$OUT/result.txt"
+  echo "action=$("$NOCTALIA" msg notification-action-latest stop-disable)" >> "$OUT/result.txt"
   poll_for 5 grep -q "^StopUnit copyq.service replace$" "$OUT/calls.txt" || true
 '
 cat "$OUT/result.txt"
