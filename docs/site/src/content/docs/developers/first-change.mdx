@@ -1,105 +1,44 @@
 ---
-title: Build it and make your first change
-description: Build Andromeda's Calculator from source, teach it two units, and see them in the running app.
-sidebar: { label: Your first change }
+title: Change the bar
+description: Your first change to Andromeda. Change the timers under the clock, and see them in the running desktop.
 ---
-import { Tabs, TabItem } from '@astrojs/starlight/components';
 import Change from '../../../components/Change.astro';
-import Shot from '../../../components/Shot.astro';
-import before from '../../../assets/shots/calculator-before.png';
-import after from '../../../assets/shots/calculator-after.png';
 
-You'll build the Calculator from source, teach it centimetres and inches, and see them in the running app. The first build takes under ten minutes on four processor cores, and the second a few seconds.
+Press the clock in the bar. Under the calendar are four timers: 5, 10, 15 and 25 minutes. You'll change one of them.
 
-Andromeda is one repository with the desktop and all its apps in it. The Calculator is a good place to start because it builds by itself, with the same toolkit as everything else you see on the screen.
+You need [Andromeda built](/developers/build/) first.
 
-Do this on a computer that runs Andromeda. The Calculator sends its sums to the desktop, so in another desktop it opens but can't answer.
-
-## Get the tools
-
-<Tabs syncKey="system">
-  <TabItem label="Ubuntu, Mint, Pop!_OS, Debian">
-    ```sh
-    sudo apt install git g++ meson ninja-build pkg-config \
-      libcairo2-dev libcrypt-dev libcups2-dev libegl-dev libfontconfig-dev \
-      libfreetype-dev libfribidi-dev libgles-dev libglib2.0-dev libharfbuzz-dev \
-      libjxl-dev libmd4c-dev libpango1.0-dev librsvg2-dev libsdbus-c++-dev \
-      libstb-dev libsystemd-dev libtomlplusplus-dev libwayland-dev libwebp-dev \
-      libxkbcommon-dev nlohmann-json3-dev wayland-protocols
-    ```
-  </TabItem>
-  <TabItem label="Arch, CachyOS, EndeavourOS, Manjaro">
-    ```sh
-    sudo pacman -S --needed base-devel git meson ninja \
-      cairo fontconfig freetype2 fribidi glib2-devel harfbuzz libcups libglvnd \
-      libjxl librsvg libwebp libxcrypt libxkbcommon md4c nlohmann-json pango \
-      sdbus-cpp stb systemd-libs tomlplusplus wayland wayland-protocols
-    ```
-  </TabItem>
-</Tabs>
-
-## Build the Calculator
+## Find it
 
 ```sh
-git clone https://github.com/Andromeda-Desktop/desktop
-cd desktop
-meson setup build/calculator apps/calculator
-ninja -C build/calculator
+tools/where.sh timer
 ```
 
-This also builds the toolkit, which is why it takes a while. You won't wait for that part again.
-
-## Run it
-
-Close the Calculator if it's open, because a second one only brings the first to the front. Then:
-
-```sh
-./build/calculator/andromeda-calculator
-```
-
-Type `25 in to cm`. It knows the answer, 63.5 cm. Now type `25 ft to m` instead, and under the answer you get buttons for other lengths. Centimetres had none.
+Each line is a feature, with its files and the test that covers it. It works for anything you see on the screen, such as `dock` or `lock screen`.
 
 ## Change it
 
-The buttons come from a list of units near the top of `apps/calculator/src/calculator_app.cpp`, and nobody put centimetres or inches in it. Open the file, look for `kind.length`, and add them:
+The four lengths stand near the top of `shell/src/shell/timer_card.cpp`. Make the last one 45 minutes:
 
-<Change file="apps/calculator/src/calculator_app.cpp" from={'std::pair{"kind.length", "m km mi ft"}'} to={'std::pair{"kind.length", "m km cm in ft mi"}'} />
+<Change file="shell/src/shell/timer_card.cpp" from={'({5min, 10min, 15min, 25min})'} to={'({5min, 10min, 15min, 45min})'} />
 
-Close the Calculator, build again, and start the new one:
-
-```sh
-ninja -C build/calculator && ./build/calculator/andromeda-calculator
-```
-
-Type `25 in to cm` once more.
-
-<div class="pair">
-  <Shot src={before} alt="The Calculator shows 25 in to cm and the answer, 63.5 cm.">Before</Shot>
-  <Shot src={after} alt="The same sum, now with the buttons m and km under the answer.">After, with buttons for metres and kilometres</Shot>
-</div>
-
-That's a real change to Andromeda. Run the Calculator's tests to see that the rest still works:
+## See it
 
 ```sh
-meson test -C build/calculator calculator_history calculator_expression_edit
+just build shell
+just dev-nested
 ```
 
-## Find the code for something else
+Press the clock in the window.
 
-Ask the repository where a thing lives. You need nothing built for this:
+## Test it
 
 ```sh
-tools/where.sh dock
+just test shell timer
 ```
 
-Each line it prints is one feature: its name, its files, and the test that covers it.
+This runs the tests with "timer" in their name. [Test a change](/developers/test/) has the others.
 
-To work on the whole desktop, read how to build [the window manager](https://github.com/Andromeda-Desktop/desktop/blob/main/compositor/CONTRIBUTING.md) and [the shell](https://github.com/Andromeda-Desktop/desktop/blob/main/shell/BUILDING.md), which draws the bar, the dock and Settings.
+## Send it
 
-## Send a change
-
-Keep a pull request to one subject, and open it against `main`. Sign off each commit with `git commit -s`, which says that you may give this code under the project's license, GPL-3.0 or later.
-
-GitHub doesn't run the tests on a pull request yet, so write in it what you tested and how. If it changes something you can see, add a picture from before and one from after.
-
-For something bigger than a fix, [open an issue](https://github.com/Andromeda-Desktop/desktop/issues) and ask first. It may not fit, and that's better to know before you've written it. On an issue that's already there, the comment `/assign` makes it yours.
+If you'd like others to have your change, [Contribute](/developers/contribute/) says how it gets in.

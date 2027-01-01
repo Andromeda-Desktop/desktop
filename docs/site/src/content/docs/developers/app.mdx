@@ -1,0 +1,67 @@
+---
+title: Make an app
+description: Write a small app for Andromeda with the kit our own apps use.
+---
+import { Code } from '@astrojs/starlight/components';
+import Shot from '../../../components/Shot.astro';
+import main from '../../../examples/water/main.cpp?raw';
+import meson from '../../../examples/water/meson.build?raw';
+import water from '../../../assets/shots/water.jpg';
+
+Our apps share one kit. It gives you the window, the buttons and the colors, and it remembers things for you. This app counts glasses of water.
+
+You need [the source and its build packages](/developers/build/).
+
+## Write it
+
+```sh
+mkdir -p apps/water/subprojects
+cd apps/water/subprojects
+ln -s ../../../andromeda-app-kit .
+ln -s ../../../andromeda-services .
+ln -s ../../../andromeda-ui .
+cd ..
+```
+
+In `apps/water`, make `meson.build`:
+
+<Code lang="python" title="meson.build" code={meson} />
+
+And `main.cpp`:
+
+<Code lang="cpp" title="main.cpp" code={main} />
+
+The window is built again each time you call `requestRebuild()`. What you put in `state()` is still there the next time the app opens.
+
+## Run it
+
+From the top of the repository:
+
+```sh
+meson setup build/water apps/water
+ninja -C build/water water
+./build/water/water
+```
+
+<Shot src={water} alt="A small window called Water. It says 3 glasses, with a button under it that says Drink one.">After three presses.</Shot>
+
+The first build takes a few minutes, because it builds the kit too. After that it's seconds.
+
+## Open it from Search
+
+Andromeda finds an app by its description. Save this as `~/.local/share/applications/org.example.Water.desktop`, with your own path in `Exec`:
+
+```ini
+[Desktop Entry]
+Type=Application
+Name=Water
+Exec=/home/you/desktop/build/water/water
+```
+
+The file's name has to match the `id` in `main.cpp`. Press `Super`, type `water`, and press `Enter`.
+
+## Go on from here
+
+- `andromeda-ui/src/ui/builders.h` lists every control: lists, sliders, text fields, menus.
+- `apps/calculator` is the smallest real app, and `apps/notes` one with a sidebar and files.
+- [Adding an app](https://github.com/Andromeda-Desktop/desktop#adding-an-app) says what it takes for an app to ship with Andromeda.

@@ -174,7 +174,7 @@ footer { margin-top: 3rem; padding-bottom: 2.5rem; }
 /* Less than 960: the list of pages opens from the bar. */
 @media (max-width: 59.99rem) {
   .menu { display: grid; }
-  .theme, .code { display: none; }
+  .theme, .source-link { display: none; }
   .body { padding-inline-start: 0; }
   #menu { width: auto; inset: var(--top) 0 0 0; padding: 1rem var(--gutter) 3rem; display: none; }
   #menu:popover-open, .front #menu:popover-open { display: block; }

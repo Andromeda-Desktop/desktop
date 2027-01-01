@@ -1,0 +1,33 @@
+---
+title: Test a change
+description: Run the tests of the part you changed, and the ones that press through the running desktop.
+---
+
+Some tests check one part by itself. Others press through a running desktop.
+
+## The part you changed
+
+```sh
+just test shell
+just test shell timer
+```
+
+The first runs all tests of the shell, the second only those with "timer" in their name. Each part of the repository has its tests under its own name, such as `compositor`, `files` or `system`. A failed test prints its file and line.
+
+## On a desktop
+
+Another kind of test starts a desktop that you don't see, presses through it, and looks at what happened. `tools/where.sh` names the one for your feature at the end of its line. This runs the one for timers:
+
+```sh
+just e2e-ubuntu 26.04 timer
+```
+
+It builds Andromeda in a container, so you need Docker, and the first time takes long.
+
+## Before you send it
+
+```sh
+python3 tools/module-check.py
+```
+
+This tells you when a part uses something it may not. It prints nothing when all is well.

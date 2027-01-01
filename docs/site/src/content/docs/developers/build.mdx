@@ -1,0 +1,55 @@
+---
+title: Build and run it
+description: Build the whole Andromeda desktop from source and run it in a window.
+---
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+You need a Linux desktop on Wayland, Andromeda or another one. Nothing here changes the Andromeda you have installed.
+
+## Get the source
+
+<Tabs syncKey="system">
+  <TabItem label="Ubuntu 26.04">
+    ```sh
+    sudo apt install git just
+    git clone --recursive https://github.com/Andromeda-Desktop/desktop
+    cd desktop
+    sudo apt build-dep ./
+    ```
+  </TabItem>
+  <TabItem label="Arch">
+    ```sh
+    sudo pacman -S --needed base-devel git just clang cmake
+    git clone --recursive https://github.com/Andromeda-Desktop/desktop
+    cd desktop
+    bash -c '. pkg/PKGBUILD && sudo pacman -S --needed "${makedepends[@]}"'
+    ```
+  </TabItem>
+</Tabs>
+
+## Build it
+
+```sh
+just build
+```
+
+This builds the compositor, the shell, the portal, and the connection to your phone.
+
+## Run it
+
+```sh
+just dev-nested
+```
+
+A window opens with a whole desktop in it. It has its own copy of your settings, so you can't break the one you're working in. Close the window to end it.
+
+## After a change
+
+Build only the part you changed, and run it again:
+
+```sh
+just build shell
+just dev-nested
+```
+
+`compositor` and each app have a name like that too, such as `just build files`.
