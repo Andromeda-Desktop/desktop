@@ -104,10 +104,11 @@ public:
     }
   }
 
-private:
-  static constexpr std::string_view kPhoneApp = "link:";
   // In a stored list this identity stands for all that Link brings: every app of every phone.
   static constexpr std::string_view kWholePhone = "org.andromeda.link";
+
+private:
+  static constexpr std::string_view kPhoneApp = "link:";
 
   [[nodiscard]] static bool over(const AppMute& mute, std::int64_t now) {
     return mute.untilEpochSec.has_value() && *mute.untilEpochSec <= now;

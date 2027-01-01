@@ -92,6 +92,8 @@ TEST_MAIN(app_mutes) {
   NotificationManager restarted;
   restarted.restorePopupApps(manager.storePopupApps());
   TEST_CHECK(restarted.popupsAllowed("shop") && restarted.popupApps().size() == 1);
+  restarted.restorePopupApps("org.andromeda.link\t\tLink\nshop\t\tShop\n"); // never a whole phone at once
+  TEST_CHECK(restarted.popupsAllowed("shop") && !restarted.popupsAllowed(chat));
   manager.setPopupsAllowed({.app = "shop", .name = "Shop", .untilEpochSec = {}}, false);
   int listed = 0;
   int updated = 0;
@@ -103,7 +105,7 @@ TEST_MAIN(app_mutes) {
   TEST_CHECK(shown == 3 && listed == 1);
   // What shows the list, or a resident task, follows it without a banner too.
   (void)manager.addOrReplace(NotificationRequest{
-      .appName = "Shop", .replacesId = last, .summary = "Sale over", .timeout = 0, .transient = true, .category = "promo"
+      .replacesId = last, .appName = "Shop", .summary = "Sale over", .timeout = 0, .transient = true, .category = "promo"
   });
   TEST_CHECK(shown == 3 && listed == 1 && updated == 1);
   return 0;

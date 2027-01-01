@@ -1208,7 +1208,11 @@ bool NotificationManager::popupsAllowed(std::string_view app) const { return m_p
 
 std::vector<AppMute> NotificationManager::popupApps() const { return m_popupApps.active(std::time(nullptr)); }
 
-void NotificationManager::restorePopupApps(std::string_view stored) { m_popupApps.restore(stored, std::time(nullptr)); }
+void NotificationManager::restorePopupApps(std::string_view stored) {
+  m_popupApps.restore(stored, std::time(nullptr));
+  // One choice for a whole phone exists only as a mute: here it would let every phone app pop up.
+  (void)m_popupApps.remove(AppMutes::kWholePhone);
+}
 
 NotificationManager::ExternalNotificationDispatch NotificationManager::evaluateExternalDispatch(
     NotificationOrigin origin, Urgency urgency, std::string_view appName, const std::optional<std::string>& category,
