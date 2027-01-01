@@ -6,6 +6,7 @@
 #include "shell/desktop/glass_clock_widget.h"
 #include "wallpaper/wallpaper_depth.h"
 
+#include <algorithm>
 #include <utility>
 
 LockGlass::LockGlass() : m_depth(WallpaperDepth::defaultCacheDir()) {}
@@ -43,7 +44,17 @@ void LockGlass::forget() {
   m_glass.depthChanged();
 }
 
-void LockGlass::setTexts(std::vector<Text> texts) {
+void LockGlass::setPlaced(std::vector<Placed> placed) {
+  if (placed == m_placed) {
+    return;
+  }
+  m_placed = std::move(placed);
+  std::vector<Text> texts;
+  for (const Placed& each : m_placed) {
+    if (each.text.clock != nullptr) {
+      texts.push_back(each.text);
+    }
+  }
   if (texts == m_texts) {
     return;
   }
@@ -63,15 +74,37 @@ void LockGlass::sync(
   }
   const auto behind = [](const Text& text) { return text.clock->settings().behind; };
   // Hidden with the layer that holds it.
-  const auto hidden = [](const Text& text) {
-    return text.node != nullptr && text.node->parent() != nullptr && !text.node->parent()->visible();
+  const auto hidden = [](const Placed& placed) {
+    return placed.node != nullptr && placed.node->parent() != nullptr && !placed.node->parent()->visible();
   };
   std::vector<GlassGroup::Part> parts;
   parts.reserve(m_texts.size());
-  for (const Text& text : m_texts) {
-    if (hidden(text)) {
+  std::vector<GlassGroup::Card> cards;
+  // What a card may lie over: the clock and every widget before it.
+  std::vector<AuthRect> under;
+  if (!m_placed.empty()) {
+    under.push_back(column.clockArea(renderer));
+  }
+  for (const Placed& placed : m_placed) {
+    if (placed.node == nullptr || hidden(placed)) {
       continue;
     }
+    float x = 0.0F;
+    float y = 0.0F;
+    Node::absolutePosition(placed.node, x, y);
+    AuthRect box{x, y, placed.node->width(), placed.node->height()};
+    const Text& text = placed.text;
+    if (text.clock == nullptr) {
+      if (placed.widget != nullptr && placed.widget->hasVisibleBackground()) {
+        const DesktopWidget::BackgroundRect card = placed.widget->backgroundRect();
+        box = {x + card.x, y + card.y, card.width, card.height};
+        cards.push_back({.box = box, .radius = placed.widget->backgroundRadius(), .parts = parts.size() + 1});
+        placed.widget->setCovers(std::ranges::any_of(under, [&](const AuthRect& each) { return each.meets(box); }));
+      }
+      under.push_back(box);
+      continue;
+    }
+    under.push_back(box);
     if (column.meetsAccount(text.clock->clockGlassMask(renderer))) {
       text.clock->setClockGlassDrawn(false);
       continue;
@@ -80,6 +113,9 @@ void LockGlass::sync(
   }
   m_shaper.setClock(column, parts.empty());
   m_group.set({.clock = &m_shaper, .front = &m_depth, .behind = !clockWhole}, std::move(parts));
+  if (m_group.setCards(std::move(cards))) {
+    m_glass.coverChanged();
+  }
   m_glass.sync(connection, surface, renderer, m_group, backdrop);
 
   // Ink is cut here, and not for every frame of a picture that moves.

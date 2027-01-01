@@ -194,7 +194,26 @@ std::optional<Color> DesktopWidget::paintedBackground() const noexcept {
   if (m_glassDrawn) {
     return std::nullopt;
   }
-  return m_bgEnabled ? resolveColorSpec(m_bgColor) : Color{0.0F, 0.0F, 0.0F, 0.0F};
+  return m_bgEnabled ? resolveColorSpec(backgroundColor()) : Color{0.0F, 0.0F, 0.0F, 0.0F};
+}
+
+ColorSpec DesktopWidget::backgroundColor() const {
+  ColorSpec color = m_bgColor;
+  // One the user made fully clear stays so.
+  if (m_covers && color.alpha > 0.0F) {
+    color.alpha = 1.0F;
+  }
+  return m_glassDrawn ? clearColorSpec() : color;
+}
+
+void DesktopWidget::setCovers(bool covers) {
+  if (covers == m_covers) {
+    return;
+  }
+  m_covers = covers;
+  if (m_bgEnabled && m_bgBox != nullptr) {
+    m_bgBox->setFill(backgroundColor());
+  }
 }
 
 void DesktopWidget::setGlassDrawn(bool drawn) {
@@ -203,7 +222,7 @@ void DesktopWidget::setGlassDrawn(bool drawn) {
   }
   m_glassDrawn = drawn;
   if (m_bgEnabled && m_bgBox != nullptr) {
-    m_bgBox->setFill(drawn ? clearColorSpec() : m_bgColor);
+    m_bgBox->setFill(backgroundColor());
   }
 }
 
@@ -278,7 +297,7 @@ void DesktopWidget::applyBackground() {
   if (m_bgEnabled && m_bgBox != nullptr) {
     m_bgBox->setPosition(0.0F, 0.0F);
     m_bgBox->setSize(boxW, boxH);
-    m_bgBox->setFill(m_glassDrawn ? clearColorSpec() : m_bgColor);
+    m_bgBox->setFill(backgroundColor());
     m_bgBox->setRadius(std::round(m_bgRadius * m_baseScale));
   }
 

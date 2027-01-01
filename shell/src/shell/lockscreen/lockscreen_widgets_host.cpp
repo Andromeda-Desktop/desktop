@@ -257,6 +257,17 @@ void LockscreenWidgetsHost::syncSurfaces(LockScreen& lockScreen) {
     }
   }
 
+  // One that was made again keeps its place among the others.
+  const auto rank = [this](const std::unique_ptr<WidgetInstance>& instance) {
+    return std::ranges::find(m_snapshot.widgets, instance->state.id, &DesktopWidgetState::id) - m_snapshot.widgets.begin();
+  };
+  std::ranges::stable_sort(m_instances, {}, rank);
+  for (const auto& instance : m_instances) {
+    if (!instance->wallpaper && instance->transformNode != nullptr) {
+      instance->transformNode->setZIndex(static_cast<int>(rank(instance)));
+    }
+  }
+
   syncWallpapers(lockScreen);
   lockScreen.forEachSurface([&](LockSurface& surface) { surface.setWidgetsHost(this); });
 }
@@ -461,13 +472,18 @@ void LockscreenWidgetsHost::detachFromSurface(WidgetInstance& instance) {
 }
 
 void LockscreenWidgetsHost::syncGlass(LockSurface& surface) {
-  std::vector<LockGlass::Text> texts;
+  std::vector<LockGlass::Placed> placed;
   for (const auto& instance : m_instances) {
-    if (instance->surface == &surface && instance->glass != nullptr) {
-      texts.push_back({.clock = instance->glass, .depth = instance->depth.get(), .node = instance->transformNode});
+    if (instance->surface != &surface || instance->widget == nullptr) {
+      continue;
     }
+    LockGlass::Placed each{.widget = instance->widget.get(), .node = instance->transformNode, .text = {}};
+    if (instance->glass != nullptr) {
+      each.text = {.clock = instance->glass, .depth = instance->depth.get(), .node = instance->transformNode};
+    }
+    placed.push_back(each);
   }
-  surface.glass().setTexts(std::move(texts));
+  surface.glass().setPlaced(std::move(placed));
 }
 
 void LockscreenWidgetsHost::prepareFrame(LockSurface& surface, bool needsUpdate, bool needsLayout) {

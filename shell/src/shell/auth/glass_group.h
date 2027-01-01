@@ -1,8 +1,10 @@
 #pragma once
 
+#include "shell/auth/auth_layout.h"
 #include "shell/auth/clock_depth.h"
 #include "shell/auth/glass_clock.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -21,8 +23,22 @@ public:
     bool operator==(const Part&) const = default;
   };
 
+  // A card on the surface that lies over the first `parts` of the group: no glass is drawn there. Logical px.
+  struct Card {
+    AuthRect box;
+    float radius = 0.0F;
+    std::size_t parts = 0;
+    bool operator==(const Card&) const = default;
+  };
+
   // Before each sync(); `clock` always, `texts` as they lie. They outlive the group's next sync().
   void set(Part clock, std::vector<Part> texts);
+  // True: they are others than before.
+  bool setCards(std::vector<Card> cards);
+  [[nodiscard]] bool cover(
+      const GlassCoverage& mask, int across, int down, const std::vector<std::uint8_t>& front,
+      std::vector<std::uint8_t>& out
+  ) const override;
 
   [[nodiscard]] float clockGlassOpacity() const noexcept override;
   [[nodiscard]] float clockGlassFrost() const noexcept override;
@@ -51,6 +67,7 @@ private:
 
   mutable std::vector<Piece> m_pieces;
   mutable GlassCoverage m_box;
+  std::vector<Card> m_cards;
 };
 
 // `parts` over one rectangle that holds them all, at the first one's pixels per surface px; empty parts are left out.

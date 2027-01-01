@@ -124,6 +124,8 @@ public:
     (void)y;
     return std::nullopt;
   }
+  // It lies over something: its background lets nothing through.
+  void setCovers(bool covers);
   // The glass tint of a background in the theme colour, which the compositor may draw and adapt to the backdrop; a
   // background in a colour the user picked has none.
   [[nodiscard]] std::optional<float> themedGlassTint() const noexcept {
@@ -209,6 +211,7 @@ protected:
   AnimationManager* m_animations = nullptr;
 
   void applyBackground();
+  [[nodiscard]] ColorSpec backgroundColor() const;
 
   std::unique_ptr<Node> m_outerRoot;
   Node* m_contentRoot = nullptr;
@@ -221,6 +224,7 @@ protected:
 
   bool m_bgEnabled = false;
   bool m_glassDrawn = false;
+  bool m_covers = false;
   ColorSpec m_bgColor;
   float m_bgRadius = 0.0F;
   float m_bgPadding = 0.0F;

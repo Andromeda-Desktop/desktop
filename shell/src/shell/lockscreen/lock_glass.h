@@ -11,6 +11,7 @@
 
 class AuthColumn;
 class DesktopGlassClock;
+class DesktopWidget;
 class Node;
 
 // What of the lock screen stands behind things in its picture: the clock and the user's own texts, as glass that the
@@ -23,6 +24,14 @@ public:
     ClockDepth* depth = nullptr;
     Node* node = nullptr;
     bool operator==(const Text&) const = default;
+  };
+
+  // One of the user's widgets; `text` where it is a text.
+  struct Placed {
+    DesktopWidget* widget = nullptr;
+    Node* node = nullptr;
+    Text text;
+    bool operator==(const Placed&) const = default;
   };
 
   LockGlass();
@@ -40,8 +49,9 @@ public:
   // A new surface may reuse the address of the last one.
   void reset() { m_glass = ClockGlassSync(&m_group); }
 
-  // Before sync(). They outlive the next one, so a text that goes is taken out here first.
-  void setTexts(std::vector<Text> texts);
+  // Before sync(), as they lie over each other and all over the clock. They outlive the next one, so one that goes is
+  // taken out here first.
+  void setPlaced(std::vector<Placed> placed);
   [[nodiscard]] std::size_t texts() const noexcept { return m_texts.size(); }
   // After the column's and the texts' layout. `clockWhole`: nothing stands in front of the clock, as while it is held.
   void sync(
@@ -66,6 +76,7 @@ private:
   ClockShaper m_shaper;
   GlassGroup m_group;
   ClockGlassSync m_glass{&m_group};
+  std::vector<Placed> m_placed;
   std::vector<Text> m_texts;
   bool m_clockWhole = false;
   bool m_blurred = false;

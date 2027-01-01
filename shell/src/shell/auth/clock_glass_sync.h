@@ -37,6 +37,9 @@ public:
   // `front` has something new: the next sync() asks it again.
   void depthChanged() { m_depthChanged = true; }
 
+  // What lies over the glass on its surface is another: the next sync() sends the front with it.
+  void coverChanged() { m_coverChanged = true; }
+
   // What stands in front of the glass is still being cut: the clock shows whole for now.
   [[nodiscard]] bool waiting() const noexcept { return m_waiting; }
 
@@ -97,7 +100,11 @@ public:
     DskSurfaceClient* dsk = surface.dsk();
     // Only shaped glass has a front.
     const ClockBackdrop over = m_depth != nullptr && dsk != nullptr && dsk->shapesGlass() ? backdrop : ClockBackdrop{};
+    const bool coverChanged = std::exchange(m_coverChanged, false);
     if (!maskChanged && over == m_backdrop && !m_depthChanged) {
+      if (coverChanged) {
+        sendFront(connection, dsk, false);
+      }
       clock.setClockGlassDrawn(m_drawn);
       return;
     }
@@ -109,6 +116,7 @@ public:
     // The shown front fits the glass shown now: both stay until the cut for the new box is there.
     if (!front && !m_front.empty() && over == m_frontBackdrop) {
       m_waiting = false;
+      m_coverChanged = coverChanged;
       clock.setClockGlassDrawn(m_drawn);
       return;
     }
@@ -168,6 +176,9 @@ private:
         down = liveDown;
       }
     }
+    if (m_depth != nullptr && !m_sent.alpha.empty() && m_depth->cover(m_sent, across, down, *wanted, m_covered)) {
+      wanted = &m_covered;
+    }
     if ((*wanted != m_onGlass || (moved && !wanted->empty()))
         && dsk != nullptr
         && dsk->setGlassMaskFront(
@@ -191,6 +202,8 @@ private:
   ClockBackdrop m_frontBackdrop;
   ClockBackdrop m_backdrop;
   bool m_depthChanged = false;
+  bool m_coverChanged = false;
+  std::vector<std::uint8_t> m_covered;
   bool m_waiting = false;
   bool m_drawn = false;
   float m_opacity = 1.0F;

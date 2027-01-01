@@ -204,6 +204,43 @@ namespace {
     TEST_CHECK(shaper.clockGlassMask(renderer) == broader);
   }
 
+  void aCardHidesTheGlassUnderIt(StubRenderer& renderer) {
+    Clock clock{boxAt(0, 0, 200, 100)};
+    Clock text{boxAt(100, 0, 100, 100)};
+    Front none{false};
+    GlassGroup group;
+    group.set({.clock = &clock, .front = &none}, {{.clock = &text, .front = &none}});
+    const GlassCoverage mask = group.clockGlassMask(renderer);
+    std::vector<std::uint8_t> out;
+    TEST_CHECK(!group.cover(mask, mask.pixelWidth, mask.pixelHeight, {}, out));
+
+    // Over the clock and under the text, whose letters stay.
+    TEST_CHECK(group.setCards({{.box = {50.0F, 20.0F, 100.0F, 60.0F}, .radius = 12.0F, .parts = 1}}));
+    TEST_CHECK(group.cover(mask, mask.pixelWidth, mask.pixelHeight, {}, out));
+    TEST_CHECK(at(out, mask, 75, 50) == 255 && at(out, mask, 40, 50) == 0 && at(out, mask, 75, 10) == 0);
+    TEST_CHECK(at(out, mask, 50, 20) == 0);
+    TEST_CHECK(at(out, mask, 145, 50) == 0);
+
+    // Over both.
+    TEST_CHECK(group.setCards({{.box = {50.0F, 20.0F, 100.0F, 60.0F}, .radius = 12.0F, .parts = 2}}));
+    TEST_CHECK(group.cover(mask, mask.pixelWidth, mask.pixelHeight, {}, out));
+    TEST_CHECK(at(out, mask, 145, 50) == 255);
+
+    // Beside the letters, where the group's rectangle is empty.
+    Clock far{boxAt(300, 0, 100, 100)};
+    GlassGroup wide;
+    wide.set({.clock = &clock, .front = &none}, {{.clock = &far, .front = &none}});
+    const GlassCoverage broad = wide.clockGlassMask(renderer);
+    TEST_CHECK(wide.setCards({{.box = {220.0F, 20.0F, 60.0F, 60.0F}, .radius = 12.0F, .parts = 1}}));
+    TEST_CHECK(wide.cover(broad, broad.pixelWidth, broad.pixelHeight, {}, out));
+    TEST_CHECK(at(out, broad, 250, 50) == 255);
+
+    // What stands in front of the glass already stays there.
+    const std::vector<std::uint8_t> front(mask.alpha.size(), 90);
+    TEST_CHECK(group.cover(mask, mask.pixelWidth, mask.pixelHeight, front, out));
+    TEST_CHECK(at(out, mask, 75, 50) == 255 && at(out, mask, 40, 50) == 90);
+  }
+
   void theHaloHasRoom() {
     const GlassCoverage letters = boxAt(10, 10, 60, 50);
     const GlassCoverage room = CutInk::padded(letters, 1.0F);
@@ -221,6 +258,7 @@ TEST_MAIN(glass_group) {
   aClockAloneIsItself(renderer);
   aTextJoinsTheClock(renderer);
   aNewShapeComesFromAWorker(renderer);
+  aCardHidesTheGlassUnderIt(renderer);
   theHaloHasRoom();
   return 0;
 }

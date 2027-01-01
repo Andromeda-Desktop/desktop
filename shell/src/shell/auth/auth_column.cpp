@@ -146,6 +146,23 @@ const AuthRect* AuthColumn::covering() const noexcept {
 
 bool AuthColumn::clockShows() const { return m_group->visible() && m_glanceGroup->visible(); }
 
+AuthRect AuthColumn::clockArea(Renderer& renderer) const {
+  if (!m_place.clock || !clockShows()) {
+    return {};
+  }
+  AuthRect area = m_clock.digitsBounds(renderer);
+  if (area.empty()) {
+    const float w = 3.0F * m_place.clockSize;
+    area = {m_place.clockCentred ? m_place.clockX - w * 0.5F : m_place.clockX, m_place.clockY, w, m_place.clockHeight()};
+  }
+  if (const AuthRect date = m_clock.dateBounds(); !m_place.date.empty() && !date.empty()) {
+    const float left = std::min(area.x, date.x);
+    const float top = std::min(area.y, date.y);
+    area = {left, top, std::max(area.right(), date.right()) - left, std::max(area.bottom(), date.bottom()) - top};
+  }
+  return area;
+}
+
 bool AuthColumn::meetsAccount(const GlassCoverage& glass) const noexcept {
   if (!m_group->visible() || (!m_unlocking && !m_columnGroup->visible())) {
     return false;

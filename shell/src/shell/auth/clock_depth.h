@@ -35,6 +35,15 @@ public:
   // The front over `coverage`, its size, empty when nothing is; nullopt while the mask for a new wallpaper loads.
   [[nodiscard]] virtual std::optional<std::vector<std::uint8_t>>
   front(const ClockBackdrop& backdrop, const GlassCoverage& coverage) = 0;
+
+  // Adds what lies over the glass on its own surface to `front`, `across` x `down` points of `mask`'s rectangle or
+  // empty, into `out`; false: nothing does.
+  [[nodiscard]] virtual bool cover(
+      const GlassCoverage& /*mask*/, int /*across*/, int /*down*/, const std::vector<std::uint8_t>& /*front*/,
+      std::vector<std::uint8_t>& /*out*/
+  ) const {
+    return false;
+  }
 };
 
 // The mask kept in `maskFile` with its picture; nullopt while there is none. Reads the disk.

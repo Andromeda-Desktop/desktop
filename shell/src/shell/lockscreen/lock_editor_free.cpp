@@ -76,7 +76,7 @@ ClockDepth::Answer LockEditorFree::answerOf(const std::string& id) const {
 
 void LockEditorFree::clear() {
   if (m_glass != nullptr) {
-    m_glass->setTexts({});
+    m_glass->setPlaced({});
   }
   for (Live& live : m_live) {
     if (live.widget != nullptr) {
@@ -152,21 +152,24 @@ void LockEditorFree::layout(Renderer& renderer, const State& state, float scale)
     m_boxes.push_back(box);
   }
   // Drop the live widgets of removed items.
-  const auto glassOf = [this] {
-    std::vector<LockGlass::Text> texts;
-    for (const Live& live : m_live) {
-      const auto item = std::ranges::find(m_state.items, live.id, &Item::id);
-      if (live.glass != nullptr && item != m_state.items.end()) {
-        texts.push_back({
-            .clock = live.glass,
-            .depth = live.depth.get(),
-            .node = live.node,
-        });
+  const auto placedNow = [this] {
+    std::vector<LockGlass::Placed> placed;
+    for (const Item& item : m_state.items) {
+      const auto live = std::ranges::find_if(m_live, [&](const Live& each) {
+        return each.id == item.id && each.type == item.type && each.widget != nullptr;
+      });
+      if (live == m_live.end()) {
+        continue;
       }
+      LockGlass::Placed each{.widget = live->widget.get(), .node = live->node, .text = {}};
+      if (live->glass != nullptr) {
+        each.text = {.clock = live->glass, .depth = live->depth.get(), .node = live->node};
+      }
+      placed.push_back(each);
     }
-    return texts;
+    return placed;
   };
-  m_glass->setTexts(glassOf());
+  m_glass->setPlaced(placedNow());
   std::erase_if(m_live, [&](Live& live) {
     const bool kept = std::ranges::any_of(state.items, [&](const Item& item) {
       return item.id == live.id && item.type == live.type;
@@ -237,6 +240,8 @@ void LockEditorFree::layout(Renderer& renderer, const State& state, float scale)
       live->node->setPosition(
           std::round(box.rect.x + (box.rect.w - iw) * 0.5F), std::round(box.rect.y + (box.rect.h - ih) * 0.5F)
       );
+      // It brings its own background, as on the lock.
+      box.bg->setVisible(false);
       box.name->setVisible(false);
       continue;
     }
@@ -249,7 +254,7 @@ void LockEditorFree::layout(Renderer& renderer, const State& state, float scale)
                           std::round(box.rect.y + (box.rect.h - box.name->height()) * 0.5F));
   }
   // With those built now.
-  m_glass->setTexts(glassOf());
+  m_glass->setPlaced(placedNow());
 }
 
 LockEditorFree::Hit LockEditorFree::hitTest(float x, float y) const {

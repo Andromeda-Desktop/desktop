@@ -362,7 +362,7 @@ void LockEditor::close() {
   m_arrived = false;
   // The live widgets go first, while the scene that holds their nodes (and their GL context) is still alive.
   m_renderContext->makeCurrent(m_surface->renderTarget());
-  m_clockGlass.setTexts({});
+  m_clockGlass.setPlaced({});
   m_auth.dropClockInk();
   m_free.clear();
   m_surface->setSceneRoot(nullptr);
@@ -427,7 +427,10 @@ void LockEditor::buildScene(float width, float height) {
     return static_cast<RectNode*>(m_root->addChild(std::move(node)));
   };
   m_dim = rect(1);
-  m_auth.build(*m_root, m_animations);
+  // As on the lock, under the user's widgets.
+  Node* clock = m_root->addChild(std::make_unique<Node>());
+  clock->setZIndex(4);
+  m_auth.build(*m_root, m_animations, clock);
   m_auth.setOnUnlockShown([this] {
     if (m_surface != nullptr) {
       m_clockGlass.fade(*m_surface, m_auth);
@@ -690,13 +693,13 @@ void LockEditor::layoutScene(float width, float height) {
   // Glance previews the glance layer: the auth sheet stays closed until a key, as on the lock.
   m_auth.setUnlocking(false, true);
   m_auth.setState(std::move(state));
+  m_auth.glanceLayer().setVisible(!ryoku);
   m_auth.layout(renderer, place, width, scale);
   // The account column sits at 55 % while editing; the editor never edits it.
   if (m_auth.columnLayer().visible() && m_auth.columnLayer().opacity() > 0.0F) {
     m_auth.columnLayer().setOpacity(0.55F);
   }
   m_cards.layout(renderer, place, scale);
-  m_auth.glanceLayer().setVisible(!ryoku);
   reportDepthWallpaper(backdrop.wallpaper);
 
   const float margin = Tokens::spaceP24 * scale;
