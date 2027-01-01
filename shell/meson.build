@@ -1424,6 +1424,7 @@ noctalia_auth_ui_lib = static_library('noctalia_auth_ui',
   sources: files(
     'src/dbus/andromeda/people_service.cpp',
     'src/shell/auth/analog_clock.cpp',
+    'src/shell/auth/auth_backdrop.cpp',
     'src/shell/auth/auth_chrome.cpp',
     'src/shell/auth/auth_clock.cpp',
     'src/shell/auth/auth_column.cpp',

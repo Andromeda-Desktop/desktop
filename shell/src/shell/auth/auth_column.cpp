@@ -267,12 +267,13 @@ void AuthColumn::layout(
   m_capsule->setStyle(
       RoundedRectStyle{
           // Concept C: the capsule is regular glass (40 %). Over the picture's shade it is clear, as the clock's is.
-          .fill = inSheet          ? lock_ink::fill1()
+          .fill = m_fieldGlass     ? rgba(0.0F, 0.0F, 0.0F, 0.0F)
+              : inSheet           ? lock_ink::fill1()
               : place.columnRests ? lock_ink::fill3()
                                   : lock_ink::glass(),
-          .border = inSheet ? Color{} : place.columnRests ? lock_ink::zoneEdge() : lock_ink::edge(),
+          .border = m_fieldGlass || inSheet ? Color{} : place.columnRests ? lock_ink::zoneEdge() : lock_ink::edge(),
           .radius = capH * 0.5F,
-          .borderWidth = inSheet ? 0.0F : (place.columnRests ? 1.0F : 0.5F) * s,
+          .borderWidth = m_fieldGlass || inSheet ? 0.0F : (place.columnRests ? 1.0F : 0.5F) * s,
       }
   );
 
@@ -862,6 +863,8 @@ void AuthColumn::playRejected() {
       Threshold::px(m_shakeAmplitude)
   );
 }
+
+const Node* AuthColumn::field() const noexcept { return m_capsule; }
 
 bool AuthColumn::capsuleHit(float sceneX, float sceneY) const {
   return m_columnGroup->visible() && m_capsule->containsScenePoint(sceneX, sceneY);

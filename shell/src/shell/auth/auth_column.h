@@ -175,6 +175,10 @@ public:
   [[nodiscard]] AuthDimSlots dimSlots(float scale) const;
 
   [[nodiscard]] Rect capsule() const noexcept { return m_capsuleRect; }
+  // The field's shape, for the glass behind it (AuthBackdrop); null until built.
+  [[nodiscard]] const Node* field() const noexcept;
+  // The compositor draws glass behind the field, so it has no fill of its own from the next layout().
+  void setFieldGlass(bool glass) noexcept { m_fieldGlass = glass; }
   // The password field as drawn.
   [[nodiscard]] bool capsuleHit(float sceneX, float sceneY) const;
   // The face glyph at the capsule's end is a button: a tap starts face unlock (it never starts on its own).
@@ -220,6 +224,7 @@ private:
   float m_clockReady = 1.0F;
   float m_clockGone = 0.0F;
   bool m_clockOverField = false;
+  bool m_fieldGlass = false;
   bool m_clockWaiting = false;
   AnimationManager::Id m_clockAnim = 0;
   AuthRect m_cardOver;

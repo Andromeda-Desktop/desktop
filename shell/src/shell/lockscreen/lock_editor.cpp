@@ -365,8 +365,11 @@ void LockEditor::close() {
   m_clockGlass.setPlaced({});
   m_auth.dropClockInk();
   m_free.clear();
+  m_surface->setBeforePresentCallback({});
   m_surface->setSceneRoot(nullptr);
+  m_backdrop.reset();
   m_root.reset();
+  m_background = nullptr;
   m_wallpaper = nullptr;
   m_dim = nullptr;
   m_themeNotice = nullptr;
@@ -416,17 +419,21 @@ void LockEditor::prepareFrame(bool needsUpdate, bool needsLayout) {
 
 void LockEditor::buildScene(float width, float height) {
   m_root = std::make_unique<Node>();
+  m_backdrop = std::make_unique<AuthBackdrop>();
   m_root->setSize(width, height);
   m_root->setOpacity(0.0F);
-  m_wallpaper = static_cast<WallpaperNode*>(m_root->addChild(std::make_unique<WallpaperNode>()));
-  m_wallpaper->setZIndex(0);
+  m_background = m_root->addChild(std::make_unique<Node>());
+  m_wallpaper = static_cast<WallpaperNode*>(m_background->addChild(std::make_unique<WallpaperNode>()));
   const auto rect = [this](int z) {
     auto node = std::make_unique<RectNode>();
     node->setHitTestVisible(false);
     node->setZIndex(z);
     return static_cast<RectNode*>(m_root->addChild(std::move(node)));
   };
-  m_dim = rect(1);
+  auto dim = std::make_unique<RectNode>();
+  dim->setHitTestVisible(false);
+  dim->setZIndex(1);
+  m_dim = static_cast<RectNode*>(m_background->addChild(std::move(dim)));
   // As on the lock, under the user's widgets.
   Node* clock = m_root->addChild(std::make_unique<Node>());
   clock->setZIndex(4);
@@ -448,6 +455,7 @@ void LockEditor::buildScene(float width, float height) {
   m_frame = rect(10);
   m_handle = rect(10);
   m_surface->setSceneRoot(m_root.get());
+  m_surface->setBeforePresentCallback([this] { return m_backdrop->present(*m_surface, m_auth.field()); });
 }
 
 AuthLayout LockEditor::layout() const { return authLayoutFromName(m_draft.lock.layout); }
@@ -570,6 +578,8 @@ void LockEditor::layoutScene(float width, float height) {
   m_height = height;
   m_scale = scale;
   m_root->setSize(width, height);
+  m_backdrop->sync(*m_wayland, *m_surface, *m_background);
+  m_background->setSize(width, height);
   m_wallpaper->setPosition(0.0F, 0.0F);
   m_wallpaper->setSize(width, height);
   applyWallpaper();
@@ -694,6 +704,7 @@ void LockEditor::layoutScene(float width, float height) {
   m_auth.setUnlocking(false, true);
   m_auth.setState(std::move(state));
   m_auth.glanceLayer().setVisible(!ryoku);
+  m_auth.setFieldGlass(m_backdrop->takesGlass());
   m_auth.layout(renderer, place, width, scale);
   // The account column sits at 55 % while editing; the editor never edits it.
   if (m_auth.columnLayer().visible() && m_auth.columnLayer().opacity() > 0.0F) {

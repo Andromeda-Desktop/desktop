@@ -637,6 +637,10 @@ LockSurface::LockSurface(WaylandConnection& connection, ConfigService* config) :
   });
 
   setSceneRoot(&m_root);
+  setBeforePresentCallback([this] {
+    const auto* andromeda = std::get_if<AndromedaScene>(&m_scene);
+    return m_backdropSurface.present(*this, andromeda != nullptr && !m_blackout ? andromeda->column.field() : nullptr);
+  });
   setAnimationManager(&m_animations);
   m_root.setAnimationManager(&m_animations);
   // A configure that repeats the current size changes nothing; laying out on each one redrew the lock at 60 Hz when a
@@ -1761,6 +1765,10 @@ void LockSurface::layoutScene(std::uint32_t width, std::uint32_t height) {
   const auto sw = static_cast<float>(width);
   const auto sh = static_cast<float>(height);
 
+  if (std::holds_alternative<AndromedaScene>(m_scene)) {
+    m_backdropSurface.sync(m_connection, *this, *m_backgroundLayer);
+  }
+
   if (m_blackout) {
     m_root.setSize(sw, sh);
     m_content->setSize(sw, sh);
@@ -2438,6 +2446,7 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
   );
   state.peek = place.chrome && m_sessionActions != nullptr;
   andromeda.column.setState(std::move(state));
+  andromeda.column.setFieldGlass(m_backdropSurface.takesGlass());
   const bool plain = visible && m_peek.shown();
   andromeda.column.layout(renderer, place, sw, scale, plain ? m_password.text() : std::string_view{});
   const bool plainChanged = std::exchange(m_plainOnScreen, plain) != plain;

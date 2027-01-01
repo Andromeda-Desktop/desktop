@@ -7,6 +7,7 @@
 #include "render/animation/animation_manager.h"
 #include "render/core/shared_texture_cache.h"
 #include "render/scene/input_dispatcher.h"
+#include "shell/auth/auth_backdrop.h"
 #include "shell/auth/auth_column.h"
 #include "shell/auth/clock_placer.h"
 #include "shell/editor/clock_samples.h"
@@ -244,6 +245,8 @@ private:
   std::function<std::optional<WallpaperDepth::Status>(const std::string& picture)> m_depthStatus;
   AnimationManager m_animations;
   std::unique_ptr<Node> m_root;
+  Node* m_background = nullptr; // the picture and its dim, in m_root or in m_backdrop
+  std::unique_ptr<AuthBackdrop> m_backdrop; // with m_root
   WallpaperNode* m_wallpaper = nullptr;
   RectNode* m_dim = nullptr;
   Label* m_themeNotice = nullptr;

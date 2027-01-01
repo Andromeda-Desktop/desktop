@@ -36,6 +36,7 @@
 #include "render/text/font_registry.h"
 #include "time/time_format.h"
 #include "time/time_locale.h"
+#include "shell/auth/auth_backdrop.h"
 #include "shell/auth/auth_chrome.h"
 #include "shell/auth/auth_clock.h"
 #include "shell/auth/auth_layout.h"
@@ -377,6 +378,7 @@ namespace {
     std::unique_ptr<LayerSurface> surface;
     AnimationManager animations;
     std::unique_ptr<Node> root;
+    AuthBackdrop backdrop;
     Image* wallpaper = nullptr;
     std::string wallpaperPath;
     AuthColumn auth;
@@ -919,6 +921,9 @@ namespace {
         );
         view.keyboard.configure(m_config.keyboardDesign, m_config.keyboardLook, OskPlace::Login);
         view.surface->setSceneRoot(view.root.get());
+        view.surface->setBeforePresentCallback([raw = &view] {
+          return raw->backdrop.present(*raw->surface, raw->ryoku == nullptr ? raw->auth.field() : nullptr);
+        });
         view.built = true;
         needsLayout = true;
       }
@@ -926,6 +931,9 @@ namespace {
         return;
       }
       view.root->setSize(w, h);
+      if (view.ryoku == nullptr) {
+        view.backdrop.sync(m_wayland, *view.surface, *view.wallpaper);
+      }
       view.wallpaper->setPosition(0.0F, 0.0F);
       view.wallpaper->setSize(w, h);
       if (view.ryoku != nullptr) {
@@ -1038,6 +1046,7 @@ namespace {
         place.footShade = pictureFootShade(place, luma, w, h, m_config.uiScale);
       }
       const bool plain = m_peek.shown() && m_peekView == &view;
+      view.auth.setFieldGlass(view.backdrop.takesGlass());
       view.auth.layout(
           renderer, place, w, m_config.uiScale, plain ? std::string_view(m_password) : std::string_view{}
       );
