@@ -68,6 +68,10 @@ namespace andromeda {
 #endif
 
   private:
+    // No owner has moved since the last pass found all of them at rest: whoever starts an animation asks for a frame,
+    // which wakes the loop. Saves the walk over every owner on each frame.
+    [[nodiscard]] bool resting() const;
+
     std::vector<Animatable*> m_owners;
     std::vector<Animatable*> m_pass; // a member so a frame allocates nothing
     bool m_ticking = false;

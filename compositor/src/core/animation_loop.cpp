@@ -1,6 +1,8 @@
 #include "core/animation_loop.h"
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 #include <ctime>
 
 namespace andromeda {
@@ -40,7 +42,7 @@ namespace andromeda {
   }
 
   bool AnimationLoop::tick(double nowMsec, uint64_t sceneSerial) {
-    if (!m_woken && sceneSerial == m_sceneSerial && !active()) {
+    if (sceneSerial == m_sceneSerial && resting()) {
       return false;
     }
     m_woken = false;
@@ -62,8 +64,21 @@ namespace andromeda {
     return std::ranges::any_of(m_owners, [](const Animatable* owner) { return owner->hasActiveAnimations(); });
   }
 
+  bool AnimationLoop::resting() const {
+    if (m_woken) {
+      return false;
+    }
+#ifdef ANDROMEDA_TEST_IPC
+    if (active()) {
+      std::fputs("animation loop: an animation started without wake()\n", stderr);
+      std::abort();
+    }
+#endif
+    return true;
+  }
+
   bool AnimationLoop::activeFor(const Output* output) const {
-    if (output == nullptr) {
+    if (output == nullptr || resting()) {
       return false;
     }
     return std::ranges::any_of(m_owners, [output](const Animatable* owner) {
