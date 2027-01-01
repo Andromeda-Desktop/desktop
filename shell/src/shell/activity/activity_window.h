@@ -122,13 +122,14 @@ private:
   [[nodiscard]] std::unique_ptr<Flex> buildToolbar(float scale);
   [[nodiscard]] std::unique_ptr<Flex> buildProblemCard(float scale);
   [[nodiscard]] std::unique_ptr<Flex> buildTable(Renderer& renderer, float width, float scale);
-  // One list entry: a section caption, an app row or one process group under an expanded row.
+  // One list entry: a section caption, an app row, or a process group or the shared memory under an expanded row.
   struct TableItem {
     enum class Kind : std::uint8_t { Section, Row, Child };
+    static constexpr std::size_t kSharedMemory = static_cast<std::size_t>(-1);
     Kind kind = Kind::Row;
     std::size_t section = 0;
     std::string key; // row key (Row, Child)
-    std::size_t group = 0; // index in the row's groups (Child)
+    std::size_t group = 0; // index in the row's groups, or kSharedMemory (Child)
   };
   // The pooled nodes of one list slot; rebuilt only when the slot changes kind.
   struct TableSlot {

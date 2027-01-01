@@ -148,6 +148,7 @@ void ActivityService::rebuild() {
     }
     const Timed& last = history->second.back();
     row.memoryBytes += last.sample.memoryBytes;
+    row.sharedBytes += last.sample.sharedBytes;
     row.swapBytes += last.sample.swapBytes;
     row.cpuUsageUsec += last.sample.cpuUsageUsec;
     row.threads += last.sample.threads;

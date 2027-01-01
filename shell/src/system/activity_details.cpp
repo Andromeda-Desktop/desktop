@@ -81,11 +81,15 @@ namespace {
     return command;
   }
 
-  std::uint64_t residentBytes(int pid) {
+  // Without mapped files and shared memory: the row counts the first not at all and the second once for all processes.
+  std::uint64_t ownBytes(int pid) {
     static const auto pageSize = static_cast<std::uint64_t>(::sysconf(_SC_PAGESIZE));
-    const std::string statm = readFile(std::format("/proc/{}/statm", pid));
-    const std::size_t space = statm.find(' ');
-    return space == std::string::npos ? 0 : toU64(std::string_view(statm).substr(space + 1)) * pageSize;
+    std::istringstream statm(readFile(std::format("/proc/{}/statm", pid)));
+    std::uint64_t size = 0;
+    std::uint64_t resident = 0;
+    std::uint64_t shared = 0;
+    statm >> size >> resident >> shared;
+    return resident > shared ? (resident - shared) * pageSize : 0;
   }
 
   template <typename T> void push(std::deque<T>& ring, T value, std::size_t cap) {
@@ -597,7 +601,7 @@ ActivityDetails::ProbeResult ActivityDetails::probe(
       auto& group = byCommand[command];
       group.command = command;
       ++group.count;
-      group.residentBytes += residentBytes(pid);
+      group.ownBytes += ownBytes(pid);
       if (const auto before = state.pidTicks.find(pid);
           before != state.pidTicks.end() && seconds > 0.0 && ticks >= before->second) {
         group.cpuPercent +=
@@ -608,7 +612,7 @@ ActivityDetails::ProbeResult ActivityDetails::probe(
     for (auto& [command, group] : byCommand) {
       list.push_back(std::move(group));
     }
-    std::ranges::sort(list, std::greater{}, &ProcessGroupUsage::residentBytes);
+    std::ranges::sort(list, std::greater{}, &ProcessGroupUsage::ownBytes);
   }
   if (tcp.has_value()) {
     for (const auto& [cgroup, sockets] : *tcp) {

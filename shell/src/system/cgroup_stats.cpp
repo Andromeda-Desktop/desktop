@@ -26,9 +26,15 @@ namespace {
     return value;
   }
 
+  struct MemoryStat {
+    std::uint64_t inUse = 0;
+    std::uint64_t shared = 0;
+  };
+
   // Memory the cgroup holds that the kernel cannot reclaim: memory.current also counts page cache and reclaimable slab.
-  std::uint64_t parseMemoryStatInUse(std::string_view stat) {
+  MemoryStat parseMemoryStat(std::string_view stat) {
     std::uint64_t used = 0;
+    std::uint64_t shared = 0;
     std::uint64_t reclaimableSlab = 0;
     while (!stat.empty()) {
       const std::size_t end = stat.find('\n');
@@ -38,12 +44,13 @@ namespace {
       const std::uint64_t value = space == std::string_view::npos ? 0 : toU64(line.substr(space + 1));
       if (key == "anon" || key == "shmem" || key == "kernel") {
         used += value;
+        shared = key == "shmem" ? value : shared;
       } else if (key == "slab_reclaimable") {
         reclaimableSlab = value;
       }
       stat.remove_prefix(end == std::string_view::npos ? stat.size() : end + 1);
     }
-    return used > reclaimableSlab ? used - reclaimableSlab : 0;
+    return {.inUse = used > reclaimableSlab ? used - reclaimableSlab : 0, .shared = shared};
   }
 
   // Value of "key=value" or "key value" tokens inside one line.
@@ -139,7 +146,9 @@ CgroupSample readCgroupSample(const std::string& cgroupRoot, const std::string& 
   }
   sample.valid = true;
   sample.cpuUsageUsec = parseCpuStatUsageUsec(cpu);
-  sample.memoryBytes = parseMemoryStatInUse(readFile(dir / "memory.stat"));
+  const MemoryStat memory = parseMemoryStat(readFile(dir / "memory.stat"));
+  sample.memoryBytes = memory.inUse;
+  sample.sharedBytes = memory.shared;
   sample.swapBytes = toU64(readFile(dir / "memory.swap.current"));
   sample.threads = toU64(readFile(dir / "pids.current"));
   parseIoStat(readFile(dir / "io.stat"), sample.ioReadBytes, sample.ioWriteBytes);
