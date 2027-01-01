@@ -44,6 +44,7 @@ ln -s "$ROOT"/andromeda-ui/assets/*.desktop "$RUNTIME/share/applications/"
 # With no config of the user's, the packaged default (the one the session compositor falls back to).
 USER_CONFIG=~/.config/andromeda/config.toml
 [[ -f $USER_CONFIG ]] || USER_CONFIG=/usr/share/andromeda/config.toml
+[[ -f $USER_CONFIG ]] || USER_CONFIG=$ROOT/compositor/examples/config.toml
 sed -e '/^autostart *=/d' "$USER_CONFIG" > "$RUNTIME/andromeda.toml"
 cp ~/.config/andromeda/settings.toml "$RUNTIME/" 2>/dev/null || true
 
