@@ -14,7 +14,7 @@ fail=0
 
 cat > "$work/bin/gh" <<'GH'
 #!/usr/bin/env bash
-# The part of gh that repo-publish.sh uses. FULL=n: the upload is cut off after n files.
+# The part of gh that repo-publish.sh uses. FULL=n: the upload is cut off after n files. KEEP=1: nothing is deleted.
 set -euo pipefail
 if [[ $1 == release ]]; then
   what=$2 dir=. patterns=() files=()
@@ -42,7 +42,7 @@ if [[ $1 == release ]]; then
   exit
 fi
 case "$*" in
-  *"-X DELETE"*releases/assets/*) for a in "$@"; do [[ $a != */assets/* ]] || rm "$ASSETS/${a##*/}"; done ;;
+  *"-X DELETE"*releases/assets/*) if [[ -n ${KEEP:-} ]]; then echo "unexpected end of JSON input" >&2; exit 1; fi; for a in "$@"; do [[ $a != */assets/* ]] || rm "$ASSETS/${a##*/}"; done ;;
   *"-X DELETE"*) ;;
   *releases/tags*) echo 1 ;;
   *'"\(.id) \(.name)"'*) for f in "$ASSETS"/*; do echo "${f##*/} ${f##*/}"; done ;;
@@ -160,5 +160,10 @@ if [[ ${1:-all} != apt ]] && command -v repo-add > /dev/null && command -v vercm
   cp "$work/pa/"*.zst "$work/arch-rebuild/one-rebuild-1-1-any.pkg.tar.zst"
   run arch "$work/arch-rebuild"
   expect "the Arch index holds one file for a rebuilt version" "0 one-1-1,two-1-1" "$? $(in_db)"
+  pkg three 1-1 "$work/pc" && touch "$ASSETS/old-1-1-any.pkg.tar.zst"
+  KEEP=1 run arch "$work/pc"
+  expect "an old file GitHub does not delete holds nothing up" "0 one-1-1,three-1-1,two-1-1" "$? $(in_db)"
+  run arch "$work/pc"
+  expect "and the next upload deletes it" "0 " "$? $(ls "$ASSETS" | grep '^old-')"
 fi
 exit "$fail"
