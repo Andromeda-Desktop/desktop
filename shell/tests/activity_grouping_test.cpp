@@ -108,6 +108,7 @@ TEST_MAIN(activity_grouping) {
   TEST_CHECK(zen != nullptr && zen->units.size() == 2 && zen->hasWindow && zen->memoryBytes == 20 * mb);
   TEST_CHECK(zen->startedUsec == 200);
   TEST_CHECK(zen->swapBytes == 42 * mb); // the row's units add up
+  TEST_CHECK(zen->sharedBytes == 2 * 4096);
   TEST_CHECK(row(service, "opencode.service")->swapBytes == 0);
   const ActivityRow* foot = row(service, "foot");
   TEST_CHECK(foot != nullptr && foot->appId == "foot" && foot->hasWindow && foot->units.front() == "app-andromeda-1835-17.scope");

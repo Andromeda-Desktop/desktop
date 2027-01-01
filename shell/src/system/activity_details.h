@@ -54,7 +54,7 @@ inline constexpr std::size_t kMaxInspectThreads = 200;
 struct ProcessGroupUsage {
   std::string command; // /proc/<pid>/comm
   int count = 0;
-  std::uint64_t residentBytes = 0;
+  std::uint64_t ownBytes = 0; // memory of these processes alone
   double cpuPercent = 0.0; // share of all CPUs since the previous update
 };
 

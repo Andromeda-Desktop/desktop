@@ -24,6 +24,7 @@ namespace {
   constexpr double kRamHigh = 90.0;
   constexpr double kCpuBusy = 90.0;
   constexpr std::size_t kCpuBusySamples = 10;
+  constexpr std::uint64_t kSharedLineMinBytes = 1024 * 1024; // less reads as 0 MB
 
   std::uint64_t nowUsec() {
     return static_cast<std::uint64_t>(
@@ -512,6 +513,11 @@ void ActivityWindow::rebuildTableItems() {
     for (std::size_t i = 0; groups != nullptr && i < groups->size(); ++i) {
       m_tableItems.push_back({.kind = TableItem::Kind::Child, .section = section, .key = key, .group = i});
     }
+    if (groups != nullptr && row->sharedBytes >= kSharedLineMinBytes) {
+      m_tableItems.push_back(
+          {.kind = TableItem::Kind::Child, .section = section, .key = key, .group = TableItem::kSharedMemory}
+      );
+    }
   }
 }
 
@@ -633,6 +639,16 @@ void ActivityWindow::bindTableSlot(Renderer& renderer, TableSlot& slot, const Ta
     return;
   }
   const ActivityRow* row = findRow(item.key);
+  if (item.kind == TableItem::Kind::Child && item.group == TableItem::kSharedMemory) {
+    slot.name->setText(i18n::tr("activity.shared-memory"));
+    for (std::size_t i = 0; i < m_tableColumns.size(); ++i) {
+      slot.values[i]->setText(
+          row != nullptr && m_tableColumns[i].group == 'm' ? memoryText(row->sharedBytes) : std::string()
+      );
+    }
+    slot.root->setFill(clearColorSpec());
+    return;
+  }
   if (item.kind == TableItem::Kind::Child) {
     const auto* groups = m_details != nullptr ? m_details->groups(item.key) : nullptr;
     const ProcessGroupUsage* group = groups != nullptr && item.group < groups->size() ? &(*groups)[item.group] : nullptr;
@@ -646,7 +662,7 @@ void ActivityWindow::bindTableSlot(Renderer& renderer, TableSlot& slot, const Ta
       slot.values[i]->setText(
           group == nullptr ? std::string()
               : kind == 'c' ? cpuText(group->cpuPercent)
-              : kind == 'm' ? memoryText(group->residentBytes)
+              : kind == 'm' ? memoryText(group->ownBytes)
                             : std::string()
       );
     }

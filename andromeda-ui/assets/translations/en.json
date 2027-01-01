@@ -73,6 +73,7 @@
     "loading": "Reading processes…",
     "no": "No",
     "search": "Search",
+    "shared-memory": "Graphics and shared memory",
     "state-created": "Created",
     "state-exited": "Exited",
     "state-paused": "Paused",
