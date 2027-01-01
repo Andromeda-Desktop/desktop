@@ -19,14 +19,23 @@ if [[ ${1:-} != --one ]]; then
   for app in "${apps[@]}"; do rm -rf "${OUT:?}/$app"; done
   printf '%s\n' "${apps[@]}" | xargs -P "${JOBS:-$(nproc)}" -I{} sh -c '"$0" --one {} > "$OUT/{}.out" 2>&1' "$0" || true
   failed=0
+  # ubuntu-e2e.sh takes the pictures of a failed script from here, all into one folder.
+  pictures=$ROOT/artifacts/app-rest
   for app in "${apps[@]}"; do
+    mkdir -p "$pictures"
+    for picture in "$OUT/$app"/*.png; do
+      [[ ! -e $picture ]] || cp "$picture" "$pictures/$app-${picture##*/}"
+    done
     if [[ ! -s $OUT/$app/values ]]; then
       echo "FAIL $app: $(tail -n 1 "$OUT/$app.out")"
       failed=1
       continue
     fi
     while read -r what value; do
-      IFS=$'\t' read -r _ _ limit why <<< "$(grep -P "^$app\t$what\t" "$ROOT/tests/app-rest-limits.tsv" || true)"
+      row=$(grep -P "^$app\t$what\t" "$ROOT/tests/app-rest-limits.tsv" || true)
+      # A limit of its own where the processor draws is for what costs more there.
+      [[ -n $row ]] || row=$(grep -P "^$app\t${what/_no_gpu/}\t" "$ROOT/tests/app-rest-limits.tsv" || true)
+      IFS=$'\t' read -r _ _ limit why <<< "$row"
       if [[ -z ${limit:-} ]]; then
         echo "FAIL $app $what $value: no limit in tests/app-rest-limits.tsv"
         failed=1
@@ -162,6 +171,20 @@ use() { # PHASE POINTER_COMMAND...
   echo "$phase $(($(frames) - frame)) frames" >> "$OUT/use.txt"
   run grim "$OUT/$phase-after.png"
 }
+# A limit on the cost of a scroll says nothing when the content stands still. A short page is back at its top after
+# the scroll, so a few notches more show whether it moves.
+scrolls() {
+  run "$POINTER" 1280 720 "${notches[@]}" > /dev/null
+  run "$ANDROMEDA" settle > /dev/null
+  run grim "$OUT/scroll-more.png"
+  python3 - "$OUT/scroll-after.png" "$OUT/scroll-more.png" << 'PYTHON'
+import sys
+from PIL import Image, ImageChops
+before, after = (Image.open(path).convert("L") for path in sys.argv[1:])
+same = ImageChops.difference(before, after).histogram()[0]
+sys.exit(same > 0.99 * before.width * before.height)
+PYTHON
+}
 measure() { # PHASE
   sleep "$REST_S"
   local cpu frame
@@ -171,24 +194,30 @@ measure() { # PHASE
   [[ -d /proc/$pid ]] || fail "it ended by itself"
   threads > "$OUT/after"
   # A thread that ended took its count along: it woke up at least once.
-  echo "$1_wakes $(join -a 1 -a 2 -e 0 -o 1.2,2.2 "$OUT/before" "$OUT/after" | awk '{ n += $2 ? $2 - $1 : 1 } END { print n + 0 }')"
-  echo "$1_ms $(($(cpu_ms) - cpu))"
+  echo "$1${no_gpu}_wakes $(join -a 1 -a 2 -e 0 -o 1.2,2.2 "$OUT/before" "$OUT/after" | awk '{ n += $2 ? $2 - $1 : 1 } END { print n + 0 }')"
+  echo "$1${no_gpu}_ms $(($(cpu_ms) - cpu))"
   [[ -n $shell ]] || echo "$1_frames $(($(frames) - frame))"
 }
 no_gpu=
 ! grep -q 'renderer="llvmpipe' "$OUT/app.log" || no_gpu=_no_gpu
 read -r x y w h <<< "$(run "$ANDROMEDA" windows --json | jq -r --arg id "$id" '[.. | objects | select(.app_id? == $id)][0] | "\(.x) \(.y) \(.w) \(.h)"')"
-# Where its content is: the songs, the text of the note.
+# Where its content is: the songs, the text of the note, the button that makes a picture larger than its window.
+times=1
 case $app in
   player) click=(64 184) ;;
   notes) click=(700 150) ;;
+  viewer) click=(592 32) times=6 ;;
   *) click=() ;;
 esac
 if ((${#click[@]})); then
   run "$ANDROMEDA" settle > /dev/null
-  run "$POINTER" 1280 720 move $((x + click[0])) $((y + click[1])) click 272 > /dev/null
+  clicks=(move $((x + click[0])) $((y + click[1])))
+  for ((i = 0; i < times; i++)); do clicks+=(click 272 pause 100); done
+  run "$POINTER" 1280 720 "${clicks[@]}" > /dev/null
 fi
 scroll=(move $((x + w * 2 / 3)) $((y + h / 2)))
+notches=("${scroll[@]}")
+for _ in {1..10}; do notches+=(notch 1 pause 16); done
 for _ in {1..90}; do scroll+=(notch 1 pause 16); done
 for _ in {1..30}; do scroll+=(notch -1 pause 16); done
 # Evdev codes: letters where there is text to write, digits to calculate with, else the arrows.
@@ -210,6 +239,8 @@ drag+=(release 272)
   memory memory
   run "$ANDROMEDA" msg workspace-switch:1 > /dev/null
   use scroll "${scroll[@]}"
+  # These two have nothing to scroll.
+  [[ $app == calculator || $app == markup ]] || scrolls || fail "a scroll moves nothing: $OUT/scroll-more.png"
   sleep "$LOAD_S"
   # What the first scroll loaded is still there for the second.
   use again "${scroll[@]}"
