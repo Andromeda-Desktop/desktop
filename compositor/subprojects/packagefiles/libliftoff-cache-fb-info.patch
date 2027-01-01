@@ -93,3 +93,31 @@ index 6f0d27b..76c2447 100644
  	drmModeFreeFB2(fb_info);
  	return 0;
  }
+diff --git a/test/test_dynamic.c b/test/test_dynamic.c
+index 3a99c50..7c5e57a 100644
+--- a/test/test_dynamic.c
++++ b/test/test_dynamic.c
+@@ -9,6 +9,7 @@
+ 
+ struct context {
+ 	int drm_fd;
++	struct liftoff_device *device;
+ 	struct liftoff_output *output;
+ 	struct liftoff_mock_plane *mock_plane;
+ 	struct liftoff_layer *layer, *other_layer;
+@@ -153,6 +154,7 @@ run_change_fb_modifier(struct context *ctx)
+ 	/* Simulate the situation where the previous FB gets removed, and a new
+ 	 * one gets re-created with the same FB ID but a different modifier.
+ 	 * This should prevent the first configuration from being re-used. */
++	liftoff_device_forget_fb(ctx->device, fb_id);
+ 	fb_info.modifier = I915_FORMAT_MOD_X_TILED;
+ 	liftoff_mock_drm_set_fb_info(&fb_info);
+ 	liftoff_layer_set_property(ctx->layer, "FB_ID", fb_id);
+@@ -407,6 +409,7 @@ run(const struct test_case *test)
+ 
+ 	liftoff_device_register_all_planes(device);
+ 
++	ctx.device = device;
+ 	ctx.output = liftoff_output_create(device, liftoff_mock_drm_crtc_id);
+ 	ctx.layer = add_layer(ctx.output, 0, 0, 1920, 1080);
+ 	/* Layers incompatible with all planes */
