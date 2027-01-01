@@ -25,8 +25,10 @@
 
 #include <librsvg/rsvg.h>
 
+#include <algorithm>
 #include <array>
 #include <cerrno>
+#include <csignal>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
@@ -334,6 +336,12 @@ extern "C" __attribute__((visibility("default"))) int noctalia_shell_main_v1(int
   // itself, unless it has to leave the user's files alone.
   if (argc < 2 || std::strcmp(argv[1], "config") == 0) {
     andromeda::config::moveLegacyHomes();
+  }
+
+  // A command that prints ends quietly when its reader does (`msg --help | head`), as any other command.
+  constexpr std::array<std::string_view, 5> kPrints{"completions", "msg", "config", "dmenu", "plugins"};
+  if (argc >= 2 && (argv[1][0] == '-' || std::ranges::contains(kPrints, std::string_view(argv[1])))) {
+    std::signal(SIGPIPE, SIG_DFL);
   }
 
   if (argc >= 2) {
