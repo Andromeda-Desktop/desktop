@@ -145,6 +145,11 @@ jobs:
           else
             echo "::warning::no Link release: this release ships without Link"
           fi
+          # andromeda depends on droiduin, so a release without it must fail here.
+          gh release download -R Andromeda-Desktop/droiduin -p 'droiduin-[0-9]*-x86_64.pkg.tar.zst' -D droiduin-packages
+          git show "$GITHUB_WORKFLOW_SHA:tools/link-packages-check.sh" > /tmp/droiduin-packages-check.sh
+          bash /tmp/droiduin-packages-check.sh droiduin-packages droiduin
+          mv droiduin-packages/* core/
           # upload-artifact rejects ':' in a path: the epoch in the file name becomes '.', as release assets name it.
           for package in core/*:*.pkg.tar.zst; do name=$(basename "$package"); mv "$package" "core/${name//:/.}"; done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
