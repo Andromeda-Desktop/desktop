@@ -30,7 +30,7 @@ jobs:
         run: cd /root/desktop; tar xzf /tmp/out/built.tgz; rm /tmp/out/built.tgz; apt-get build-dep -yq ./ > /dev/null 2>&1
       - name: Get a screen
         run: |
-          apt-get install -yq weston grim imagemagick libgl1-mesa-dri libegl-mesa0 libgles2 dbus foot fonts-inter pipewire > /dev/null; mkdir -p /tmp/out
+          apt-get install -yq weston grim imagemagick libgl1-mesa-dri libegl-mesa0 libgles2 dbus foot fonts-inter fonts-inter-variable adwaita-icon-theme pipewire > /dev/null; mkdir -p /tmp/out
           cat > /root/nest.sh <<'X'
           #!/bin/bash
           # nest.sh NAME: just dev-nested in a window of a headless desktop, and pictures of it
@@ -39,14 +39,14 @@ jobs:
           cd ${R:-/root/desktop}; export WAYLAND_DISPLAY=parent; setsid ${RUN:-just dev-nested} > $O/$1.log 2>&1 & sleep 45
           d=$(ls -dt /tmp/dsk-nested.* | head -1); cp $d/*.log $O/
           nx() { env -u DBUS_SESSION_BUS_ADDRESS XDG_RUNTIME_DIR=$d WAYLAND_DISPLAY=wayland-0 "$@"; }
-          nx grim $O/$1.png; nx $d/bin/andromeda-shell msg panel-open calendar; sleep 4; nx grim $O/$1-clock.png
+          nx grim $O/$1.png; nx $d/bin/andromeda-shell msg panel-open calendar; sleep 4; nx grim -s 2 $O/$1-clock.png; nx $d/bin/andromeda-shell msg panel-close; sleep 3; nx grim $O/$1-bare.png
           ls -la $O; pkill -f tests/dev-nested.sh; sleep 3; kill $W; true
           X
           cat > /root/show.sh <<'X'
           for f in "$@"; do convert $f.png -quality 88 $f.webp; echo "PICTURE $(basename $f)"; base64 -w 3000 $f.webp; echo "END"; done
           X
       - name: Run it in a window
-        run: bash /root/nest.sh before; tail -3 /tmp/out/before.log; grep ERR /tmp/out/andromeda.log || true; bash /root/show.sh /tmp/out/before /tmp/out/before-clock
+        run: bash /root/nest.sh before; tail -3 /tmp/out/before.log; grep ERR /tmp/out/andromeda.log || true; bash /root/show.sh /tmp/out/before /tmp/out/before-clock /tmp/out/before-bare
   source:
     runs-on: ubuntu-24.04
     timeout-minutes: 150
@@ -72,7 +72,7 @@ jobs:
           ls -la compositor/build-debug/andromeda build/subprojects/shell/andromeda-shell; du -sh build compositor/build-debug
       - name: Get a screen
         run: |
-          apt-get install -yq weston grim imagemagick libgl1-mesa-dri libegl-mesa0 libgles2 dbus foot fonts-inter pipewire > /dev/null; mkdir -p /tmp/out
+          apt-get install -yq weston grim imagemagick libgl1-mesa-dri libegl-mesa0 libgles2 dbus foot fonts-inter fonts-inter-variable adwaita-icon-theme pipewire > /dev/null; mkdir -p /tmp/out
           cat > /root/nest.sh <<'X'
           #!/bin/bash
           # nest.sh NAME: just dev-nested in a window of a headless desktop, and pictures of it
@@ -81,20 +81,20 @@ jobs:
           cd ${R:-/root/desktop}; export WAYLAND_DISPLAY=parent; setsid ${RUN:-just dev-nested} > $O/$1.log 2>&1 & sleep 45
           d=$(ls -dt /tmp/dsk-nested.* | head -1); cp $d/*.log $O/
           nx() { env -u DBUS_SESSION_BUS_ADDRESS XDG_RUNTIME_DIR=$d WAYLAND_DISPLAY=wayland-0 "$@"; }
-          nx grim $O/$1.png; nx $d/bin/andromeda-shell msg panel-open calendar; sleep 4; nx grim $O/$1-clock.png
+          nx grim $O/$1.png; nx $d/bin/andromeda-shell msg panel-open calendar; sleep 4; nx grim -s 2 $O/$1-clock.png; nx $d/bin/andromeda-shell msg panel-close; sleep 3; nx grim $O/$1-bare.png
           ls -la $O; pkill -f tests/dev-nested.sh; sleep 3; kill $W; true
           X
           cat > /root/show.sh <<'X'
           for f in "$@"; do convert $f.png -quality 88 $f.webp; echo "PICTURE $(basename $f)"; base64 -w 3000 $f.webp; echo "END"; done
           X
       - name: Run it in a window
-        run: bash /root/nest.sh before; grep ERR /tmp/out/andromeda.log || true; bash /root/show.sh /tmp/out/before /tmp/out/before-clock
+        run: bash /root/nest.sh before; grep ERR /tmp/out/andromeda.log || true; bash /root/show.sh /tmp/out/before /tmp/out/before-clock /tmp/out/before-bare
       - name: Change the bar
         if: always()
         run: |
           cd /root/desktop
           sed -i 's/({5min, 10min, 15min, 25min})/({5min, 10min, 15min, 45min})/' shell/src/shell/timer_card.cpp; git diff --stat
-          time just build shell; bash /root/nest.sh after; bash /root/show.sh /tmp/out/after /tmp/out/after-clock
+          time just build shell; bash /root/nest.sh after; bash /root/show.sh /tmp/out/after /tmp/out/after-clock /tmp/out/after-bare
       - name: Test it
         if: always()
         run: cd /root/desktop; time just test shell timer_card; python3 tools/module-check.py; tools/where.sh timer | head -3
