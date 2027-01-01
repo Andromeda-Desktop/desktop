@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=Quick Look
+Exec=andromeda-preview %F
+Icon=dev.andromeda.Viewer
+NoDisplay=true

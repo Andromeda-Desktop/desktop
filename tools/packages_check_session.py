@@ -248,7 +248,7 @@ class Session:
         for path in apps:
             if path == annotator:
                 continue
-            args = desktop_command(path, self.sample if path.stem == 'dev.andromeda.Photos' else None)
+            args = desktop_command(path, self.sample if path.stem in ('dev.andromeda.Photos', 'andromeda-preview') else None)
             if not args:
                 print(f'{path.stem}: desktop entry is disabled or is not an application', flush=True)
                 continue
@@ -282,7 +282,7 @@ class Session:
             if (path.parent == Path('/usr/share/applications') and path.suffix == '.desktop' and
                 owner in before and version_order(base, before[owner], after[owner]) < 0 and
                 path.stem not in ('dev.andromeda.Markup', 'dev.andromeda.Annotator', 'dev.andromeda.Activity', 'dev.andromeda.Settings')):
-                args = desktop_command(path, self.sample if path.stem == 'dev.andromeda.Photos' else None)
+                args = desktop_command(path, self.sample if path.stem in ('dev.andromeda.Photos', 'andromeda-preview') else None)
                 if args and Path(args[0]).name.startswith('andromeda-'):
                     found = Path(shutil.which(args[0]) or args[0])
                     executable = found.parent.resolve() / found.name  # Arch: /usr/sbin is /usr/bin
