@@ -1186,6 +1186,7 @@ namespace {
         sent = m_greetd.requestPostAuthData({});
         break;
       case Send::Start: {
+        clearPassword();
         writeState("last-user", m_user);
         writeState("last-session", m_sessions[m_sessionIndex].id);
         GreetdSessionCommand command = m_sessions[m_sessionIndex].command;
@@ -1272,14 +1273,15 @@ namespace {
         m_peek.keyReleased(event.key);
         return;
       }
-      if (event.preedit || m_login.checking()) {
+      // PAM holds back a wrong password's answer for about 2 s: what is typed meanwhile begins the next password.
+      if (event.preedit || (m_login.checking() && m_login.phase() != GreetdConversation::Phase::Posting)) {
         return;
       }
       for (auto& view : m_views) {
         view->auth.finishIntro();
       }
       setAwake(true);
-      if (onChromeKey(event)) {
+      if (!m_login.checking() && onChromeKey(event)) {
         relayout();
         return;
       }
