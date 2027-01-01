@@ -39,7 +39,7 @@ When enabled, Andromeda renders each desktop widget as its own tightly-sized lay
 
 A widget can be changed where it stands, without the editor:
 
-- **Drag** it to another place, also on another screen. A frame shows where it settles. A press on a button or a slider inside a widget works that control; a drag that starts there moves the widget.
+- **Drag** it to another place, also on another screen. A press on a button or a slider inside a widget works that control; a drag that starts there moves the widget.
 - **Right-click** it for its sizes, its settings, **Edit Widgets** and **Remove Widget**.
 - **Right-click** an empty part of the desktop, beside the dock or the bar too, for the desktop menu with **Edit Widgets**.
 
@@ -61,20 +61,21 @@ Widget previews are non-interactive in edit mode. Clicking anywhere within a wid
 
 ### Controls
 
-The gallery along the bottom holds every widget. **For you** shows each once; a category or a search shows its sizes and looks too. Drag one onto the desktop, or click it to put it in the first free place. Widgets stand on a grid and never overlap. A clock moves in steps of 8 px instead, and catches the middle of the screen.
+The gallery along the bottom holds every widget. **For you** shows each once; a category or a search shows its sizes and looks too. Drag one onto the desktop, or click it to put it in the middle. Widgets go anywhere, at any size, and may lie over each other. Lines show when a widget meets the middle or the edge of the screen or of another widget; hold `Alt` to pass them.
 
 | Action                                | Effect                                                                  |
 | ------------------------------------- | ----------------------------------------------------------------------- |
-| Drag a widget                         | Move it; it settles in the nearest free place                           |
+| Drag a widget                         | Move it                                                                 |
+| Drag the handle at its corner         | Resize it; a card goes from square to wide where it has both            |
 | Click or right-click a widget         | Show its sizes and its **Settings** button                              |
 | `S` / `M` / `L`                       | Give the selected widget that size, where it has it                     |
-| Arrow keys                            | Move the selected widget by one place, a clock by 8 px                  |
-| `Shift`+Arrow keys                    | Move the selected clock by one place                                    |
+| Arrow keys                            | Move the selected widget by 8 px                                        |
+| `Shift`+Arrow keys                    | Move the selected widget by 40 px                                       |
 | `Tab` / `Shift`+`Tab`                 | Go through the widgets, their buttons and the gallery                   |
 | `Enter` / `Space`                     | Press what has the focus                                                |
 | `Delete` / `Backspace`                | Remove the selected widget                                              |
 | `Ctrl`+`Z` / **Undo**                 | Take back the last change; one drag of a slider is one change           |
-| **Tidy Up**                           | Close the gaps between the widgets                                      |
+| **Tidy Up**                           | Line the widgets up on a grid, none over another                        |
 | `Escape`                              | Close the sizes or the settings, or leave edit mode                     |
 | **Done**                              | Leave edit mode; every change is already saved                          |
 
@@ -82,10 +83,10 @@ The gallery along the bottom holds every widget. **For you** shows each once; a 
 
 The **Settings** button opens a panel beside the widget, and each change shows on the widget at once. When the widget grows under the panel, the panel moves off it as you let go. For a clock it holds:
 
-- **Size**: how large the digits are. The slider stops where the grid has no more room.
+- **Size**: how large the digits are.
 - **Font**, **Weight** and, for a font that has one, **Width**. A new font starts at its own weight.
 - **Digits**: glass, solid or tinted.
-- **Depth effect**: glass digits stand behind what is in front in a still wallpaper, like a person or a peak. Drag the clock until it overlaps the subject. Where too much of the time would be hidden to read it, the clock stays whole. The first time takes a moment. While the digits stand in front, a line under the switch says why: the wallpaper has nothing in front, the clock is beside it or hidden too much, the wallpaper moves, or **Reduce transparency** is on.
+- **Depth effect**: glass digits stand behind what is in front in a still wallpaper, like a person or a peak. Drag the clock until it overlaps the subject. The first time takes a moment. A line under the switch says when nothing stands in front, and why: the wallpaper has nothing in front, the clock is beside it, the wallpaper moves, or **Reduce transparency** is on. It also says when much of the time is hidden.
 - **Stacked**: the hours over the minutes.
 - **Date**: the day above the time.
 
@@ -100,26 +101,28 @@ Widget definitions are named tables under `[desktop_widgets.widget.<id>]`. This 
 ```toml
 [desktop_widgets]
 enabled = true
-schema_version = 2
-widget_order = ["clock_main"]
-
-[desktop_widgets.grid]
-visible               = true
-cell_size             = 16
-major_interval        = 4
+schema_version = 4
+widget_order = ["clock_main", "weather_main"]
 
 [desktop_widgets.widget.clock_main]
 type     = "clock"
 output   = "DP-1"
-cx       = 960.0
-cy       = 540.0
-box_width  = 0.0
-box_height = 0.0
-rotation = 0.0
+x        = 0.5
+y        = 0.3
 
 [desktop_widgets.widget.clock_main.settings]
-format = "{:%H:%M}"
+size = 240.0
+
+[desktop_widgets.widget.weather_main]
+type     = "weather"
+output   = "DP-1"
+x        = 0.85
+y        = 0.2
+width    = 336.0
+height   = 160.0
 ```
+
+A file from an older version still works. The first change in edit mode saves it in this form and keeps the old one beside it as `desktop-widgets-v2.toml` or `desktop-widgets-v3.toml`.
 
 ### Per-widget fields
 
@@ -128,12 +131,9 @@ format = "{:%H:%M}"
 | Table key    | string | (required) | Unique widget identifier (`clock_main` in `[desktop_widgets.widget.clock_main]`)                      |
 | `type`       | string | (required) | Widget type (`clock`, `weather`, `media_player`, etc.)                                                |
 | `output`     | string | -          | Exact connector name (e.g. `"DP-1"`) or a unique monitor description, make, model, or serial selector |
-| `cx`, `cy`   | float  | -          | Center position in logical pixels                                                                     |
-| `box_width`  | float  | `0.0`      | Widget box width in logical pixels; `0.0` auto-fits the content                                       |
-| `box_height` | float  | `0.0`      | Widget box height in logical pixels; `0.0` auto-fits the content                                      |
-| `rotation`   | float  | `0.0`      | Rotation in radians                                                                                   |
-| `flip_x`     | bool   | `false`    | Mirror the widget horizontally around its center                                                      |
-| `flip_y`     | bool   | `false`    | Mirror the widget vertically around its center                                                        |
+| `x`, `y`     | float  | `0.5`      | The middle of the widget as a share of the screen, `0.0` to `1.0`                                     |
+| `width`      | float  | -          | Width in logical pixels before the UI scale; a clock and a text take their size from `size`           |
+| `height`     | float  | -          | Height, the same way                                                                                  |
 | `enabled`    | bool   | `true`     | Set to `false` to temporarily hide a widget without removing it                                       |
 
 ```toml

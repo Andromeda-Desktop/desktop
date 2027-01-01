@@ -1,7 +1,11 @@
 #include "shell/desktop_layer/edit/widget_edit_session.h"
 
+#include "widgets/widget_guides.h"
+
 #include <algorithm>
+#include <cmath>
 #include <concepts>
+#include <span>
 #include <utility>
 
 namespace desktop_edit {
@@ -9,11 +13,16 @@ namespace desktop_edit {
 
     using desktop_widgets::DropTarget;
     using desktop_widgets::GridItem;
-    using desktop_widgets::GridPlace;
     using desktop_widgets::GridSpan;
+    using desktop_widgets::Guided;
+    using desktop_widgets::GuideField;
+    using desktop_widgets::guideMove;
+    using desktop_widgets::guideSize;
     using desktop_widgets::LayoutScreen;
     using desktop_widgets::PlacedWidget;
+    using desktop_widgets::WidgetBox;
     using desktop_widgets::WidgetLayout;
+    using desktop_widgets::WidgetPlace;
 
     template <class... F> struct Overload : F... {
       using F::operator()...;
@@ -43,11 +52,90 @@ namespace desktop_edit {
       if (!target) {
         return std::nullopt;
       }
-      return DropPlace{target->screen, target->size, target->place, target->box};
+      return DropPlace{.screen = target->screen, .box = target->box};
     }
 
-    Point centreOf(const DropPlace& drop) {
-      return {drop.box.x + drop.box.width * 0.5F, drop.box.y + drop.box.height * 0.5F};
+    Point middleOf(const WidgetBox& box) { return {box.x + box.width * 0.5F, box.y + box.height * 0.5F}; }
+
+    Point cornerOf(const WidgetBox& box) { return {box.x + box.width, box.y + box.height}; }
+
+    WidgetBox boxAbout(const Point& middle, float width, float height) {
+      return {middle.x - width * 0.5F, middle.y - height * 0.5F, width, height};
+    }
+
+    // Under half a pixel is no change.
+    bool sameBox(const WidgetBox& a, const WidgetBox& b) {
+      const auto near = [](float x, float y) { return std::abs(x - y) < 0.5F; };
+      return near(a.x, b.x) && near(a.y, b.y) && near(a.width, b.width) && near(a.height, b.height);
+    }
+
+    // The boxes of the other widgets that show on `screen`.
+    std::vector<WidgetBox> othersOn(const WidgetLayout& layout, std::string_view screen, std::string_view id) {
+      std::vector<WidgetBox> boxes;
+      for (const PlacedWidget& placed : layout.shown()) {
+        if (placed.screen == screen && placed.widget.id != id && placed.widget.enabled) {
+          boxes.push_back(placed.box);
+        }
+      }
+      return boxes;
+    }
+
+    GuideField fieldOf(const LayoutScreen& screen, std::span<const WidgetBox> others, bool loose) {
+      return {
+          .width = screen.width,
+          .height = screen.height,
+          .margin = kGuideMargin * screen.grid.scale,
+          .reach = loose ? 0.0F : kGuideReach * screen.grid.scale,
+          .others = others,
+      };
+    }
+
+    // Where a box dropped about `middle` goes. `preview` gives its box about any middle.
+    template <typename Preview>
+    std::optional<DropPlace> guidedDrop(
+        const WidgetLayout& layout, const LayoutScreen& screen, std::string_view id, const Point& middle, bool loose,
+        Preview&& preview
+    ) {
+      auto drop = toDropPlace(preview(middle));
+      if (!drop || loose) {
+        return drop;
+      }
+      const std::vector<WidgetBox> others = othersOn(layout, screen.key, id);
+      const Guided guided = guideMove(drop->box, fieldOf(screen, others, loose));
+      if (!guided.x && !guided.y) {
+        return drop;
+      }
+      drop = toDropPlace(preview(middleOf(guided.box)));
+      if (drop) {
+        drop->guideX = guided.x;
+        drop->guideY = guided.y;
+      }
+      return drop;
+    }
+
+    // The widget of `drag` with its bottom right corner at `corner`.
+    std::optional<DropPlace> sizedDrop(
+        const WidgetLayout& layout, const LayoutScreen& screen, const DragSize& drag, const Point& corner, bool loose
+    ) {
+      const WidgetBox& from = drag.originBox;
+      const std::vector<WidgetBox> others = othersOn(layout, screen.key, drag.id);
+      const Guided guided = guideSize(
+          {from.x, from.y, std::max(1.0F, corner.x - from.x), std::max(1.0F, corner.y - from.y)},
+          fieldOf(screen, others, loose)
+      );
+      auto drop = toDropPlace(layout.previewResize(drag.id, guided.box));
+      if (!drop || loose) {
+        return drop;
+      }
+      // A widget that keeps its shape may not reach the line.
+      const Point reached = cornerOf(drop->box);
+      if (guided.x && std::abs(reached.x - *guided.x) < 0.5F) {
+        drop->guideX = guided.x;
+      }
+      if (guided.y && std::abs(reached.y - *guided.y) < 0.5F) {
+        drop->guideY = guided.y;
+      }
+      return drop;
     }
 
     void keepStep(std::vector<Step>& steps, const State& state, const WidgetLayout& layout) {
@@ -62,14 +150,23 @@ namespace desktop_edit {
       state.redo.clear();
     }
 
-    void cancelDrag(const Dragging& dragging, Effects& effects) {
-      std::visit(
+    // The saved widget that is moved or sized; none while a new one is brought in.
+    std::optional<std::string> heldBy(const Dragging& dragging) {
+      return std::visit(
           Overload{
-              [&](const DragExisting& existing) { effects.emplace_back(ReturnLive{existing.id}); },
-              [&](const DragNew&) { effects.emplace_back(CancelPreview{}); },
+              [](const AnyOf<DragExisting, DragSize> auto& held) { return std::optional(held.id); },
+              [](const DragNew&) { return std::optional<std::string>{}; },
           },
           dragging.source
       );
+    }
+
+    void cancelDrag(const Dragging& dragging, Effects& effects) {
+      if (const auto held = heldBy(dragging)) {
+        effects.emplace_back(ReturnLive{*held});
+      } else {
+        effects.emplace_back(CancelPreview{});
+      }
     }
 
     PanelKind panelOf(const Choosing&) { return PanelKind::Popover; }
@@ -110,44 +207,35 @@ namespace desktop_edit {
       );
     }
 
-    GridPlace stepPlace(const GridPlace& place, const GridSpan& size, Direction direction) {
-      if (!size.quarter) {
-        switch (direction) {
-        case Direction::Left:
-          return {place.column - 1, place.row, 0};
-        case Direction::Right:
-          return {place.column + 1, place.row, 0};
-        case Direction::Up:
-          return {place.column, place.row - 1, 0};
-        case Direction::Down:
-          return {place.column, place.row + 1, 0};
-        }
-      }
+    Point stepped(const Point& from, Direction direction, float by) {
       switch (direction) {
       case Direction::Left:
-        return (place.quarter % 2 == 1) ? GridPlace{place.column, place.row, place.quarter - 1}
-                                        : GridPlace{place.column - 1, place.row, place.quarter + 1};
+        return {from.x - by, from.y};
       case Direction::Right:
-        return (place.quarter % 2 == 0) ? GridPlace{place.column, place.row, place.quarter + 1}
-                                        : GridPlace{place.column + 1, place.row, place.quarter - 1};
+        return {from.x + by, from.y};
       case Direction::Up:
-        return (place.quarter >= 2) ? GridPlace{place.column, place.row, place.quarter - 2}
-                                    : GridPlace{place.column, place.row - 1, place.quarter + 2};
+        return {from.x, from.y - by};
       case Direction::Down:
-        return (place.quarter < 2) ? GridPlace{place.column, place.row, place.quarter + 2}
-                                   : GridPlace{place.column, place.row + 1, place.quarter - 2};
+        return {from.x, from.y + by};
       }
-      return place;
+      std::unreachable();
     }
 
-    std::vector<GridItem> screenItems(const std::vector<PlacedWidget>& shown, std::string_view screen) {
+    // The widgets of `screen` as the grid sees them: each at its own size, at the step nearest to where it lies.
+    std::vector<GridItem> gridItems(const std::vector<PlacedWidget>& shown, const LayoutScreen& screen) {
       std::vector<GridItem> items;
+      const float scale = screen.grid.scale;
       for (const PlacedWidget& placed : shown) {
-        if (placed.screen != screen) {
+        if (placed.screen != screen.key || !placed.widget.enabled) {
           continue;
         }
-        if (const auto* spot = std::get_if<GridSpot>(&placed.widget.spot)) {
-          items.push_back({placed.widget.id, placed.size, spot->place, spot->home});
+        const GridSpan size = GridSpan::freely(placed.box.width / scale, placed.box.height / scale);
+        const Point middle = middleOf(placed.box);
+        const auto place =
+            desktop_widgets::placeAt(screen.grid, middle.x - screen.usableX, middle.y - screen.usableY, size);
+        // One larger than the grid stays where it is.
+        if (place) {
+          items.push_back({placed.widget.id, size, *place});
         }
       }
       return items;
@@ -184,11 +272,7 @@ namespace desktop_edit {
               },
               [&](const Dragging& dragging) {
                 cancelDrag(dragging, effects);
-                std::optional<std::string> selected;
-                if (const auto* existing = std::get_if<DragExisting>(&dragging.source)) {
-                  selected = existing->id;
-                }
-                state.mode = Resting{selected};
+                state.mode = Resting{heldBy(dragging)};
               },
               [&](const AnyOf<Choosing, Cropping, Styling> auto& panel) {
                 closePanel(panel, effects);
@@ -259,40 +343,19 @@ namespace desktop_edit {
         return;
       }
       const LayoutScreen* screen = findScreen(layout, placed->screen);
-      const auto* spot = std::get_if<GridSpot>(&placed->widget.spot);
-      if (screen == nullptr || spot == nullptr) {
+      if (screen == nullptr) {
         return;
       }
-      std::vector<GridItem> items = screenItems(shown, screen->key);
-      const auto it = std::ranges::find(items, placed->widget.id, &GridItem::id);
-      if (it == items.end()) {
+      const Point to = stepped(
+          middleOf(placed->box), event.direction, (event.far ? kFarStep : kArrowStep) * screen->grid.scale
+      );
+      const auto drop = layout.previewMove(placed->widget.id, screen->key, to.x, to.y);
+      if (!drop || sameBox(drop->box, placed->box)) {
         return;
       }
-      GridPlace candidate = spot->place;
-      bool found = false;
-      int steps = placed->size.fine && event.far ? desktop_widgets::kFinePerCell : 1;
-      while (true) {
-        candidate = stepPlace(candidate, placed->size, event.direction);
-        if (!desktop_widgets::fits(screen->grid, {}, GridItem{it->id, it->size, candidate})) {
-          break;
-        }
-        GridItem moved = *it;
-        moved.place = candidate;
-        --steps;
-        if (desktop_widgets::fits(screen->grid, items, moved)) {
-          it->place = candidate;
-          found = true;
-        }
-        if (found && steps <= 0) {
-          break;
-        }
-      }
-      if (!found) {
-        return;
-      }
-      it->home.reset();
+      const Point middle = middleOf(drop->box);
       pushUndo(state, layout);
-      effects.emplace_back(ApplyPlaces{screen->key, {*it}});
+      effects.emplace_back(ApplyPlaces{screen->key, {WidgetPlace{placed->widget.id, middle.x, middle.y}}});
       effects.emplace_back(Save{});
     }
 
@@ -309,19 +372,36 @@ namespace desktop_edit {
         effects.emplace_back(Notice{NoticeKind::ReadOnly, {}});
         return;
       }
-      const auto* spot = std::get_if<GridSpot>(&placed->widget.spot);
-      if (spot == nullptr) {
-        return;
-      }
-      const Point centre{placed->box.x + placed->box.width * 0.5F, placed->box.y + placed->box.height * 0.5F};
-      const Point grab{event.x - centre.x, event.y - centre.y};
-      const auto drop = toDropPlace(layout.previewMove(event.id, event.screen, centre.x, centre.y));
+      const Point middle = middleOf(placed->box);
       state.mode = Dragging{
-          .source = DragExisting{event.id, placed->screen, spot->place, placed->size},
-          .grab = grab,
+          .source = DragExisting{event.id, placed->screen, placed->box},
+          .grab = {event.x - middle.x, event.y - middle.y},
           .pointerScreen = event.screen,
           .pointer = {event.x, event.y},
-          .drop = drop,
+          .drop = toDropPlace(layout.previewMove(event.id, event.screen, middle.x, middle.y)),
+      };
+    }
+
+    void on(State& state, const WidgetLayout& layout, const BeginDragSize& event, Effects& effects) {
+      if (!std::holds_alternative<Resting>(state.mode)) {
+        return;
+      }
+      const auto shown = layout.shown();
+      const PlacedWidget* placed = findShown(shown, event.id);
+      if (placed == nullptr) {
+        return;
+      }
+      if (layout.readOnly()) {
+        effects.emplace_back(Notice{NoticeKind::ReadOnly, {}});
+        return;
+      }
+      const Point corner = cornerOf(placed->box);
+      state.mode = Dragging{
+          .source = DragSize{event.id, placed->screen, placed->box},
+          .grab = {event.x - corner.x, event.y - corner.y},
+          .pointerScreen = placed->screen,
+          .pointer = {event.x, event.y},
+          .drop = DropPlace{.screen = placed->screen, .box = placed->box},
       };
     }
 
@@ -353,21 +433,41 @@ namespace desktop_edit {
       }
       dragging->pointerScreen = event.screen;
       dragging->pointer = {event.x, event.y};
-      if (findScreen(layout, event.screen) == nullptr) {
+      const LayoutScreen* screen = findScreen(layout, event.screen);
+      if (screen == nullptr) {
         dragging->drop.reset();
         return;
       }
-      const Point centre{event.x - dragging->grab.x, event.y - dragging->grab.y};
+      const Point held{event.x - dragging->grab.x, event.y - dragging->grab.y};
+      // What is dragged shows where it would be let go.
+      const auto live = [&](const std::optional<std::string>& id) {
+        const Point middle = dragging->drop ? middleOf(dragging->drop->box) : held;
+        effects.emplace_back(MoveLive{id, event.screen, middle.x, middle.y});
+      };
       std::visit(
           Overload{
               [&](const DragExisting& existing) {
-                dragging->drop = toDropPlace(layout.previewMove(existing.id, event.screen, centre.x, centre.y));
-                effects.emplace_back(MoveLive{existing.id, event.screen, centre.x, centre.y});
+                dragging->drop =
+                    guidedDrop(layout, *screen, existing.id, held, event.loose, [&](const Point& middle) {
+                      return layout.previewMove(existing.id, event.screen, middle.x, middle.y);
+                    });
+                live(existing.id);
               },
               [&](const DragNew& added) {
-                dragging->drop =
-                    toDropPlace(layout.previewAdd(added.templateWidget, event.screen, added.size, centre.x, centre.y));
-                effects.emplace_back(MoveLive{std::nullopt, event.screen, centre.x, centre.y});
+                dragging->drop = guidedDrop(layout, *screen, {}, held, event.loose, [&](const Point& middle) {
+                  return layout.previewAdd(added.templateWidget, event.screen, added.size, middle.x, middle.y);
+                });
+                live(std::nullopt);
+              },
+              [&](const DragSize& sized) {
+                // Off its own screen the corner stays where it was.
+                if (event.screen != sized.originScreen) {
+                  return;
+                }
+                if (auto drop = sizedDrop(layout, *screen, sized, held, event.loose)) {
+                  dragging->drop = std::move(drop);
+                  effects.emplace_back(SizeLive{sized.id, dragging->drop->box});
+                }
               },
           },
           dragging->source
@@ -391,19 +491,13 @@ namespace desktop_edit {
               [&](const DragExisting& existing) {
                 const bool unchanged = !finished.drop
                     || (finished.drop->screen == existing.originScreen
-                        && finished.drop->place == existing.originPlace
-                        && finished.drop->size == existing.originSize);
+                        && sameBox(finished.drop->box, existing.originBox));
                 if (unchanged) {
                   effects.emplace_back(ReturnLive{existing.id});
                   state.mode = Resting{existing.id};
                   return;
                 }
-                const Point target = centreOf(*finished.drop);
-                if (!layout.previewMove(existing.id, finished.drop->screen, target.x, target.y)) {
-                  effects.emplace_back(ReturnLive{existing.id});
-                  state.mode = Resting{existing.id};
-                  return;
-                }
+                const Point target = middleOf(finished.drop->box);
                 pushUndo(state, layout);
                 effects.emplace_back(MoveWidget{existing.id, finished.drop->screen, target.x, target.y});
                 effects.emplace_back(Save{});
@@ -415,18 +509,23 @@ namespace desktop_edit {
                   state.mode = Resting{};
                   return;
                 }
-                const Point target = centreOf(*finished.drop);
-                if (!layout.previewAdd(added.templateWidget, finished.drop->screen, added.size, target.x, target.y)) {
-                  effects.emplace_back(CancelPreview{});
-                  state.mode = Resting{};
-                  return;
-                }
+                const Point target = middleOf(finished.drop->box);
                 pushUndo(state, layout);
                 effects.emplace_back(
                     AddWidget{added.templateWidget, finished.drop->screen, added.size, target.x, target.y}
                 );
                 effects.emplace_back(Save{});
                 state.mode = Resting{};
+              },
+              [&](const DragSize& sized) {
+                state.mode = Resting{sized.id};
+                if (!finished.drop || sameBox(finished.drop->box, sized.originBox)) {
+                  effects.emplace_back(ReturnLive{sized.id});
+                  return;
+                }
+                pushUndo(state, layout);
+                effects.emplace_back(ResizeWidget{sized.id, finished.drop->box});
+                effects.emplace_back(Save{});
               },
           },
           finished.source
@@ -440,11 +539,7 @@ namespace desktop_edit {
       }
       const Dragging cancelled = *dragging;
       cancelDrag(cancelled, effects);
-      std::optional<std::string> selected;
-      if (const auto* existing = std::get_if<DragExisting>(&cancelled.source)) {
-        selected = existing->id;
-      }
-      state.mode = Resting{selected};
+      state.mode = Resting{heldBy(cancelled)};
     }
 
     void on(State& state, const WidgetLayout& layout, const OpenPopover& event, Effects& effects) {
@@ -526,13 +621,18 @@ namespace desktop_edit {
         effects.emplace_back(Notice{NoticeKind::ReadOnly, {}});
         return;
       }
-      const auto* spot = std::get_if<GridSpot>(&placed->widget.spot);
-      const auto preview = layout.previewResize(event.id, event.size);
-      if (spot == nullptr || !preview || (preview->size == spot->size && preview->place == spot->place)) {
+      const LayoutScreen* screen = findScreen(layout, placed->screen);
+      if (screen == nullptr) {
+        return;
+      }
+      const float scale = screen->grid.scale;
+      const WidgetBox box = boxAbout(middleOf(placed->box), event.size.width * scale, event.size.height * scale);
+      const auto preview = layout.previewResize(event.id, box);
+      if (!preview || sameBox(preview->box, placed->box)) {
         return;
       }
       pushUndo(state, layout);
-      effects.emplace_back(ResizeWidget{event.id, event.size});
+      effects.emplace_back(ResizeWidget{event.id, box});
       effects.emplace_back(Save{});
     }
 
@@ -742,23 +842,25 @@ namespace desktop_edit {
       if (screen == nullptr) {
         return;
       }
-      const std::vector<GridItem> items = screenItems(layout.shown(), screen->key);
-      if (items.empty()) {
-        return;
-      }
-      std::vector<GridItem> tidied = tidyUp(items, *screen, event.luma, event.subject ? &*event.subject : nullptr);
+      const auto shown = layout.shown();
+      const std::vector<GridItem> items = gridItems(shown, *screen);
+      std::vector<WidgetPlace> places;
       bool changed = false;
-      for (std::size_t i = 0; i < items.size(); ++i) {
-        if (tidied[i].place != items[i].place) {
-          changed = true;
-          break;
-        }
+      for (const GridItem& item :
+           tidyUp(items, *screen, event.luma, event.subject ? &*event.subject : nullptr)) {
+        WidgetBox box = desktop_widgets::boxOf(screen->grid, item.place, item.size);
+        box.x += screen->usableX;
+        box.y += screen->usableY;
+        const Point to = middleOf(box);
+        const Point from = middleOf(findShown(shown, item.id)->box);
+        changed = changed || std::abs(to.x - from.x) >= 0.5F || std::abs(to.y - from.y) >= 0.5F;
+        places.push_back({item.id, to.x, to.y});
       }
       if (!changed) {
         return;
       }
       pushUndo(state, layout);
-      effects.emplace_back(ApplyPlaces{screen->key, std::move(tidied)});
+      effects.emplace_back(ApplyPlaces{screen->key, std::move(places)});
       effects.emplace_back(Save{});
     }
 
@@ -776,8 +878,7 @@ namespace desktop_edit {
                 }
               },
               [&](const Dragging& dragging) {
-                if (const auto* existing = std::get_if<DragExisting>(&dragging.source);
-                    existing != nullptr && existing->id == event.id) {
+                if (heldBy(dragging) == event.id) {
                   effects.emplace_back(CancelPreview{});
                   state.mode = Resting{};
                 }
@@ -864,13 +965,13 @@ namespace desktop_edit {
               [&](const Dragging& dragging) {
                 std::visit(
                     Overload{
-                        [&](const DragExisting& existing) {
-                          if (existing.originScreen == event.screen) {
+                        [&](const AnyOf<DragExisting, DragSize> auto& held) {
+                          if (held.originScreen == event.screen) {
                             effects.emplace_back(CancelPreview{});
                             state.mode = Resting{};
                           } else if (dragging.pointerScreen == event.screen) {
-                            effects.emplace_back(ReturnLive{existing.id});
-                            state.mode = Resting{existing.id};
+                            effects.emplace_back(ReturnLive{held.id});
+                            state.mode = Resting{held.id};
                           }
                         },
                         [&](const DragNew&) {
@@ -912,10 +1013,10 @@ namespace desktop_edit {
               [&](const Dragging& dragging) {
                 std::visit(
                     Overload{
-                        [&](const DragExisting& existing) {
-                          if (findShown(shown, existing.id) != nullptr) {
-                            effects.emplace_back(ReturnLive{existing.id});
-                            state.mode = Resting{existing.id};
+                        [&](const AnyOf<DragExisting, DragSize> auto& held) {
+                          if (findShown(shown, held.id) != nullptr) {
+                            effects.emplace_back(ReturnLive{held.id});
+                            state.mode = Resting{held.id};
                           } else {
                             effects.emplace_back(CancelPreview{});
                             state.mode = Resting{};

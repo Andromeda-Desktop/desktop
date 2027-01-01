@@ -57,9 +57,9 @@ HELPERS='
   layer() { "$ANDROMEDA" layers --json | jq -r "[.[] | select(.mapped and (.namespace | test(\"$1\")))][0] | \"\(.x) \(.y)\""; }
   mapped() { [[ $(layer "$1") != "null null" ]]; }
   saved() { cat "$HOME"/.local/state/andromeda/shell/*.toml 2> /dev/null; }
-  # The saved column and row of a widget; nothing once it is removed.
+  # The saved middle of a widget on a screen of 1280 x 720; nothing once it is removed.
   place_of() {
-    saved | awk -v name="[desktop_widgets.widget.$1]" "\$1 ~ /^\\[/ { on = (\$1 == name) } on && \$1 == \"column\" { c = \$3 } on && \$1 == \"row\" { r = \$3 } END { if (c != \"\") print c, r }"
+    saved | awk -v name="[desktop_widgets.widget.$1]" "\$1 ~ /^\\[/ { on = (\$1 == name) } on && \$1 == \"x\" { x = \$3 } on && \$1 == \"y\" { y = \$3 } END { if (x != \"\") printf \"%.0f %.0f\", x * 1280, y * 720 }"
   }
   gone() { ! mapped "$1"; }
 '
@@ -93,17 +93,15 @@ PY
   kill "$window"; wait "$window" 2> /dev/null || true
   settle_shell
 
-  # A drag moves the widget and saves its place; the press does not start its timer.
+  # A drag leaves the widget just where it is let go and saves that; the press does not start its timer.
   read -r x y < <(layer "desktop-widget-focus")
   "$POINTER" 1280 720 move $((x + 80)) $((y + 40)) press 272 move $((x + 90)) $((y + 60)) move $((x + 200)) $((y + 200)) \
-    pause 200 move $((x + 256)) $((y + 216)) pause 2500 release 272 > /dev/null &
-  drag=$!
-  wait_for "no frame shows where the widget will lie" mapped "andromeda-widget-drop"
-  grim "$OUT/drag.png"
-  wait "$drag"
-  moved() { [[ $(place_of focus) == "3 1" ]]; }
-  wait_for "the drag did not save the widget in column 3, row 1 (it is at $(place_of focus))" moved
-  wait_for "the frame stayed after the drop" gone "andromeda-widget-drop"
+    pause 200 move $((x + 263)) $((y + 219)) pause 200 release 272 > /dev/null
+  moved() { [[ $(layer "desktop-widget-focus") == "$((x + 183)) $((y + 179))" ]]; }
+  wait_for "the widget is not where it was let go" moved
+  kept() { [[ -n $(place_of focus) ]]; }
+  wait_for "the drag did not save the widget" kept
+  grim "$OUT/dropped.png"
 
   # Its own menu: remove it.
   read -r x y < <(layer "desktop-widget-month")

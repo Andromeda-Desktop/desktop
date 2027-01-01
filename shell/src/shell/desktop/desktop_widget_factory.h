@@ -36,7 +36,7 @@ public:
   // The desktop's card for a type the new set draws; null for every other type, which create() makes.
   [[nodiscard]] std::unique_ptr<DesktopWidget> createCard(
       const std::string& type, const std::unordered_map<std::string, WidgetSettingValue>& settings, float contentScale,
-      desktop_widgets::GridSpan size
+      desktop_widgets::WidgetSize size
   ) const;
 
 private:

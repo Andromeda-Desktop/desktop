@@ -322,13 +322,6 @@ clockBox(Renderer& renderer, const desktop_clock::Settings& settings, bool hour2
   };
 }
 
-desktop_widgets::GridSpan clockFootprint(
-    Renderer& renderer, const desktop_clock::Settings& settings, bool hour24, const desktop_widgets::GridSpec& grid
-) {
-  const auto [width, height] = clockBox(renderer, settings, hour24, grid.scale);
-  return desktop_widgets::GridSpan::freely(width / grid.scale, height / grid.scale);
-}
-
 DesktopGlassClock::DesktopGlassClock(desktop_clock::Settings settings, const ConfigService* config)
     : m_settings(std::move(settings)), m_config(config) {}
 
@@ -549,6 +542,30 @@ void DesktopGlassClock::schedule() {
         [this] { requestUpdate(); }
     );
   }
+}
+
+std::vector<DesktopWidget::BackgroundRect> DesktopGlassClock::drawnRects() const {
+  std::vector<BackgroundRect> parts;
+  if (!m_shown) {
+    return parts;
+  }
+  const Frame& frame = m_shown->frame;
+  const float across = std::abs(std::cos(frame.tilt));
+  const float along = std::abs(std::sin(frame.tilt));
+  for (const AuthRect& part : {m_digits, m_dateArea}) {
+    if (part.empty()) {
+      continue;
+    }
+    // Turned about the middle of the box: the upright box round it.
+    const float dx = part.x + part.w * 0.5F - frame.width * 0.5F;
+    const float dy = part.y + part.h * 0.5F - frame.height * 0.5F;
+    const float x = frame.width * 0.5F + dx * std::cos(frame.tilt) - dy * std::sin(frame.tilt);
+    const float y = frame.height * 0.5F + dx * std::sin(frame.tilt) + dy * std::cos(frame.tilt);
+    const float width = part.w * across + part.h * along;
+    const float height = part.w * along + part.h * across;
+    parts.push_back({x - width * 0.5F, y - height * 0.5F, width, height});
+  }
+  return parts;
 }
 
 void DesktopGlassClock::setShown(bool shown) {

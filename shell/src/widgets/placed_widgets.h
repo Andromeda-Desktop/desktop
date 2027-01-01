@@ -71,7 +71,19 @@ struct GridSpot {
   bool operator==(const GridSpot&) const = default;
 };
 
-using DesktopSpot = std::variant<OldPlace, GridSpot>;
+// Anywhere on the screen, at any size.
+struct FreeSpot {
+  // The middle, as a share of the whole screen.
+  float x = 0.5F;
+  float y = 0.5F;
+  // In logical px before the UI scale; 0: the widget's own size (a clock or a text).
+  float width = 0.0F;
+  float height = 0.0F;
+
+  bool operator==(const FreeSpot&) const = default;
+};
+
+using DesktopSpot = std::variant<OldPlace, GridSpot, FreeSpot>;
 
 struct GridWidgetState {
   std::string id;
@@ -84,7 +96,7 @@ struct GridWidgetState {
   bool operator==(const GridWidgetState&) const = default;
 };
 
-inline constexpr std::int32_t kDesktopWidgetsSchemaVersion = 3;
+inline constexpr std::int32_t kDesktopWidgetsSchemaVersion = 4;
 
 struct DesktopWidgetsConfig {
   bool enabled = true;

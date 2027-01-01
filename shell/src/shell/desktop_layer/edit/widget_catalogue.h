@@ -1,6 +1,8 @@
 #pragma once
 
 #include "config/widget_setting_value.h"
+#include "shell/desktop/widget_layout.h"
+#include "widgets/placed_widgets.h"
 #include "widgets/widget_grid.h"
 
 #include <cstdint>
@@ -47,6 +49,11 @@ namespace desktop_edit {
   [[nodiscard]] const std::vector<CatalogueEntry>& catalogue();
   // Null for a type without an entry: a plugin's, or one that is no longer offered.
   [[nodiscard]] const CatalogueEntry* entryOf(std::string_view type);
+  // The design that fills the saved box of `widget` best, of those its type has.
+  [[nodiscard]] desktop_widgets::WidgetSize shapeOf(const GridWidgetState& widget);
+  // A card takes any size in the shape of one of its designs (WidgetLayout::setFitShape).
+  [[nodiscard]] desktop_widgets::WidgetExtent
+  fitShape(const GridWidgetState& widget, const desktop_widgets::WidgetExtent& room);
   // Folds case and removes combining diacritics for matching translated names and words.
   [[nodiscard]] std::string foldQuery(std::string_view text);
   [[nodiscard]] std::vector<const CatalogueEntry*> search(std::string_view text, const Availability& available = {});

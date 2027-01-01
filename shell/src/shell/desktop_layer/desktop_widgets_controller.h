@@ -134,21 +134,23 @@ private:
   void pruneWallpaperMasks();
   [[nodiscard]] bool runtimeWantsVisible() const noexcept;
   [[nodiscard]] float uiScale() const;
-  // The cells a clock takes on `screen`; one saved without a size takes one from `box` into its settings.
-  [[nodiscard]] std::optional<desktop_widgets::GridSpan> clockSpan(
+  // What a clock or a text takes on `screen`; a clock saved without a size takes one from `box` into its settings.
+  [[nodiscard]] std::optional<desktop_widgets::WidgetExtent> clockSize(
+      GridWidgetState& widget, const desktop_widgets::LayoutScreen& screen, const desktop_widgets::WidgetBox& box
+  ) const;
+  // Gives a clock or a text the size with which it fills `box`.
+  void fitClock(
       GridWidgetState& widget, const desktop_widgets::LayoutScreen& screen, const desktop_widgets::WidgetBox& box
   ) const;
 
-  // A clock's cells take a day of texts to measure, and a slider asks for the same ones several times per step.
-  struct ClockCells {
+  // A clock takes a day of texts to measure, and a slider asks for the same one several times per step.
+  struct ClockMeasured {
     desktop_clock::Settings settings;
     bool hour24 = false;
     float outputScale = 1.0F;
     float scale = 1.0F;
-    int columns = 0;
-    int rows = 0;
 
-    bool operator==(const ClockCells&) const = default;
+    bool operator==(const ClockMeasured&) const = default;
   };
 
   WaylandConnection* m_wayland = nullptr;
@@ -158,7 +160,7 @@ private:
   RenderContext* m_renderContext = nullptr;
 
   // The last few measured; a new config may change the language of the date.
-  mutable std::vector<std::pair<ClockCells, desktop_widgets::GridSpan>> m_clockSpans;
+  mutable std::vector<std::pair<ClockMeasured, desktop_widgets::WidgetExtent>> m_clockSizes;
   desktop_widgets::WidgetLayout m_layout;
   // The desktop section as the config last held it, and as it was last read into the layout or handed to a save.
   DesktopWidgetsConfig m_configSeen;

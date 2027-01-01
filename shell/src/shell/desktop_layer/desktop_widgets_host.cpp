@@ -1,6 +1,8 @@
 #include "core/input/cursor_shape.h"
 #include "shell/desktop_layer/desktop_widgets_host.h"
 
+#include "shell/desktop_layer/edit/widget_catalogue.h"
+
 #include "compositors/compositor_detect.h"
 #include "config/accessibility_settings.h"
 #include "config/config_service.h"
@@ -35,6 +37,7 @@
 #include <linux/input-event-codes.h>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace {
 
@@ -465,15 +468,16 @@ void DesktopWidgetsHost::syncInstances() {
       continue;
     }
 
+    const bool sameShape = desktop_edit::shapeOf(existing->placed.widget) == desktop_edit::shapeOf(placed.widget);
     const bool widgetDefinitionChanged = existing->placed.widget.type != placed.widget.type
         || existing->placed.widget.settings != placed.widget.settings
         || existing->placed.screen != placed.screen
-        || existing->placed.size != placed.size;
+        || !sameShape;
 
     if (widgetDefinitionChanged) {
       if (auto* photo = dynamic_cast<desktop_cards::PhotoCard*>(existing->widget.get());
           photo != nullptr && existing->placed.widget.type == placed.widget.type
-          && existing->placed.screen == placed.screen && existing->placed.size == placed.size) {
+          && existing->placed.screen == placed.screen && sameShape) {
         const std::string pathKey = "path";
         auto oldWithoutPath = existing->placed.widget.settings;
         auto newWithoutPath = placed.widget.settings;
@@ -513,7 +517,36 @@ void DesktopWidgetsHost::syncInstances() {
       }
     }
   }
+  syncStacking();
   syncDepthWallpapers();
+}
+
+void DesktopWidgetsHost::syncStacking() {
+  // m_instances is in the order the surfaces lie now.
+  std::vector<std::string_view> wanted;
+  for (const auto& placed : m_widgets) {
+    if (findInstance(placed.widget.id) != nullptr && !(m_lift && m_lift->id == placed.widget.id)) {
+      wanted.push_back(placed.widget.id);
+    }
+  }
+  if (m_lift && findInstance(m_lift->id) != nullptr) {
+    wanted.push_back(m_lift->id);
+  }
+  std::size_t kept = 0;
+  for (const auto& instance : m_instances) {
+    if (kept < wanted.size() && instance->placed.widget.id == wanted[kept]) {
+      ++kept;
+    }
+  }
+  for (; kept < wanted.size(); ++kept) {
+    const auto it = std::ranges::find_if(m_instances, [&](const auto& instance) {
+      return instance->placed.widget.id == wanted[kept];
+    });
+    // A surface that comes back to its layer lies on top of it; no frame is drawn between the two.
+    (*it)->surface->setLayer(LayerShellLayer::Background);
+    (*it)->surface->setLayer(LayerShellLayer::Bottom);
+    std::rotate(it, it + 1, m_instances.end());
+  }
 }
 
 bool DesktopWidgetsHost::restyle(DesktopWidgetInstance& instance, const desktop_widgets::PlacedWidget& placed) {
@@ -532,7 +565,8 @@ bool DesktopWidgetsHost::restyle(DesktopWidgetInstance& instance, const desktop_
     instance.clock->setSettings(desktop_clock::settingsFrom(placed.widget.type, placed.widget.settings));
   } else {
     // A card and a plugin read their settings as they are made, and so does a widget that lost one.
-    if (instance.card || instance.placed.size != placed.size || instance.sceneRoot == nullptr) {
+    if (instance.card || desktop_edit::shapeOf(shown) != desktop_edit::shapeOf(placed.widget)
+        || instance.sceneRoot == nullptr) {
       return false;
     }
     const bool lost = std::ranges::any_of(shown.settings, [&placed](const auto& setting) {
@@ -559,6 +593,9 @@ bool DesktopWidgetsHost::restyle(DesktopWidgetInstance& instance, const desktop_
 desktop_widgets::PlacedWidget DesktopWidgetsHost::lifted(const desktop_widgets::PlacedWidget& placed) const {
   desktop_widgets::PlacedWidget shown = placed;
   if (m_lift && m_lift->id == placed.widget.id) {
+    if (m_lift->sized) {
+      return *m_lift->sized;
+    }
     shown.screen = m_lift->screen;
     shown.box.x = m_lift->x - shown.box.width * 0.5F;
     shown.box.y = m_lift->y - shown.box.height * 0.5F;
@@ -596,7 +633,7 @@ void DesktopWidgetsHost::setEditing(bool editing) {
 }
 
 void DesktopWidgetsHost::lift(const std::string& id, const std::string& screen, float x, float y) {
-  m_lift = Lift{id, screen, x, y};
+  m_lift = Lift{.id = id, .screen = screen, .x = x, .y = y};
   DesktopWidgetInstance* instance = findInstance(id);
   if (instance == nullptr || instance->placed.screen != screen) {
     // A layer surface stays on its output: on another screen the widget is made anew.
@@ -607,6 +644,7 @@ void DesktopWidgetsHost::lift(const std::string& id, const std::string& screen, 
   if (output == nullptr || instance->surface == nullptr) {
     return;
   }
+  syncStacking();
   instance->placed.box.x = x - instance->placed.box.width * 0.5F;
   instance->placed.box.y = y - instance->placed.box.height * 0.5F;
   const auto geometry =
@@ -622,6 +660,25 @@ void DesktopWidgetsHost::lift(const std::string& id, const std::string& screen, 
   }
   instance->surface->setMargins(geometry.marginTop, 0, 0, geometry.marginLeft);
   instance->surface->noteUncommittedCommand();
+}
+
+void DesktopWidgetsHost::stretch(const desktop_widgets::PlacedWidget& placed) {
+  const auto& box = placed.box;
+  m_lift = Lift{placed.widget.id, placed.screen, box.x + box.width * 0.5F, box.y + box.height * 0.5F, placed};
+  syncInstances();
+}
+
+// A larger box shows larger content: the design of its shape, at the scale that fills it.
+float DesktopWidgetsHost::contentScaleOf(const desktop_widgets::PlacedWidget& placed) const {
+  const float scale = desktop_widgets::widgetContentScale(
+      m_config != nullptr ? accessibilitySettings(m_config->config()).uiScale : 1.0F
+  );
+  const auto* spot = std::get_if<FreeSpot>(&placed.widget.spot);
+  if (spot == nullptr || !(spot->width > 0.0F)) {
+    return scale;
+  }
+  const desktop_widgets::WidgetExtent named = desktop_widgets::extentOf(desktop_edit::shapeOf(placed.widget));
+  return scale * std::min(spot->width / named.width, spot->height / named.height);
 }
 
 void DesktopWidgetsHost::endLift(DskSurfaceClient::Curve curve) {
@@ -663,9 +720,10 @@ void DesktopWidgetsHost::createInstance(const desktop_widgets::PlacedWidget& pla
     return;
   }
 
-  const float baseUiScale = m_config != nullptr ? accessibilitySettings(m_config->config()).uiScale : 1.0F;
-  const float contentScale = desktop_widgets::widgetContentScale(baseUiScale);
-  auto widget = m_factory->createCard(placed.widget.type, placed.widget.settings, contentScale, placed.size);
+  const float contentScale = contentScaleOf(placed);
+  auto widget = m_factory->createCard(
+      placed.widget.type, placed.widget.settings, contentScale, desktop_edit::shapeOf(placed.widget)
+  );
   const bool card = widget != nullptr;
   if (!card) {
     widget = m_factory->create(placed.widget.type, placed.widget.settings, contentScale);
@@ -940,8 +998,7 @@ void DesktopWidgetsHost::prepareFrame(DesktopWidgetInstance& instance, bool need
     }
   }
 
-  const float baseUiScale = m_config != nullptr ? accessibilitySettings(m_config->config()).uiScale : 1.0F;
-  instance.widget->setContentScale(desktop_widgets::widgetContentScale(baseUiScale));
+  instance.widget->setContentScale(contentScaleOf(instance.placed));
   if (instance.card) {
     instance.widget->setBox(instance.placed.box.width, instance.placed.box.height);
   } else {
@@ -999,14 +1056,17 @@ void DesktopWidgetsHost::prepareFrame(DesktopWidgetInstance& instance, bool need
   }
   const float left = geometry.contentOffsetX - shownWidth * 0.5F;
   const float top = geometry.contentOffsetY - shownHeight * 0.5F;
-  DesktopWidget::BackgroundRect drawn = instance.widget->drawnRect();
-  syncInput(
-      instance,
-      InputRect{
-          static_cast<int>(std::floor(left + drawn.x * scale)), static_cast<int>(std::floor(top + drawn.y * scale)),
-          static_cast<int>(std::ceil(drawn.width * scale)), static_cast<int>(std::ceil(drawn.height * scale))
-      }
-  );
+  std::vector<InputRect> input;
+  for (const DesktopWidget::BackgroundRect& drawn : instance.widget->drawnRects()) {
+    const InputRect part{
+        static_cast<int>(std::floor(left + drawn.x * scale)), static_cast<int>(std::floor(top + drawn.y * scale)),
+        static_cast<int>(std::ceil(drawn.width * scale)), static_cast<int>(std::ceil(drawn.height * scale))
+    };
+    if (part.width > 0 && part.height > 0) {
+      input.push_back(part);
+    }
+  }
+  syncInput(instance, std::move(input));
 
   if (instance.widget->hasVisibleBackground()) {
     const std::optional<float> themedTint = instance.widget->themedGlassTint();
@@ -1041,11 +1101,7 @@ void DesktopWidgetsHost::prepareFrame(DesktopWidgetInstance& instance, bool need
   }
 }
 
-void DesktopWidgetsHost::syncInput(DesktopWidgetInstance& instance, const InputRect& content) {
-  std::vector<InputRect> input;
-  if (content.width > 0 && content.height > 0) {
-    input.push_back(content);
-  }
+void DesktopWidgetsHost::syncInput(DesktopWidgetInstance& instance, std::vector<InputRect> input) {
   if (instance.input == input) {
     return;
   }
@@ -1330,8 +1386,10 @@ void DesktopWidgetsHost::moveDrag(DesktopWidgetInstance& instance, float x, floa
   if (m_dropFrame == nullptr) {
     m_dropFrame = std::make_unique<desktop_edit::DropFrameSurface>(*m_wayland, *m_renderContext);
   }
-  const WaylandOutput* target =
-      m_press->drop ? desktop_widgets::findOutputByKey(*m_wayland, m_press->drop->screen) : nullptr;
+  // On its own screen the widget itself shows where it goes.
+  const WaylandOutput* target = m_press->drop && m_press->drop->screen != instance.placed.screen
+      ? desktop_widgets::findOutputByKey(*m_wayland, m_press->drop->screen)
+      : nullptr;
   if (target != nullptr) {
     m_dropFrame->show(target->output, m_press->drop->box, instance.widget->contentScale());
   } else {

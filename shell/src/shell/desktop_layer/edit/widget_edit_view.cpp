@@ -174,7 +174,20 @@ namespace desktop_edit {
         view.items.push_back({.part = Part::Widget, .rect = widget.box, .id = widget.id});
       }
     }
-    for (const ViewWidget& widget : input.widgets) {
+    // A button that lies under a later widget would show through it.
+    const auto addButton = [&](Part part, std::size_t of, const WidgetBox& rect) {
+      const float x = rect.x + rect.width * 0.5F;
+      const float y = rect.y + rect.height * 0.5F;
+      const bool under = std::ranges::any_of(input.widgets | std::views::drop(of + 1), [&](const ViewWidget& above) {
+        const WidgetBox& box = above.box;
+        return input.lifted != above.id && x >= box.x && x < box.x + box.width && y >= box.y && y < box.y + box.height;
+      });
+      if (!under) {
+        view.items.push_back({.part = part, .rect = rect, .id = input.widgets[of].id});
+      }
+    };
+    for (std::size_t i = 0; i < input.widgets.size(); ++i) {
+      const ViewWidget& widget = input.widgets[i];
       if (input.lifted == widget.id) {
         continue;
       }
@@ -184,7 +197,14 @@ namespace desktop_edit {
       const float corner = input.rtl ? widget.box.x + widget.box.width - inset : widget.box.x + inset;
       const float x = within(corner - m.close * 0.5F, 0.0F, input.screenWidth - m.close);
       const float y = within(widget.box.y + inset - m.close * 0.5F, 0.0F, input.screenHeight - m.close);
-      view.items.push_back({.part = Part::Close, .rect = {x, y, m.close, m.close}, .id = widget.id});
+      addButton(Part::Close, i, {x, y, m.close, m.close});
+      const float right = widget.box.x + widget.box.width - inset - m.close * 0.5F;
+      const float bottom = widget.box.y + widget.box.height - inset - m.close * 0.5F;
+      addButton(
+          Part::Handle, i,
+          {within(right, 0.0F, input.screenWidth - m.close), within(bottom, 0.0F, input.screenHeight - m.close), m.close,
+           m.close}
+      );
     }
 
     // Laid out left to right, then turned within its panel.
@@ -295,7 +315,8 @@ namespace desktop_edit {
       }
     }
     std::erase_if(view.items, [&panels](const ViewItem& item) {
-      return item.part == Part::Close && std::ranges::any_of(panels, [&item](const WidgetBox& panel) {
+      const bool button = item.part == Part::Close || item.part == Part::Handle;
+      return button && std::ranges::any_of(panels, [&item](const WidgetBox& panel) {
                return item.rect.x < panel.x + panel.width && panel.x < item.rect.x + item.rect.width
                    && item.rect.y < panel.y + panel.height && panel.y < item.rect.y + item.rect.height;
              });

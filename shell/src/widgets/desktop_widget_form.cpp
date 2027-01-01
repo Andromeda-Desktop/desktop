@@ -84,6 +84,15 @@ namespace widgets {
       }
     }
 
+    void writeFreeSpot(toml::table& widget, const FreeSpot& spot) {
+      widget.insert_or_assign("x", static_cast<double>(spot.x));
+      widget.insert_or_assign("y", static_cast<double>(spot.y));
+      if (spot.width > 0.0F && spot.height > 0.0F) {
+        widget.insert_or_assign("width", static_cast<double>(spot.width));
+        widget.insert_or_assign("height", static_cast<double>(spot.height));
+      }
+    }
+
     void writeOldPlace(toml::table& widget, const OldPlace& old) {
       widget.insert_or_assign("cx", static_cast<double>(old.cx));
       widget.insert_or_assign("cy", static_cast<double>(old.cy));
@@ -108,6 +117,19 @@ namespace widgets {
   }
 
   DesktopSpot readDesktopSpot(const toml::table& widget, std::string_view context) {
+    if (widget.contains("x") || widget.contains("y")) {
+      const auto share = [&widget](std::string_view key) {
+        return static_cast<float>(
+            std::clamp(andromeda::config::schema::finiteDouble(widget[key]).value_or(0.5), 0.0, 1.0)
+        );
+      };
+      FreeSpot spot{.x = share("x"), .y = share("y"), .width = extent(widget, "width"), .height = extent(widget, "height")};
+      if (!(spot.width > 0.0F) || !(spot.height > 0.0F)) {
+        spot.width = 0.0F;
+        spot.height = 0.0F;
+      }
+      return spot;
+    }
     if (widget.contains("size") || widget.contains("columns") || widget.contains("column") || widget.contains("row")) {
       return readGridSpot(widget, context);
     }
@@ -127,6 +149,8 @@ namespace widgets {
           using Spot = std::decay_t<decltype(concrete)>;
           if constexpr (std::is_same_v<Spot, GridSpot>) {
             writeGridSpot(widget, concrete);
+          } else if constexpr (std::is_same_v<Spot, FreeSpot>) {
+            writeFreeSpot(widget, concrete);
           } else {
             static_assert(std::is_same_v<Spot, OldPlace>);
             writeOldPlace(widget, concrete);

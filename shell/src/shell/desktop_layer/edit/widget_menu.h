@@ -15,9 +15,12 @@ namespace desktop_edit {
 
   // What a widget of this type is called.
   [[nodiscard]] std::string widgetName(std::string_view type);
-  // The sizes of the shown widget `id` that its type has and that have room on its screen, its own included.
+  // The named sizes of the shown widget `id`; none for one that has a size of its own.
   [[nodiscard]] std::vector<desktop_widgets::WidgetSize>
   sizesOf(const desktop_widgets::WidgetLayout& layout, std::string_view id);
+  // The named size it has now; nullopt when it was given any other.
+  [[nodiscard]] std::optional<desktop_widgets::WidgetSize>
+  sizeNow(const desktop_widgets::WidgetLayout& layout, std::string_view id);
   [[nodiscard]] std::optional<desktop_widgets::WidgetSize> sizeOf(MenuCommand command) noexcept;
 
   // `own` is what the widget itself adds, first. A layout of a newer version offers only that.

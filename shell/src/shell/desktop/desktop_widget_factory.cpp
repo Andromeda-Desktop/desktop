@@ -218,11 +218,10 @@ DesktopWidgetFactory::DesktopWidgetFactory(DesktopWidgetRuntimeServices services
 
 std::unique_ptr<DesktopWidget> DesktopWidgetFactory::createCard(
     const std::string& type, const std::unordered_map<std::string, WidgetSettingValue>& settings, float contentScale,
-    desktop_widgets::GridSpan size
+    desktop_widgets::WidgetSize size
 ) const {
   // The cards have no mini design: one draws its small card into a mini box.
-  const auto named = desktop_widgets::namedSize(size).value_or(desktop_widgets::WidgetSize::Small);
-  const auto drawn = named == desktop_widgets::WidgetSize::Mini ? desktop_widgets::WidgetSize::Small : named;
+  const auto drawn = size == desktop_widgets::WidgetSize::Mini ? desktop_widgets::WidgetSize::Small : size;
   std::unique_ptr<DesktopWidget> widget;
   // The clock has no card and no named size: its box is its own footprint.
   if (desktop_clock::drawn(type, settings)) {
@@ -308,7 +307,7 @@ std::unique_ptr<DesktopWidget> DesktopWidgetFactory::createCard(
     );
   } else if (type == "button") {
     widget = std::make_unique<desktop_cards::ButtonCard>(
-        named,
+        size,
         desktop_cards::ButtonCardOptions{
             .glyph = getStringSetting(settings, "glyph"),
             .label = getStringSetting(settings, "label"),

@@ -39,11 +39,15 @@
 
 namespace {
 
+  using desktop_widgets::extentOf;
   using desktop_widgets::GridPlace;
   using desktop_widgets::GridSpan;
   using desktop_widgets::LayoutScreen;
   using desktop_widgets::PlacedWidget;
+  using desktop_widgets::WidgetBox;
+  using desktop_widgets::WidgetExtent;
   using desktop_widgets::WidgetLayout;
+  using desktop_widgets::WidgetPlace;
   using desktop_widgets::WidgetSize;
 
   constexpr std::int32_t kVersion = kDesktopWidgetsSchemaVersion;
@@ -74,26 +78,42 @@ namespace {
     return widget;
   }
 
-  const GridSpot& spotOf(const WidgetLayout& layout, std::string_view id) {
+  const FreeSpot& spotOf(const WidgetLayout& layout, std::string_view id) {
     const auto it = std::ranges::find(layout.widgets(), id, &GridWidgetState::id);
     TEST_CHECK(it != layout.widgets().end());
-    const auto* spot = std::get_if<GridSpot>(&it->spot);
+    const auto* spot = std::get_if<FreeSpot>(&it->spot);
     TEST_CHECK(spot != nullptr);
     return *spot;
   }
 
-  bool isOld(const GridWidgetState& widget) { return std::holds_alternative<OldPlace>(widget.spot); }
+  // In a form of an older version.
+  bool isOld(const GridWidgetState& widget) { return !std::holds_alternative<FreeSpot>(widget.spot); }
 
   bool sameShown(const std::vector<PlacedWidget>& a, const std::vector<PlacedWidget>& b) {
     return std::ranges::equal(a, b, [](const PlacedWidget& x, const PlacedWidget& y) {
       return x.widget == y.widget
           && x.screen == y.screen
-          && x.size == y.size
-          && x.box.x == y.box.x
-          && x.box.y == y.box.y
-          && x.box.width == y.box.width
-          && x.box.height == y.box.height;
+          && x.box == y.box;
     });
+  }
+
+  WidgetBox boxOfShown(const WidgetLayout& layout, std::string_view id) {
+    const std::vector<PlacedWidget> shown = layout.shown();
+    const auto it = std::ranges::find(shown, id, [](const PlacedWidget& placed) { return placed.widget.id; });
+    TEST_CHECK(it != shown.end());
+    return it->box;
+  }
+
+  std::pair<float, float> middleOf(const WidgetBox& box) {
+    return {box.x + box.width * 0.5F, box.y + box.height * 0.5F};
+  }
+
+  bool near(const std::pair<float, float>& a, const std::pair<float, float>& b) {
+    return std::abs(a.first - b.first) < 0.01F && std::abs(a.second - b.second) < 0.01F;
+  }
+
+  bool near(const WidgetBox& a, const WidgetBox& b) {
+    return near({a.x, a.y}, std::pair{b.x, b.y}) && near({a.width, a.height}, std::pair{b.width, b.height});
   }
 
   // The saved form through real TOML text, as the overrides file holds it.
@@ -117,35 +137,17 @@ namespace {
     return out;
   }
 
+  // The middle of every widget is on its screen, so there is always a part of it to take.
   void checkScreenBounds(const WidgetLayout& layout, const std::vector<LayoutScreen>& screens, unsigned seed) {
     const std::vector<PlacedWidget> shown = layout.shown();
-    for (std::size_t i = 0; i < shown.size(); ++i) {
-      const auto screen = std::ranges::find(screens, shown[i].screen, &LayoutScreen::key);
+    for (const PlacedWidget& placed : shown) {
+      const auto screen = std::ranges::find(screens, placed.screen, &LayoutScreen::key);
       SEED_CHECK(screen != screens.end());
-      const auto& box = shown[i].box;
-      const auto& grid = screen->grid;
-      const float left = screen->usableX + grid.originX;
-      const float top = screen->usableY + grid.originY;
-      // A clock may stand in the margin round the cells.
-      if (!shown[i].size.fine) {
-        SEED_CHECK(box.x >= left && box.y >= top);
-        SEED_CHECK(box.x + box.width <= left + static_cast<float>(grid.columns * 176 - 16) * grid.scale + 0.01F);
-        SEED_CHECK(box.y + box.height <= top + static_cast<float>(grid.rows * 176 - 16) * grid.scale + 0.01F);
-      }
-      SEED_CHECK(box.x >= 0.0F && box.y >= 0.0F);
-      SEED_CHECK(box.x + box.width <= screen->width && box.y + box.height <= screen->height);
-      for (std::size_t j = i + 1; j < shown.size(); ++j) {
-        if (shown[j].screen != shown[i].screen) {
-          continue;
-        }
-        const auto& other = shown[j].box;
-        SEED_CHECK(
-            !(box.x < other.x + other.width
-              && other.x < box.x + box.width
-              && box.y < other.y + other.height
-              && other.y < box.y + box.height)
-        );
-      }
+      SEED_CHECK(std::isfinite(placed.box.width) && placed.box.width > 0.0F);
+      SEED_CHECK(std::isfinite(placed.box.height) && placed.box.height > 0.0F);
+      const auto [x, y] = middleOf(placed.box);
+      SEED_CHECK(x >= -0.01F && x <= screen->width + 0.01F);
+      SEED_CHECK(y >= -0.01F && y <= screen->height + 0.01F);
     }
   }
 
@@ -161,20 +163,20 @@ namespace {
 
   std::int64_t markerOf(const GridWidgetState& widget) { return std::get<std::int64_t>(widget.settings.at("marker")); }
 
-  // A clock lies on the grid by its own footprint, here from its text, as its settings decide it.
-  std::optional<GridSpan> clockFootprint(
-      GridWidgetState& widget, const LayoutScreen& /*screen*/, const desktop_widgets::WidgetBox& /*box*/
-  ) {
+  // A clock here is as wide as its size and half as high. One without a size takes it from its box, as the desktop does.
+  std::optional<WidgetExtent> ownSize(GridWidgetState& widget, const LayoutScreen& screen, const WidgetBox& box) {
     if (widget.type != "clock") {
       return std::nullopt;
     }
-    const auto it = widget.settings.find("text");
-    const std::size_t hash =
-        it == widget.settings.end() ? 0 : std::hash<std::string>{}(std::get<std::string>(it->second));
-    if (hash / 18 % 2 == 0) {
-      return GridSpan::freely(100.0F + static_cast<float>(hash % 900), 80.0F + static_cast<float>(hash / 6 % 400));
-    }
-    return GridSpan{1 + static_cast<int>(hash % 6), 1 + static_cast<int>(hash / 6 % 3)};
+    const float taken = box.width > 0.0F ? std::clamp(box.width / screen.grid.scale, 40.0F, 1600.0F) : 212.0F;
+    widget.settings.try_emplace("size", static_cast<double>(taken));
+    const auto size = static_cast<float>(std::get<double>(widget.settings.at("size")));
+    return WidgetExtent{size, size * 0.5F};
+  }
+
+  void fitOwnSize(GridWidgetState& widget, const LayoutScreen& screen, const WidgetBox& box) {
+    const float size = std::min(box.width, box.height * 2.0F) / screen.grid.scale;
+    widget.settings.insert_or_assign("size", static_cast<double>(std::clamp(size, 40.0F, 1600.0F)));
   }
 
   class Model {
@@ -282,6 +284,9 @@ namespace {
                                                      id, randomScreenName(), randomSize(), randomPlace(),
                                                      roll(0, 2) == 0 ? std::optional{randomPlace()} : std::nullopt
                                                  );
+      if (roll(0, 2) == 0) {
+        widget.spot = FreeSpot{randomNumber(), randomNumber(), randomNumber(), randomNumber()};
+      }
       widget.type = roll(0, 1) == 0 ? "clock" : "author/plugin:thing";
       widget.enabled = roll(0, 3) != 0;
       const std::int64_t marker = m_nextMarker++;
@@ -290,7 +295,12 @@ namespace {
       return widget;
     }
 
-    static Expected expectedOf(const GridWidgetState& widget) { return {widget.type, widget.enabled, widget.settings}; }
+    // Without the size, which a resize changes.
+    static Expected expectedOf(const GridWidgetState& widget) {
+      Expected expected{widget.type, widget.enabled, widget.settings};
+      expected.settings.erase("size");
+      return expected;
+    }
 
     LayoutScreen randomScreen(const std::string& key) {
       static constexpr float kScales[] = {1.0F, 1.25F, 1.5F, 2.0F};
@@ -313,7 +323,7 @@ namespace {
       widgets = throughDisk(widgets);
       m_disk = widgets;
       m_layout = std::make_unique<WidgetLayout>();
-      m_layout->setFootprint(clockFootprint);
+      m_layout->setOwnSize(ownSize, fitOwnSize);
       m_layout->load(std::move(widgets), kVersion);
       setScreens();
       m_converted.clear();
@@ -367,24 +377,37 @@ namespace {
       const std::vector<GridWidgetState> before = m_layout->widgets();
       const float x = randomNumber();
       const float y = randomNumber();
+      const auto preview = m_layout->previewMove(id, screen, x, y);
       if (!m_layout->move(id, screen, x, y)) {
         SEED_CHECK(m_layout->widgets() == before);
         return;
       }
       const auto it = std::ranges::find(m_layout->widgets(), id, &GridWidgetState::id);
       SEED_CHECK(it->outputName == screen);
-      SEED_CHECK(!std::get<GridSpot>(it->spot).home);
+      checkOnlyChanged(before, id);
+      SEED_CHECK(preview && preview->screen == screen && preview->box == boxOfShown(*m_layout, id));
     }
 
     void resize() {
       const std::string id = randomId();
-      const WidgetSize size = randomSize();
+      const WidgetBox box{randomNumber(), randomNumber(), randomNumber(), randomNumber()};
       const std::vector<GridWidgetState> before = m_layout->widgets();
-      if (!m_layout->resize(id, size)) {
+      const auto preview = m_layout->previewResize(id, box);
+      if (!m_layout->resize(id, box)) {
         SEED_CHECK(m_layout->widgets() == before);
         return;
       }
-      SEED_CHECK(spotOf(*m_layout, id).size == size && !spotOf(*m_layout, id).home);
+      checkOnlyChanged(before, id);
+      SEED_CHECK(preview && preview->box == boxOfShown(*m_layout, id));
+    }
+
+    // No other widget gives way, and it lies over them all.
+    void checkOnlyChanged(std::vector<GridWidgetState> before, const std::string& id) {
+      std::vector<GridWidgetState> now = m_layout->widgets();
+      SEED_CHECK(now.size() == before.size() && now.back().id == id);
+      now.pop_back();
+      std::erase_if(before, [&id](const GridWidgetState& widget) { return widget.id == id; });
+      SEED_CHECK(now == before);
     }
 
     void add() {
@@ -395,7 +418,10 @@ namespace {
       const float x = randomNumber();
       const float y = randomNumber();
       const std::vector<GridWidgetState> before = m_layout->widgets();
-      if (m_layout->add(std::move(widget), screen, randomSize(), x, y)) {
+      const WidgetExtent size{randomNumber(), randomNumber()};
+      const bool added = m_layout->add(std::move(widget), screen, size, x, y);
+      SEED_CHECK(added == (m_layout->screenFor(screen) != nullptr));
+      if (added) {
         m_expected.emplace(marker, expected);
       } else {
         SEED_CHECK(m_layout->widgets() == before);
@@ -424,9 +450,10 @@ namespace {
       auto settings = it->settings;
       settings.insert_or_assign("text", std::string("changed ") + std::to_string(roll(0, 9)));
       const std::int64_t marker = markerOf(*it);
-      const std::string type = it->type;
+      const std::string type = roll(0, 4) == 0 ? (it->type == "clock" ? "weather" : "clock") : it->type;
       const bool enabled = !it->enabled;
       SEED_CHECK(m_layout->update(id, type, enabled, settings));
+      settings.erase("size");
       m_expected[marker] = {type, enabled, settings};
     }
 
@@ -434,7 +461,7 @@ namespace {
 
     void restart() {
       m_layout = std::make_unique<WidgetLayout>();
-      m_layout->setFootprint(clockFootprint);
+      m_layout->setOwnSize(ownSize, fitOwnSize);
       m_layout->load(m_disk, kVersion);
       setScreens();
       m_expected.clear();
@@ -442,7 +469,7 @@ namespace {
         m_expected.emplace(markerOf(widget), expectedOf(widget));
       }
       m_converted.clear();
-      // What was on disk in the grid form is never read back as an old place.
+      // What was on disk in the free form is never read back as an older one.
       for (const GridWidgetState& widget : m_disk) {
         if (!isOld(widget)) {
           m_converted.insert(markerOf(widget));
@@ -479,12 +506,8 @@ namespace {
           SEED_CHECK(!shownIds.contains(widget.id));
           continue;
         }
-        SEED_CHECK(!isOld(widget));
-        // Waiting: saved with its home, so it is never lost.
-        if (!shownIds.contains(widget.id)) {
-          const auto& spot = std::get<GridSpot>(widget.spot);
-          SEED_CHECK(spot.home.has_value() && *spot.home == spot.place);
-        }
+        // Every widget of a screen that is there shows on it.
+        SEED_CHECK(!isOld(widget) && shownIds.contains(widget.id));
       }
 
       const std::vector<GridWidgetState> before = widgets;
@@ -493,7 +516,7 @@ namespace {
       SEED_CHECK(m_layout->widgets() == before);
 
       WidgetLayout restarted;
-      restarted.setFootprint(clockFootprint);
+      restarted.setOwnSize(ownSize, fitOwnSize);
       restarted.load(throughDisk(before), kVersion);
       restarted.setScreens(m_screens);
       SEED_CHECK(restarted.widgets() == before);
@@ -512,110 +535,70 @@ namespace {
 
   // --- One case per line of "Breaks it" that the model alone decides. ---
 
-  void checkFootprints() {
+  // A clock's settings give its size, so its saved spot holds none.
+  void checkOwnSize() {
     const LayoutScreen screen = makeScreen("DP-1", 1920.0F, 1080.0F);
-    int columns = 4;
-    const auto footprint = [&columns](
-                               GridWidgetState& widget, const LayoutScreen&, const desktop_widgets::WidgetBox& box
-                           ) -> std::optional<GridSpan> {
-      if (widget.type != "clock") {
-        return std::nullopt;
-      }
-      // As the desktop does for a clock saved without a size: it takes one from its old box.
-      widget.settings.try_emplace("size", static_cast<double>(box.width));
-      return GridSpan{columns, 2};
-    };
     GridWidgetState old = oldWidget("clock", "DP-1", 960.0F, 200.0F, 500.0F, 200.0F);
     old.type = "clock";
-    // A version 3 file from before footprints keeps its named size for every other widget.
     GridWidgetState card = gridWidget("card", "DP-1", WidgetSize::Medium, {0, 3, 0});
     card.type = "weather";
 
     WidgetLayout layout;
-    layout.setFootprint(footprint);
+    layout.setOwnSize(ownSize, fitOwnSize);
     layout.load({old, card}, kVersion);
     layout.setScreens({screen});
-    TEST_CHECK((spotOf(layout, "clock").size == GridSpan{4, 2}));
-    TEST_CHECK(spotOf(layout, "card").size == GridSpan(WidgetSize::Medium));
+    TEST_CHECK(layout.hasOwnSize("clock") && !layout.hasOwnSize("card"));
     TEST_CHECK(std::get<double>(layout.widgets().front().settings.at("size")) == 500.0);
-    const GridPlace place = spotOf(layout, "clock").place;
+    TEST_CHECK(near(boxOfShown(layout, "clock"), {710.0F, 75.0F, 500.0F, 250.0F}));
 
-    // Columns and rows survive the file.
-    WidgetLayout restarted;
-    restarted.load(throughDisk(layout.widgets()), kVersion);
-    restarted.setScreens({screen});
-    TEST_CHECK((spotOf(restarted, "clock").size == GridSpan{4, 2}));
-    TEST_CHECK(spotOf(restarted, "clock").place == place);
-    TEST_CHECK(spotOf(restarted, "card").size == GridSpan(WidgetSize::Medium));
-
-    TEST_CHECK(!layout.resize("clock", WidgetSize::Small));
-    TEST_CHECK((spotOf(layout, "clock").size == GridSpan{4, 2}));
-
-    // A changed footprint keeps the widget where there is room for it.
-    columns = 5;
-    const GridWidgetState& clock = layout.widgets().front();
-    TEST_CHECK(layout.update("clock", clock.type, clock.enabled, clock.settings));
-    TEST_CHECK((spotOf(layout, "clock").size == GridSpan{5, 2}));
-    TEST_CHECK(spotOf(layout, "clock").place == place);
-
-    // Settings can be tried before they are taken: where the clock would lie, or that it has no room.
-    columns = 6;
-    const auto tried = layout.previewSettings("clock", clock.settings);
-    TEST_CHECK(tried.has_value());
-    TEST_CHECK((tried->size == GridSpan{6, 2}));
-    TEST_CHECK((spotOf(layout, "clock").size == GridSpan{5, 2}));
+    // Settings can be tried before they are taken, and it grows about its middle.
+    auto settings = layout.widgets().front().settings;
+    settings.insert_or_assign("size", 800.0);
+    const WidgetBox larger{560.0F, 0.0F, 800.0F, 400.0F};
+    TEST_CHECK(near(layout.previewSettings("clock", settings).value().box, larger));
+    TEST_CHECK(boxOfShown(layout, "clock").width == 500.0F);
     TEST_CHECK(!layout.previewSettings("gone", {}).has_value());
-    WidgetLayout full;
-    full.setFootprint(footprint);
-    full.setScreens({makeScreen("DP-1", 900.0F, 400.0F)});
-    columns = 2;
-    GridWidgetState alone = old;
-    alone.spot = OldPlace{};
-    full.load({gridWidget("beside", "DP-1", WidgetSize::Large, {2, 0, 0})}, kVersion);
-    TEST_CHECK(full.add(std::move(alone), "DP-1", WidgetSize::Small, 0.0F, 0.0F));
-    columns = 3;
-    TEST_CHECK(!full.previewSettings("clock", {{"size", 200.0}}).has_value());
-    columns = 5;
+    TEST_CHECK(layout.update("clock", "clock", true, settings));
+    TEST_CHECK(near(boxOfShown(layout, "clock"), larger));
 
-    GridWidgetState added;
-    added.id = "second";
-    added.type = "clock";
-    TEST_CHECK(layout.add(std::move(added), "DP-1", WidgetSize::Small, 0.0F, 1000.0F));
-    TEST_CHECK((spotOf(layout, "second").size == GridSpan{5, 2}));
+    // Resized, it keeps its shape and its top left, and the new size is a setting.
+    TEST_CHECK(layout.resize("clock", {560.0F, 0.0F, 300.0F, 900.0F}));
+    TEST_CHECK(near(boxOfShown(layout, "clock"), {560.0F, 0.0F, 300.0F, 150.0F}));
+    TEST_CHECK(std::get<double>(layout.widgets().back().settings.at("size")) == 300.0);
+    TEST_CHECK(spotOf(layout, "clock").width == 0.0F);
 
-    // A footprint larger than a small screen is cut to its grid and comes back on the large one.
-    const LayoutScreen small = makeScreen("DP-1", 640.0F, 480.0F);
-    layout.setScreens({small});
-    TEST_CHECK((spotOf(layout, "clock").size == GridSpan{small.grid.columns, 2}));
-    layout.setScreens({screen});
-    TEST_CHECK((spotOf(layout, "clock").size == GridSpan{5, 2}));
+    // No longer a clock: it keeps the box it had.
+    const WidgetBox was = boxOfShown(layout, "clock");
+    TEST_CHECK(layout.update("clock", "weather", true, {}));
+    TEST_CHECK(!layout.hasOwnSize("clock") && near(boxOfShown(layout, "clock"), was));
   }
 
-  // A clock saved in whole cells takes a free footprint, stays where it was, and survives the file.
-  void checkFreeClock() {
+  void checkFreePlaceAndSize() {
     const LayoutScreen screen = makeScreen("DP-1", 1920.0F, 1080.0F);
-    GridWidgetState clock = gridWidget("clock", "DP-1", GridSpan{4, 2}, {0, 1, 0});
-    clock.type = "clock";
-    GridSpan own = GridSpan::freely(500.0F, 260.0F);
+    GridWidgetState card = gridWidget("card", "DP-1", WidgetSize::Medium, {0, 1, 0});
+    card.type = "weather";
     WidgetLayout layout;
-    layout.setFootprint([&own](GridWidgetState& widget, const LayoutScreen&, const desktop_widgets::WidgetBox&) {
-      return widget.type == "clock" ? std::optional(own) : std::nullopt;
-    });
-    layout.load({clock}, kVersion);
+    layout.setOwnSize(ownSize, fitOwnSize);
+    layout.load({card}, kVersion);
     layout.setScreens({screen});
-    TEST_CHECK(spotOf(layout, "clock").size == own);
-    TEST_CHECK((spotOf(layout, "clock").place == GridPlace{0, 22, 0}));
-    TEST_CHECK(layout.move("clock", "DP-1", 701.0F, 333.0F));
-    const desktop_widgets::WidgetBox box = layout.shown().front().box;
-    TEST_CHECK(std::abs(box.x + box.width / 2.0F - 701.0F) <= 4.0F && std::abs(box.y + box.height / 2.0F - 333.0F) <= 4.0F);
+    // To the pixel, and partly off the screen too: only the middle stays on it.
+    for (const auto& [x, y] : {std::pair{701.0F, 333.0F}, {702.0F, 333.0F}, {0.0F, 1080.0F}}) {
+      TEST_CHECK(layout.move("card", "DP-1", x, y));
+      TEST_CHECK(near(middleOf(boxOfShown(layout, "card")), {x, y}));
+    }
+    TEST_CHECK(!layout.move("card", "DP-1", 0.0F, 1080.0F));
+
+    // Any size, of any shape.
+    const WidgetBox wanted{300.0F, 200.0F, 517.0F, 123.0F};
+    TEST_CHECK(near(layout.previewResize("card", wanted).value().box, wanted));
+    TEST_CHECK(layout.resize("card", wanted));
+    TEST_CHECK(near(boxOfShown(layout, "card"), wanted));
     WidgetLayout restarted;
+    restarted.setOwnSize(ownSize, fitOwnSize);
     restarted.load(throughDisk(layout.widgets()), kVersion);
     restarted.setScreens({screen});
     TEST_CHECK(restarted.widgets() == layout.widgets());
-    // No longer a clock: it lies in the cells again, near where it was.
-    TEST_CHECK(layout.update("clock", "weather", true, {}));
-    TEST_CHECK(desktop_widgets::namedSize(spotOf(layout, "clock").size).has_value());
-    TEST_CHECK(layout.shown().size() == 1);
+    TEST_CHECK(boxOfShown(restarted, "card") == boxOfShown(layout, "card"));
   }
 
   void checkConversion() {
@@ -636,15 +619,13 @@ namespace {
     TEST_CHECK(std::ranges::all_of(layout.widgets(), isOld));
     layout.setScreens({screen});
 
-    TEST_CHECK(spotOf(layout, "unsized").size == WidgetSize::Small);
-    TEST_CHECK((spotOf(layout, "unsized").place == GridPlace{0, 0, 0}));
-    TEST_CHECK(spotOf(layout, "wide").size == WidgetSize::Medium);
-    TEST_CHECK(spotOf(layout, "scaled").size == WidgetSize::Large);
-    TEST_CHECK(spotOf(layout, "scaled").place.column > screen.grid.columns / 2);
-    TEST_CHECK(spotOf(layout, "scaled").place.row > 0);
-    // Taken in saved order: the second goes to the nearest free cell, without a home.
-    TEST_CHECK(!(spotOf(layout, "same-spot").place == GridPlace{0, 0, 0}));
-    TEST_CHECK(!spotOf(layout, "same-spot").home);
+    const WidgetExtent small = extentOf(WidgetSize::Small);
+    TEST_CHECK(near(middleOf(boxOfShown(layout, "unsized")), {100.0F, 100.0F}));
+    TEST_CHECK(boxOfShown(layout, "unsized").width == small.width);
+    TEST_CHECK(near(middleOf(boxOfShown(layout, "wide")), {960.0F, 540.0F}));
+    TEST_CHECK(boxOfShown(layout, "wide").width == 340.0F && boxOfShown(layout, "wide").height == 150.0F);
+    TEST_CHECK(near(middleOf(boxOfShown(layout, "scaled")), {1800.0F, 1000.0F}));
+    TEST_CHECK(boxOfShown(layout, "same-spot") == boxOfShown(layout, "unsized"));
     const GridWidgetState untouched = oldWidget("away", "HDMI-A-1", 50.0F, 60.0F, 10.0F, 20.0F, 30.0F, 40.0F);
     TEST_CHECK(layout.widgets()[4] == untouched);
     TEST_CHECK(layout.shown().size() == 4);
@@ -652,6 +633,25 @@ namespace {
     layout.setScreens({screen, makeScreen("HDMI-A-1", 1280.0F, 720.0F)});
     TEST_CHECK(layout.shown().size() == 5);
     TEST_CHECK(!isOld(layout.widgets()[4]));
+
+    // One from the grid stays where its cells were; one that had to give way returns to its home.
+    WidgetLayout cells;
+    cells.load(
+        {
+            gridWidget("there", "DP-1", WidgetSize::Medium, {3, 2, 0}),
+            gridWidget("moved", "DP-1", WidgetSize::Small, {0, 0, 0}, GridPlace{5, 1, 0}),
+        },
+        3
+    );
+    cells.setScreens({screen});
+    const auto was = [&screen](GridSpan size, GridPlace place) {
+      WidgetBox box = desktop_widgets::boxOf(screen.grid, place, size);
+      box.x += screen.usableX;
+      box.y += screen.usableY;
+      return box;
+    };
+    TEST_CHECK(near(boxOfShown(cells, "there"), was(WidgetSize::Medium, {3, 2, 0})));
+    TEST_CHECK(near(boxOfShown(cells, "moved"), was(WidgetSize::Small, {5, 1, 0})));
   }
 
   void checkScreenGoneOrRenamed() {
@@ -665,7 +665,7 @@ namespace {
     layout.setScreens({makeScreen("DP-9", 1920.0F, 1080.0F)});
     TEST_CHECK(layout.shown().empty() && layout.widgets() == before);
     TEST_CHECK(!layout.move("a", "DP-1", 10.0F, 10.0F));
-    TEST_CHECK(!layout.resize("a", WidgetSize::Large));
+    TEST_CHECK(!layout.resize("a", {0.0F, 0.0F, 300.0F, 300.0F}));
     layout.setScreens({screen});
     TEST_CHECK(layout.shown().size() == 1 && layout.widgets() == before);
 
@@ -691,24 +691,24 @@ namespace {
     const auto original = layout.widgets();
     layout.setScreens({scaled});
     checkScreenBounds(layout, {scaled}, 0);
-    TEST_CHECK(spotOf(layout, "c").home == (GridPlace{8, 3, 0}));
+    TEST_CHECK(layout.widgets() == original);
+    TEST_CHECK(boxOfShown(layout, "c").width == 2.0F * extentOf(WidgetSize::Small).width);
+    // All three stay on a screen hardly larger than one of them.
     layout.setScreens({one});
-    TEST_CHECK(one.grid.columns == 1 && one.grid.rows == 1);
-    TEST_CHECK(layout.shown().size() == 1 && layout.shown()[0].widget.id == "c");
-    TEST_CHECK(spotOf(layout, "a").home == (GridPlace{0, 0, 0}));
-    TEST_CHECK(spotOf(layout, "b").home == (GridPlace{4, 0, 0}));
+    TEST_CHECK(layout.shown().size() == 3);
+    checkScreenBounds(layout, {one}, 0);
     layout.setScreens({full});
     TEST_CHECK(layout.widgets() == original);
 
-    // An old widget that fits no cell of this grid waits with a place, and is never lost. Its box is the Large size
-    // at this grid's scale of 2.
+    // One too large for this screen is drawn smaller on it, and keeps its size for the next.
     WidgetLayout small;
-    small.load({oldWidget("big", "DP-1", 200.0F, 200.0F, 672.0F, 672.0F)}, 2);
-    small.setScreens({one});
-    TEST_CHECK(small.shown().empty());
-    TEST_CHECK(spotOf(small, "big").size == WidgetSize::Large && spotOf(small, "big").home);
+    small.load({gridWidget("big", "DP-1", WidgetSize::Large, {0, 0, 0})}, kVersion);
     small.setScreens({full});
-    TEST_CHECK(small.shown().size() == 1);
+    TEST_CHECK(small.resize("big", {0.0F, 0.0F, 1900.0F, 1000.0F}));
+    small.setScreens({one});
+    TEST_CHECK(boxOfShown(small, "big").width < 1900.0F);
+    small.setScreens({full});
+    TEST_CHECK(boxOfShown(small, "big").width == 1900.0F);
   }
 
   void checkHostileNumbers() {
@@ -733,8 +733,14 @@ namespace {
     layout.setScreens({screen});
     checkScreenBounds(layout, {screen}, 0);
     TEST_CHECK(layout.shown().size() == 6);
-    TEST_CHECK(layout.move("nan", "DP-1", kNan, kInfinity));
+    TEST_CHECK(layout.move("negative", "DP-1", kNan, kInfinity));
+    (void)layout.resize("nan", {kNan, kInfinity, kNan, kInfinity});
+    (void)layout.resize("huge", {-kHuge, kHuge, kHuge, -kHuge});
     checkScreenBounds(layout, {screen}, 0);
+
+    const toml::table hostile = toml::parse("x = nan\ny = 7.5\nwidth = -3.0\nheight = 1e300\n");
+    const auto free = std::get<FreeSpot>(widgets::readDesktopSpot(hostile, "test"));
+    TEST_CHECK(free.x == 0.5F && free.y == 1.0F && free.width == 0.0F && free.height == 0.0F);
 
     const toml::table parsed = toml::parse(
         "size = 'large'\ncolumn = 9223372036854775807\nrow = -9223372036854775808\n"
@@ -766,7 +772,9 @@ namespace {
     TEST_CHECK(layout.widgets()[2].id == "desktop-widget-0000000000000007");
 
     layout.setScreens({makeScreen("DP-1", 1920.0F, 1080.0F)});
-    TEST_CHECK(layout.add(oldWidget(layout.widgets()[2].id, "", 0, 0), "DP-1", WidgetSize::Small, 0.0F, 0.0F));
+    TEST_CHECK(
+        layout.add(oldWidget(layout.widgets()[2].id, "", 0, 0), "DP-1", extentOf(WidgetSize::Small), 0.0F, 0.0F)
+    );
     ids.clear();
     for (const GridWidgetState& widget : layout.widgets()) {
       ids.insert(widget.id);
@@ -787,8 +795,8 @@ namespace {
     layout.setScreens({makeScreen("DP-1", 1920.0F, 1080.0F)});
     TEST_CHECK(layout.readOnly() && layout.shown().size() == 1);
     TEST_CHECK(!layout.move("a", "DP-1", 0.0F, 0.0F));
-    TEST_CHECK(!layout.resize("a", WidgetSize::Large));
-    TEST_CHECK(!layout.add(oldWidget("b", "", 0, 0), "DP-1", WidgetSize::Small, 0.0F, 0.0F));
+    TEST_CHECK(!layout.resize("a", {0.0F, 0.0F, 300.0F, 300.0F}));
+    TEST_CHECK(!layout.add(oldWidget("b", "", 0, 0), "DP-1", extentOf(WidgetSize::Small), 0.0F, 0.0F));
     TEST_CHECK(!layout.remove("a"));
     TEST_CHECK(!layout.update("a", "clock", false, {}));
   }
@@ -809,13 +817,37 @@ namespace {
     TEST_CHECK(layout.screenFor("DP-1")->width == 1920.0F);
   }
 
-  void checkFullGridRefusesAdd() {
+  // No widget is ever in the way of another: they lie over each other where the user puts them.
+  void checkOverlap() {
     WidgetLayout layout;
-    layout.load({gridWidget("a", "DP-1", WidgetSize::Small, {0, 0, 0})}, kVersion);
-    layout.setScreens({makeScreen("DP-1", 420.0F, 460.0F, 2.0F)});
+    layout.load({gridWidget("a", "DP-1", WidgetSize::Large, {0, 0, 0})}, kVersion);
+    layout.setScreens({makeScreen("DP-1", 1920.0F, 1080.0F)});
+    const WidgetBox under = boxOfShown(layout, "a");
+    TEST_CHECK(layout.add(
+        oldWidget("b", "", 0, 0), "DP-1", extentOf(WidgetSize::Small), middleOf(under).first, middleOf(under).second
+    ));
+    TEST_CHECK(boxOfShown(layout, "a") == under);
+    TEST_CHECK(near(middleOf(boxOfShown(layout, "b")), middleOf(under)));
+    TEST_CHECK(!layout.add(oldWidget("c", "", 0, 0), "gone", extentOf(WidgetSize::Small), 0.0F, 0.0F));
+  }
+
+  void checkApplyPlaces() {
+    WidgetLayout layout;
+    layout.load(
+        {gridWidget("a", "DP-1", WidgetSize::Small, {0, 0, 0}), gridWidget("b", "DP-1", WidgetSize::Small, {3, 0, 0})},
+        kVersion
+    );
+    layout.setScreens({makeScreen("DP-1", 1920.0F, 1080.0F)});
     const auto before = layout.widgets();
-    TEST_CHECK(!layout.add(oldWidget("b", "", 0, 0), "DP-1", WidgetSize::Small, 0.0F, 0.0F));
-    TEST_CHECK(layout.widgets() == before);
+    const std::vector<WidgetPlace> unknown{{"a", 500.0F, 500.0F}, {"gone", 1.0F, 1.0F}};
+    TEST_CHECK(!layout.applyPlaces("DP-1", unknown) && layout.widgets() == before);
+    const std::vector<WidgetPlace> twice{{"a", 500.0F, 500.0F}, {"a", 1.0F, 1.0F}};
+    TEST_CHECK(!layout.applyPlaces("DP-1", twice) && layout.widgets() == before);
+    const std::vector<WidgetPlace> both{{"a", 500.0F, 500.0F}, {"b", 800.0F, 300.0F}};
+    TEST_CHECK(layout.applyPlaces("DP-1", both));
+    TEST_CHECK(near(middleOf(boxOfShown(layout, "a")), {500.0F, 500.0F}));
+    TEST_CHECK(near(middleOf(boxOfShown(layout, "b")), {800.0F, 300.0F}));
+    TEST_CHECK(!layout.applyPlaces("DP-1", both));
   }
 
   // --- The saved file: the real ConfigService in a temporary home. ---
@@ -944,7 +976,7 @@ background_opacity = 0.5
       DesktopWidgetsConfig second = first;
       second.widgets[0].enabled = false;
       TEST_CHECK(widgets::setDesktopWidgetsState(config, second));
-      TEST_CHECK(readText(home.overrides).find("column") == std::string::npos);
+      TEST_CHECK(oldKeysOnDisk(home) > 0);
       settleWrites();
       TEST_CHECK(config.config().features.get<DesktopWidgetsConfig>() == second);
       first = second;
@@ -1034,21 +1066,51 @@ background_opacity = 0.5
 
   void checkNewerFileIsKept(const std::filesystem::path& root) {
     std::string newer{kVersion2Overrides};
-    newer.replace(newer.find("schema_version = 2"), 18, "schema_version = 4");
+    newer.replace(newer.find("schema_version = 2"), 18, "schema_version = " + std::to_string(kVersion + 1));
     const Home home = makeHome(root, newer);
     const std::string original = readText(home.overrides);
     ConfigService config;
-    TEST_CHECK(config.config().features.get<DesktopWidgetsConfig>().schemaVersion == 4);
+    TEST_CHECK(config.config().features.get<DesktopWidgetsConfig>().schemaVersion == kVersion + 1);
     TEST_CHECK(!widgets::setDesktopWidgetsState(config, converted(config)));
     settleWrites();
     TEST_CHECK(readText(home.overrides) == original);
     TEST_CHECK(!std::filesystem::exists(home.copy));
   }
 
+  // A layout from the grid is copied before the first save in the free form, beside an older copy.
+  void checkGridCopy(const std::filesystem::path& root) {
+    constexpr std::string_view kGrid = R"([desktop_widgets]
+schema_version = 3
+widget_order = [ "a" ]
+
+[desktop_widgets.widget.a]
+column = 3
+output = "DP-1"
+row = 1
+size = "medium"
+type = "weather"
+)";
+    const Home home = makeHome(root, kGrid);
+    std::ofstream(home.copy) << "kept = true\n";
+    {
+      ConfigService config;
+      TEST_CHECK(widgets::setDesktopWidgetsState(config, converted(config)));
+      settleWrites();
+    }
+    const toml::table copy = toml::parse(readText(home.state / "desktop-widgets-v3.toml"));
+    TEST_CHECK(*copy["desktop_widgets"].as_table() == *toml::parse(kGrid)["desktop_widgets"].as_table());
+    TEST_CHECK(readText(home.copy) == "kept = true\n");
+    const toml::table saved = toml::parse(readText(home.overrides));
+    const auto widget = saved["desktop_widgets"]["widget"]["a"];
+    TEST_CHECK(saved["desktop_widgets"]["schema_version"].value_or(0) == kVersion);
+    TEST_CHECK(widget["x"].is_number() && widget["width"].is_number());
+    TEST_CHECK(!widget["column"] && !widget["row"] && !widget["size"]);
+  }
+
   // What a newer version wrote about the grid or a widget stays through a save of this one.
   void checkNewerKeysStay(const std::filesystem::path& root) {
     std::string newer{kVersion2Overrides};
-    newer.replace(newer.find("schema_version = 2"), 18, "schema_version = 3");
+    newer.replace(newer.find("schema_version = 2"), 18, "schema_version = " + std::to_string(kVersion));
     newer.replace(newer.find("cell_size = 16"), 14, "cell_size = 16\nsnap = \"half\"");
     newer.replace(newer.find("type = \"clock\""), 14, "type = \"clock\"\npinned = true\nsettings = { later = { a = 1 } }");
     const Home home = makeHome(root, newer);
@@ -1133,9 +1195,10 @@ TEST_MAIN(widget_layout) {
   checkUnknownSize();
   checkNewerVersion();
   checkTwoScreensOneName();
-  checkFullGridRefusesAdd();
-  checkFootprints();
-  checkFreeClock();
+  checkOverlap();
+  checkApplyPlaces();
+  checkOwnSize();
+  checkFreePlaceAndSize();
   for (unsigned seed = 1; seed <= 1500; ++seed) {
     Model(seed).run();
   }
@@ -1147,6 +1210,7 @@ TEST_MAIN(widget_layout) {
   checkCrashBetweenCopyAndSave(root);
   checkFailedSave(root);
   checkNewerFileIsKept(root);
+  checkGridCopy(root);
   checkNewerKeysStay(root);
   checkFileModel(root);
   removeTree(root);

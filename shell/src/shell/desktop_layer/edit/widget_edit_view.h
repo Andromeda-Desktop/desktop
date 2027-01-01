@@ -38,6 +38,8 @@ namespace desktop_edit {
   enum class Part : std::uint8_t {
     Widget,
     Close,
+    // At the bottom right corner: a drag sizes the widget.
+    Handle,
     Gallery,
     Search,
     Chip,
@@ -52,7 +54,7 @@ namespace desktop_edit {
   struct ViewItem {
     Part part = Part::Widget;
     desktop_widgets::WidgetBox rect;
-    // The widget of Widget, Close, Popover, Size, Style and Panel.
+    // The widget of Widget, Close, Handle, Popover, Size, Style and Panel.
     std::string id = {};
     // The chip, tile or size.
     int index = 0;

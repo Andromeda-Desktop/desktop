@@ -141,16 +141,6 @@ namespace {
     TEST_CHECK(find(styleSpecs("fancy_audio_visualizer", {}, kConfig), "visualization_mode") != nullptr);
   }
 
-  void testNearestWithRoom() {
-    const auto upTo = [](double most) { return [most](double value) { return value <= most; }; };
-    TEST_CHECK(desktop_edit::nearestWithRoom(80.0, 200.0, 4.0, upTo(130.0)) == 128.0);
-    TEST_CHECK(desktop_edit::nearestWithRoom(80.0, 84.0, 4.0, upTo(80.0)) == 80.0);
-    TEST_CHECK(desktop_edit::nearestWithRoom(80.0, 80.0, 4.0, upTo(0.0)) == 80.0);
-    // Room can run out downward too: narrower digits may need another row.
-    const auto from = [](double value) { return value >= 50.0; };
-    TEST_CHECK(desktop_edit::nearestWithRoom(80.0, 20.0, 4.0, from) == 52.0);
-  }
-
 } // namespace
 
 TEST_MAIN(widget_style) {
@@ -160,7 +150,6 @@ TEST_MAIN(widget_style) {
   testANewFaceShowsAsItWasDrawn();
   testCardsOfferOnlyWhatTheyRead();
   testTheSixOldWidgetsAreSetHere();
-  testNearestWithRoom();
   std::println("widget_style_test: ok");
   return 0;
 }

@@ -61,7 +61,6 @@ void WidgetStylePanel::clear() {
   m_clearing = false;
   m_panel = nullptr;
   m_scroll = nullptr;
-  m_noRoom = nullptr;
 }
 
 void WidgetStylePanel::sync(Renderer& renderer, Content content) {
@@ -85,7 +84,6 @@ void WidgetStylePanel::sync(Renderer& renderer, Content content) {
 void WidgetStylePanel::build(Renderer& renderer) {
   const auto focus = m_dispatcher.captureTabFocus();
   const bool hadFocus = focused();
-  const bool noRoom = m_noRoom != nullptr && m_noRoom->visible();
   const float offset = m_scroll != nullptr ? m_scroll->scrollOffset() : 0.0F;
   const float scale = m_content.scale;
   clear();
@@ -97,14 +95,6 @@ void WidgetStylePanel::build(Renderer& renderer) {
       .color = colorSpecFromRole(ColorRole::Label1),
       .maxLines = 1,
       .flexGrow = 1.0F,
-  });
-  auto full = ui::label({
-      .out = &m_noRoom,
-      .text = i18n::tr("desktop-widgets.style.no-room"),
-      .fontSize = Tokens::typeFootnote.size * scale,
-      .color = colorSpecFromRole(ColorRole::Label2),
-      .maxLines = 1,
-      .visible = noRoom,
   });
   auto scroll = ui::scrollView({
       .out = &m_scroll,
@@ -131,19 +121,11 @@ void WidgetStylePanel::build(Renderer& renderer) {
             if (alive.expired() || m_clearing) {
               return std::nullopt;
             }
-            WidgetSettingValue shown = value;
-            const std::optional<double> kept = m_actions.change(key, std::move(value));
-            if (kept.has_value()) {
-              if (std::holds_alternative<std::int64_t>(shown)) {
-                shown = static_cast<std::int64_t>(*kept);
-              } else {
-                shown = *kept;
-              }
-            }
+            m_actions.change(key, value);
             // A list draws a row for each of its entries.
-            m_stale = m_stale || holdsRows(shown);
-            m_values.insert_or_assign(key, std::move(shown));
-            return kept;
+            m_stale = m_stale || holdsRows(value);
+            m_values.insert_or_assign(key, std::move(value));
+            return std::nullopt;
           },
           .settle =
               [this, alive = std::weak_ptr<int>(m_alive)](const std::string& key) {
@@ -162,10 +144,7 @@ void WidgetStylePanel::build(Renderer& renderer) {
           .padding = Tokens::spaceP12 * scale,
           .clipChildren = true,
       },
-      ui::row(
-          {.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale, .fillWidth = true}, std::move(title),
-          std::move(full)
-      ),
+      ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale, .fillWidth = true}, std::move(title)),
       std::move(scroll)
   );
   panel->setAccessible({.role = AccessibleRole::Dialog, .name = m_content.title});
@@ -184,12 +163,6 @@ void WidgetStylePanel::build(Renderer& renderer) {
   m_scroll->requestScrollToOffset(offset);
   if (hadFocus) {
     m_dispatcher.restoreTabFocus(focus);
-  }
-}
-
-void WidgetStylePanel::setNoRoom(bool noRoom) {
-  if (m_noRoom != nullptr && m_noRoom->visible() != noRoom) {
-    m_noRoom->setVisible(noRoom);
   }
 }
 

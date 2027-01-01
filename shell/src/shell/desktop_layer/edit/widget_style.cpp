@@ -225,15 +225,4 @@ namespace desktop_edit {
     return settings;
   }
 
-  double nearestWithRoom(double now, double wanted, double step, const std::function<bool(double)>& hasRoom) {
-    const double unit = (wanted < now ? -1.0 : 1.0) * std::max(step, 1.0e-6);
-    int fits = 0;
-    auto beyond = static_cast<int>(std::ceil((wanted - now) / unit));
-    while (beyond - fits > 1) {
-      const int middle = fits + (beyond - fits) / 2;
-      (hasRoom(now + middle * unit) ? fits : beyond) = middle;
-    }
-    return now + fits * unit;
-  }
-
 } // namespace desktop_edit

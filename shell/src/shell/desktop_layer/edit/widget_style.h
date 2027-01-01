@@ -3,7 +3,6 @@
 #include "config/widget_setting_value.h"
 #include "widgets/setting_spec.h"
 
-#include <functional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -24,9 +23,5 @@ namespace desktop_edit {
   // `settings` with `key` set to `value`, and with what that makes void taken out.
   [[nodiscard]] WidgetSettings
   withSetting(std::string_view type, WidgetSettings settings, const std::string& key, WidgetSettingValue value);
-
-  // The value nearest to `wanted`, by whole steps from `now`, that `hasRoom`; `now` when no further one has.
-  [[nodiscard]] double
-  nearestWithRoom(double now, double wanted, double step, const std::function<bool(double)>& hasRoom);
 
 } // namespace desktop_edit

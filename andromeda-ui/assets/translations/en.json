@@ -1721,8 +1721,7 @@
       "letter-medium": "M",
       "letter-small": "S",
       "no-results": "No widgets match",
-      "no-room": "There is no room for {name}",
-      "place": "{name}, column {column}, row {row}",
+      "place": "{name}, {across}% across, {down}% down",
       "plugins": "Plugins",
       "read-only-body": "These widgets were arranged by a newer version. Update Andromeda to change them.",
       "read-only-title": "Widgets cannot be changed",
@@ -2073,7 +2072,6 @@
         "solid": "Solid",
         "tint": "Tint"
       },
-      "no-room": "No more room here",
       "note-file": "Note",
       "open": "Settings",
       "photo-file": "Photo",

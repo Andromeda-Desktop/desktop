@@ -11,7 +11,6 @@
 
 class Flex;
 class InputDispatcher;
-class Label;
 class Node;
 class Renderer;
 class ScrollView;
@@ -21,8 +20,8 @@ class ScrollView;
 class WidgetStylePanel {
 public:
   struct Actions {
-    // A control moved. Returns the number the setting holds when it is not the one asked for.
-    std::function<std::optional<double>(const std::string& key, WidgetSettingValue value)> change;
+    // A control moved.
+    std::function<void(const std::string& key, WidgetSettingValue value)> change;
     // The end of its run of changes.
     std::function<void(const std::string& key)> settle;
   };
@@ -45,10 +44,6 @@ public:
   // Builds the rows again when they, or a value that no control of its own changed, are not those shown. While the
   // pointer holds a control it waits for the release.
   void sync(Renderer& renderer, Content content);
-  // The next sync() builds the rows again: a control shows a value that was refused.
-  void refuse() noexcept { m_stale = true; }
-  // Said beside the title: the widget cannot grow further where it is.
-  void setNoRoom(bool noRoom);
   void place(Renderer& renderer, const desktop_widgets::WidgetBox& box);
 
   // With every row in view.
@@ -83,5 +78,4 @@ private:
   std::shared_ptr<int> m_alive = std::make_shared<int>(0);
   Flex* m_panel = nullptr;
   ScrollView* m_scroll = nullptr;
-  Label* m_noRoom = nullptr;
 };

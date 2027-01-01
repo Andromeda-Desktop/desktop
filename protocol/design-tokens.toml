@@ -459,8 +459,8 @@ detail_header = 48.0 # 9.16 detail page header
 [component.desktop_clock]  # the glass clock on the desktop: the height of its digits
 size = 212.0         # the desktop-widgets mockup
 size_min = 40.0
-size_max = 320.0
-words = 84.0          # the capitals of a text of the user's own
+size_max = 1600.0
+words = 84.0         # the capitals of a text of the user's own
 words_min = 24.0
 
 [component.share_qr]  # a Wi-Fi join code on its white card (Share network, Hotspot)

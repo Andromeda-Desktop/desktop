@@ -1,15 +1,20 @@
 #include "shell/desktop_layer/edit/widget_catalogue.h"
 
 #include "i18n/i18n.h"
+#include "shell/desktop/desktop_widget_looks.h"
+#include "shell/desktop/widget_layout.h"
 #include "util/string_utils.h"
 
 #include <algorithm>
+#include <array>
 #include <glib.h>
+#include <span>
 #include <utility>
 
 namespace desktop_edit {
   namespace {
 
+    using desktop_widgets::WidgetExtent;
     using desktop_widgets::WidgetSize;
 
     std::vector<CatalogueEntry> makeCatalogue() {
@@ -322,6 +327,32 @@ namespace desktop_edit {
     const auto& all = catalogue();
     const auto it = std::ranges::find(all, type, &CatalogueEntry::type);
     return it == all.end() ? nullptr : &*it;
+  }
+
+  namespace {
+    WidgetSize shapeFor(const CatalogueEntry* entry, const WidgetExtent& room) {
+      static constexpr std::array kAll{WidgetSize::Small, WidgetSize::Medium, WidgetSize::Large};
+      return desktop_widgets::nearestSize(
+          entry != nullptr ? std::span<const WidgetSize>(entry->sizes) : std::span<const WidgetSize>(kAll), room
+      );
+    }
+  } // namespace
+
+  WidgetSize shapeOf(const GridWidgetState& widget) {
+    const auto* spot = std::get_if<FreeSpot>(&widget.spot);
+    return shapeFor(entryOf(widget.type), spot != nullptr ? WidgetExtent{spot->width, spot->height} : WidgetExtent{});
+  }
+
+  WidgetExtent fitShape(const GridWidgetState& widget, const WidgetExtent& room) {
+    const CatalogueEntry* entry = entryOf(widget.type);
+    // What draws no card fills any box.
+    if (entry == nullptr || entry->ownFootprint || entry->still || !entry->symbol.empty()
+        || !desktop_widgets::drawsCard(widget.type, widget.settings)) {
+      return room;
+    }
+    const WidgetExtent design = desktop_widgets::extentOf(shapeFor(entry, room));
+    const float scale = std::min(room.width / design.width, room.height / design.height);
+    return {design.width * scale, design.height * scale};
   }
 
   std::string foldQuery(std::string_view text) {

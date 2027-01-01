@@ -22,7 +22,7 @@ namespace {
     GridWidgetState widget;
     widget.id = "one";
     widget.type = type;
-    TEST_CHECK(layout.add(widget, "A", size, 400.0F, 400.0F));
+    TEST_CHECK(layout.add(widget, "A", desktop_widgets::extentOf(size), 400.0F, 400.0F));
     if (version != kDesktopWidgetsSchemaVersion) {
       layout.load(layout.widgets(), version);
     }

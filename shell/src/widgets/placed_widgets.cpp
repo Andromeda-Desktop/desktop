@@ -170,11 +170,17 @@ namespace widgets {
 
     bool isWidgetKey(std::string_view key, const PlacedKind& kind) {
       return placedWidgetKeys().contains(std::string(key))
-          || (kind.gridVersion != 0 && std::ranges::contains(kGridSpotKeys, key));
+          || (kind.gridVersion != 0
+              && (std::ranges::contains(kFreeSpotKeys, key) || std::ranges::contains(kGridSpotKeys, key)));
     }
 
-    // The grid keys of a widget; the parser reads a wrong one as 0, or as the small size.
-    void validateGridSpot(const toml::table& widget, const std::string& base, schema::Diagnostics& diag) {
+    // The parser reads a wrong place as the middle, a wrong grid number as 0 and a wrong size name as small.
+    void validateSpot(const toml::table& widget, const std::string& base, schema::Diagnostics& diag) {
+      for (const std::string_view key : kFreeSpotKeys) {
+        if (const toml::node* node = widget.get(key); node != nullptr && !node->is_number()) {
+          schema::warnWrongType(diag, schema::joinPath(base, key), *node, "a number");
+        }
+      }
       for (const std::string_view key : kGridSpotKeys) {
         const toml::node* node = widget.get(key);
         if (node == nullptr) {
@@ -264,7 +270,9 @@ namespace widgets {
     template <typename Widget> void keepNewerKeys(toml::table& table, const toml::table& held) {
       for (const auto& [key, value] : held) {
         if (!placedWidgetKeys().contains(std::string(key.str()))
-            && !(std::is_same_v<Widget, GridWidgetState> && std::ranges::contains(kGridSpotKeys, key.str()))) {
+            && !(std::is_same_v<Widget, GridWidgetState>
+                 && (std::ranges::contains(kFreeSpotKeys, key.str())
+                     || std::ranges::contains(kGridSpotKeys, key.str())))) {
           table.insert(key, value);
         }
       }
@@ -467,7 +475,7 @@ namespace widgets {
         }
       }
       if (kind.gridVersion != 0) {
-        validateGridSpot(*tbl, base, diag);
+        validateSpot(*tbl, base, diag);
       }
       const std::string type = (*tbl)["type"].value<std::string>().value_or("");
       auto& pluginRegistry =
@@ -579,6 +587,9 @@ namespace widgets {
       }
     }
     if (kind.gridVersion != 0) {
+      for (const std::string_view key : kFreeSpotKeys) {
+        paths.push_back(schema::joinPath(widget, key));
+      }
       for (const std::string_view key : kGridSpotKeys) {
         paths.push_back(schema::joinPath(widget, key));
       }
@@ -650,12 +661,14 @@ namespace widgets {
   }
 
   namespace {
-    // Widgets placed freely, from before the grid.
-    bool holdsOldLayout(const toml::table& section) {
+    // The file that keeps a layout of an older form: from before the grid, or on the grid. Empty: the form is today's.
+    std::string_view oldLayoutCopy(const toml::table& section) {
       const toml::table* widgets = section["widget"].as_table();
-      return widgets != nullptr
-          && !widgets->empty()
-          && section["schema_version"].value_or(std::int64_t{2}) < kDesktopWidgetsSchemaVersion;
+      const auto version = section["schema_version"].value_or(std::int64_t{2});
+      if (widgets == nullptr || widgets->empty() || version >= kDesktopWidgetsSchemaVersion) {
+        return {};
+      }
+      return version < 3 ? "desktop-widgets-v2.toml" : "desktop-widgets-v3.toml";
     }
   } // namespace
 
@@ -672,9 +685,9 @@ namespace widgets {
           }
           const toml::node* node = draft.find({"desktop_widgets"});
           const toml::table* held = node != nullptr ? node->as_table() : nullptr;
-          if (held != nullptr
-              && holdsOldLayout(*held)
-              && config.copyOverrideSection("desktop_widgets", "desktop-widgets-v2.toml", [&config, state] {
+          const std::string_view copy = held != nullptr ? oldLayoutCopy(*held) : std::string_view{};
+          if (!copy.empty()
+              && config.copyOverrideSection("desktop_widgets", copy, [&config, state] {
                    setDesktopWidgetsState(config, state);
                  })) {
             draft.postpone();

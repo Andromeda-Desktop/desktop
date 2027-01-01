@@ -11,6 +11,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 class AnimationManager;
 class Box;
@@ -108,9 +109,9 @@ public:
     float height = 0.0F;
   };
   [[nodiscard]] BackgroundRect backgroundRect() const noexcept;
-  // The part of the shown widget that draws anything, in logical px, which takes the pointer; empty while it shows
-  // nothing (no media, silence).
-  [[nodiscard]] virtual BackgroundRect drawnRect() const noexcept;
+  // The parts of the shown widget that draw anything, in logical px: they take the pointer, and the desktop has it
+  // everywhere else. None while it shows nothing (no media, silence).
+  [[nodiscard]] virtual std::vector<BackgroundRect> drawnRects() const;
   // What the widget itself adds to its menu on the desktop.
   struct MenuAction {
     std::string label;

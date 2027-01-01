@@ -7,8 +7,11 @@
 #include <optional>
 #include <string_view>
 
-// The saved form of a desktop widget's spot: the grid keys of version 3, or the free-position keys before it.
+// The saved form of a desktop widget's spot: the free keys of version 4, the grid keys of version 3, or the
+// free-position keys before it.
 namespace widgets {
+
+  inline constexpr std::array<std::string_view, 4> kFreeSpotKeys{"x", "y", "width", "height"};
 
   // A span that is no named size is saved as columns and rows; with `step`, they and the place count steps of that many
   // units instead of cells (a clock).

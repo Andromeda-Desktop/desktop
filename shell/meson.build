@@ -870,6 +870,7 @@ _noctalia_source_paths = [
   'src/widgets/desktop_widget_form.cpp',
   'src/widgets/placed_widgets.cpp',
   'src/widgets/widget_grid.cpp',
+  'src/widgets/widget_guides.cpp',
   'src/widgets/plugin_setting_specs.cpp',
   'src/widgets/setting_spec.cpp',
   'src/shell/bar/bar_widget_registry.cpp',

@@ -18,12 +18,7 @@
 class ConfigService;
 class InputArea;
 
-// The free footprint of a clock on `grid`: its box at its size with the widest time of day and date.
-[[nodiscard]] desktop_widgets::GridSpan clockFootprint(
-    Renderer& renderer, const desktop_clock::Settings& settings, bool hour24, const desktop_widgets::GridSpec& grid
-);
-
-// The same in px at `scale`.
+// The box of a clock at its size with the widest time of day and date, in px at `scale`.
 [[nodiscard]] std::pair<float, float>
 clockBox(Renderer& renderer, const desktop_clock::Settings& settings, bool hour24, float scale);
 
@@ -37,6 +32,7 @@ public:
   void create() override;
   void layout(Renderer& renderer) override;
   void setShown(bool shown) override;
+  [[nodiscard]] std::vector<BackgroundRect> drawnRects() const override;
   // Keeps the shown picture and no timer; the time is right again after it.
   void setPaused(bool paused);
   // A gallery preview: the clock shows the gallery's sample time and keeps no timer.

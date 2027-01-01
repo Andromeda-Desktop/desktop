@@ -70,7 +70,6 @@ namespace {
   using desktop_edit::FocusStop;
   using desktop_edit::Part;
   using desktop_edit::ViewItem;
-  using desktop_widgets::GridSpan;
   using desktop_widgets::WidgetBox;
   using desktop_widgets::WidgetSize;
 
@@ -290,8 +289,16 @@ struct WidgetEditOverlay::OverlaySurface {
   std::vector<Node*> glassFallbackNodes;
   // The content area last sent.
   std::vector<InputRect> contentRects;
-  // Each close button, by its widget: a drag shows and hides them.
-  std::vector<std::pair<std::string, Node*>> closes;
+  struct WidgetButton {
+    desktop_edit::Part part;
+    std::string id;
+    Node* node;
+  };
+  // The close button and the handle of each widget: a drag shows and hides them.
+  std::vector<WidgetButton> buttons;
+  // The lines that what is dragged lies on.
+  Box* guideX = nullptr;
+  Box* guideY = nullptr;
   std::vector<float> chipWidths;
   Signal<>::ScopedConnection glassChanged;
 };
@@ -526,7 +533,7 @@ void WidgetEditOverlay::apply(const desktop_edit::Effect& effect, std::vector<de
             }
           },
           [&](const desktop_edit::ResizeWidget& resize) {
-            if (layout.resize(resize.id, resize.size)) {
+            if (layout.resize(resize.id, resize.box)) {
               announce(placeText(resize.id));
             }
           },
@@ -566,6 +573,11 @@ void WidgetEditOverlay::apply(const desktop_edit::Effect& effect, std::vector<de
               m_services.host.lift(*move.id, move.screen, move.x, move.y);
             } else {
               m_ghost = Pointer{move.screen, move.x, move.y};
+            }
+          },
+          [&](const desktop_edit::SizeLive& size) {
+            if (const auto placed = layout.resizedTo(size.id, size.box)) {
+              m_services.host.stretch(*placed);
             }
           },
           [&](const desktop_edit::ReturnLive&) { m_refused = true; },
@@ -818,9 +830,7 @@ const std::vector<settings::WidgetSettingSpec>& WidgetEditOverlay::styleSpecsOf(
         .spot = widget->spot,
         .specs = desktop_edit::styleSpecs(widget->type, widget->settings, m_services.config->config()),
     };
-    if (const auto* spot = std::get_if<GridSpot>(&widget->spot); spot != nullptr
-        && widget->type == "world_clock"
-        && desktop_widgets::namedSize(spot->size) == WidgetSize::Small) {
+    if (widget->type == "world_clock" && desktop_edit::shapeOf(*widget) == WidgetSize::Small) {
       // One dial has one place.
       std::erase_if(m_styleSpecs->specs, [](const settings::WidgetSettingSpec& spec) {
         return spec.schema.key != "zone";
@@ -839,12 +849,11 @@ std::string WidgetEditOverlay::placeText(const std::string& id) const {
     if (placed.widget.id != id) {
       continue;
     }
-    if (const auto* spot = std::get_if<GridSpot>(&placed.widget.spot)) {
-      const int perCell = spot->size.fine ? desktop_widgets::kFinePerCell : 1;
+    if (const auto* spot = std::get_if<FreeSpot>(&placed.widget.spot)) {
+      const auto percent = [](float share) { return std::to_string(std::lround(share * 100.0F)); };
       return i18n::tr(
-          "desktop-widgets.edit.place", "name", desktop_edit::widgetName(placed.widget.type), "column",
-          std::to_string(std::max(0, spot->place.column) / perCell + 1), "row",
-          std::to_string(std::max(0, spot->place.row) / perCell + 1)
+          "desktop-widgets.edit.place", "name", desktop_edit::widgetName(placed.widget.type), "across",
+          percent(spot->x), "down", percent(spot->y)
       );
     }
   }
@@ -1099,6 +1108,10 @@ void WidgetEditOverlay::draw(OverlaySurface& surface) {
     ghost->setUvRect({0.0F, 1.0F, 1.0F, -1.0F}); // a still's rows start at the bottom
     ghost->setVisible(false);
     surface.ghost = static_cast<ImageNode*>(surface.root->addChild(std::move(ghost)));
+    for (Box** guide : {&surface.guideX, &surface.guideY}) {
+      *guide = addBox(*surface.root, {}, 0.0F, fixedColorSpec(Color{1.0F, 1.0F, 1.0F, 0.8F}));
+      (*guide)->setVisible(false);
+    }
     // The dispatcher serves the tools, the search field and the style panel: nothing drawn above them takes a press.
     // The groups of the search field and the panel have no size of their own, so that they cover no tool.
     for (Node* above :
@@ -1174,22 +1187,16 @@ void WidgetEditOverlay::draw(OverlaySurface& surface) {
     }
   }
   if (const auto* drag = std::get_if<desktop_edit::Dragging>(&m_state.mode)) {
-    std::optional<std::pair<float, float>> size;
-    if (const auto* existing = std::get_if<desktop_edit::DragExisting>(&drag->source)) {
-      input.lifted = existing->id;
-      for (const auto& placed : m_services.layout.shown()) {
-        if (placed.widget.id == existing->id) {
-          size = {placed.box.width, placed.box.height};
-        }
-      }
-    } else if (const auto held = m_previews.find(m_ghostKey); held != m_previews.end()) {
-      size = {held->second->width, held->second->height};
-    }
-    if (size && drag->pointerScreen == surface.key) {
-      input.held = WidgetBox{
-          drag->pointer.x - drag->grab.x - size->first * 0.5F,
-          drag->pointer.y - drag->grab.y - size->second * 0.5F, size->first, size->second
-      };
+    std::visit(
+        Overload{
+            [&](const desktop_edit::DragExisting& existing) { input.lifted = existing.id; },
+            [&](const desktop_edit::DragSize& sized) { input.lifted = sized.id; },
+            [](const desktop_edit::DragNew&) {},
+        },
+        drag->source
+    );
+    if (drag->drop && drag->drop->screen == surface.key) {
+      input.held = drag->drop->box;
     }
   }
   if (const auto* choosing = std::get_if<desktop_edit::Choosing>(&m_state.mode)) {
@@ -1242,9 +1249,9 @@ void WidgetEditOverlay::placeGallery(OverlaySurface& surface) {
 }
 
 void WidgetEditOverlay::placeDrag(OverlaySurface& surface) {
-  for (const auto& [id, button] : surface.closes) {
-    button->setVisible(std::ranges::any_of(surface.view.items, [&id](const ViewItem& item) {
-      return item.part == Part::Close && item.id == id;
+  for (const auto& button : surface.buttons) {
+    button.node->setVisible(std::ranges::any_of(surface.view.items, [&button](const ViewItem& item) {
+      return item.part == button.part && item.id == button.id;
     }));
   }
 
@@ -1261,17 +1268,33 @@ void WidgetEditOverlay::placeDrag(OverlaySurface& surface) {
   }
 
   const auto* dragging = std::get_if<desktop_edit::Dragging>(&m_state.mode);
-  if (dragging != nullptr && dragging->drop && dragging->drop->screen == surface.key) {
-    surface.drop.show(surface.surface->renderTarget().renderer(), dragging->drop->box, uiScale());
+  const desktop_edit::DropPlace* drop =
+      dragging != nullptr && dragging->drop && dragging->drop->screen == surface.key ? &*dragging->drop : nullptr;
+  // A widget that is there already shows where it goes by itself.
+  if (drop != nullptr && std::holds_alternative<desktop_edit::DragNew>(dragging->source)) {
+    surface.drop.show(surface.surface->renderTarget().renderer(), drop->box, uiScale());
   } else {
     surface.drop.hide();
+  }
+  const float line = std::max(1.0F, std::round(uiScale()));
+  const bool upright = drop != nullptr && drop->guideX.has_value();
+  surface.guideX->setVisible(upright);
+  if (upright) {
+    surface.guideX->setPosition(std::round(*drop->guideX - line * 0.5F), 0.0F);
+    surface.guideX->setSize(line, surface.root->height());
+  }
+  const bool level = drop != nullptr && drop->guideY.has_value();
+  surface.guideY->setVisible(level);
+  if (level) {
+    surface.guideY->setPosition(0.0F, std::round(*drop->guideY - line * 0.5F));
+    surface.guideY->setSize(surface.root->width(), line);
   }
 }
 
 void WidgetEditOverlay::drawWidgets(OverlaySurface& surface, Node& parent, const desktop_edit::View& all) {
   surface.glassFallbackNodes.clear();
   clearChildren(parent);
-  surface.closes.clear();
+  surface.buttons.clear();
   Renderer& renderer = surface.surface->renderTarget().renderer();
   const float scale = uiScale();
   const std::optional<std::string> selected = selectedId();
@@ -1318,14 +1341,15 @@ void WidgetEditOverlay::drawWidgets(OverlaySurface& surface, Node& parent, const
   }
   // Over every selection outline.
   for (const ViewItem& item : all.items) {
-    if (item.part != Part::Close) {
+    const bool handle = item.part == Part::Handle;
+    if (!handle && item.part != Part::Close) {
       continue;
     }
     auto group = ui::node({});
     group->setSize(parent.width(), parent.height());
     Node& button = *parent.addChild(std::move(group));
-    surface.closes.emplace_back(item.id, &button);
-    const bool hovered = m_hover && m_hover->part == Part::Close && m_hover->id == item.id;
+    surface.buttons.push_back({item.part, item.id, &button});
+    const bool hovered = m_hover && m_hover->part == item.part && m_hover->id == item.id;
     WidgetBox below = item.rect;
     below.y += scale;
     addBox(button, below, below.width * 0.5F, fixedColorSpec(Color{0.0F, 0.0F, 0.0F, 0.4F}))
@@ -1334,11 +1358,14 @@ void WidgetEditOverlay::drawWidgets(OverlaySurface& surface, Node& parent, const
         button, item.rect, item.rect.width * 0.5F,
         fixedColorSpec(Color{1.0F, 1.0F, 1.0F, hovered ? 1.0F : 0.94F})
     );
-    Glyph* cross = addGlyph(
-        button, renderer, "close", Tokens::componentDesktopEditCloseSymbol * scale,
+    Glyph* symbol = addGlyph(
+        button, renderer, handle ? "arrows-diagonal-2" : "close", Tokens::componentDesktopEditCloseSymbol * scale,
         fixedColorSpec(Color{32.0F / 255.0F, 36.0F / 255.0F, 46.0F / 255.0F, 1.0F})
     );
-    centre(*cross, item.rect);
+    centre(*symbol, item.rect);
+    if (handle) {
+      continue;
+    }
     const auto placed = std::ranges::find(m_services.layout.widgets(), item.id, &GridWidgetState::id);
     const std::string name = placed != m_services.layout.widgets().end() ? desktop_edit::widgetName(placed->type) : std::string{};
     addAccessible(button, item.rect, i18n::tr("desktop-widgets.edit.remove", "name", name), [this, id = item.id, key] {
@@ -1519,7 +1546,7 @@ void WidgetEditOverlay::drawPopover(OverlaySurface& surface, Node& parent) {
       continue;
     }
     const WidgetSize size = sizes[static_cast<std::size_t>(item.index)];
-    const bool current = placed->size == GridSpan(size);
+    const bool current = desktop_edit::sizeNow(m_services.layout, *selected) == size;
     if (current) {
       addBox(parent, item.rect, item.rect.height * 0.5F, colorSpecFromRole(ColorRole::Label1));
     }
@@ -1624,66 +1651,19 @@ void WidgetEditOverlay::placeStylePanel(OverlaySurface& surface) {
   }
 }
 
-std::optional<double> WidgetEditOverlay::changeSetting(const std::string& key, WidgetSettingValue value) {
+void WidgetEditOverlay::changeSetting(const std::string& key, WidgetSettingValue value) {
   const auto* styling = std::get_if<desktop_edit::Styling>(&m_state.mode);
   const GridWidgetState* widget = styling != nullptr ? savedWidget(styling->id) : nullptr;
-  OverlaySurface* surface = styleSurface();
-  if (widget == nullptr || surface == nullptr) {
-    return std::nullopt;
+  if (widget == nullptr) {
+    return;
   }
   const std::string id = widget->id;
   const std::string type = widget->type;
   const desktop_edit::WidgetSettings before = widget->settings;
-  const auto hasRoom = [&](const WidgetSettingValue& tried) {
-    return m_services.layout.previewSettings(id, desktop_edit::withSetting(type, before, key, tried)).has_value();
-  };
-  std::optional<double> kept;
-  const bool refused = !hasRoom(value);
-  if (refused) {
-    const auto number = [](const WidgetSettingValue& from) -> std::optional<double> {
-      if (const auto* real = std::get_if<double>(&from)) {
-        return *real;
-      }
-      if (const auto* whole = std::get_if<std::int64_t>(&from)) {
-        return static_cast<double>(*whole);
-      }
-      return std::nullopt;
-    };
-    const std::optional<double> wanted = number(value);
-    const auto& specs = styleSpecsOf(id);
-    const auto spec = std::ranges::find(specs, key, [](const auto& each) { return each.schema.key; });
-    if (wanted && spec != specs.end()) {
-      const auto held = before.find(key);
-      const std::optional<double> now = number(held != before.end() ? held->second : spec->schema.defaultValue);
-      const auto valued = [&value](double tried) {
-        return std::holds_alternative<double>(value)
-            ? WidgetSettingValue{tried}
-            : WidgetSettingValue{static_cast<std::int64_t>(std::llround(tried))};
-      };
-      kept = desktop_edit::nearestWithRoom(
-          now.value_or(*wanted), *wanted, spec->schema.step.value_or(1.0),
-          [&](double tried) { return hasRoom(valued(tried)); }
-      );
-      value = valued(*kept);
-    } else {
-      surface->style->refuse();
-    }
-    if (!m_noRoomSaid) {
-      m_noRoomSaid = true;
-      announce(i18n::tr("desktop-widgets.edit.no-room", "name", desktop_edit::widgetName(type)));
-    }
-  }
-  surface->style->setNoRoom(refused);
-  if (!refused || kept) {
-    dispatch(desktop_edit::AdjustSettings{id, desktop_edit::withSetting(type, before, key, value), key, false});
-  } else {
-    refresh();
-  }
-  return kept;
+  dispatch(desktop_edit::AdjustSettings{id, desktop_edit::withSetting(type, before, key, value), key, false});
 }
 
 void WidgetEditOverlay::settleSetting(const std::string& key) {
-  m_noRoomSaid = false;
   const auto* styling = std::get_if<desktop_edit::Styling>(&m_state.mode);
   const GridWidgetState* widget = styling != nullptr ? savedWidget(styling->id) : nullptr;
   if (widget != nullptr) {
@@ -1812,12 +1792,14 @@ void WidgetEditOverlay::updateContentRegion(OverlaySurface& surface) {
   for (const ViewItem& item : surface.view.items) {
     if (item.part == Part::Widget
         || item.part == Part::Close
+        || item.part == Part::Handle
         || item.part == Part::Popover
         || item.part == Part::Panel) {
       add(item.rect);
     }
   }
-  for (const Node* node : {surface.drop.node(), static_cast<const Node*>(surface.ghost)}) {
+  for (const Node* node : {surface.drop.node(), static_cast<const Node*>(surface.ghost),
+                           static_cast<const Node*>(surface.guideX), static_cast<const Node*>(surface.guideY)}) {
     if (node != nullptr && node->visible()) {
       add({node->x(), node->y(), node->width(), node->height()});
     }
@@ -2031,8 +2013,10 @@ void WidgetEditOverlay::motion(OverlaySurface& surface, const PointerEvent& even
   m_pointer = {surface.key, x, y};
   const float scale = uiScale();
   if (m_press && m_press->screen == surface.key) {
-    const bool draggable =
-        m_press->item && (m_press->item->part == Part::Widget || m_press->item->part == Part::Tile);
+    const bool draggable = m_press->item
+        && (m_press->item->part == Part::Widget
+            || m_press->item->part == Part::Handle
+            || m_press->item->part == Part::Tile);
     if (!m_press->dragging && draggable && std::hypot(x - m_press->x, y - m_press->y) > kDragSlop * scale) {
       if (const auto screen = std::ranges::find(m_screens, surface.key, &Screen::key); screen != m_screens.end()) {
         beginDrag(*screen);
@@ -2040,7 +2024,10 @@ void WidgetEditOverlay::motion(OverlaySurface& surface, const PointerEvent& even
     }
     if (m_press && m_press->dragging) {
       m_dragPending = true;
-      m_services.wayland.setCursorShape(event.serial, std::to_underlying(CursorShape::Grabbing));
+      const bool sizing = m_press->item && m_press->item->part == Part::Handle;
+      m_services.wayland.setCursorShape(
+          event.serial, std::to_underlying(sizing ? CursorShape::NwseResize : CursorShape::Grabbing)
+      );
       surface.surface->requestLayout();
       return;
     }
@@ -2071,6 +2058,8 @@ void WidgetEditOverlay::motion(OverlaySurface& surface, const PointerEvent& even
   CursorShape shape = CursorShape::Default;
   if (item != nullptr && (item->part == Part::Widget || item->part == Part::Tile)) {
     shape = CursorShape::Grab;
+  } else if (item != nullptr && item->part == Part::Handle) {
+    shape = CursorShape::NwseResize;
   } else if (item != nullptr && item->part != Part::Gallery && item->part != Part::Popover) {
     shape = CursorShape::Pointer;
   }
@@ -2114,13 +2103,19 @@ void WidgetEditOverlay::beginDrag(const Screen& screen) {
   closePopover();
   if (item.part == Part::Widget) {
     dispatch(desktop_edit::BeginDragExisting{item.id, screen.key, m_press->x, m_press->y});
+  } else if (item.part == Part::Handle) {
+    dispatch(desktop_edit::BeginDragSize{item.id, m_press->x, m_press->y});
   } else if (static_cast<std::size_t>(item.index) < m_offers.size()) {
     const desktop_edit::Offer& offer = m_offers[static_cast<std::size_t>(item.index)];
     m_ghostKey = offer.key();
     GridWidgetState widget;
     widget.type = offer.type;
     widget.settings = offer.newSettings();
-    dispatch(desktop_edit::BeginDragNew{std::move(widget), offer.size, screen.key, m_press->x, m_press->y});
+    dispatch(
+        desktop_edit::BeginDragNew{
+            std::move(widget), desktop_widgets::extentOf(offer.size), screen.key, m_press->x, m_press->y
+        }
+    );
   }
   if (m_press) {
     m_press->dragging = std::holds_alternative<desktop_edit::Dragging>(m_state.mode);
@@ -2142,7 +2137,8 @@ void WidgetEditOverlay::moveDrag() {
   const Screen* over = screenAt(x, y);
   const Screen& screen = over != nullptr ? *over : *from;
   m_activeScreen = screen.key;
-  dispatch(desktop_edit::DragMove{screen.key, x - screen.originX, y - screen.originY});
+  const bool loose = (m_services.wayland.keyboardModifiers() & KeyMod::Alt) != 0;
+  dispatch(desktop_edit::DragMove{screen.key, x - screen.originX, y - screen.originY, loose});
 }
 
 void WidgetEditOverlay::click(const ViewItem& item, const std::string& screen) {
@@ -2159,6 +2155,9 @@ void WidgetEditOverlay::click(const ViewItem& item, const std::string& screen) {
     m_focus.reset();
     closeStyle();
     dispatch(desktop_edit::Remove{item.id});
+    break;
+  case Part::Handle:
+    openWidget(item.id);
     break;
   case Part::Size:
     if (const auto selected = selectedId()) {
@@ -2223,7 +2222,6 @@ void WidgetEditOverlay::openWidget(const std::string& id) {
 void WidgetEditOverlay::openStyle(const std::string& id) {
   m_styleSpecs.reset();
   if (!styleSpecsOf(id).empty()) {
-    m_noRoomSaid = false;
     dispatch(desktop_edit::OpenStyle{id});
     announce(i18n::tr("desktop-widgets.style.open"));
   }
@@ -2264,7 +2262,7 @@ void WidgetEditOverlay::resizeSelected(WidgetSize size) {
   if (!selected || !std::ranges::contains(sizesOf(*selected), size)) {
     return;
   }
-  dispatch(desktop_edit::Resize{*selected, size});
+  dispatch(desktop_edit::Resize{*selected, desktop_widgets::extentOf(size)});
 }
 
 void WidgetEditOverlay::addOffer(int index, const std::string& screen) {
@@ -2301,7 +2299,7 @@ bool WidgetEditOverlay::addOffer(const desktop_edit::Offer& offer, const std::st
   widget.type = offer.type;
   widget.settings = offer.newSettings();
   closePopover();
-  // The free place nearest to the middle of the room above what is shown at the bottom, beside the card.
+  // The middle of the room above what is shown at the bottom, beside the card.
   float roomHeight = found->usable.height;
   float left = found->usable.x;
   float right = found->usable.x + found->usable.width;
@@ -2312,21 +2310,30 @@ bool WidgetEditOverlay::addOffer(const desktop_edit::Offer& offer, const std::st
       (onLeft ? left : right) = onLeft ? card.right() : card.x;
     }
   }
-  const float x = (left + right) * 0.5F;
+  float x = (left + right) * 0.5F;
   // Words are read best in the sky of a picture.
-  const float y = found->usable.y + roomHeight * (offer.type == desktop_clock::kWordsType ? 0.28F : 0.5F);
+  float y = found->usable.y + roomHeight * (offer.type == desktop_clock::kWordsType ? 0.28F : 0.5F);
+  // One added after another does not lie right on it.
+  const float step = Tokens::spaceP24 * uiScale();
+  const auto covered = [&] {
+    return std::ranges::any_of(m_services.layout.shown(), [&](const auto& placed) {
+      const WidgetBox& box = placed.box;
+      return placed.screen == screen
+          && std::abs(box.x + box.width * 0.5F - x) < step * 0.5F
+          && std::abs(box.y + box.height * 0.5F - y) < step * 0.5F;
+    });
+  };
+  while (covered() && x + step < right) {
+    x += step;
+    y += step;
+  }
   m_ghostKey = offer.key();
-  dispatch(desktop_edit::BeginDragNew{std::move(widget), offer.size, screen, x, y});
-  const auto* dragging = std::get_if<desktop_edit::Dragging>(&m_state.mode);
-  if (dragging == nullptr) {
+  dispatch(desktop_edit::BeginDragNew{std::move(widget), desktop_widgets::extentOf(offer.size), screen, x, y});
+  if (!std::holds_alternative<desktop_edit::Dragging>(m_state.mode)) {
     return false;
   }
-  const bool fits = dragging->drop.has_value();
-  if (!fits) {
-    announce(i18n::tr("desktop-widgets.edit.no-room", "name", offer.name));
-  }
   dispatch(desktop_edit::DragEnd{});
-  return fits;
+  return true;
 }
 
 void WidgetEditOverlay::tidyUp(const std::string& screen) {
@@ -2484,12 +2491,14 @@ void WidgetEditOverlay::activate(const FocusStop& stop, const std::string& scree
   // Into the popover, on the size the widget has.
   if (stop.part == Part::Widget && std::holds_alternative<desktop_edit::Choosing>(m_state.mode)) {
     const std::vector<WidgetSize> sizes = sizesOf(stop.id);
-    for (const auto& placed : m_services.layout.shown()) {
-      const auto current = std::ranges::find_if(sizes, [&](WidgetSize size) { return placed.size == GridSpan(size); });
-      if (placed.widget.id == stop.id && current != sizes.end()) {
-        m_focus = FocusStop{Part::Size, stop.id, static_cast<int>(current - sizes.begin())};
-        refresh();
-      }
+    if (!sizes.empty()) {
+      // The first one where it was given a size of its own.
+      const auto now = desktop_edit::sizeNow(m_services.layout, stop.id);
+      const auto current = now ? std::ranges::find(sizes, *now) : sizes.end();
+      m_focus = FocusStop{
+          Part::Size, stop.id, current != sizes.end() ? static_cast<int>(current - sizes.begin()) : 0
+      };
+      refresh();
     }
   }
 }

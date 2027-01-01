@@ -198,8 +198,9 @@ namespace {
       const int count = 1 + pick(10);
       for (int i = 0; i < count; ++i) {
         const GridSpan size = kSizes[static_cast<std::size_t>(pick(4))];
-        if (const auto place = desktop_widgets::nearestFree(screen.grid, items, size, {pick(cols), pick(rows), 0})) {
-          items.push_back({"w" + std::to_string(i), size, *place});
+        const GridItem item{"w" + std::to_string(i), size, {pick(cols), pick(rows), 0}};
+        if (desktop_widgets::fits(screen.grid, items, item)) {
+          items.push_back(item);
         }
       }
 

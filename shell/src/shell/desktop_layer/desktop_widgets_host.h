@@ -108,6 +108,8 @@ public:
   void setEditing(bool editing);
   // Holds a widget centred at (x, y) on a screen, wherever the layout puts it, until endLift().
   void lift(const std::string& id, const std::string& screen, float x, float y);
+  // Holds a widget at the size and place of `placed`, until endLift().
+  void stretch(const desktop_widgets::PlacedWidget& placed);
   void endLift(DskSurfaceClient::Curve curve);
   // The corner radius of what a widget draws; nullopt when it draws no body.
   [[nodiscard]] std::optional<float> cornerRadiusOf(const std::string& id) const;
@@ -164,6 +166,8 @@ private:
     std::string screen;
     float x = 0.0F;
     float y = 0.0F;
+    // The widget as its handle holds it.
+    std::optional<desktop_widgets::PlacedWidget> sized = std::nullopt;
   };
 
   // A left button held on a widget; past the slop it is a drag.
@@ -188,6 +192,7 @@ private:
 
   // The widget as it shows now: at its place, or where it is held.
   [[nodiscard]] desktop_widgets::PlacedWidget lifted(const desktop_widgets::PlacedWidget& placed) const;
+  [[nodiscard]] float contentScaleOf(const desktop_widgets::PlacedWidget& placed) const;
 
   struct LoadedWallpaperMask {
     OutputWallpaperMask descriptor;
@@ -200,6 +205,8 @@ private:
   };
 
   void syncInstances();
+  // Later widgets lie over earlier ones, a lifted one over all.
+  void syncStacking();
   void createInstance(const desktop_widgets::PlacedWidget& placed, const WaylandOutput& output);
   // Gives the shown widget its new settings; false when it has to be made anew.
   bool restyle(DesktopWidgetInstance& instance, const desktop_widgets::PlacedWidget& placed);
@@ -218,7 +225,7 @@ private:
   // The dragged surface goes without a release.
   void forgetDrag(const wl_surface* surface);
   // Only what a widget draws takes the pointer; the rest of its box belongs to the desktop under it.
-  static void syncInput(DesktopWidgetInstance& instance, const InputRect& content);
+  static void syncInput(DesktopWidgetInstance& instance, std::vector<InputRect> input);
   // Coverage of the wallpaper as drawn on the output with this key; empty (full resolution) if the output is unknown.
   [[nodiscard]] TextureCoverage wallpaperMaskCoverage(const std::string& outputName) const;
   // Re-targets every mask after output geometry or the wallpaper fill mode may have changed.

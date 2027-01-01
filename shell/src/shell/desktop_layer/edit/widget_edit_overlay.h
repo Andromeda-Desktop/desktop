@@ -192,14 +192,14 @@ private:
   void closeStyle();
   // One step back, or on again.
   void walkHistory(bool on);
-  // From the style panel. What the setting holds when a larger clock had no room.
-  std::optional<double> changeSetting(const std::string& key, WidgetSettingValue value);
+  // From the style panel.
+  void changeSetting(const std::string& key, WidgetSettingValue value);
   void settleSetting(const std::string& key);
   // True when the panel took the key.
   bool styleKey(OverlaySurface& surface, const KeyboardEvent& event);
   void resizeSelected(desktop_widgets::WidgetSize size);
   void addOffer(int index, const std::string& screen);
-  // False without room.
+  // False when nothing can be added now.
   bool addOffer(const desktop_edit::Offer& offer, const std::string& screen);
   // The keys go to the words on the Text tab.
   void typeWords();
@@ -254,8 +254,6 @@ private:
     std::vector<settings::WidgetSettingSpec> specs;
   };
   mutable std::optional<StyleSpecs> m_styleSpecs;
-  // Said once while a slider pushes on.
-  bool m_noRoomSaid = false;
   // Which way a lifted widget goes home.
   bool m_refused = false;
   LatestRequest m_tidyRequest;

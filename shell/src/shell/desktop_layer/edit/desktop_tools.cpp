@@ -43,10 +43,6 @@ namespace {
       ClockSwitch{"stacked", "editor.clock.stacked", &desktop_clock::Settings::stacked},
   };
 
-  double sizeOf(std::string_view type, const desktop_clock::SettingsMap& settings) {
-    return static_cast<double>(desktop_clock::settingsFrom(type, settings).size);
-  }
-
 } // namespace
 
 DesktopTools::DesktopTools(Host host)
@@ -347,29 +343,8 @@ void DesktopTools::dress(const std::function<void(Settings&)>& change, const std
   }
   m_host.closePanels();
   const std::string id = widget->id;
-  const std::string type = widget->type;
-  const Settings before = widget->settings;
-  Settings next = before;
+  Settings next = widget->settings;
   change(next);
-  const auto sized = [&next](double size) {
-    Settings tried = next;
-    tried.insert_or_assign("size", size);
-    return tried;
-  };
-  const auto hasRoom = [&](const Settings& tried) { return m_host.layout.previewSettings(id, tried).has_value(); };
-  if (!hasRoom(next)) {
-    // As near to the wanted size as there is room, down to the smallest.
-    const double least = onText() ? Tokens::componentDesktopClockWordsMin : Tokens::componentDesktopClockSizeMin;
-    const double from = hasRoom(sized(sizeOf(type, before))) ? sizeOf(type, before) : least;
-    if (!hasRoom(sized(from))) {
-      m_host.announce(i18n::tr(
-          "desktop-widgets.edit.no-room", "name", i18n::tr(onText() ? "editor.tabs.text" : "editor.tabs.clock")
-      ));
-      m_host.refresh();
-      return;
-    }
-    next = sized(desktop_edit::nearestWithRoom(from, sizeOf(type, next), 4.0, [&](double size) { return hasRoom(sized(size)); }));
-  }
   m_host.dispatch(desktop_edit::Dress{.id = id, .settings = std::move(next), .run = run, .joins = joins});
   m_fresh.clear();
 }

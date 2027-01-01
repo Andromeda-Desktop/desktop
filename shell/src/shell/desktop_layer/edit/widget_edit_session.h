@@ -44,38 +44,39 @@ namespace desktop_edit {
 
   struct DropPlace {
     std::string screen;
-    desktop_widgets::GridSpan size;
-    desktop_widgets::GridPlace place;
     desktop_widgets::WidgetBox box;
+    // The upright and the level line that the box lies on.
+    std::optional<float> guideX = std::nullopt;
+    std::optional<float> guideY = std::nullopt;
 
-    bool operator==(const DropPlace& other) const {
-      return screen == other.screen
-          && size == other.size
-          && place == other.place
-          && box.x == other.box.x
-          && box.y == other.box.y
-          && box.width == other.box.width
-          && box.height == other.box.height;
-    }
+    bool operator==(const DropPlace&) const = default;
   };
 
   struct DragExisting {
     std::string id;
     std::string originScreen;
-    desktop_widgets::GridPlace originPlace;
-    desktop_widgets::GridSpan originSize;
+    desktop_widgets::WidgetBox originBox;
 
     bool operator==(const DragExisting&) const = default;
   };
 
   struct DragNew {
     GridWidgetState templateWidget;
-    desktop_widgets::GridSpan size;
+    desktop_widgets::WidgetExtent size;
 
     bool operator==(const DragNew&) const = default;
   };
 
-  using DragSource = std::variant<DragExisting, DragNew>;
+  // The handle at a widget's bottom right corner; its top left stays.
+  struct DragSize {
+    std::string id;
+    std::string originScreen;
+    desktop_widgets::WidgetBox originBox;
+
+    bool operator==(const DragSize&) const = default;
+  };
+
+  using DragSource = std::variant<DragExisting, DragNew, DragSize>;
 
   struct Closed {
     bool operator==(const Closed&) const = default;
@@ -89,7 +90,7 @@ namespace desktop_edit {
 
   struct Dragging {
     DragSource source;
-    // Offset from the widget's box centre to the pointer grab point, in logical px.
+    // From the widget's middle, or for a DragSize its bottom right corner, to where the pointer took it, in logical px.
     Point grab;
     std::string pointerScreen;
     Point pointer;
@@ -145,9 +146,15 @@ namespace desktop_edit {
   };
   struct ArrowMove {
     Direction direction = Direction::Right;
-    // A widget with free placement goes a cell on instead of one step.
+    // kFarStep instead of kArrowStep.
     bool far = false;
   };
+  // In logical px before the UI scale.
+  inline constexpr float kArrowStep = 8.0F;
+  inline constexpr float kFarStep = 40.0F;
+  // How near a line has to be to draw what is dragged to it.
+  inline constexpr float kGuideReach = 6.0F;
+  inline constexpr float kGuideMargin = 24.0F;
   struct BeginDragExisting {
     std::string id;
     std::string screen;
@@ -156,8 +163,13 @@ namespace desktop_edit {
   };
   struct BeginDragNew {
     GridWidgetState widget;
-    desktop_widgets::GridSpan size;
+    desktop_widgets::WidgetExtent size;
     std::string screen;
+    float x = 0.0F;
+    float y = 0.0F;
+  };
+  struct BeginDragSize {
+    std::string id;
     float x = 0.0F;
     float y = 0.0F;
   };
@@ -165,6 +177,8 @@ namespace desktop_edit {
     std::string screen;
     float x = 0.0F;
     float y = 0.0F;
+    // No line draws it, as while Alt is held.
+    bool loose = false;
   };
   struct DragEnd {};
   struct DragCancel {};
@@ -177,9 +191,10 @@ namespace desktop_edit {
   struct OpenStyle {
     std::string id;
   };
+  // About the widget's middle.
   struct Resize {
     std::string id;
-    desktop_widgets::GridSpan size;
+    desktop_widgets::WidgetExtent size;
   };
   struct Remove {
     std::string id;
@@ -234,8 +249,8 @@ namespace desktop_edit {
   };
 
   using Event = std::variant<
-      Enter, Done, Escape, ScreenLocked, Select, Tab, ArrowMove, BeginDragExisting, BeginDragNew, DragMove, DragEnd,
-      DragCancel, OpenPopover, OpenCrop, OpenStyle, Resize, Remove, CommitSettings, AdjustSettings, Dress, Settled, Hang,
+      Enter, Done, Escape, ScreenLocked, Select, Tab, ArrowMove, BeginDragExisting, BeginDragNew, BeginDragSize,
+      DragMove, DragEnd, DragCancel, OpenPopover, OpenCrop, OpenStyle, Resize, Remove, CommitSettings, AdjustSettings, Dress, Settled, Hang,
       Undo, Redo, TidyUp,
       WidgetRemovedByPlugin, ConfigReload, SaveFailed, ScreenRemoved, ScreensChanged, WidgetAdded>;
 
@@ -247,12 +262,12 @@ namespace desktop_edit {
   };
   struct ResizeWidget {
     std::string id;
-    desktop_widgets::GridSpan size;
+    desktop_widgets::WidgetBox box;
   };
   struct AddWidget {
     GridWidgetState widget;
     std::string screen;
-    desktop_widgets::GridSpan size;
+    desktop_widgets::WidgetExtent size;
     float x = 0.0F;
     float y = 0.0F;
   };
@@ -267,7 +282,7 @@ namespace desktop_edit {
   };
   struct ApplyPlaces {
     std::string screen;
-    std::vector<desktop_widgets::GridItem> places;
+    std::vector<desktop_widgets::WidgetPlace> places;
   };
   struct RestoreLayout {
     SavedWidgets widgets;
@@ -281,6 +296,10 @@ namespace desktop_edit {
     std::string screen;
     float x = 0.0F;
     float y = 0.0F;
+  };
+  struct SizeLive {
+    std::string id;
+    desktop_widgets::WidgetBox box;
   };
   struct ReturnLive {
     std::string id;
@@ -303,8 +322,7 @@ namespace desktop_edit {
 
   using Effect = std::variant<
       MoveWidget, ResizeWidget, AddWidget, RemoveWidget, UpdateWidget, ApplyPlaces, RestoreLayout, HangPictures,
-      MoveLive, ReturnLive,
-      CancelPreview, OpenPanel, ClosePanel, Save, Notice, End>;
+      MoveLive, SizeLive, ReturnLive, CancelPreview, OpenPanel, ClosePanel, Save, Notice, End>;
 
   struct Transition {
     State state;

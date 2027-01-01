@@ -5,10 +5,12 @@
 #include "tests/test_main.h"
 
 #include <algorithm>
+#include <cmath>
 #include <print>
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace {
 
@@ -118,6 +120,25 @@ namespace {
     TEST_CHECK(photoEntries.size() == 1 && photoEntries[0]->type == "sticker");
   }
 
+  void testACardKeepsTheShapeOfADesign() {
+    const auto fit = [](std::string type, float width, float height) {
+      GridWidgetState widget;
+      widget.type = std::move(type);
+      const auto size = desktop_edit::fitShape(widget, {width, height});
+      TEST_CHECK(size.width <= width + 0.01F && size.height <= height + 0.01F);
+      // What fits once fits as it is.
+      const auto again = desktop_edit::fitShape(widget, size);
+      TEST_CHECK(std::abs(again.width - size.width) < 0.01F && std::abs(again.height - size.height) < 0.01F);
+      return size;
+    };
+    const auto square = fit("month", 300.0F, 270.0F);
+    TEST_CHECK(square.width == 270.0F && square.height == 270.0F);
+    const auto wide = fit("month", 420.0F, 210.0F);
+    TEST_CHECK(std::abs(wide.width / wide.height - 336.0F / 160.0F) < 0.01F && wide.width == 420.0F);
+    const auto free = fit("sysmon", 500.0F, 90.0F);
+    TEST_CHECK(free.width == 500.0F && free.height == 90.0F);
+  }
+
 } // namespace
 
 TEST_MAIN(widget_catalogue) {
@@ -125,6 +146,7 @@ TEST_MAIN(widget_catalogue) {
   testEveryKindHasMetadataAndFactoryType();
   testSearchIgnoresCaseAndAccents();
   testAvailabilityPredicateAndCategoryFilter();
+  testACardKeepsTheShapeOfADesign();
   std::println("widget_catalogue_test: ok");
   return 0;
 }

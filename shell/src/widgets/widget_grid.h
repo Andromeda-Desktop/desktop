@@ -4,8 +4,6 @@
 #include <optional>
 #include <span>
 #include <string>
-#include <string_view>
-#include <vector>
 
 namespace desktop_widgets {
 
@@ -63,8 +61,6 @@ namespace desktop_widgets {
     std::string id;
     GridSpan size;
     GridPlace place;
-    // Where the user put an item that a refit had to relocate.
-    std::optional<GridPlace> home = std::nullopt;
 
     bool operator==(const GridItem&) const = default;
   };
@@ -74,22 +70,14 @@ namespace desktop_widgets {
     float y = 0.0F;
     float width = 0.0F;
     float height = 0.0F;
+
+    bool operator==(const WidgetBox&) const = default;
   };
 
   [[nodiscard]] GridSpec gridFor(float width, float height, float margin, float scale);
   [[nodiscard]] WidgetBox boxOf(const GridSpec& spec, const GridPlace& place, GridSpan size);
-  // The largest free footprint on this grid: all of the usable area but one step round it.
-  [[nodiscard]] GridSpan freeRoom(const GridSpec& spec);
-  // Where an item goes that lies at `place` with `from` and takes `to`. A free footprint keeps the side of the screen it
-  // is on, or its middle, and its top; every other span keeps its place.
-  [[nodiscard]] GridPlace placeFor(const GridSpec& spec, const GridPlace& place, const GridSpan& from, const GridSpan& to);
   // (x, y) is the wanted box centre. A free footprint is drawn to the middle of the grid close to it.
   [[nodiscard]] std::optional<GridPlace> placeAt(const GridSpec& spec, float x, float y, GridSpan size);
   [[nodiscard]] bool fits(const GridSpec& spec, std::span<const GridItem> items, const GridItem& item);
-  [[nodiscard]] std::optional<GridPlace>
-  nearestFree(const GridSpec& spec, std::span<const GridItem> items, GridSpan size, const GridPlace& wanted);
-  bool move(const GridSpec& spec, std::vector<GridItem>& items, std::string_view id, const GridPlace& wanted);
-  bool resize(const GridSpec& spec, std::vector<GridItem>& items, std::string_view id, GridSpan size);
-  void refit(const GridSpec& spec, std::vector<GridItem>& items, std::vector<GridItem>& waiting);
 
 } // namespace desktop_widgets
