@@ -18,6 +18,7 @@ if [[ ${1:-} != --one ]]; then
   for app in "${apps[@]}"; do rm -rf "${OUT:?}/$app"; done
   printf '%s\n' "${apps[@]}" | xargs -P "${JOBS:-$(nproc)}" -I{} sh -c '"$0" --one {} > "$OUT/{}.out" 2>&1' "$0" || true
   failed=0
+  {
   for app in "${apps[@]}"; do
     if [[ ! -s $OUT/$app/values ]]; then
       echo "FAIL $app: $(tail -n 1 "$OUT/$app.out")"
@@ -37,6 +38,10 @@ if [[ ${1:-} != --one ]]; then
       fi
     done < "$OUT/$app/values"
   done
+  } > "$OUT/results"
+  cat "$OUT/results"
+  # Again at the end: a run on GitHub shows the last lines only.
+  grep '^FAIL' "$OUT/results" || true
   exit "$failed"
 fi
 
