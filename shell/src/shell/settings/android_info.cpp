@@ -132,6 +132,8 @@ namespace android {
         app.device = text(object, "device");
       }
       app.vpn = flag(object, "vpn", false);
+      app.powers = text(object, "powers");
+      app.paused = flag(object, "paused", false);
       return app;
     }
 
@@ -161,6 +163,9 @@ namespace android {
             every.folders[key] = seen.get<bool>();
           }
         }
+      }
+      if (object.contains("own_root")) {
+        every.ownRoot = flag(object, "own_root", false);
       }
       return every;
     }
@@ -248,6 +253,8 @@ namespace android {
         every.backSwipe = on;
       } else if (key == "full_logs") {
         every.fullLogs = on;
+      } else if (key == "own_root") {
+        every.ownRoot = on;
       } else if (key == "record_connections") {
         every.recordConnections = on;
       } else if (key == "http_proxy") {
@@ -307,6 +314,10 @@ namespace android {
       app.fullAccess = on;
     } else if (key == "vpn") {
       app.vpn = on;
+    } else if (key == "powers") {
+      app.powers = chosen;
+    } else if (key == "paused") {
+      app.paused = on;
     } else if (key == "device") {
       app.device = chosen;
     } else if (key == "keep_running") {

@@ -70,6 +70,8 @@ namespace android {
     std::optional<bool> fullAccess;
     std::optional<std::string> device; // a key of EveryApp::devices, or empty: as for every app
     bool vpn = false;
+    std::string powers; // over the other Android apps: "allow", "ask" or "no"; empty: it never asked
+    bool paused = false;
 
     bool operator==(const App&) const = default;
   };
@@ -102,6 +104,8 @@ namespace android {
     std::string device;                                       // a key of `devices`
     std::vector<std::pair<std::string, std::string>> devices; // key, name; empty: an older runner
     std::string drawWith;                                     // auto, vulkan, gl or raster; empty: an older runner
+
+    std::optional<bool> ownRoot; // apps that look for root find one of their own; unset: an older runner
 
     bool operator==(const EveryApp&) const = default;
   };

@@ -29,6 +29,7 @@ namespace settings {
     inline constexpr std::string_view kProxy = "android-proxy:";
     inline constexpr std::string_view kVpn = "android-vpn:";
     inline constexpr std::string_view kGoogle = "android-google:";
+    inline constexpr std::string_view kPowers = "android-powers:";
     inline constexpr std::string_view kProblems = "android-problems:";
 
     [[nodiscard]] bool owns(std::string_view detail);

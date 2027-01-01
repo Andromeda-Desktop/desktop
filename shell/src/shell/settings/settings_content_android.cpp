@@ -687,6 +687,24 @@ namespace settings {
       addPart(parts, "phone-only", "cpu", ctx);
       addPart(parts, "web", "world", ctx);
       addPart(parts, "google", "user", ctx);
+      if (every.ownRoot) {
+        const auto allowed = std::ranges::count(model->runner().apps, "allow", &App::powers);
+        parts.push_back(twoLines(
+            glyph("lock"), text("powers"), text("powers-for"),
+            [&] {
+              auto end = ui::row({.align = FlexAlign::Center, .gap = Style::spaceMd * scale});
+              end->addChild(valueText(
+                  allowed == 0       ? text("none")
+                      : allowed == 1 ? text("one-app")
+                                     : text("some-apps", "count", std::to_string(allowed)),
+                  scale
+              ));
+              end->addChild(chevronButton(text("powers"), scale, open(android_page::kPowers, "powers")));
+              return end;
+            }(),
+            scale
+        ));
+      }
       if (!every.devices.empty()) {
         parts.push_back(
             row("device-mobile", text("device"), choose(devicesOf(every), every.device, scale, set("device")), scale)
@@ -868,6 +886,68 @@ namespace settings {
         ));
       }
       whole(std::move(about));
+    }
+
+    void addPowers(Flex& content, const SettingsAndroidContext& ctx) {
+      const float scale = ctx.scale;
+      AndroidModel* model = ctx.model;
+      const auto glyph = [scale](std::string_view name) {
+        return symbol(name, Tokens::sizeSymbol * scale, ColorRole::Label2);
+      };
+      content.addChild(pieces::note(text("powers-hint"), scale));
+      addError(content, model->error(""), scale);
+
+      content.addChild(pieces::heading(text("powers-asked"), scale));
+      auto asked = group::card(scale);
+      const float size = Tokens::spaceP24 * scale;
+      for (const App& app : model->runner().apps) {
+        if (app.powers.empty()) {
+          continue;
+        }
+        const std::string* error = model->error(app.package);
+        asked->addChild(twoLines(
+            iconOr(ctx.appIcon(app.desktopId, size), "apps", size), app.name,
+            error != nullptr ? *error : text("powers-is-" + app.powers),
+            choose(
+                {{.value = "allow", .label = text("powers-allow")},
+                 {.value = "ask", .label = text("powers-ask")},
+                 {.value = "no", .label = text("powers-no")}},
+                app.powers, scale,
+                [model, package = app.package](const std::string& value) { model->set(package, "powers", value); },
+                std::nullopt, app.powers == "allow"
+            ),
+            scale, error != nullptr ? ColorRole::DangerText : ColorRole::Label2
+        ));
+      }
+      if (group::hasRows(*asked)) {
+        group::rule(*asked, scale);
+        content.addChild(std::move(asked));
+      } else {
+        content.addChild(pieces::note(text("powers-none"), scale));
+      }
+
+      content.addChild(pieces::heading(text("powers-can"), scale));
+      Rows can;
+      for (const auto& [name, key] : {
+               std::pair{"download", "powers-install"},
+               std::pair{"moon", "powers-pause"},
+               std::pair{"shield", "powers-change"},
+               std::pair{"file-text", "powers-run"},
+           }) {
+        can.push_back(row(name, text(key), nullptr, scale));
+      }
+      addRows(content, std::move(can), scale);
+
+      if (const auto& root = model->runner().every.ownRoot) {
+        content.addChild(pieces::heading(text("root"), scale));
+        auto card = group::card(scale);
+        card->addChild(twoLines(
+            glyph("lock"), text("root-own"), text("root-hint"),
+            toggle(text("root-own"), *root, scale, [model](bool on) { model->set({}, "own_root", on ? "yes" : "no"); }),
+            scale
+        ));
+        content.addChild(std::move(card));
+      }
     }
 
     void addMain(Flex& content, const SettingsAndroidContext& ctx) {
@@ -1383,7 +1463,7 @@ namespace settings {
         const auto tab = detail.find('\t');
         return tab == std::string_view::npos ? mainDetail() : std::string(kApp) + std::string(detail.substr(tab + 1));
       }
-      for (const std::string_view kind : {kBlocked, kProxy, kVpn, kGoogle, kProblems}) {
+      for (const std::string_view kind : {kBlocked, kProxy, kVpn, kGoogle, kPowers, kProblems}) {
         if (detail.starts_with(kind)) {
           return std::string(kAdvanced) + text("advanced");
         }
@@ -1450,10 +1530,16 @@ namespace settings {
           model->stop(package);
         }));
       }
-      row->addChild(titleButton(
-          text(app->running ? "show" : "open"), ButtonVariant::Primary, scale,
-          [package = app->package] { AndroidModel::open(package); }
-      ));
+      if (app->paused) {
+        row->addChild(titleButton(text("resume"), ButtonVariant::Primary, scale, [model, package = app->package] {
+          model->set(package, "paused", "no");
+        }));
+      } else {
+        row->addChild(titleButton(
+            text(app->running ? "show" : "open"), ButtonVariant::Primary, scale,
+            [package = app->package] { AndroidModel::open(package); }
+        ));
+      }
       auto more = iconButton("dots", text("more"), scale, {});
       auto* button = static_cast<Button*>(more.get());
       button->setOnClick([button, menu = ctx.appMenu, app = *app] { menu(button, app); });
@@ -1518,6 +1604,8 @@ namespace settings {
       addVpn(content, ctx);
     } else if (ctx.detail.starts_with(android_page::kGoogle)) {
       addGoogle(content, ctx);
+    } else if (ctx.detail.starts_with(android_page::kPowers)) {
+      addPowers(content, ctx);
     } else if (ctx.detail.starts_with(android_page::kPhone)) {
       addPhoneApps(content, ctx);
     } else if (ctx.detail.starts_with(android_page::kBlocked)) {
