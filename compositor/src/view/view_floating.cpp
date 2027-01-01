@@ -804,10 +804,24 @@ namespace andromeda {
         || scheduledFullscreen()
         || scheduledMaximized()
         || snapSpot()
-        || sizeGrabTracksPointer()
-        || openingAnimationActive()) {
+        || sizeGrabTracksPointer()) {
       return;
     }
+    if (openingAnimationActive()) {
+      // The window takes its place once it is open. Until then a configure for another reason must already carry the
+      // client's own size, or the client reads it as a refusal.
+      const wlr_box geo = committedContentBox();
+      const bool settled = !m_floatingSizeConfigure || configureSettled(m_floatingSizeConfigure->serial);
+      const ClientSize scheduled = scheduledSize();
+      if (settled && geo.width > 0 && geo.height > 0 && (scheduled.width != geo.width || scheduled.height != geo.height)) {
+        if (!m_openingRequest) {
+          m_openingRequest = scheduled;
+        }
+        adoptScheduledSize(geo.width, geo.height);
+      }
+      return;
+    }
+    const auto openingRequest = std::exchange(m_openingRequest, std::nullopt);
     const auto requested = m_floating.pendingSize();
     const auto anchor = m_floating.anchor();
     const uint32_t edges = m_floating.edges();
@@ -830,10 +844,10 @@ namespace andromeda {
         animateTo(origin.x, origin.y);
       }
     }
-    if (scheduledSize().width != geo.width || scheduledSize().height != geo.height) {
+    if (const ClientSize before = openingRequest.value_or(scheduledSize());
+        before.width != geo.width || before.height != geo.height) {
       // Once the latest compositor size request is committed, a floating
       // client owns its size. Direct assignment avoids an echo configure.
-      const ClientSize before = scheduledSize();
       adoptScheduledSize(geo.width, geo.height);
       const wlr_box usable = floatingUsableArea();
       if (!placeNew && !requested && !openingSize && pinned() && !attached() && own) {
@@ -851,7 +865,22 @@ namespace andromeda {
           && transientParent() == nullptr) {
         placeInUsableArea();
       } else {
-        if (!anchor) {
+        if (openingSize
+            && (geo.width != (*openingSize)[0] || geo.height != (*openingSize)[1])
+            && !anchor
+            && !attached()
+            && m_workspace != nullptr
+            && m_workspace->layoutMode() == LayoutMode::Floating
+            && !m_opening.rule().defaultPosition
+            && !m_floating.restoredOrigin(usable)
+            && transientParent() == nullptr) {
+          // The automatic place was for the size it opened with; a new shape keeps its center.
+          animateTo(
+              layoutTargetX() + ((*openingSize)[0] - geo.width) / 2,
+              layoutTargetY() + ((*openingSize)[1] - geo.height) / 2
+          );
+          rememberFloatingPosition();
+        } else if (!anchor) {
           keepGrownFloatInside(before, {.width = geo.width, .height = geo.height}, requested || openingSize);
         }
         if (!openingSize) {

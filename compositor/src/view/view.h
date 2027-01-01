@@ -1434,6 +1434,10 @@ namespace andromeda {
     std::optional<std::array<int, 2>> m_openingFloatingSize;
     // The size the client last drew as a plain float; unset once the compositor asks for another size.
     std::optional<ClientSize> m_ownFloatSize;
+    // The size asked for before a floating client took its own while it still opened.
+    std::optional<ClientSize> m_openingRequest;
+    // The hints the layout last arranged this tile with.
+    SizeHints m_arrangedHints;
     // The launch icon's box from the first map, until the opening takes it.
     std::optional<wlr_box> m_launchIconBox;
     // The dock icon a taskbar set for this window (foreign-toplevel set_rectangle), in layout coordinates: minimize

@@ -11,6 +11,8 @@ namespace andromeda {
     int minHeight = 1;
     int maxWidth = 0;  // 0 = unlimited
     int maxHeight = 0; // 0 = unlimited
+
+    bool operator==(const SizeHints&) const = default;
   };
 
   [[nodiscard]] inline SizeHints normalizedSizeHints(SizeHints hints) {
