@@ -1,5 +1,6 @@
 #include "input/agent_focus.h"
 
+#include "core/agent_session.h"
 #include "core/event_time.h"
 #include "core/render_device.h"
 #include "input/seat.h"
@@ -45,6 +46,12 @@ namespace andromeda {
       });
     }
 
+    void sendKeyboardLeave(wlr_seat_client* client, uint32_t serial, wlr_surface* surface) {
+      toEach(client->keyboards, [&](wl_resource* keyboard) {
+        wl_keyboard_send_leave(keyboard, serial, surface->resource);
+      });
+    }
+
     wl_client* ownerOf(const wlr_surface* surface) {
       return surface != nullptr && surface->resource != nullptr ? wl_resource_get_client(surface->resource) : nullptr;
     }
@@ -84,6 +91,8 @@ namespace andromeda {
     wl_list_init(&m_pointer.destroy.link);
     m_hook = std::make_unique<wlr_seat_second_focus>(wlr_seat_second_focus{
         .seat_enters = onSeatEnters,
+        .user_acts = onUserActs,
+        .holds_pointer = holdsPointer,
         .sent_serial = [](uint32_t serial, void* data) { return static_cast<AgentFocus*>(data)->sent(serial); },
         .data = this,
     });
@@ -118,12 +127,69 @@ namespace andromeda {
 
   void AgentFocus::onSeatEnters(wlr_surface* surface, bool keyboard, void* data) {
     auto* self = static_cast<AgentFocus*>(data);
-    if (ownerOf(self->m_pointer.surface) == ownerOf(surface)) {
-      self->leavePointer();
+    wl_client* pointed = ownerOf(self->m_pointer.surface);
+    if (!keyboard && pointed != nullptr && pointed == ownerOf(surface)) {
+      if (self->m_buttons.empty()) {
+        self->leavePointer();
+      } else {
+        // The user's pointer gets there once the agent's gesture is over.
+        self->m_borrowed = true;
+      }
     }
-    if (keyboard && ownerOf(self->m_keyboard.surface) == ownerOf(surface)) {
+    wl_client* typed = ownerOf(self->m_keyboard.surface);
+    if (keyboard
+        && typed != nullptr
+        && (typed == ownerOf(surface) || typed == ownerOf(self->seat()->keyboard_state.focused_surface))) {
       self->leaveKeyboard(surface);
     }
+  }
+
+  void AgentFocus::onUserActs(wlr_seat_client* client, wlr_surface* surface, void* data) {
+    // On a desktop of its own the seat is the agent's.
+    if (agentSession()) {
+      return;
+    }
+    auto* self = static_cast<AgentFocus*>(data);
+    self->m_userClient = client->client;
+    self->m_userActedMs = monotonicNowMsec();
+    if (ownerOf(self->m_pointer.surface) == client->client) {
+      self->leavePointer();
+    }
+    if (ownerOf(self->m_keyboard.surface) == client->client) {
+      self->leaveKeyboard();
+    }
+    if (View* view = surface != nullptr ? View::fromSurface(wlr_surface_get_root_surface(surface)) : nullptr) {
+      view->noteUserAction();
+    }
+  }
+
+  bool AgentFocus::holdsPointer(wlr_seat_client* client, void* data) {
+    const auto* self = static_cast<const AgentFocus*>(data);
+    return !self->m_buttons.empty() && ownerOf(self->m_pointer.surface) == client->client;
+  }
+
+  std::string_view AgentFocus::keptByUser(wlr_seat_client* client, wlr_surface* root) const {
+    if (client->client == m_userClient
+        && monotonicNowMsec() - m_userActedMs < static_cast<uint64_t>(kUserQuietMs)) {
+      return "the user is using this app now";
+    }
+    const wlr_seat& user = *seat();
+    if ((user.drag != nullptr && user.drag->seat_client == client)
+        || (user.pointer_state.focused_client == client && user.pointer_state.button_count > 0)) {
+      return "the user holds a mouse button in this app now";
+    }
+    if (user.keyboard_state.focused_client != client) {
+      return {};
+    }
+    const wlr_keyboard* keyboard = wlr_seat_get_keyboard(seat());
+    if (keyboard != nullptr && keyboard->num_keycodes > 0) {
+      return "the user holds a key in this app now";
+    }
+    // X11 has one focus for all its apps, and moves it too late for the user's next key.
+    if (x11Of(root) != nullptr && user.keyboard_state.focused_surface != root) {
+      return "the user is in another X11 window now";
+    }
+    return {};
   }
 
   wlr_seat* AgentFocus::seat() const { return m_context.parts.seat->wlr(); }
@@ -165,13 +231,8 @@ namespace andromeda {
     if (client == nullptr) {
       return std::unexpected("this window takes no input");
     }
-    const wlr_seat& user = *seat();
-    if (user.keyboard_state.focused_client == client) {
-      return std::unexpected("the user is in this app now");
-    }
-    if ((user.drag != nullptr && user.drag->seat_client == client)
-        || (user.pointer_state.focused_client == client && user.pointer_state.button_count > 0)) {
-      return std::unexpected("the user holds a mouse button in this app now");
+    if (const std::string_view kept = keptByUser(client, root); !kept.empty()) {
+      return std::unexpected(kept);
     }
     if (m_agent != agent) {
       leave(true);
@@ -194,14 +255,24 @@ namespace andromeda {
       }
       wl_array none{};
       wl_array_init(&none);
-      const uint32_t serial = nextSerial(client);
-      toEach(client->keyboards, [&](wl_resource* keyboard) {
-        wl_keyboard_send_enter(keyboard, serial, root->resource, &none);
-      });
+      const wlr_seat_keyboard_state& user = seat()->keyboard_state;
+      const bool shared = user.focused_client == client;
+      if (!shared || user.focused_surface != root) {
+        if (shared) {
+          sendKeyboardLeave(client, nextSerial(client), user.focused_surface);
+        }
+        const uint32_t serial = nextSerial(client);
+        toEach(client->keyboards, [&](wl_resource* keyboard) {
+          wl_keyboard_send_enter(keyboard, serial, root->resource, &none);
+        });
+      }
       watch(m_keyboard, root);
       offerClipboard();
       view.setAgentWorks(true);
       sendModifiers(client, 0, layout());
+    } else if (sharesKeyboard(view)) {
+      // What the user copied elsewhere since then came here too.
+      offerClipboard();
     }
     if (x11 != nullptr && (typing || fresh)) {
       const uint64_t age = monotonicNowMsec() - m_x11AskedMs;
@@ -260,14 +331,17 @@ namespace andromeda {
     if (surface == nullptr) {
       return;
     }
+    const bool shared = seat()->keyboard_state.focused_client != nullptr
+        && ownerOf(seat()->keyboard_state.focused_surface) == ownerOf(surface);
     if (wlr_seat_client* client = clientOf(surface)) {
       if (m_mods != 0) {
         sendModifiers(client, 0, layout());
       }
-      const uint32_t serial = nextSerial(client);
-      toEach(client->keyboards, [&](wl_resource* keyboard) {
-        wl_keyboard_send_leave(keyboard, serial, surface->resource);
-      });
+      if (shared) {
+        returnKeyboard(client, surface);
+      } else {
+        sendKeyboardLeave(client, nextSerial(client), surface);
+      }
     }
     m_mods = 0;
     m_x11AskedMs = 0;
@@ -279,19 +353,49 @@ namespace andromeda {
     if (xwayland != nullptr && xwayland->ownsSurface(surface)) {
       if (wlr_xwayland_surface* x11 = x11Of(surface)) {
         // The user's own activation of a window that is on record as focused does nothing.
-        if (surface == next) {
+        if (surface == next || shared) {
           wlr_xwayland_surface_refocus(x11);
         } else {
           wlr_xwayland_surface_activate(x11, false);
         }
       }
-      xwayland->scheduleFocusClear();
+      if (!shared) {
+        xwayland->scheduleFocusClear();
+      }
     }
     m_clipboard.leave();
+    if (wlr_seat_client* client = shared ? clientOf(surface) : nullptr; client != nullptr && x11Of(surface) == nullptr) {
+      wlr_seat_client_offer_selection(client, seat()->selection_source);
+    }
     if (seat()->pointer_state.focused_client != nullptr
         && ownerOf(seat()->pointer_state.focused_surface) == ownerOf(surface)) {
       m_context.parts.seat->notifyPointerModifiers();
     }
+  }
+
+  // The app hears the user's own serials again, so what they do next counts as theirs.
+  void AgentFocus::returnKeyboard(wlr_seat_client* client, wlr_surface* surface) {
+    wlr_surface* user = seat()->keyboard_state.focused_surface;
+    if (user != surface) {
+      sendKeyboardLeave(client, nextSerial(client), surface);
+      wl_array none{};
+      wl_array_init(&none);
+      const uint32_t serial = wlr_seat_client_next_serial(client);
+      toEach(client->keyboards, [&](wl_resource* keyboard) {
+        wl_keyboard_send_enter(keyboard, serial, user->resource, &none);
+      });
+    }
+    const wlr_keyboard* keyboard = wlr_seat_get_keyboard(seat());
+    if (keyboard == nullptr) {
+      return;
+    }
+    const uint32_t serial = wlr_seat_client_next_serial(client);
+    toEach(client->keyboards, [&](wl_resource* resource) {
+      wl_keyboard_send_modifiers(
+          resource, serial, keyboard->modifiers.depressed, keyboard->modifiers.latched, keyboard->modifiers.locked,
+          keyboard->modifiers.group
+      );
+    });
   }
 
   void AgentFocus::copied(wlr_data_source* source) {
@@ -313,9 +417,9 @@ namespace andromeda {
     }
   }
 
-  bool AgentFocus::sharesPointer(const View& view) const {
+  bool AgentFocus::sharesKeyboard(const View& view) const {
     const wlr_seat_client* client = clientOf(view.rootSurface());
-    return client != nullptr && seat()->pointer_state.focused_client == client;
+    return client != nullptr && seat()->keyboard_state.focused_client == client;
   }
 
   void AgentFocus::sendEnter(wlr_seat_client* client, uint32_t serial, wlr_surface* surface, double sx, double sy) {
