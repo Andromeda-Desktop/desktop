@@ -649,7 +649,20 @@ uint32_t NotificationManager::storeWithImage(NotificationRequest request, Source
   }
 
   if (dispatch.fullySuppress) {
+    // The request took the place of an expired one that waits for its close: its sender hears of that close now.
+    if (m_pendingDBusClose.contains(replacesId) && isOwnedBy(replacesId, owner)) {
+      (void)close(replacesId, CloseReason::ClosedByCall);
+    }
     return suppressExternal(appName, urgency, std::move(owner));
+  }
+
+  // A closed id is not used again: the request gets a new one and takes the closed entry's place, so a chat whose
+  // banner timed out stays one card.
+  if (const auto it = m_historyIndex.find(replacesId); replacesId != 0
+      && it != m_historyIndex.end()
+      && !m_idToIndex.contains(replacesId)
+      && m_history[it->second].notification.owner == owner) {
+    removeHistoryEntry(replacesId, CloseReason::ClosedByCall);
   }
 
   // Suppress immediate duplicate bursts. Later same-content notifications should still be visible. Portal
@@ -664,15 +677,6 @@ uint32_t NotificationManager::storeWithImage(NotificationRequest request, Source
       logNotification(existing, "duplicate ignored");
       return existing.id;
     }
-  }
-
-  // A closed id is not used again: the request gets a new one and takes the closed entry's place, so a chat whose
-  // banner timed out stays one card.
-  if (const auto it = m_historyIndex.find(replacesId); replacesId != 0
-      && it != m_historyIndex.end()
-      && !m_idToIndex.contains(replacesId)
-      && m_history[it->second].notification.owner == owner) {
-    removeHistoryEntry(replacesId, CloseReason::ClosedByCall);
   }
 
   const uint32_t id = forcedId.has_value() ? *forcedId : m_nextId++;

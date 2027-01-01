@@ -165,6 +165,7 @@ TEST_MAIN(notification_history_dismiss) {
             .summary = std::move(summary),
             .transient = transient,
             .actions = {"default", "Open"},
+            .category = "im.received", // it shows a banner, so a transient one needs no place in the list
         }
     );
   };
