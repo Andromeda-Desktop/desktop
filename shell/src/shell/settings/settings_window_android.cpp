@@ -36,6 +36,7 @@ AndroidModel& SettingsWindow::androidModel() {
   if (m_android == nullptr) {
     m_android = std::make_unique<AndroidModel>(
         [this] {
+          nameAndroidApp();
           if (androidShown()) {
             requestContentRebuild();
           }
@@ -44,6 +45,30 @@ AndroidModel& SettingsWindow::androidModel() {
     );
   }
   return *m_android;
+}
+
+void SettingsWindow::openAndroid(std::string_view package) {
+  navigateTo("android");
+  openDetail(page::mainDetail());
+  if (!package.empty()) {
+    const auto* app = androidModel().runner().find(package);
+    openDetail(page::appDetail(app != nullptr ? *app : android::App{.package = std::string(package), .name = std::string(package)}));
+  }
+}
+
+// A page opened by package before the apps were read has the package for its title until they are.
+void SettingsWindow::nameAndroidApp() {
+  const auto* app = androidModel().runner().find(page::packageOf(m_detail));
+  if (app == nullptr || m_detail == page::appDetail(*app)) {
+    return;
+  }
+  m_detail = page::appDetail(*app);
+  if (!m_navHistory.empty()) {
+    m_navHistory[m_navIndex].entry.detail = m_detail;
+  }
+  if (isOpen()) {
+    requestSceneRebuild();
+  }
 }
 
 settings::SettingsAndroidContext SettingsWindow::androidContext(float scale) {

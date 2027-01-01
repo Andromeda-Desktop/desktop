@@ -551,6 +551,8 @@ private:
   void addPrintersContent(float scale);
   // Android apps: the line on Apps and tools, and the pages it opens. The model is made with the first of them.
   AndroidModel& androidModel();
+  void openAndroid(std::string_view package);
+  void nameAndroidApp();
   [[nodiscard]] settings::SettingsAndroidContext androidContext(float scale);
   void addAndroidContent(float scale);
   void chooseAndroidFile();

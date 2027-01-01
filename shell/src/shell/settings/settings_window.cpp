@@ -508,7 +508,7 @@ void SettingsWindow::open(std::string context, const std::string& activationToke
   TooltipManager::instance().forceDestroy();
 
   // Context forms: "bar:<name>", "window-rule:<app id>", "search:<query>", "place:<page>/<label key>",
-  // "date-time:add-account", "<page or legacy section id>".
+  // "date-time:add-account", "android" or "android:<package>" for the pages of Android apps, "<page or legacy section id>".
   std::string page;
   std::string bar;
   std::string search;
@@ -528,6 +528,9 @@ void SettingsWindow::open(std::string context, const std::string& activationToke
     }
   } else if (const auto* place = settings::settingsPlaceFromId(context); place != nullptr) {
     openPlace(*place);
+    openedEntry = true;
+  } else if (context == "android" || context.starts_with("android:")) {
+    openAndroid(std::string_view(context).substr(std::min(context.size(), std::string_view("android:").size())));
     openedEntry = true;
   } else if (context.starts_with("printer:")) {
     // "printer:<queue>" from a print notification opens that queue's details.
