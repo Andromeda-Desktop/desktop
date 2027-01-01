@@ -1,0 +1,68 @@
+---
+title: When something goes wrong
+description: Get back in, fix the usual faults, and send a report we can work with.
+---
+import Shot from '../../components/Shot.astro';
+import Keys from '../../components/Keys.astro';
+import UI from '../../components/UI.astro';
+import safe from '../../assets/shots/safe-mode.jpg';
+
+Your other desktop is still there. If Andromeda doesn't start, log out, pick the other one on the login screen, and read on from there.
+
+## The screen stays black
+
+Press <Keys k="Ctrl+Alt+F3" /> for a text screen, and log in with your name and password. Then update, because the fault may be fixed already:
+
+```sh
+sudo apt update && sudo apt upgrade   # Ubuntu, Mint, Pop!_OS, Debian, Kali
+sudo pacman -Syu                      # Arch and its relatives
+```
+
+Restart with `sudo reboot`. If the screen is still black, save a report with `andromeda debug report` and [send it](#send-a-report).
+
+## It says "Safe mode"
+
+After three crashes in five minutes, Andromeda starts without your plugins and extras. Your settings aren't lost.
+
+<Shot src={safe} alt="The safe mode message, with the buttons Save a report and Try normal again, and a row What is off.">
+  <UI k="safe-mode.off.title" /> lists your plugins. Turn off the one you suspect, then press <UI k="safe-mode.leave" />.
+</Shot>
+
+## An NVIDIA card
+
+Use the driver that your system offers for the card. This should print `Y`:
+
+```sh
+cat /sys/module/nvidia_drm/parameters/modeset
+```
+
+If it prints `N`, no desktop of this kind can start on that driver, and your system's own guide says how to turn it on.
+
+## Wi-Fi asks for the password again and again
+
+Open Settings, go to <UI k="settings.pages.wifi" />, forget the network and connect to it anew. If the list of networks is empty, see whether the network service is running:
+
+```sh
+systemctl status NetworkManager
+```
+
+## No sound
+
+Press the speaker in the bar. Under the volume is the name of the device that's playing, and another one may be picked. If there's no device at all, restart the sound service:
+
+```sh
+systemctl --user restart pipewire pipewire-pulse wireplumber
+```
+
+## An app fills the screen and won't close
+
+<Keys a="window-close" /> closes it. If it doesn't answer, open Activity with <Keys a="shell:activity-open" />, select the app, and stop it there.
+
+## Send a report
+
+1. Open Settings, go to <UI k="settings.pages.updates-about" />, and find <UI k="settings.parts.problems" />. Everything that crashed or froze in the last 30 days is there.
+2. Press <UI k="settings.problems.save-report" /> beside it. For a fault that isn't in the list, press <Keys a="shell:report-save" /> right after it happens.
+3. Read the file. Nothing has been sent, and it can name the apps you use.
+4. [Open an issue](https://github.com/Andromeda-Desktop/desktop/issues/new), say what you did and what happened, and drop the file in. Issues are public.
+
+It helps most to know whether it happens every time.

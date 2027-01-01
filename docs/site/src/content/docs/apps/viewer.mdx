@@ -1,0 +1,38 @@
+---
+title: Viewer
+description: Read, mark, sign and change PDF files in Andromeda Desktop.
+---
+import Shot from '../../../components/Shot.astro';
+import Keys from '../../../components/Keys.astro';
+import UI from '../../../components/UI.astro';
+import menu from '../../../assets/shots/viewer-menu.jpg';
+import sign from '../../../assets/shots/viewer-sign.jpg';
+
+The Viewer opens PDF files. Everything happens on your computer, and nothing is uploaded.
+
+<Shot src={menu} alt="A lease open in the Viewer, with the menu Read, Edit, Mark, Sign, Hide and Pages.">What you can do is in the menu at the top.</Shot>
+
+| In the menu | What it's for |
+| --- | --- |
+| <UI k="words.edit" from="viewer" /> | Changing the text on the page |
+| <UI k="words.mark" from="viewer" /> | Highlights, notes and drawing |
+| <UI k="words.sign" from="viewer" /> | Filling in a form and signing it |
+| <UI k="words.hide" from="viewer" /> | Taking out what nobody should see |
+| <UI k="words.pages" from="viewer" /> | Moving, turning, adding and removing pages |
+
+## Sign something
+
+1. Pick <UI k="words.sign" from="viewer" /> in the menu, then press the signature at the bottom.
+2. Type your name, or press <UI k="signature.draw-instead" from="viewer" />. Then press <UI k="signature.use" from="viewer" />.
+3. Click where it goes, and drag it to the line.
+4. Press <UI k="commands.save-copy" from="viewer" />.
+
+<Shot src={sign} alt="The lease with Mira Joshi's signature on the line for the tenant." />
+
+The Viewer remembers the signature for the next time.
+
+## Save it as something else
+
+<UI k="commands.save-copy" from="viewer" /> can also make a Word or Excel file, or pictures. You can give the copy a password there, and <UI k="copy.clean" from="viewer" /> removes things like the author's name and the dates.
+
+A page that was scanned is a picture, and its words can't be edited yet.

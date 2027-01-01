@@ -63,6 +63,7 @@ kbd { padding: 0.1em 0.45em; border: 1px solid var(--sl-color-gray-5); border-bo
 .shot { margin-block: 1.75rem; }
 .shot img { width: 100%; height: auto; border-radius: 14px; box-shadow: 0 0 0 1px rgb(18 21 25 / 0.1); }
 .shot figcaption { margin-top: 0.7rem; color: var(--sl-color-gray-3); font-size: var(--sl-text-sm); line-height: 1.5; }
+.shot.narrow { max-width: 27rem; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-block: 1.75rem; }
 .pair .shot { margin: 0; }
 @media (max-width: 34rem) { .pair { grid-template-columns: 1fr; } }
@@ -70,3 +71,23 @@ kbd { padding: 0.1em 0.45em; border: 1px solid var(--sl-color-gray-5); border-bo
 .expressive-code { --ec-brdCol: var(--sl-color-gray-5); }
 .pagination-links a { box-shadow: none; border-radius: 14px; }
 .sidebar-content a[aria-current='page'] { border-radius: 9px; }
+
+.signed { color: var(--sl-color-gray-3); font-size: var(--sl-text-sm); margin-top: 0.25rem !important; }
+
+/* Keys and gestures: groups side by side on a wide screen, two columns on paper. */
+.keygrid { columns: 2; column-gap: 2.5rem; margin-top: 1.5rem; }
+.keygrid section { break-inside: avoid; padding-bottom: 1.25rem; margin: 0; }
+.keygrid .sl-heading-wrapper.level-h2 { margin-top: 0; }
+.keygrid h2 { font-size: 1.1875rem; }
+.sl-markdown-content .keytable, .keygrid table { display: table; width: 100%; margin-top: 0.5rem; }
+.keytable tr, .keygrid tr { background: none; }
+.keytable th { width: 1%; padding-inline: 0 1rem; text-align: start; white-space: nowrap; font-weight: 400; }
+.keytable td { padding-inline: 0; }
+@media (max-width: 50rem) { .keygrid { columns: 1; } }
+@media print {
+  header, .sidebar-pane, .right-sidebar-container, footer, .sl-anchor-link, mobile-starlight-toc, starlight-menu-button { display: none !important; }
+  :root { --sl-content-width: 100%; }
+  .main-frame, .content-panel { padding: 0 !important; }
+  .keygrid { columns: 2; font-size: 9pt; }
+  .keygrid th, .keygrid td { padding-block: 2pt; }
+}

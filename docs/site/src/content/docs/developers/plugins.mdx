@@ -1,0 +1,75 @@
+---
+title: Make a plugin
+description: Add a button to the bar of Andromeda Desktop with a few lines of Luau.
+---
+import Shot from '../../../components/Shot.astro';
+import UI from '../../../components/UI.astro';
+import plugin from '../../../assets/shots/plugin.jpg';
+
+A plugin is a folder with a description and a script. This one puts a button in the bar. You don't need to build anything.
+
+## Write it
+
+Make the folder `~/plugins/hello` and put two files in it. The first says what the plugin is:
+
+```toml title="plugin.toml"
+id         = "me/hello"
+name       = "Hello"
+version    = "1.0.0"
+plugin_api = 3
+author     = "me"
+
+[[widget]]
+id    = "hello"
+entry = "widget.luau"
+```
+
+The second is what it does, in [Luau](https://luau.org):
+
+```lua title="widget.luau"
+function update()
+  andromeda.setUpdateInterval(1000)
+  barWidget.setGlyph("puzzle")
+  barWidget.setText("Hello")
+end
+
+function onClick()
+  andromeda.notify("Hello", "you clicked me")
+end
+```
+
+## Turn it on
+
+Tell Andromeda where your plugins are, and enable this one:
+
+```sh
+andromeda-shell msg plugins source add mine path ~/plugins
+andromeda-shell msg plugins enable me/hello
+```
+
+Now put it in the bar. Open Settings, go to <UI k="settings.pages.desktop-layout" />, then <UI k="settings.desktop-layout.shows" />. Press the **+** under Left and pick Hello.
+
+<Shot src={plugin} alt="The bar with a Hello button on the left, and a message on the right that says you clicked me.">After a click on it.</Shot>
+
+## Change it
+
+Change the text in `widget.luau` and save. The button changes by itself, and a message tells you that the script was loaded again.
+
+## Go on from here
+
+A plugin can also add a panel, a widget on the desktop, a button in the control center or results in search. The reference is in the repository:
+
+- [The description file and settings](https://github.com/Andromeda-Desktop/desktop/blob/main/shell/docs/user/plugins/development/manifest.mdx)
+- [Scripts for each kind of plugin](https://github.com/Andromeda-Desktop/desktop/blob/main/shell/docs/user/plugins/development/entries.mdx)
+- [Interface elements](https://github.com/Andromeda-Desktop/desktop/blob/main/shell/docs/user/plugins/development/declarative-ui.mdx)
+- [What a script can call](https://github.com/Andromeda-Desktop/desktop/blob/main/shell/docs/user/plugins/development/runtime-api.mdx)
+
+## Share it
+
+Put your plugins in a git repository, one folder each. Others add it with its address:
+
+```sh
+andromeda-shell msg plugins source add yours git https://github.com/you/your-plugins
+```
+
+There's no shared list of plugins yet. A plugin runs code on your computer, so add only the ones you trust.

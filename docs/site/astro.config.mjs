@@ -6,7 +6,6 @@ const repo = 'https://github.com/Andromeda-Desktop/desktop';
 export default defineConfig({
   site: 'https://docs.andromeda-desktop.org',
   trailingSlash: 'always',
-  redirects: { '/': '/install/', '/developers/': '/developers/first-change/' },
   integrations: [
     starlight({
       title: 'Andromeda Desktop',
@@ -23,8 +22,12 @@ export default defineConfig({
       expressiveCode: { themes: ['github-dark-default', 'github-light-default'], styleOverrides: { borderRadius: '12px', frames: { shadowColor: 'transparent' } } },
       // Two sides. src/sides.ts shows a page only the groups of its own side.
       sidebar: [
-        { label: 'Start', items: ['install'] },
-        { label: 'Start', items: ['developers/first-change'] },
+        { label: 'Start', items: [{ label: 'Welcome', link: '/' }, 'install', 'first-steps', 'keys'] },
+        { label: 'Every day', items: ['search', 'make-it-yours', 'phone'] },
+        { label: 'Apps', items: ['apps/files', 'apps/photos', 'apps/player', 'apps/viewer', 'apps/notes', 'apps/time', 'apps/terminal'] },
+        { label: 'Help', items: ['problems', 'questions'] },
+        { label: 'Start', items: [{ label: 'Welcome', link: '/developers/' }, 'developers/first-change', 'developers/parts'] },
+        { label: 'Take part', items: ['developers/contribute', 'developers/plugins'] },
       ],
     }),
   ],

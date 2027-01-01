@@ -10,6 +10,11 @@ const sources = {
   files: 'apps/files/translations/en.json',
   store: 'apps/store/translations/en.json',
   compositor: 'compositor/translations/en.json',
+  notes: 'apps/notes/translations/en.json',
+  player: 'apps/player/translations/en.json',
+  terminal: 'apps/terminal/translations/en.json',
+  time: 'apps/time/translations/en.json',
+  viewer: 'apps/viewer/translations/en.json',
 };
 const loaded = {};
 
@@ -32,7 +37,7 @@ export function systems() {
 const keyNames = {
   Mod: 'Super', Return: 'Enter', Period: '.', Comma: ',', Equal: '=', Minus: '-', BracketLeft: '[', BracketRight: ']',
   Left: '←', Right: '→', Up: '↑', Down: '↓', Page_Up: 'Page Up', Page_Down: 'Page Down', WheelUp: 'wheel up',
-  WheelDown: 'wheel down', Escape: 'Esc', Print: 'Print Screen',
+  WheelDown: 'wheel down', Escape: 'Esc', Print: 'Print Screen', XF86AudioRaiseVolume: 'Volume up',
 };
 
 // The shortcuts of a new install: every line under [keybinds] in the starting configuration.
@@ -52,7 +57,9 @@ export function keys(action) {
   binds ??= shortcuts();
   const chords = binds.get(action);
   if (!chords) throw new Error(`compositor/examples/config.toml has no shortcut for "${action}"`);
-  return chords.map((chord) => chord.split('+').map((key) => keyNames[key] ?? key));
+  // Keys come before the mouse wheel.
+  const order = [...chords].sort((a, b) => a.includes('Wheel') - b.includes('Wheel'));
+  return order.map((chord) => chord.split('+').map((key) => keyNames[key] ?? key));
 }
 
 export function actions() {

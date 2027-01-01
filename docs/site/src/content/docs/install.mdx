@@ -17,6 +17,8 @@ Andromeda is an early preview and still has bugs, so don't remove the other desk
 
 You need a computer with an Intel or AMD processor (64-bit) and one of these systems: <Systems />. Older versions, such as Ubuntu 24.04 or Debian 13, are missing libraries that Andromeda needs, and the installer stops there without changing anything.
 
+On January 1, 2027, Andromeda couldn't be installed on Kali. Kali had an older version of one library that it needs, `libsdbus-c++2`.
+
 On a normal Ubuntu desktop it downloads about 350 MB and takes 1 GB of disk space.
 
 ## Install it
@@ -42,14 +44,16 @@ If your system had no login screen, you now have Andromeda's, and it appears the
 The first time, Andromeda asks a few questions: light or dark, your keyboard, whether to connect a phone. The one that changes most is the layout.
 
 <Shot src={layouts} alt="The setup asks: How do you like to work? The choices are Andromeda, macOS, Windows and Tiling.">
-  The macOS layout has a menu bar at the top, the Windows layout has a taskbar. Tiling places the windows for you.
+  Andromeda has a bar at the top, a dock at the bottom, and windows side by side. The others work like macOS, Windows or a tiling desktop.
 </Shot>
 
 If you're not sure, press <UI k="setup-wizard.skip" /> on the first page. Everything in the setup is also in Settings.
 
 ## Update
 
-New versions come with the rest of your system's updates:
+Open Settings and go to <UI k="settings.pages.updates-about" />. Press <UI k="settings.update.update-now" />, type your password, and press <UI k="auth.greeter.restart" /> when it's done. <UI k="settings.update.tonight" /> does it while you sleep.
+
+This updates the rest of your system too. If you prefer the terminal:
 
 <Tabs syncKey="system">
   <TabItem label="Ubuntu, Mint, Pop!_OS, Debian, Kali">
@@ -63,8 +67,6 @@ New versions come with the rest of your system's updates:
     ```
   </TabItem>
 </Tabs>
-
-Or open Settings, go to <UI k="settings.pages.updates-about" />, and install them there. Restart the computer afterwards: the new version of the desktop runs from the next start.
 
 ## Go back to your other desktop
 

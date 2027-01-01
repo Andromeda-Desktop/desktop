@@ -1,0 +1,25 @@
+---
+title: Connect your phone
+description: Pair an Android phone with Andromeda Desktop, for files, notifications, calls and messages.
+---
+import UI from '../../components/UI.astro';
+
+Link connects an Android phone to the desktop, straight from one to the other and without an account.
+
+Once they're connected, the phone's notifications show up here and you can answer them. Text you copy on one can be pasted on the other, files go both ways, and the phone's screen opens in a window.
+
+## Pair them
+
+1. On the phone, download [Link](https://github.com/Andromeda-Desktop/link/releases/latest/download/app-release.apk) and open the file to install it. It needs Android 10 or later.
+2. On the computer, open Link and press <UI k="settings.devices.pair" />. A code appears.
+3. On the phone, open Link and scan the code.
+
+Your phone will warn you that the app doesn't come from Google Play. Play doesn't allow an app to do some of what Link needs, such as sharing the clipboard.
+
+## Choose what it may do
+
+On the phone, Link lists what the computer may use, such as notifications, messages and files. You can turn each of them off.
+
+## Away from home
+
+At home, both have to be on the same Wi-Fi. To reach your computer from somewhere else, install [Tailscale](https://tailscale.com) on both and sign in to the same account.

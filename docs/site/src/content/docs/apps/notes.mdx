@@ -1,0 +1,20 @@
+---
+title: Notes
+description: Write things down in Andromeda Desktop, as plain files you can take anywhere.
+---
+import Shot from '../../../components/Shot.astro';
+import Keys from '../../../components/Keys.astro';
+import UI from '../../../components/UI.astro';
+import notes from '../../../assets/shots/notes.jpg';
+
+Press <Keys a="shell:panel-toggle quick-capture" /> to write something down without leaving what you're doing. <Keys k="Enter" /> saves it, and <Keys k="Tab" /> picks the note it goes into.
+
+<Shot src={notes} alt="A note called Trip to the lake with a check list: boots, map, lamp.">The bar at the bottom adds a check list, a list, a picture, a highlight or a time.</Shot>
+
+A line can be a key point. <UI k="places.key-points" from="notes" /> collects them from all your notes, and a key point with a day shows up on that day under <UI k="places.today" from="notes" />.
+
+## Where they are
+
+Each note is a file in `Documents/Notes`, in Markdown, so any text editor can open it. There's no account and no cloud. To have your notes on another computer, sync that folder with whatever you use for your other files.
+
+A note you delete goes to <UI k="places.deleted" from="notes" />.

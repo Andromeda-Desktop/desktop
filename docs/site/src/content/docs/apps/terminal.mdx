@@ -1,0 +1,31 @@
+---
+title: Terminal
+description: Sessions, splits and finished commands in the terminal of Andromeda Desktop.
+---
+import Shot from '../../../components/Shot.astro';
+import Keys from '../../../components/Keys.astro';
+import KeyTable from '../../../components/KeyTable.astro';
+import terminal from '../../../assets/shots/terminal.jpg';
+
+<Keys a="shell:default-app-open terminal" /> opens a terminal.
+
+<Shot src={terminal} alt="The Terminal with its sessions on the left, and a finished command that took no time.">The sessions are on the left. Each says whether its command still runs, and the time it took stands beside the command.</Shot>
+
+When a command that took a while ends and you're in another window, you get a message that it's finished.
+
+It asks before it closes a session where something still runs, and before several pasted lines would run as commands.
+
+## Keys
+
+<KeyTable rows={[
+  ['=Ctrl+Shift+C', 'Copy'],
+  ['=Ctrl+Shift+V', 'Paste'],
+  ['=Ctrl+Shift+F', 'Find'],
+  ['=Ctrl+Shift+D', 'Split to the right'],
+  ['=Ctrl+Shift+E', 'Split downwards'],
+  ['=Ctrl+Shift+M', 'Fill the window with one part of a split'],
+  ['=Ctrl+Shift+J', 'Open a link by typing its letter'],
+  ['=Ctrl+Shift+W', 'Close the session'],
+  ['=Ctrl+Shift+P', 'Find a session or any command'],
+  ['=Ctrl+,', 'Preferences'],
+]} />

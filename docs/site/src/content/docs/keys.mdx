@@ -1,0 +1,110 @@
+---
+title: Keys and gestures
+description: The keyboard shortcuts and touchpad gestures of Andromeda Desktop on one page to print.
+---
+import KeyTable from '../../components/KeyTable.astro';
+import Keys from '../../components/Keys.astro';
+import UI from '../../components/UI.astro';
+
+The shortcuts of a new install. This page prints on paper without the menus around it.
+
+<div class="keygrid">
+<section>
+
+## Open
+
+<KeyTable rows={[
+  ['shell:panel-toggle launcher', 'Search'],
+  ['shell:default-app-open terminal', 'Terminal'],
+  ['shell:default-app-open files', 'Files'],
+  ['shell:settings-open', 'Settings'],
+  ['shell:panel-toggle control-center', 'Control center'],
+  ['shell:panel-toggle notification-center', 'Notifications'],
+  ['shell:panel-toggle clipboard', 'Clipboard'],
+  ['shell:panel-toggle shelf', 'Shelf'],
+  ['shell:panel-toggle launcher /emo', 'Emoji'],
+  ['shell:panel-toggle quick-capture', 'Quick note'],
+  ['shell:activity-open', 'Activity'],
+]} />
+</section>
+<section>
+
+## Windows
+
+<KeyTable rows={[
+  ['window-close', 'Close'],
+  ['shell:window-switcher', 'Switch to another'],
+  ['window-focus-left', 'Go to the one on the left'],
+  ['window-focus-right', 'Go to the one on the right'],
+  ['column-move-left', 'Move it left'],
+  ['column-move-right', 'Move it right'],
+  ['window-cycle-primary-extent', 'Change the width'],
+  ['window-toggle-maximize-to-edges', 'Maximize'],
+  ['window-toggle-fullscreen', 'Full screen'],
+  ['window-toggle-floating', 'Float above the others'],
+  ['window-toggle-pinned', 'Keep on every workspace'],
+]} />
+</section>
+<section>
+
+## Workspaces
+
+<KeyTable rows={[
+  ['overview-toggle', 'Overview'],
+  ['workspace-next', 'Next'],
+  ['workspace-previous', 'Previous'],
+  ['workspace-switch:1', 'Go to the first, and so on to 9'],
+  ['window-move-to-workspace:1', 'Move the window to the first, and so on to 9'],
+]} />
+</section>
+<section>
+
+## Pictures of the screen
+
+<KeyTable rows={[
+  ['shell:screenshot', 'Screenshot'],
+  ['shell:screenshot-region', 'Screenshot of an area'],
+  ['shell:screenshot-window', 'Screenshot of the window'],
+  ['shell:screenshot-annotate', 'Screenshot to draw on'],
+  ['shell:screen-record-toggle', 'Start and stop a recording'],
+  ['shell:copy-text', 'Copy text out of a picture'],
+]} />
+</section>
+<section>
+
+## See, hear and type
+
+<KeyTable rows={[
+  ['zoom-toggle', 'Magnify the screen'],
+  ['screen-reader-toggle', 'Screen reader'],
+  ['shell:captions-toggle', 'Captions for what plays'],
+  ['shell:dictate-toggle', 'Type by voice'],
+  ['shell:read-aloud', 'Read the selected text aloud'],
+  ['shell:on-screen-keyboard-toggle', 'Keyboard on the screen'],
+]} />
+</section>
+<section>
+
+## Lock and power
+
+<KeyTable rows={[
+  ['shell:session lock', 'Lock the screen'],
+  ['shell:power-overlay', 'Restart, shut down, log out'],
+  ['shell:report-save', 'Save a problem report'],
+]} />
+</section>
+<section>
+
+## Touchpad
+
+| Fingers | What they do |
+| --- | --- |
+| Three, up or down | Change the workspace |
+| Three, sideways | Go along the windows |
+| Four, up or down | Overview |
+| Four, pinch | Overview |
+
+</section>
+</div>
+
+To change a shortcut or a gesture, open Settings and go to <UI k="settings.pages.keyboard-mouse" />. In most of our apps, <Keys k="Ctrl+Shift+P" /> finds a command by its name.
