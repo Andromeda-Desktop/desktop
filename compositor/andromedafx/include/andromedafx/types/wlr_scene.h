@@ -211,6 +211,12 @@ struct wlr_scene {
     uint64_t update_serial;
     // Bumped when what lies at a point may have changed; new content alone leaves it (wlr_scene_hit_serial).
     uint64_t hit_serial;
+    // The render list whose blur sources stand: the output, hit_serial and length they were chosen for.
+    struct {
+      const struct wlr_scene_output* output;
+      uint64_t serial;
+      int len;
+    } blur_choice;
     struct wl_list blur_sources; // optimized_blur_source.link
     // Layout area where an optimized blur finished re-rendering. Its node was kept visible there for that; the next
     // frame recomputes it, so an opaque window above culls the blur again.

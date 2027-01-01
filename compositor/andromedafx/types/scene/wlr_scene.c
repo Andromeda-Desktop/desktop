@@ -4289,6 +4289,7 @@ void wlr_scene_buffer_set_content_region(struct wlr_scene_buffer* scene_buffer, 
   } else {
     pixman_region32_clear(&scene_buffer->content_region);
   }
+  scene_node_get_root(&scene_buffer->node)->hit_serial++;
   // The commit's damage marks what appeared or went; a later move or hide marks the new area.
   struct wlr_scene_node* node = &scene_buffer->node;
   struct wlr_addon* addon = wlr_addon_find(&node->addons, scene_node_get_root(node), &blur_source_leaf_impl);
@@ -7836,6 +7837,10 @@ void wlr_scene_output_destroy(struct wlr_scene_output* scene_output) {
 
   assert(wl_list_empty(&scene_output->events.destroy.listener_list));
 
+  if (scene_output->scene->blur_choice.output == scene_output) {
+    scene_output->scene->blur_choice.output = NULL;
+  }
+
   struct highlight_region *damage, *tmp_damage;
   wl_list_for_each_safe(damage, tmp_damage, &scene_output->damage_highlight_regions, link) {
     highlight_region_destroy(damage);
@@ -10063,8 +10068,19 @@ static void scene_entry_drawn_region(const struct render_list_entry* entry, pixm
 // Each adaptive blur node samples the cached bottom-layer blur when no entry between it and the cache node (top to
 // bottom in `list`) reaches under it, else the live content. A changed choice repaints the node.
 static void scene_output_choose_blur_sources(
-    struct wlr_scene_output* scene_output, const struct render_list_entry* list, int len
+    struct wlr_scene_output* scene_output, const struct render_list_entry* list, int len, bool effects_expand
 ) {
+  // New content alone moves no node. An effect's margin can grow without a node update.
+  struct wlr_scene* scene = scene_output->scene;
+  if (!effects_expand
+      && scene->blur_choice.output == scene_output
+      && scene->blur_choice.serial == scene->hit_serial
+      && scene->blur_choice.len == len) {
+    return;
+  }
+  scene->blur_choice.output = effects_expand ? NULL : scene_output;
+  scene->blur_choice.serial = scene->hit_serial;
+  scene->blur_choice.len = len;
   int cache = -1;
   for (int i = 0; i < len && cache < 0; i++) {
     if (list[i].node->type == WLR_SCENE_NODE_OPTIMIZED_BLUR) {
@@ -10343,7 +10359,7 @@ static bool scene_output_build_state(
   int list_len = list_con.render_list->size / sizeof(*list_data);
   render_data.entries = list_data;
   render_data.entry_count = list_len;
-  scene_output_choose_blur_sources(scene_output, list_data, list_len);
+  scene_output_choose_blur_sources(scene_output, list_data, list_len, list_con.effect_expand > 0);
 
   bool hide_excluded = false;
   for (int i = 0; options->hide_capture_excluded && !hide_excluded && i < list_len; i++) {
