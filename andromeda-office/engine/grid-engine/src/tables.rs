@@ -231,7 +231,9 @@ pub fn table_cell_style(wb: &Workbook, sheet: usize, t: &Table, c: CellRef) -> S
     {
         s.fill = Fill::solid(f);
     }
-    if own.font.color == Color::Auto {
+    // A colour the whole book has by default is nobody's choice: the table's wins over it, as in Excel.
+    let normal = wb.styles.get(Default::default()).font.color;
+    if own.font.color == Color::Auto || own.font.color == normal && lk.font != Color::Auto {
         s.font.color = lk.font;
     }
     s.font.bold = s.font.bold || lk.bold;
