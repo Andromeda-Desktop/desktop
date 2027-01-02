@@ -481,7 +481,7 @@ namespace settings {
             .gap = inset,
             .radius = Style::scaledRadius(Tokens::radiusR8, scale),
             .flexGrow = 1.0F,
-            // The keyboard's press; a drag that ends on the item is not one.
+            // Enter does nothing while the pointer drags an item.
             .onClick = [open, board] {
               if (!board->moved) {
                 open();
@@ -530,14 +530,16 @@ namespace settings {
             }
             handle->setCursorShape(CursorShape::Grab);
             const Place to = board->to;
+            if (board->moved) {
+              handle->inputArea()->dropClick();
+            }
             if (!board->moved || to == board->from) {
-              const bool moved = board->moved;
               board->putBack();
               shown->setTranslation(0.0F, 0.0F);
-              board->moved = moved; // the click that follows is the end of a drag
               return;
             }
             board->dragged = nullptr;
+            board->moved = false;
             // Among all items of the lane, before which one.
             const std::size_t at = to.lane == laneIndex && to.cell >= index ? to.cell + 1 : to.cell;
             moveBarLaneEntry(*held, first, laneIndex, index, to.lane, at);

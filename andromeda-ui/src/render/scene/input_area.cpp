@@ -289,13 +289,14 @@ void InputArea::dispatchPress(
     const bool shouldClick = m_pressed && m_pressedButton == button && releasedInside && m_onClick;
     m_pressed = false;
     m_pressedButton = 0;
+    m_clickDropped = false;
 
     if (m_onPress) {
       m_onPress(data);
     }
 
     // Click: release inside the same InputArea that received the press.
-    if (shouldClick) {
+    if (shouldClick && !m_clickDropped) {
       PointerData clickData = data;
       // Native popup grabs must use the serial of the press that established
       // the implicit pointer grab, not the later release serial.
