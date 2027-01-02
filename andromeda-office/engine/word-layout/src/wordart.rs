@@ -176,16 +176,21 @@ pub fn embolden(fx: &mut TextEffects, color: Rgb, size: f32) {
     }
 }
 
-/// How a warp bends text: two edges (top and bottom, the text stretched between them), or an arc
-/// (the text running along an ellipse, its letters standing out or in).
+/// How a warp bends text: two edges (top and bottom, the text stretched between them), an arc
+/// (the text running along an ellipse, its letters standing out or in), or a ring.
 #[derive(Clone, Copy, Debug)]
 enum Bend {
     /// The top and bottom edges' heights (fractions of the frame, 0 = top) at `u` across.
     Edges(fn(f32, f32) -> (f32, f32)),
+    /// The text narrows by this fraction of the frame on both sides, at its top and at its foot.
+    Sides(f32, f32),
     /// Along an ellipse from angle `start` (radians, counter-clockwise from the right, y up)
     /// sweeping `sweep` (negative: clockwise); `outward`: the letters' tops point away from the
     /// centre.
     Arc { start: f32, sweep: f32, outward: bool },
+    /// Once around a standing ring, starting at its left: first along its near side (`outside`) or
+    /// its far one. The ring's ellipse is `k` of the frame high.
+    Ring { outside: bool },
 }
 
 /// A warp fitted to a frame: maps the text's box (`u`, `v` in 0..1, `v` = 0 at the top) onto the
@@ -200,75 +205,184 @@ pub struct Warp {
     thick: f32,
 }
 
+// The edges of the preset text shapes (ECMA-376 `presetTextWarpDefinitions.xml`), worked out from
+// their paths: a curve whose control points stand at thirds (or the middle) of the width has its
+// height as a polynomial of `u`.
+fn bow(u: f32) -> f32 {
+    4.0 * u * (1.0 - u)
+}
+/// How far from the middle: 1 at the sides, 0 in the middle.
+fn off(u: f32) -> f32 {
+    (2.0 * u - 1.0).abs()
+}
+/// Half an ellipse: 0 at the sides, 1 in the middle.
+fn dome(u: f32) -> f32 {
+    (1.0 - off(u) * off(u)).max(0.0).sqrt()
+}
+fn ripple(s: f32) -> f32 {
+    10.0 * s * (1.0 - s) * (1.0 - 2.0 * s)
+}
+fn plain(_: f32, _: f32) -> (f32, f32) {
+    (0.0, 1.0)
+}
 fn slant_up(u: f32, k: f32) -> (f32, f32) {
     (k * (1.0 - u), 1.0 - k * u)
 }
 fn slant_down(u: f32, k: f32) -> (f32, f32) {
     (k * u, 1.0 - k * (1.0 - u))
 }
+fn cascade_up(u: f32, k: f32) -> (f32, f32) {
+    (k / 4.0 * (1.0 - u), 1.0 - k * u)
+}
+fn cascade_down(u: f32, k: f32) -> (f32, f32) {
+    (k / 4.0 * u, 1.0 - k * (1.0 - u))
+}
 fn inflate(u: f32, k: f32) -> (f32, f32) {
-    let s = (std::f32::consts::PI * u).sin();
-    (k * (1.0 - s), 1.0 - k * (1.0 - s))
+    let d = k * (1.0 - bow(u));
+    (d, 1.0 - d)
+}
+fn inflate_top(u: f32, k: f32) -> (f32, f32) {
+    (k * (1.0 - bow(u) / 2.0), 1.0)
+}
+fn inflate_bottom(u: f32, k: f32) -> (f32, f32) {
+    (0.0, 1.0 - k * (1.0 - bow(u) / 2.0))
 }
 fn deflate(u: f32, k: f32) -> (f32, f32) {
-    let s = (std::f32::consts::PI * u).sin();
-    (k * s, 1.0 - k * s)
+    (k * bow(u), 1.0 - k * bow(u))
+}
+fn deflate_top(u: f32, k: f32) -> (f32, f32) {
+    (k * bow(u), 1.0)
+}
+fn deflate_bottom(u: f32, k: f32) -> (f32, f32) {
+    (0.0, 1.0 - k * bow(u))
 }
 fn wave(u: f32, k: f32) -> (f32, f32) {
-    let d = k * (2.0 * std::f32::consts::PI * u).sin();
+    let d = k * ripple(u);
     (k - d, 1.0 - k - d)
 }
+fn wave_back(u: f32, k: f32) -> (f32, f32) {
+    wave(1.0 - u, k)
+}
+fn double_wave(u: f32, k: f32) -> (f32, f32) {
+    wave((2.0 * u).min(2.0 - f32::EPSILON).fract(), k)
+}
+fn double_wave_back(u: f32, k: f32) -> (f32, f32) {
+    double_wave(1.0 - u, k)
+}
 fn chevron_up(u: f32, k: f32) -> (f32, f32) {
-    let t = (2.0 * u - 1.0).abs();
-    (k * t, 1.0 - k * (1.0 - t))
+    (k * off(u), 1.0 - k * (1.0 - off(u)))
 }
 fn chevron_down(u: f32, k: f32) -> (f32, f32) {
-    let t = (2.0 * u - 1.0).abs();
-    (k * (1.0 - t), 1.0 - k * t)
+    (k * (1.0 - off(u)), 1.0 - k * off(u))
 }
 fn triangle_up(u: f32, k: f32) -> (f32, f32) {
-    (k * (2.0 * u - 1.0).abs(), 1.0)
+    (k * off(u), 1.0)
 }
 fn triangle_down(u: f32, k: f32) -> (f32, f32) {
-    (0.0, 1.0 - k * (2.0 * u - 1.0).abs())
+    (0.0, 1.0 - k * off(u))
+}
+fn stop(u: f32, k: f32) -> (f32, f32) {
+    let d = k * (1.0 - 3.0 * u.min(1.0 - u)).max(0.0);
+    (d, 1.0 - d)
+}
+fn can_up(u: f32, k: f32) -> (f32, f32) {
+    (k * (1.0 - dome(u)), 1.0 - k * dome(u))
+}
+fn can_down(u: f32, k: f32) -> (f32, f32) {
+    (k * dome(u), 1.0 - k * (1.0 - dome(u)))
+}
+fn fade_right(u: f32, k: f32) -> (f32, f32) {
+    (k * u, 1.0 - k * u)
+}
+fn fade_left(u: f32, k: f32) -> (f32, f32) {
+    fade_right(1.0 - u, k)
+}
+fn curve_up(u: f32, k: f32) -> (f32, f32) {
+    let w = 1.0 - u;
+    let top = k * (w * w * w + 3.75 * w * w * u + 2.25 * w * u * u);
+    (top, 1.0 - k * 0.375 * (1.0 - bow(u)))
+}
+fn curve_down(u: f32, k: f32) -> (f32, f32) {
+    curve_up(1.0 - u, k)
 }
 
 impl Warp {
     /// The warp `w` fitted to `frame` for text whose box is `aspect` times as tall as it is
-    /// wide. `None` for warps drawn flat (plain, and those WordCraft doesn't bend).
+    /// wide. `None` for text that isn't bent or stretched at all.
     pub fn new(w: &TextWarp, frame: Rect, aspect: f32) -> Option<Warp> {
         use std::f32::consts::PI;
         if !(frame.w > 0.5 && frame.h > 0.5 && frame.w.is_finite() && frame.h.is_finite()) {
             return None;
         }
-        // `adj` as a fraction (100000ths) of the frame's height, within `max`, else `dflt`.
-        let frac = |dflt: f32, max: f32| w.adj_value("adj").map_or(dflt, |v| (v as f32 / 100_000.0).clamp(0.0, max));
-        // `adj` as the angle the arc sweeps (60000ths of a degree), else a half turn.
-        let sweep = w.adj_value("adj").map_or(PI, |v| (v as f32 / 60_000.0).clamp(10.0, 350.0).to_radians());
+        // The first adjust value (`adj`, or `adj1` where there are two) in 100000ths, within its bounds.
+        let adj = |dflt: f32, lo: f32, hi: f32| {
+            w.adj_value("adj").or_else(|| w.adj_value("adj1")).map_or(dflt, |v| (v as f32 / 100_000.0).clamp(lo, hi))
+        };
+        // Where an arc starts, in degrees clockwise from the right.
+        let angle = |dflt: f32| w.adj_value("adj").or_else(|| w.adj_value("adj1")).map_or(dflt, |v| (v as f32 / 60_000.0).clamp(0.0, 359.9));
+        // Bends measured by the frame's shorter side.
+        let short = (frame.w.min(frame.h) / frame.h).min(1.0);
         let edges = |f: fn(f32, f32) -> (f32, f32), k: f32| (Bend::Edges(f), k);
         let (bend, k) = match w.preset.as_str() {
-            "textSlantUp" => edges(slant_up, frac(0.4, 0.9)),
-            "textSlantDown" => edges(slant_down, frac(0.4, 0.9)),
-            "textInflate" => edges(inflate, frac(0.3, 0.45)),
-            "textDeflate" => edges(deflate, frac(0.3, 0.45)),
-            "textWave1" => edges(wave, frac(0.125, 0.3)),
-            "textChevron" => edges(chevron_up, frac(0.4, 0.9)),
-            "textChevronInverted" => edges(chevron_down, frac(0.4, 0.9)),
-            "textTriangle" => edges(triangle_up, frac(0.5, 0.9)),
-            "textTriangleInverted" => edges(triangle_down, frac(0.5, 0.9)),
-            "textArchUp" => (Bend::Arc { start: PI / 2.0 + sweep / 2.0, sweep: -sweep, outward: true }, 0.0),
-            "textArchDown" => (Bend::Arc { start: 1.5 * PI - sweep / 2.0, sweep, outward: false }, 0.0),
-            "textCircle" => (Bend::Arc { start: 1.5 * PI - 0.02, sweep: -(2.0 * PI - 0.04), outward: true }, 0.0),
+            "textPlain" | "textDeflateInflate" | "textDeflateInflateDeflate" | "textButton" | "textButtonPour" => edges(plain, 0.0),
+            "textSlantUp" => edges(slant_up, adj(0.55555, 0.0, 0.71431)),
+            "textSlantDown" => edges(slant_down, 1.0 - adj(0.44445, 0.28569, 1.0)),
+            "textCascadeUp" => edges(cascade_up, 1.0 - adj(0.44444, 0.2857, 1.0)),
+            "textCascadeDown" => edges(cascade_down, 1.0 - adj(0.44444, 0.2857, 1.0)),
+            "textInflate" => edges(inflate, adj(0.1875, 0.0, 0.2)),
+            "textInflateTop" => edges(inflate_top, adj(0.4, 0.0, 0.5)),
+            "textInflateBottom" => edges(inflate_bottom, 1.0 - adj(0.6, 0.6, 1.0)),
+            "textDeflate" => edges(deflate, adj(0.1875, 0.0, 0.375) * short),
+            "textDeflateTop" => edges(deflate_top, adj(0.5, 0.0, 0.9375)),
+            "textDeflateBottom" => edges(deflate_bottom, 1.0 - adj(0.5, 0.0625, 1.0) * short),
+            "textWave1" => edges(wave, adj(0.125, 0.0, 0.2)),
+            "textWave2" => edges(wave_back, adj(0.125, 0.0, 0.2)),
+            "textDoubleWave1" => edges(double_wave, adj(0.0625, 0.0, 0.125)),
+            "textWave4" => edges(double_wave_back, adj(0.0625, 0.0, 0.125)),
+            "textChevron" => edges(chevron_up, adj(0.25, 0.0, 0.5)),
+            "textChevronInverted" => edges(chevron_down, 1.0 - adj(0.75, 0.5, 1.0)),
+            "textTriangle" => edges(triangle_up, adj(0.5, 0.0, 1.0)),
+            "textTriangleInverted" => edges(triangle_down, 1.0 - adj(0.5, 0.0, 1.0)),
+            "textStop" => edges(stop, adj(0.25, 0.14286, 0.5)),
+            "textCanUp" => edges(can_up, 1.0 - adj(0.85714, 0.66667, 1.0)),
+            "textCanDown" => edges(can_down, adj(0.14286, 0.0, 0.33333)),
+            "textCurveUp" => edges(curve_up, adj(0.45977, 0.0, 0.56338)),
+            "textCurveDown" => edges(curve_down, adj(0.45977, 0.0, 0.56338)),
+            "textFadeRight" => edges(fade_right, adj(0.33333, 0.0, 0.49999)),
+            "textFadeLeft" => edges(fade_left, adj(0.33333, 0.0, 0.49999)),
+            "textFadeUp" => (Bend::Sides(adj(0.33333, 0.0, 0.49999), 0.0), 0.0),
+            "textFadeDown" => (Bend::Sides(0.0, adj(0.33333, 0.0, 0.49999)), 0.0),
+            "textRingInside" => (Bend::Ring { outside: false }, adj(0.6, 0.5, 0.99)),
+            "textRingOutside" => (Bend::Ring { outside: true }, adj(0.6, 0.5, 0.99)),
+            // An arch runs from its start to the point as far from the other side.
+            "textArchUp" | "textArchUpPour" => {
+                let from = angle(180.0);
+                let sweep = (540.0 - 2.0 * from).rem_euclid(360.0).max(10.0);
+                (Bend::Arc { start: -from.to_radians(), sweep: -sweep.to_radians(), outward: true }, 0.0)
+            }
+            "textArchDown" | "textArchDownPour" => {
+                let to = angle(0.0);
+                let sweep = (180.0 - 2.0 * to).rem_euclid(360.0).max(10.0);
+                (Bend::Arc { start: (to - 180.0).to_radians(), sweep: sweep.to_radians(), outward: false }, 0.0)
+            }
+            "textCircle" | "textCirclePour" => {
+                let from = angle(180.0);
+                let sweep = if from > 180.0 { 2.0 * (360.0 - from) } else { 2.0 * (180.0 - from) };
+                let sweep = if sweep < 1.0 { 359.0 } else { sweep.clamp(10.0, 359.0) };
+                (Bend::Arc { start: -from.to_radians(), sweep: -sweep.to_radians(), outward: true }, 0.0)
+            }
             _ => return None,
         };
+        // A poured arc says how thick the text is: what is left outside its inner ellipse.
+        let poured = w.preset.ends_with("Pour").then(|| 1.0 - w.adj_value("adj2").map_or(0.5, |v| (v as f32 / 100_000.0).clamp(0.0, 0.99)));
         // Along an arc the text keeps its proportions: as thick as its length along the mean
         // radius makes it, within reason.
         let thick = match bend {
             Bend::Arc { sweep, .. } => {
                 let aspect = if aspect.is_finite() { aspect.clamp(0.0, 10.0) } else { 0.2 };
-                (aspect * sweep.abs()).clamp(0.08, 0.6)
+                poured.unwrap_or((aspect * sweep.abs()).clamp(0.08, 0.6))
             }
-            Bend::Edges(_) => 0.0,
+            _ => 0.0,
         };
         Some(Warp { frame, bend, k, thick })
     }
@@ -279,8 +393,17 @@ impl Warp {
         let f = self.frame;
         match self.bend {
             Bend::Edges(edge) => {
-                let (top, bottom) = edge(u.clamp(-1.0, 2.0), self.k);
+                let (top, bottom) = edge(u.clamp(0.0, 1.0), self.k);
                 (f.x + u * f.w, f.y + (top + (bottom - top) * v) * f.h)
+            }
+            Bend::Sides(top, foot) => {
+                let d = top + (foot - top) * v;
+                (f.x + (d + u * (1.0 - 2.0 * d)) * f.w, f.y + v * f.h)
+            }
+            Bend::Ring { outside } => {
+                let (a, r) = (2.0 * std::f32::consts::PI * u, self.k / 2.0);
+                let dy = if outside { a.sin() } else { -a.sin() };
+                (f.x + f.w * (1.0 - a.cos()) / 2.0, f.y + (r + r * dy + v * (1.0 - self.k)) * f.h)
             }
             Bend::Arc { start, sweep, outward } => {
                 let (rx, ry) = (f.w / 2.0, f.h / 2.0);
@@ -471,8 +594,7 @@ mod tests {
     fn flat_and_unknown_warps_draw_flat() {
         crate::test_fonts();
         let frame = Rect::new(0.0, 0.0, 100.0, 50.0);
-        assert!(Warp::new(&TextWarp::new("textPlain").unwrap(), frame, 0.2).is_none());
-        assert!(Warp::new(&TextWarp::new("textCanUp").unwrap(), frame, 0.2).is_none());
+        assert!(Warp::new(&TextWarp::new("textNoShape").unwrap(), frame, 0.2).is_none());
         // Hostile adjust values stay within the frame.
         let mut t = TextWarp::new("textSlantUp").unwrap();
         t.set_adj("adj", i64::MAX);

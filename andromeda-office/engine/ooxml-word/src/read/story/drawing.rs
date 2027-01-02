@@ -742,7 +742,11 @@ impl Reader<'_> {
             extra.end = end("a:endCxn");
             self.glued.extend(extra.start.iter().chain(extra.end.iter()).map(|e| e.id));
         }
-        extra.warp = wsp.child("wps:bodyPr").and_then(|b| b.child("a:prstTxWarp")).and_then(text_warp);
+        extra.warp = wsp.child("wps:bodyPr").and_then(|b| {
+            let mut warp = b.child("a:prstTxWarp").and_then(text_warp)?;
+            warp.own_width = b.attr("wrap") == Some("none");
+            Some(warp)
+        });
         // A freeform: its custom geometry (#743: in a group too).
         let freeform = sppr.and_then(|s| crate::read::freeform::cust_geom(s, w, h)).map(|mut f| {
             f.alpha = crate::read::freeform::line_alpha(ln);

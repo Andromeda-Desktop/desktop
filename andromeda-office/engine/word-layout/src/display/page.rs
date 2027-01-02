@@ -427,6 +427,23 @@ struct WarpedText<'doc, 'opts, 'lines, 'placed, 'authors, 'author_doc> {
     alpha: f32,
 }
 
+/// The margins inside the text box `lines` stand in, points: left, top, right, bottom.
+fn text_box_inset(doc: &Document, lines: &[&Placed]) -> [f32; 4] {
+    let id = lines.iter().find_map(|l| match l {
+        Placed::Lines { story: StoryRef::Part(id), .. } => Some(*id),
+        _ => None,
+    });
+    let own = id.and_then(|id| doc.parts.get(&id)).and_then(|p| p.body.inset);
+    own.unwrap_or(wordcraft_doc::TEXT_BOX_INSET).map(|v| v.min(wordcraft_doc::MAX_TEXT_BOX_INSET) as f32 / 12_700.0)
+}
+
+/// How wide the widest of the lines' text is.
+fn text_width(lines: &Placed) -> f32 {
+    let Placed::Lines { para, l0, l1, .. } = lines else { return 0.0 };
+    let wide = |l: &crate::para::Line| l.xs.last().zip(l.xs.first()).map_or(0.0, |(b, a)| b - a);
+    para.lines.get(*l0..*l1).unwrap_or_default().iter().map(wide).fold(0.0, f32::max)
+}
+
 fn warped_text(input: WarpedText<'_, '_, '_, '_, '_, '_>, out: &mut Vec<Draw>) {
     let WarpedText { doc, lines, rect, warp, opts, authors, alpha } = input;
     let mut raw = Vec::new();
@@ -453,7 +470,15 @@ fn warped_text(input: WarpedText<'_, '_, '_, '_, '_, '_>, out: &mut Vec<Draw>) {
         }
     }
     let src = arts.iter().filter_map(|(p, ..)| crate::wordart::path_box(p)).reduce(|a, b| a.union(b));
-    let inset = Rect::new(rect.x + 7.2, rect.y + 3.6, (rect.w - 14.4).max(1.0), (rect.h - 7.2).max(1.0));
+    let room = text_box_inset(doc, lines);
+    let mut inset = Rect::new(rect.x + room[0], rect.y + room[1], (rect.w - room[0] - room[2]).max(1.0), (rect.h - room[1] - room[3]).max(1.0));
+    // A box that doesn't wrap its text: as wide as the text's own advance widths (measured).
+    if warp.own_width {
+        let w = lines.iter().map(|l| text_width(l)).fold(0.0, f32::max);
+        if w > 1.0 {
+            inset = Rect::new(inset.x + (inset.w - w) / 2.0, inset.y, w, inset.h);
+        }
+    }
     let fitted = src.and_then(|b| crate::wordart::Warp::new(warp, inset, (b.height() / b.width().max(1e-3)) as f32).map(|w| (b, w)));
     let Some((src, w)) = fitted else {
         out.extend(raw);

@@ -253,6 +253,9 @@ impl Writer<'_> {
             }
         }
         let warp = extra.warp.as_ref().and_then(|t| t.sanitized());
+        if warp.as_ref().is_some_and(|t| t.own_width) {
+            attrs.push(("wrap", "none"));
+        }
         if warp.is_none() && !body.auto_fit {
             w.empty("wps:bodyPr", &attrs);
         } else {

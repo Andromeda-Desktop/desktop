@@ -156,8 +156,18 @@ pub(crate) fn fitted_height(ctx: &mut Ctx, id: u32, w: f32) -> Option<f32> {
     (ctx.counters, ctx.eq_count) = snap;
     ctx.boxes.leave();
     let [_, t, _, b] = body.insets_pt();
-    let h = extent(&items) + end_mark(ctx, id, len) + t + b;
+    let h = extent(&items) + after_text(&items) + end_mark(ctx, id, len) + t + b;
     h.is_finite().then_some(h)
+}
+
+/// The space after a box's last paragraph: a box that fits its text leaves it below the text.
+fn after_text(items: &[Placed]) -> f32 {
+    let after = items.iter().rev().find_map(|it| match it {
+        Placed::Lines { para, l1, .. } => Some(if *l1 == para.lines.len() { para.rp.space_after } else { 0.0 }),
+        Placed::Cell { .. } => Some(0.0),
+        _ => None,
+    });
+    after.filter(|a| a.is_finite()).unwrap_or(0.0).clamp(0.0, 1584.0)
 }
 
 /// The line of the paragraph that ends every text box: a file whose box ends with a table leaves

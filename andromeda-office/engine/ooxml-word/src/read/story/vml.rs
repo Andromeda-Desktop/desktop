@@ -348,11 +348,17 @@ impl Reader<'_> {
                 .and_then(|i| VML_TEXT_WARPS.get(i as usize))
                 .copied()
                 .and_then(TextWarp::new);
-            // The letters fill the box (`fitshape`): sized to its height.
+            // The letters are stretched over the box (`fitshape`): sized to its height, and small
+            // enough to stand on one line of it.
+            let wide: f32 = text.chars().map(|c| if c.is_ascii() { 0.8 } else { 1.05 }).sum();
+            let on = |name: &str, value: &str| tp.attr("style").and_then(|s| vml_style(s, name)).is_some_and(|v| v.trim().eq_ignore_ascii_case(value));
             let props = CharProps {
                 font,
-                size: Some((h * 0.75).clamp(8.0, 200.0)),
+                size: Some((h * 0.75).min(w / wide.max(1.0)).clamp(2.0, 200.0)),
+                bold: on("font-weight", "bold").then_some(true),
+                italic: on("font-style", "italic").then_some(true),
                 color: attr("fillcolor").and_then(vml_color).map(TextColor::Rgb),
+                text_effects: vml_art_effects(shape, stroke, stroke_width).map(Box::new),
                 ..CharProps::default()
             };
             let id = self.doc.add_part(PartKind::TextBox, vec![para_block(Paragraph::with_text(&text, props))]);
@@ -715,6 +721,27 @@ fn css_string(v: &str) -> String {
         }
     }
     out
+}
+
+/// How a VML WordArt's letters are drawn: the shape's outline goes round each letter, centred on
+/// its edge, and its shadow is a sharp copy behind them, grey and 2pt to the right and down unless
+/// the file says otherwise (measured in Word's PDFs).
+fn vml_art_effects(shape: &El, stroke: Option<Rgb>, width: f32) -> Option<craft_wordmodel::wordart::TextEffects> {
+    let outline = stroke.map(|c| craft_wordmodel::wordart::TextOutline { color: Some(c), width, transparency: 0.0 });
+    let shadow = shape.child("v:shadow").filter(|s| s.attr("on").is_some_and(|v| matches!(v.trim(), "t" | "true" | "1"))).map(|s| {
+        let mut at = s.attr("offset").unwrap_or("").split(',').map(|v| measure(v, 12_700.0));
+        let (x, y) = (at.next().flatten().unwrap_or(2.0), at.next().flatten().unwrap_or(2.0));
+        craft_wordmodel::effects::Shadow {
+            color: s.attr("color").and_then(vml_color).unwrap_or(Rgb(128, 128, 128)),
+            transparency: (1.0 - s.attr("opacity").and_then(vml_opacity).unwrap_or(1.0)) * 100.0,
+            blur: 0.0,
+            distance: x.hypot(y).min(100.0),
+            angle: y.atan2(x).to_degrees().rem_euclid(360.0),
+            rot_with_shape: false,
+        }
+    });
+    let fx = craft_wordmodel::wordart::TextEffects { outline, shadow, ..Default::default() };
+    (fx.outline.is_some() || fx.shadow.is_some()).then(|| fx.sanitized())
 }
 
 /// Placement of a VML shape (ECMA-376 Part 4, VML): `position:absolute` in its style makes it

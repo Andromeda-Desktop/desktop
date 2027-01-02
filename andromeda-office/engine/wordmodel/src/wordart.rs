@@ -304,12 +304,16 @@ pub struct TextWarp {
     pub preset: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub adj: Vec<(String, i64)>,
+    /// The box doesn't wrap its text (`wps:bodyPr` `wrap="none"`): the text keeps its own width and
+    /// is stretched over the height alone.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub own_width: bool,
 }
 
 impl TextWarp {
     /// A warp with preset `preset` (one of [`WARP_PRESETS`]); `None` for any other name.
     pub fn new(preset: &str) -> Option<TextWarp> {
-        WARP_PRESETS.iter().find(|p| **p == preset).map(|p| TextWarp { preset: (*p).to_string(), adj: Vec::new() })
+        WARP_PRESETS.iter().find(|p| **p == preset).map(|p| TextWarp { preset: (*p).to_string(), adj: Vec::new(), own_width: false })
     }
     /// Add an adjust value (capped: at most [`MAX_ADJ`], short ASCII names, values within
     /// ±[`MAX_ADJ_VALUE`]); a repeated name replaces the earlier value.
@@ -334,11 +338,13 @@ impl TextWarp {
         for (n, v) in &self.adj {
             w.set_adj(n, *v);
         }
+        w.own_width = self.own_width;
         Some(w)
     }
-    /// Does the warp leave the text as it is (`textNoShape`, `textPlain`)?
+    /// Does the warp leave the text as it is (`textNoShape`)? `textPlain` doesn't bend the text
+    /// but stretches it over its box.
     pub fn is_plain(&self) -> bool {
-        matches!(self.preset.as_str(), "textNoShape" | "textPlain")
+        self.preset == "textNoShape"
     }
 }
 
