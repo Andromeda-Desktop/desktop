@@ -3,10 +3,12 @@
 #include "core/sys/sys.h"
 #include "core/poll_source.h"
 #include "core/idle_worker_slots.h"
+#include "core/signal.h"
 #include "render/core/texture_handle.h"
 #include "render/core/thumbnail_pipeline.h"
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
@@ -101,7 +103,13 @@ public:
 
   // Releases one acquire() owner. A request that has not started yet leaves the queue when the last owner
   // releases it; the texture and a running decode stay until the next dispatch, for an acquire in the same turn.
+  // After keepReleasedUntil the texture stays longer.
   void release(const std::string& path, int targetPx = kDefaultTargetPx);
+
+  // What scrolls out of sight and back needs no second decode: released textures stay, the newest up to
+  // kKeptReleasedBytes, until `expiry` emits a cutoff after their release (RenderContext::idleCacheExpiry).
+  void keepReleasedUntil(Signal<std::chrono::steady_clock::time_point>& expiry);
+  static constexpr std::size_t kKeptReleasedBytes = 32UZ * 1024 * 1024;
 
   // Uploads decoded pixmaps to textures. Must run on the main thread with the
   // owning render context current.
@@ -165,10 +173,12 @@ private:
   void notifyReady(const RequestKey& key, TextureHandle handle);
   void enqueueDecodeIfNeeded(const RequestKey& key, Priority priority = Priority::Visible);
   void dropUnowned();
+  void dropEntry(const RequestKey& key);
 
   struct CacheEntry {
     TextureHandle handle;
     std::size_t refCount = 0;
+    std::chrono::steady_clock::time_point releasedAt; // by its last owner
     bool failed = false;
   };
 
@@ -205,7 +215,9 @@ private:
   bool m_announced = false; // the listeners know about the results waiting for upload
   bool m_unannounced = false; // a layout uploaded results before their wakeup: the listeners are still to be told
   std::unordered_map<RequestKey, CacheEntry, RequestKeyHash> m_entries;
-  std::unordered_set<RequestKey, RequestKeyHash> m_unowned; // entries at refCount 0: dropped at the next dispatch
+  std::unordered_set<RequestKey, RequestKeyHash> m_unowned; // entries at refCount 0: dropped or kept at the next dispatch
+  bool m_keepReleased = false;
+  Signal<std::chrono::steady_clock::time_point>::ScopedConnection m_expiryConn;
   std::unordered_map<std::uint64_t, PendingListener> m_pendingListeners;
   std::unordered_map<std::uint64_t, ReadyListener> m_readyListeners;
   std::uint64_t m_nextListenerId = 1;

@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cerrno>
 #include <cstdint>
+#include <functional>
 #include <mutex>
 #include <thread>
 #include <unistd.h>
@@ -194,6 +195,10 @@ bool ThumbnailService::pending(const std::string& path, int targetPx) const {
 
 void ThumbnailService::reload(const std::string& path) {
   for (auto& [key, entry] : m_entries) {
+    if (key.path == path && entry.refCount == 0 && entry.handle.id != 0 && m_textureManager != nullptr) {
+      m_textureManager->unload(entry.handle); // kept: the next acquire reads the changed file
+      entry.handle = {};
+    }
     if (key.path == path && entry.refCount > 0) {
       entry.failed = false;
       {
@@ -233,6 +238,7 @@ void ThumbnailService::release(const std::string& path, int targetPx) {
     }
   }
   // A rebuild releases and acquires again in one loop turn: the texture and a running decode wait for dispatch.
+  entry.releasedAt = std::chrono::steady_clock::now();
   m_unowned.insert(key);
   if (m_wake.valid()) {
     signalMain();
@@ -241,25 +247,71 @@ void ThumbnailService::release(const std::string& path, int targetPx) {
   }
 }
 
+void ThumbnailService::dropEntry(const RequestKey& key) {
+  const auto it = m_entries.find(key);
+  if (it->second.handle.id != 0 && m_textureManager != nullptr) {
+    m_textureManager->unload(it->second.handle);
+  }
+  m_entries.erase(it);
+  std::scoped_lock lock(m_queueMutex);
+  // Running: its result is dropped.
+  if (m_running.contains(key)) {
+    m_canceled.insert(key);
+  } else {
+    forget(key);
+  }
+}
+
 void ThumbnailService::dropUnowned() {
-  for (const RequestKey& key : m_unowned) {
+  struct Kept {
+    RequestKey key;
+    std::chrono::steady_clock::time_point releasedAt;
+    std::size_t bytes = 0;
+  };
+  std::vector<Kept> kept;
+  std::size_t bytes = 0;
+  for (const RequestKey& key : std::exchange(m_unowned, {})) {
     const auto it = m_entries.find(key);
     if (it == m_entries.end() || it->second.refCount > 0) {
       continue;
     }
-    if (it->second.handle.id != 0 && m_textureManager != nullptr) {
-      m_textureManager->unload(it->second.handle);
-    }
-    m_entries.erase(it);
-    std::scoped_lock lock(m_queueMutex);
-    // Running: its result is dropped.
-    if (m_running.contains(key)) {
-      m_canceled.insert(key);
+    const TextureHandle& handle = it->second.handle;
+    if (m_keepReleased && handle.id != 0) {
+      const std::size_t size = static_cast<std::size_t>(handle.width) * static_cast<std::size_t>(handle.height) * 4;
+      kept.push_back({.key = key, .releasedAt = it->second.releasedAt, .bytes = size});
+      bytes += size;
     } else {
-      forget(key);
+      dropEntry(key);
     }
   }
-  m_unowned.clear();
+  if (bytes > kKeptReleasedBytes) {
+    std::ranges::sort(kept, {}, &Kept::releasedAt);
+  }
+  for (Kept& one : kept) {
+    if (bytes > kKeptReleasedBytes) {
+      bytes -= one.bytes;
+      dropEntry(one.key);
+    } else {
+      m_unowned.insert(std::move(one.key));
+    }
+  }
+}
+
+void ThumbnailService::keepReleasedUntil(Signal<std::chrono::steady_clock::time_point>& expiry) {
+  m_keepReleased = true;
+  m_expiryConn = expiry.connect([this](std::chrono::steady_clock::time_point cutoff) {
+    std::erase_if(m_unowned, [this, cutoff](const RequestKey& key) {
+      const auto it = m_entries.find(key);
+      if (it == m_entries.end() || it->second.refCount > 0) {
+        return true;
+      }
+      if (it->second.releasedAt >= cutoff) {
+        return false;
+      }
+      dropEntry(key);
+      return true;
+    });
+  });
 }
 
 void ThumbnailService::enqueueDecodeIfNeeded(const RequestKey& key, Priority priority) {

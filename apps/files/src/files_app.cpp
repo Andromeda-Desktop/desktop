@@ -271,6 +271,7 @@ void FilesApp::startup() {
     kLog.warn("no session bus: file operations are off");
   }
   loop().addSource(&m_thumbnails);
+  m_thumbnails.keepReleasedUntil(loop().renderContext().idleCacheExpiry());
   loop().addSource(&m_index);
   m_tags = std::make_shared<TagIndex>([this] {
     for (auto& [window, files] : m_windows) {
