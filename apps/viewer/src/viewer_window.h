@@ -296,6 +296,11 @@ namespace viewer {
 
   private:
     enum class Mode : std::uint8_t { Empty, Loading, Locked, Pdf, Image, Error };
+    struct Picture {
+      TextureHandle texture;
+      int turn = 0; // of the page when it was drawn
+      std::uint64_t age = 0;
+    };
     struct Page {
       std::shared_ptr<preview::MappedFd> pixels;
       std::uint32_t width = 0;
@@ -307,6 +312,7 @@ namespace viewer {
       TextureHandle texture;
       int nextTurn = 0; // of the page when the pixels, or `next`, were drawn
       int turn = 0;     // when `texture` was
+      Picture small; // of one that takes long to draw: it stays when the page is let go and stands in for the next
     };
     struct Job {
       enum class Kind : std::uint8_t { Page, Tile, Thumb };
@@ -530,6 +536,10 @@ namespace viewer {
     // A page shows its texture, or its small picture until that one comes, turned as the page is now.
     void dressPage(Renderer& renderer, std::size_t page);
     void dressImage(Renderer& renderer, Image* image, std::size_t page, const Page& own, const Page& other) const;
+    void keepSmall(std::size_t page);
+    void dropSmall(Page& page);
+    // What there is of a page as it stands now, its own size or smaller.
+    [[nodiscard]] TextureHandle pictureOf(std::size_t page);
     // After an edit or a zoom a page keeps what it shows until all of the new is there, then it changes in one frame:
     // its picture, the tiles in view, and the ink that stood for what was not drawn yet.
     void swapPage(std::size_t page) { m_swaps.insert(page); }
@@ -591,6 +601,11 @@ namespace viewer {
     void onPagePress(std::size_t page, float x, float y, bool pressed, std::uint32_t time);
     void goToPage(std::size_t page);
     [[nodiscard]] float pageTop(std::size_t page) const;
+    // To a place down the column. A long way is taken once the pages there are drawn, so none of them passes as white.
+    void goTo(float top);
+    void arrive();
+    [[nodiscard]] bool drawnAhead() const;
+    [[nodiscard]] std::pair<std::size_t, std::size_t> wayTo(float goal) const; // the pages that pass on it
     void onPageMotion(float x, float y, bool even);
     // Changes to the document (viewer_window_edit.cpp). The helper makes them, in the order they are sent, and holds
     // the undo history; its reply says which pages to draw again.
@@ -1063,6 +1078,9 @@ namespace viewer {
     bool m_requestsSoon = false;
     std::vector<Job> m_jobs;
     Timer m_sharpen; // a zoom that came to rest
+    std::optional<float> m_ahead; // where a long way leads to, while its pages are drawn
+    float m_aheadFrom = 0.0F;     // and where the view was going before
+    Timer m_aheadWait;
     bool m_exact = false;
     float m_pixels = 1.0F;    // device px per logical px m_jobs was last made for
     float m_queuedTop = 0.0F; // the scroll offset m_jobs was last made for
@@ -1078,6 +1096,7 @@ namespace viewer {
     std::vector<Node*> m_tileLayers;
     // Textures of evicted pages; build() unloads them, as only it has the renderer.
     std::vector<TextureHandle> m_dropped;
+    std::chrono::steady_clock::time_point m_drew{}; // when the helper last had a page or a tile ready
     ScrollView* m_thumbScroll = nullptr;
     ScrollView* m_scroll = nullptr;  // vertical; holds m_hscroll, which pans a zoomed page sideways
     ScrollView* m_hscroll = nullptr;
