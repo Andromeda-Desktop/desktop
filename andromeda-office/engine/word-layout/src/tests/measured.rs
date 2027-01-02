@@ -201,3 +201,15 @@ fn closing_spaces_go_below_an_object_they_do_not_fit_beside() {
     assert!((top(&" ".repeat(40)) - top("Unbreakable")).abs() < 0.05);
     assert!(top("  ") < top(&" ".repeat(40)) - 10.0);
 }
+
+#[test]
+fn a_non_breaking_hyphen_is_the_fonts_own() {
+    crate::test_fonts();
+    let line = |text: &str| {
+        let l = lay(&body(vec![with(text, |_| ())]));
+        let p = paras(&l, 0)[0].1.clone();
+        (p.lines[0].height, wide(&p))
+    };
+    let ((h0, w0), (h1, w1)) = (line("19-45"), line("19\u{2011}45"));
+    assert!((h0 - h1).abs() < 0.01 && (w0 - w1).abs() < 0.01, "{h0} {w0}, {h1} {w1}");
+}

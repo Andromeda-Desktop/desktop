@@ -156,7 +156,7 @@ impl<'a> Builder<'a> {
 
     fn segment_keys(&self, input: SegmentInput<'_>) -> Vec<(usize, usize, SegKey)> {
         let SegmentInput { text, rc, rc_cs, primary, primary_cs, primary_ea, run_face, ea_face, sym, levels, lbase, use_levels, context } = input;
-        let show = |c: char| sym.map_or(c, |m| m.show(self.db, c));
+        let show = |c: char| sym.map_or(plain_hyphen(c), |m| m.show(self.db, c));
         let mut seg_start = 0;
         let mut cur: Option<SegKey> = None;
         let mut segs = Vec::new();
@@ -499,7 +499,7 @@ impl<'a> Builder<'a> {
         let primary = resolved.face;
         // Symbol-font characters are laid out as their Unicode equivalents.
         let sym = SymbolRun::of(&rc.font, &resolved);
-        let show = |c: char| sym.map_or(c, |m| m.show(self.db, c));
+        let show = |c: char| sym.map_or(plain_hyphen(c), |m| m.show(self.db, c));
         // A font isn't installed when it was substituted, or looked up as a missing roman font or
         // its font table alternate (#2702).
         let resolved_cs = rc_cs.as_ref().map(|r| {
@@ -1224,6 +1224,11 @@ pub(super) fn overstrike(
     };
     let stroke = (s * 0.06).clamp(0.4, 4.0);
     enclosures.push((k, Enclosed { kind, x: (adv - bw) / 2.0, top: cy + bh / 2.0, w: bw, h: bh, stroke }));
+}
+
+/// A non-breaking hyphen is drawn with the font's own hyphen, in no other font (Word).
+fn plain_hyphen(c: char) -> char {
+    if c == '\u{2011}' { '-' } else { c }
 }
 
 impl Builder<'_> {
