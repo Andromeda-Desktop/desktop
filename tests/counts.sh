@@ -73,8 +73,12 @@ session_body() {
     [[ $(msg panel-state) == none ]] && "$ANDROMEDA" layers --json |
       jq -e '[.. | objects | select(.namespace? == "andromeda-panel" and .mapped == true)] | length == 0' > /dev/null
   }
-  local panel
+  # The bar's stats repaint every 4 s at most, always at the same beat. One during an open keeps the scene going until
+  # the search field's caret blinks: open right after the beat. The rest window before this has no other repaint.
+  local panel stats_at
+  stats_at=$(grep 'frame-stats 1280x' "$OUT/noctalia.log" | tail -n 1 | cut -c7-8,10-12)
   for panel in launcher control-center; do
+    sleep "$(awk -v last="$stats_at" -v now="$(date +%S%3N)" 'BEGIN { printf "%.3f", ((last + 300 - now) % 4000 + 4000) % 4000 / 1000 }')"
     snapshot
     msg panel-open "$panel" > /dev/null
     wait_for "$panel did not open" opened "$panel"
