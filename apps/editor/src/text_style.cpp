@@ -163,7 +163,9 @@ namespace editor {
               const auto selection = field.selection();
               const auto current = text.lineAt(selection.caret);
               std::optional<float> origin;
+              // A label stays with its line while it scrolls, so only the lines that come in are measured.
               std::size_t used = 0;
+              std::vector<bool> shown(labels.size());
               const auto page = text.read(field.firstByte(), field.value().size());
               const auto nextLine = [&](std::size_t at) {
                 const auto end = page.find('\n', std::max(at, field.firstByte()) - field.firstByte());
@@ -176,7 +178,10 @@ namespace editor {
                 if (!stop) continue;
                 if (!origin) origin = stop->x;
                 if (!renumber || used >= labels.size()) break;
-                auto* label = labels[used++];
+                ++used;
+                const auto slot = line % labels.size();
+                shown[slot] = true;
+                auto* label = labels[slot];
                 label->setText(std::to_string(line + 1));
                 label->setVisible(true);
                 label->setLineHeight(stop->height);
@@ -184,7 +189,9 @@ namespace editor {
                 label->setPosition(std::max(0.0F, gutterWidth - label->width()), stop->y);
                 label->setColor(color(line == current));
               }
-              for (; renumber && used < labels.size(); ++used) labels[used]->setVisible(false);
+              for (std::size_t i = 0; renumber && i < labels.size(); ++i) {
+                if (!shown[i]) labels[i]->setVisible(false);
+              }
 
               std::vector<Input::Underlay> rects;
               const float fieldWidth = field.width();
