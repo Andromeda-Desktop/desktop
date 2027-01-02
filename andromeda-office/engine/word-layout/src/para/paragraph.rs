@@ -983,6 +983,8 @@ fn break_positions(text: &str, rp: &wordcraft_doc::resolve::ResolvedPara, cs_sla
         let after_slash = match text.get(..i).and_then(|t| t.chars().next_back()) {
             Some('/') => next.is_some_and(word_char) && !break_after_slash(i),
             Some('?') => next.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_'),
+            // Word never breaks at a thin or hair space.
+            Some('\u{2009}' | '\u{200a}') => true,
             _ => false,
         };
         if (o == unicode_linebreak::BreakOpportunity::Allowed || i < text.len()) && !after_slash {

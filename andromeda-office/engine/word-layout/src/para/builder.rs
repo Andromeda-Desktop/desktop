@@ -184,7 +184,9 @@ impl<'a> Builder<'a> {
             // its first mark the face lacks: matching it again at every later mark would make a
             // long run of marks quadratic.
             let twin_for = |face: Option<FaceRef>, ch: char| {
-                face.is_some_and(|f| is_times_twin(&primary.family) && !f.is_east_asian() && (!draws_something(ch) || times_new_roman_covers(ch)))
+                face.is_some_and(|f| {
+                    !f.is_east_asian() && (is_maths(ch) || is_times_twin(&primary.family) && (!draws_something(ch) || times_new_roman_covers(ch)))
+                })
             };
             let mut with_base = false;
             let mut moved = None;
@@ -280,7 +282,7 @@ impl<'a> Builder<'a> {
         let r = wordcraft_fonts::word::resolve_in(self.db, lookup_family_in(self.db, self.env.doc, &rc.font), rc.bold, rc.italic);
         let face = face_override.unwrap_or(r.face);
         let office = asked.and_then(|f| wordcraft_fonts::office::office(f, &face.family, rc.bold, rc.italic));
-        let twin_height = twin_height && face_override.is_some() && is_times_twin(&r.face.family) && !face.is_east_asian();
+        let twin_height = twin_height && face_override.is_some() && !face.is_east_asian();
         // The display list reads every run's format (link target, strike kind, underline colour,
         // baseline shift…) from its StyleRun, so runs share one only when their formats are equal.
         // Keyed by a hash of the commonly varying fields (no allocation: this runs for every shaped
@@ -326,9 +328,14 @@ impl<'a> Builder<'a> {
             // fallback. Characters Times New Roman lacks too, East Asian fallback faces, and the
             // real Times New Roman keep the fallback face's height.
             None if twin_height => {
-                let (a, d) = wordcraft_fonts::word::line_metrics(&r.face);
-                let k = face.upem / r.face.upem.max(1.0);
-                (a * k, d * k)
+                match wordcraft_fonts::office::office(&rc.font, &r.face.family, rc.bold, rc.italic).and_then(|o| o.line) {
+                    Some((a, d)) => (a * face.upem, d * face.upem),
+                    None => {
+                        let (a, d) = wordcraft_fonts::word::line_metrics(&r.face);
+                        let k = face.upem / r.face.upem.max(1.0);
+                        (a * k, d * k)
+                    }
+                }
             }
             None => wordcraft_fonts::word::line_metrics(&face),
         };
@@ -992,6 +999,12 @@ fn pair_with_next(g: &wordcraft_fonts::ShapedGlyph, plain_advance: f64) -> f32 {
 /// there is no twin coverage gap).
 pub(crate) fn is_times_twin(family: &str) -> bool {
     !family.trim().eq_ignore_ascii_case("Times New Roman") && wordcraft_fonts::word::metric_compatible("Times New Roman", family)
+}
+
+/// Mathematical and technical signs: Word draws one the run's font lacks from Cambria Math, whose
+/// own very tall line it doesn't take.
+fn is_maths(c: char) -> bool {
+    matches!(c, '\u{2200}'..='\u{23ff}')
 }
 
 /// Characters Times New Roman covers, so a character its metric twin lacks ("₽", "‒",
