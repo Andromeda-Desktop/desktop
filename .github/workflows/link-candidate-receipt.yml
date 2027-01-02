@@ -1,0 +1,65 @@
+name: Link window launch-candidate receipt
+on:
+  push:
+    branches: [verify/candidate-916-link60-native]
+permissions:
+  contents: read
+  packages: read
+concurrency:
+  group: candidate-916-link60-native
+  cancel-in-progress: false
+jobs:
+  reply-and-offer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    env:
+      CI_REGISTRY: ghcr.io/andromeda-desktop/desktop-ci
+      CACHE: .cache/andromeda-ubuntu/e2e-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 04e514a306b81005a9f0da1a1091eee31d086f15
+          submodules: true
+          persist-credentials: false
+      - name: Verify candidate and Link source before testing
+        run: |
+          test "$(git rev-parse HEAD)" = 04e514a306b81005a9f0da1a1091eee31d086f15
+          test "$(git -C link rev-parse HEAD)" = 69e32d7f366ba74cc80f2fab10e9cb75736c89cc
+          echo "Desktop 04e514a306b81005a9f0da1a1091eee31d086f15; Link 69e32d7f366ba74cc80f2fab10e9cb75736c89cc"
+      - name: Pull build inputs (read-only token)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          tools/ci-cache.sh pull e2e-root-26.04 "$HOME/$CACHE/cache"
+      - name: Headless device and namespace
+        run: |
+          sudo modprobe udmabuf 2>/dev/null || { sudo apt-get -o Acquire::Retries=5 update -qq && sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" >/dev/null && sudo modprobe udmabuf; }
+          sudo chmod 666 /dev/udmabuf
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Build and run Link's real window
+        env:
+          UBUNTU_BUILD_LINKER: mold
+          UBUNTU_BUILD_DEBUG_INFO: "0"
+        run: |
+          set -o pipefail
+          UBUNTU_BUILD_CPUS="$(nproc)" tools/ubuntu-e2e.sh 26.04 link_app link_files_shell | tee /tmp/link-e2e-summary
+          grep -Fx 'pass link_app' /tmp/link-e2e-summary
+          grep -Fx 'pass link_files_shell' /tmp/link-e2e-summary
+      - name: Confirm the typed reply and transfer through the user interface
+        run: |
+          cd "$HOME/$CACHE/src"
+          grep -q '^reply: .*"event":"notification-action".*"reply_text":"See you at 6"' artifacts/link-app/steps.txt
+          grep -q '^away: paired from the app' artifacts/link-app/steps.txt
+          grep -q '^send clipboard: the phone received the copied text' artifacts/link-app/steps.txt
+          echo 'PASS: paired through window QR, typed Reply arrived at test phone, clipboard arrived, and file transfer suite completed'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: failure()
+        with:
+          name: link-test-diagnostics
+          retention-days: 3
+          path: |
+            /tmp/link-e2e-summary
+            ~/.cache/andromeda-ubuntu/e2e-26.04/src/e2e-logs/link_app.log
+            ~/.cache/andromeda-ubuntu/e2e-26.04/src/e2e-logs/link_files_shell.log
