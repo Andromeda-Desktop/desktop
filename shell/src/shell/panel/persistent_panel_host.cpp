@@ -399,9 +399,9 @@ void PersistentPanelHost::buildScene(Instance& instance, std::uint32_t width, st
       TooltipManager::instance().onHoverChange(next, raw->surface.get(), m_platform->wayland().outputId(raw->output));
     }
   });
-  instance.inputDispatcher.setFocusChangeCallback([raw](InputArea* /*old*/, InputArea* next) {
-    if (raw->panel != nullptr && next != nullptr) {
-      raw->panel->scrollFocusedInputIntoView(next);
+  instance.inputDispatcher.setFocusRevealCallback([raw](InputArea& next) {
+    if (raw->panel != nullptr) {
+      raw->panel->scrollFocusedInputIntoView(&next);
     }
   });
 

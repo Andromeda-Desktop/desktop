@@ -582,6 +582,42 @@ TEST_MAIN(input_dispatcher) {
     dispatcher.setSceneRoot(nullptr);
   }
 
+  // The visible edge of a control is a valid mouse target. Revealing it synchronously on focus
+  // would move it away from the original release point. Tab and explicit (including AT) focus still reveal it.
+  {
+    Node viewport;
+    viewport.setSize(100.0F, 100.0F);
+    viewport.setClipChildren(true);
+    auto* area = addArea(viewport);
+    area->setFocusable(true);
+    area->setPosition(0.0F, 94.0F);
+    int clicks = 0;
+    int gains = 0;
+    int reveals = 0;
+    area->setOnClick([&](const InputArea::PointerData&) { ++clicks; });
+    InputDispatcher dispatcher;
+    dispatcher.setSceneRoot(&viewport);
+    dispatcher.setFocusChangeCallback([&](InputArea*, InputArea* next) { gains += next == area; });
+    dispatcher.setFocusRevealCallback([&](InputArea& next) {
+      ++reveals;
+      // Stand in for a host revealing a 40px control inside a 100px viewport with 8px bottom margin.
+      next.setPosition(0.0F, 52.0F);
+    });
+    dispatcher.pointerEnter(10.0F, 98.0F, 1);
+    (void)dispatcher.pointerButton(10.0F, 98.0F, BTN_LEFT, true, 2, 0, false);
+    ok = expect(dispatcher.focusedArea() == area && gains == 1 && reveals == 0,
+                "the press focuses the exposed control without scrolling it") && ok;
+    (void)dispatcher.pointerButton(10.0F, 98.0F, BTN_LEFT, false, 3, 0, false);
+    ok = expect(clicks == 1, "a stationary release on the visible edge activates exactly once") && ok;
+    ok = expect(dispatcher.cycleTabFocus(false) && reveals == 1 && InputDispatcher::focusVisible(),
+                "Tab still reveals its target and shows the focus ring") && ok;
+    dispatcher.setFocus(nullptr);
+    area->setPosition(0.0F, 94.0F);
+    dispatcher.setFocus(area);
+    ok = expect(reveals == 2 && dispatcher.focusedArea() == area, "explicit focus still asks to reveal the target") && ok;
+    dispatcher.setSceneRoot(nullptr);
+  }
+
   // Tab passes over a control that is off.
   {
     InputDispatcher dispatcher;

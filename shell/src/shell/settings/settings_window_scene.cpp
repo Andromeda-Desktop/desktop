@@ -3007,9 +3007,9 @@ void SettingsWindow::buildScene(std::uint32_t width, std::uint32_t height) {
       TooltipManager::instance().onHoverChange(next, m_surface.get(), m_wayland->outputId(output));
     }
   });
-  m_inputDispatcher.setFocusChangeCallback([this](InputArea* /*old*/, InputArea* next) {
+  m_inputDispatcher.setFocusRevealCallback([this](InputArea& next) {
     if (!m_modalHost.isOpen()) {
-      scrollFocusedAreaIntoView(next);
+      scrollFocusedAreaIntoView(&next);
     }
   });
   m_inputDispatcher.setSceneRoot(m_sceneRoot.get());
