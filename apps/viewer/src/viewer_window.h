@@ -558,6 +558,11 @@ namespace viewer {
     void onPagePress(std::size_t page, float x, float y, bool pressed, std::uint32_t time);
     void goToPage(std::size_t page);
     [[nodiscard]] float pageTop(std::size_t page) const;
+    // To a place down the column. A long way is taken once the pages there are drawn, so none of them passes as white.
+    void goTo(float top);
+    void arrive();
+    [[nodiscard]] bool drawnAhead() const;
+    [[nodiscard]] std::pair<std::size_t, std::size_t> wayTo(float goal) const; // the pages that pass on it
     void onPageMotion(float x, float y, bool even);
     // Changes to the document (viewer_window_edit.cpp). The helper makes them, in the order they are sent, and holds
     // the undo history; its reply says which pages to draw again.
@@ -981,6 +986,9 @@ namespace viewer {
     std::unordered_map<std::size_t, std::uint64_t> m_drawnAt; // the render a page shows, or will with its swap
     std::vector<Job> m_jobs;
     Timer m_sharpen; // a zoom that came to rest
+    std::optional<float> m_ahead; // where a long way leads to, while its pages are drawn
+    float m_aheadFrom = 0.0F;     // and where the view was going before
+    Timer m_aheadWait;
     bool m_exact = false;
     float m_pixels = 1.0F;    // device px per logical px m_jobs was last made for
     float m_queuedTop = 0.0F; // the scroll offset m_jobs was last made for

@@ -195,6 +195,8 @@ film pdf changes 1 press 642 148
 keys -k Escape
 sleep 0.6
 
+film end blank 1 keys -k End
+film home blank 1 keys -k Home
 keys -k Next -k Next -k Next
 sleep 1
 film turn blank 0.8 action view.turn-right
