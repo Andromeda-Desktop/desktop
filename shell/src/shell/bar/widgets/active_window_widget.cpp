@@ -13,6 +13,7 @@
 #include "app_catalog/app_identity.h"
 #include "app_catalog/desktop_entry.h"
 #include "app_catalog/internal_app_metadata.h"
+#include "system/window_app.h"
 #include "ui/app_icon_colorization.h"
 #include "ui/builders.h"
 #include "ui/controls/flex.h"
@@ -792,7 +793,8 @@ std::string ActiveWindowWidget::resolveIconPath(const std::string& appId) {
     }
   }
 
-  return resolveByName(appId);
+  std::string path = resolveByName(appId);
+  return path.empty() ? window_app::letterIconPath(appId) : path;
 }
 
 void ActiveWindowWidget::buildDesktopIconIndex() {

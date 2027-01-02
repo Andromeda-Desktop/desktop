@@ -30,7 +30,6 @@ namespace settings {
     struct BackgroundApp {
       std::string id;
       std::string label;
-      std::string icon;
       bool allowed = false;
       bool startsAtLogin = false;
     };
@@ -38,7 +37,7 @@ namespace settings {
     std::vector<BackgroundApp> background;
     bool backgroundLoaded = false;
     std::function<void(std::string app, bool allowed)> setBackground;
-    std::function<std::unique_ptr<Node>(const std::string& icon, float size)> appIcon;
+    std::function<std::unique_ptr<Node>(const std::string& id, float size)> appIcon;
   };
 
   // Apps and Services page (.agent/mockups/settings-d6.html §3): Media Players, Running in the Background.

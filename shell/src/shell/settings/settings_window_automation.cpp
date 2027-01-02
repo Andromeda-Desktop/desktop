@@ -14,9 +14,7 @@
 #include "shell/settings/settings_window.h"
 #include "system/app_permissions.h"
 #include "app_catalog/desktop_entry.h"
-#include "system/icon_resolver.h"
 #include "ui/builders.h"
-#include "ui/controls/image.h"
 #include "ui/style.h"
 #include "util/string_utils.h"
 
@@ -394,7 +392,6 @@ void SettingsWindow::addServicesContent(
         .label = grant.app.empty() ? i18n::tr("settings.privacy.host-apps")
             : entry != nullptr     ? entry->name
                                    : grant.app,
-        .icon = entry != nullptr ? entry->icon : std::string{},
         .allowed = grant.allowed,
         .startsAtLogin = !grant.app.empty() && startsAtLogin(grant.app),
     });
@@ -427,25 +424,9 @@ void SettingsWindow::addServicesContent(
                   }
                 });
               },
-          .appIcon = [this](const std::string& icon, float size) -> std::unique_ptr<Node> {
-            // Function-local: the icon-theme walk must not run before main().
-            static IconResolver resolver;
-            if (m_surface == nullptr || icon.empty()) {
-              return nullptr;
-            }
-            const std::string& path = resolver.resolve(icon, static_cast<int>(size));
-            if (path.empty()) {
-              return nullptr;
-            }
-            Image* image = nullptr;
-            auto node = ui::image({.out = &image, .fit = ImageFit::Contain, .width = size, .height = size});
-            if (image == nullptr
-                || image->load(
-                       m_surface->renderTarget().renderer(), path, {.targetSize = static_cast<int>(size), .mipmap = true}
-                   ) == ImageLoad::Failed) {
-              return nullptr;
-            }
-            return node;
+          .appIcon = [this, &findEntry](const std::string& id, float size) -> std::unique_ptr<Node> {
+            const DesktopEntry* entry = findEntry(id);
+            return entry != nullptr ? appIcon(*entry, size) : nullptr;
           },
       }
   );

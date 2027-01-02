@@ -17,6 +17,7 @@
 #include "ui/controls/label.h"
 #include "ui/controls/segmented.h"
 #include "ui/controls/separator.h"
+#include "ui/letter_icon.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "util/memory_text.h"
@@ -456,7 +457,7 @@ void StatsPanel::syncApps() {
     const int px = static_cast<int>(std::ceil(size));
     std::string path = app.icon.empty() ? std::string() : m_icons.resolve(app.icon, px);
     if (path.empty()) {
-      path = m_icons.resolve("application-x-executable", px);
+      path = app.isApp ? letter_icon::source(app.name) : m_icons.resolve("application-x-executable", px);
     }
     if (path != row.iconPath) {
       if (row.icon != nullptr) {

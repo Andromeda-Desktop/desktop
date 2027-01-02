@@ -132,7 +132,7 @@ std::unique_ptr<Flex> ActivityWindow::buildInspector(Renderer& renderer, float s
           })
       )
   ));
-  if (const std::string path = iconPath(id.icon, iconPx); !path.empty()) {
+  if (const std::string path = iconPath(*row, id, iconPx); !path.empty()) {
     icon->load(renderer, path, {.targetSize = iconPx});
   }
   inspector->addChild(ui::row(

@@ -13,6 +13,13 @@
     no drawing: the glyph picker, plugins and brand marks.
 - **App icons:** from the icon theme, never masked or re-shaped; sizes per §2.1; a contact shadow E1 under icons of
   48 or more on glass.
+- **An app that brings no icon** (user, 2027-01-02) gets a key with the first letter of its name (`ui/letter_icon.h`),
+  the same in the launcher, dock, bar, switcher, Settings and Open With, and ahead of the icon theme's plain program icon.
+  - The key is one of eight hues, chosen by the name, in the light of our app icons: a raised top, a darker side and foot.
+  - The letter is white, in Outfit Black, and keeps the marks that belong to it ("ने"). A name starts at its first letter
+    or digit. A script that Outfit lacks takes the system's boldest font.
+  - It is drawn on a shared shape, against "not a symbol on a shared tile" below: it marks an app we know only by name.
+  - A background program is no app and keeps the plain icon; so does a bar with symbolic icons.
 - **Our app icons** (user, 2026-12-27): each app has its own icon, `dev.andromeda.<App>.svg` on a 256 canvas; never a
   borrowed theme name.
   - One idea per icon, drawn as an object with its own outline, not a symbol on a shared tile. At most two objects. It

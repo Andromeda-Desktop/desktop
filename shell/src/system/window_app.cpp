@@ -4,6 +4,7 @@
 #include "app_catalog/desktop_entry.h"
 #include "app_catalog/internal_app_metadata.h"
 #include "system/icon_resolver.h"
+#include "ui/letter_icon.h"
 
 namespace window_app {
 
@@ -24,7 +25,11 @@ namespace window_app {
     if (const std::string resolved = icons.resolve(appId, sizePx); !resolved.empty()) {
       return resolved;
     }
-    return icons.resolve("application-x-executable", sizePx);
+    return letterIconPath(appId);
+  }
+
+  std::string letterIconPath(const std::string& appId) {
+    return letter_icon::source(name(appId));
   }
 
   std::string name(const std::string& appId) {

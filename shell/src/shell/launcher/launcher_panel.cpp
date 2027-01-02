@@ -15,6 +15,7 @@
 #include "tokens/launcher.h"
 #include "tokens/launcher_start.h"
 #include "tokens/page_dots.h"
+#include "ui/letter_icon.h"
 #include "ui/palette.h"
 
 LauncherPanel::LauncherPanel(ConfigService* config, AccountsService* accounts, AsyncTextureCache* asyncTextures)
@@ -199,7 +200,7 @@ void LauncherPanel::prefetchAppIcons() {
   if (key == m_iconPrefetchKey) {
     return;
   }
-  std::vector<std::string> names{"application-x-executable"};
+  std::vector<std::string> names;
   for (const auto& result : (*apps)->query("")) {
     if (!result.iconName.empty() && result.iconPath.empty()) {
       names.push_back(result.iconName);
@@ -1168,13 +1169,13 @@ void LauncherPanel::onInputChanged(const std::string& text) {
       const std::string& resolved = m_iconResolver.resolve(result.iconName, iconTargetSize);
       if (!resolved.empty()) {
         result.iconPath = resolved;
-      } else if (result.iconName != "application-x-executable") {
-        const std::string& fallback = m_iconResolver.resolve("application-x-executable", iconTargetSize);
-        if (!fallback.empty()) {
-          result.iconPath = fallback;
-        }
+      } else if (result.appName.empty()) {
+        result.iconPath = m_iconResolver.resolve("application-x-executable", iconTargetSize);
       }
       result.iconName.clear();
+    }
+    if (result.iconPath.empty() && !result.appName.empty()) {
+      result.iconPath = letter_icon::source(result.appName);
     }
   }
 

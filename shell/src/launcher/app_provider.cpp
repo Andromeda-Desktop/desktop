@@ -27,7 +27,6 @@ namespace {
 
   constexpr Logger kLog("app-provider");
   constexpr std::size_t kMaxSearchResults = 50;
-  constexpr std::string_view kDefaultAppIcon = "application-x-executable";
   constexpr double kNameMatchPriority = 3'000.0;
   constexpr double kLocalizedNameMatchPriority = 1'500.0;
   // Below any fuzzy score: those stay within a few points of zero even with their field weights.
@@ -298,7 +297,8 @@ std::vector<LauncherResult> AppProvider::query(std::string_view text) const {
     result.subtitle = entry.genericName.empty() ? entry.comment : entry.genericName;
     result.origin = originLabel(entry.origin);
     result.originGlyph = originGlyph(entry.origin);
-    result.iconName = entry.icon.empty() ? std::string(kDefaultAppIcon) : entry.icon;
+    result.iconName = entry.icon;
+    result.appName = entry.name;
     result.glyphName = "app-window";
     if (const auto index = primaryCategoryIndex(entry.categories)) {
       result.category = appCategoryLabel(kAppCategories[*index].id);

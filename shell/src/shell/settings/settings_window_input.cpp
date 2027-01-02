@@ -16,6 +16,7 @@
 #include "system/icon_resolver.h"
 #include "ui/builders.h"
 #include "ui/controls/image.h"
+#include "ui/letter_icon.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -135,10 +136,13 @@ void SettingsWindow::addGesturesContent(settings::SettingsControlFactory& factor
 std::unique_ptr<Node> SettingsWindow::appIcon(const DesktopEntry& entry, float size) {
   // Function-local: the icon-theme walk must not run before main().
   static IconResolver resolver;
-  if (m_surface == nullptr || entry.icon.empty()) {
+  if (m_surface == nullptr) {
     return nullptr;
   }
-  const std::string& path = resolver.resolve(entry.icon, static_cast<int>(size));
+  std::string path = entry.icon.empty() ? std::string() : resolver.resolve(entry.icon, static_cast<int>(size));
+  if (path.empty()) {
+    path = letter_icon::source(entry.name);
+  }
   if (path.empty()) {
     return nullptr;
   }

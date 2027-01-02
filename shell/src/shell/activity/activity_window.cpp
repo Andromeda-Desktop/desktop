@@ -26,6 +26,7 @@
 #include "ui/controls/input.h"
 #include "ui/controls/label.h"
 #include "ui/controls/toggle.h"
+#include "ui/letter_icon.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 
@@ -94,10 +95,16 @@ void ActivityWindow::initialize(
   m_actions = actions;
 }
 
-std::string ActivityWindow::iconPath(const std::string& name, int sizePx) {
-  if (!name.empty()) {
-    if (const std::string& path = m_icons.resolve(name, sizePx); !path.empty()) {
+std::string ActivityWindow::iconPath(const ActivityRow& row, const RowIdentity& id, int sizePx) {
+  if (!id.icon.empty()) {
+    if (const std::string& path = m_icons.resolve(id.icon, sizePx); !path.empty()) {
       return path;
+    }
+  }
+  // A background program is no app: it keeps the plain icon.
+  if (!row.appId.empty()) {
+    if (std::string letter = letter_icon::source(id.name); !letter.empty()) {
+      return letter;
     }
   }
   return m_icons.resolve("application-x-executable", sizePx);
