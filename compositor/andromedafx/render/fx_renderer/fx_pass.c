@@ -4784,7 +4784,9 @@ static struct fx_framebuffer* strength_blur(
   // Full strength never fades through other strengths, and its opaque draw (fade_from_source) needs the stored blur.
   const bool full = fx_options->blur_strength >= 1.0f;
   const struct blur_data applied = blur_data_apply_strength(fx_options->blur_data, fx_options->blur_strength);
-  if (!is_scene_blur_enabled(&applied) || (!full && !blur_reads_once(&applied))) {
+  // One pass is stored at full size, which only a shape is worth: a clock covers most of an output and keeps its strength.
+  const bool shaped = fx_options->shape_spread > 0.0f;
+  if (!is_scene_blur_enabled(&applied) || (!full && !shaped && !blur_reads_once(&applied))) {
     return NULL;
   }
   // The slot of this strength (kept while its boxes are pruned away), else the least recently used one, which then
@@ -5792,7 +5794,9 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
   }
   const bool glass_fuse = glass_fuse_enabled();
   struct blur_data applied = blur_data_apply_strength(fx_options->blur_data, fx_options->blur_strength);
-  const bool lightest = fx_options->glass.on && !use_optimized && !is_scene_blur_enabled(&applied);
+  // A shape (a clock's digits) looks the same whether it reads the cache or the live scene.
+  const bool lightest = fx_options->glass.on && (!use_optimized || fx_options->shape_spread > 0.0f)
+      && !is_scene_blur_enabled(&applied);
   if (lightest) {
     applied = role_data = blur_data_role_glass_live(&applied);
     role_options.blur_strength = 1.0f;

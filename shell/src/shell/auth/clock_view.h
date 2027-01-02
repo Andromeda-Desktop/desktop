@@ -143,6 +143,9 @@ public:
   [[nodiscard]] AuthRect digitsBounds(Renderer& renderer) const;
   // The date's box as laid out; empty when it does not show.
   [[nodiscard]] AuthRect dateBounds() const;
+  // What is painted here while the compositor draws the digits: the date and its halo, empty without a date. nullopt
+  // when more than that is painted.
+  [[nodiscard]] std::optional<AuthRect> paintedDate() const;
 
   void setGlassDrawn(bool drawn);
   void setGlassInk(glass::Ink ink, bool animate);

@@ -13,6 +13,7 @@ lock_card_drag_kpx	2400	one surface shows the whole lock screen
 lock_card_drag_layouts	130	one layout per frame
 clock_slider_kpx	1850	the glass clock, its card and the cards it passes
 clock_slider_layouts	140	one surface per frame
+clock_slider_blur_kpx	2200	the overlapping cards; the clock reads the stored blur, its own would add 1000
 tidy_up_kpx	1750	all 24 widgets move at once
 tidy_up_layouts	110	each widget is laid out once, then only moves
 undo_kpx	1250	all 24 widgets move at once

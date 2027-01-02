@@ -38,6 +38,11 @@ namespace {
 
   // The ten digits of `text`'s script, for the height its digits reach.
   std::string_view digitsOf(std::string_view text) { return hasDevanagariDigit(text) ? "०१२३४५६७८९" : "0123456789"; }
+
+  // How far past a letter's edge a halo's outline reaches, and the blur that makes it soft.
+  constexpr float kDateReach = 2.5F;
+  constexpr float kDigitReach = 3.5F;
+  constexpr float kHaloBlur = 6.0F;
 } // namespace
 
 Label* addLockLabel(Node& parent, FontWeight weight, bool shadow) {
@@ -312,10 +317,6 @@ void ClockView::setHalo(float digits, float date) {
 }
 
 void ClockView::applyHalo() {
-  // How far past a letter's edge the outline reaches, and the blur that makes it soft.
-  constexpr float kDateReach = 2.5F;
-  constexpr float kDigitReach = 3.5F;
-  constexpr float kBlur = 6.0F;
   const std::array<Label*, 4> labels{m_date, m_lines[0], m_lines[1], m_lines[2]};
   for (std::size_t i = 0; i < labels.size(); ++i) {
     const Label* label = labels[i];
@@ -336,11 +337,11 @@ void ClockView::applyHalo() {
     node->setTracking(font.tracking);
     node->setVariations(font.variations);
     node->setStroke(reach / label->fontSize());
-    node->setShadow(rgba(0.0F, 0.0F, 0.0F, alpha), 0.0F, 0.0F, kBlur * m_scale);
+    node->setShadow(rgba(0.0F, 0.0F, 0.0F, alpha), 0.0F, 0.0F, kHaloBlur * m_scale);
     const float x = label->textBaseX();
     const float y = label->baselineOffset();
     node->setPosition(label->x() + x, label->y() + y);
-    const float out = reach + 2.0F * kBlur * m_scale;
+    const float out = reach + 2.0F * kHaloBlur * m_scale;
     node->setPaintExtent({-x - out, -y - out, label->width() - x + out, label->height() - y + out});
   }
 }
@@ -419,6 +420,24 @@ AuthRect ClockView::dateBounds() const {
     return {};
   }
   return {.x = m_date->x(), .y = m_date->y(), .w = m_date->width(), .h = m_date->height()};
+}
+
+std::optional<AuthRect> ClockView::paintedDate() const {
+  const auto paints = [](const Node* node) { return node->visible() && node->opacity() > 0.0F; };
+  if (!m_glassDrawn
+      || !m_lines[0]->visible()
+      || paints(m_caret)
+      || paints(m_seconds)
+      || std::ranges::any_of(m_glow, paints)
+      || std::ranges::any_of(m_halos.begin() + 1, m_halos.end(), paints)) {
+    return std::nullopt;
+  }
+  AuthRect date = dateBounds();
+  if (!date.empty()) {
+    const float out = (kDateReach + 2.0F * kHaloBlur) * m_scale;
+    date = {.x = date.x - out, .y = date.y - out, .w = date.w + 2.0F * out, .h = date.h + 2.0F * out};
+  }
+  return date;
 }
 
 GlassCoverage ClockView::compose(

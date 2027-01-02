@@ -60,6 +60,8 @@ public:
 
   // Of drawnRects(), what is drawn here: the compositor draws digits of glass.
   [[nodiscard]] std::vector<BackgroundRect> inkRects() const;
+  // All its surface paints, halos too; nullopt: anywhere on it.
+  [[nodiscard]] std::optional<std::vector<BackgroundRect>> paintedRects() const;
 
   // Solid and tinted digits that something may stand in front of: their coverage, like clockGlassMask(), which is empty
   // for them. Empty for glass.
@@ -93,6 +95,8 @@ private:
   void doLayout(Renderer& renderer) override;
   void doUpdate(Renderer& renderer) override;
 
+  // A part of the clock where `frame` draws it: the upright box round it.
+  [[nodiscard]] static BackgroundRect upright(const Frame& frame, const AuthRect& part);
   [[nodiscard]] bool hour24() const;
   [[nodiscard]] ClockState stateNow() const;
   void build();

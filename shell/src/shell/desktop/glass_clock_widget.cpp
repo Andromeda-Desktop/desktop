@@ -623,23 +623,25 @@ std::vector<DesktopWidget::BackgroundRect> DesktopGlassClock::drawnRects() const
   if (!m_shown) {
     return parts;
   }
-  const Frame& frame = m_shown->frame;
-  const float across = std::abs(std::cos(frame.tilt));
-  const float along = std::abs(std::sin(frame.tilt));
   for (const AuthRect& part : {m_digits, m_dateArea}) {
-    if (part.empty()) {
-      continue;
+    if (!part.empty()) {
+      parts.push_back(upright(m_shown->frame, part));
     }
-    // Turned about the middle of the box: the upright box round it.
-    const float dx = part.x + part.w * 0.5F - frame.width * 0.5F;
-    const float dy = part.y + part.h * 0.5F - frame.height * 0.5F;
-    const float x = frame.width * 0.5F + dx * std::cos(frame.tilt) - dy * std::sin(frame.tilt);
-    const float y = frame.height * 0.5F + dx * std::sin(frame.tilt) + dy * std::cos(frame.tilt);
-    const float width = part.w * across + part.h * along;
-    const float height = part.w * along + part.h * across;
-    parts.push_back({x - width * 0.5F, y - height * 0.5F, width, height});
   }
   return parts;
+}
+
+DesktopWidget::BackgroundRect DesktopGlassClock::upright(const Frame& frame, const AuthRect& part) {
+  const float across = std::abs(std::cos(frame.tilt));
+  const float along = std::abs(std::sin(frame.tilt));
+  // Turned about the middle of the box: the upright box round it.
+  const float dx = part.x + part.w * 0.5F - frame.width * 0.5F;
+  const float dy = part.y + part.h * 0.5F - frame.height * 0.5F;
+  const float x = frame.width * 0.5F + dx * std::cos(frame.tilt) - dy * std::sin(frame.tilt);
+  const float y = frame.height * 0.5F + dx * std::sin(frame.tilt) + dy * std::cos(frame.tilt);
+  const float width = part.w * across + part.h * along;
+  const float height = part.w * along + part.h * across;
+  return {x - width * 0.5F, y - height * 0.5F, width, height};
 }
 
 void DesktopGlassClock::setShown(bool shown) {
@@ -816,6 +818,17 @@ std::vector<DesktopWidget::BackgroundRect> DesktopGlassClock::inkRects() const {
     parts.erase(parts.begin());
   }
   return parts;
+}
+
+std::optional<std::vector<DesktopWidget::BackgroundRect>> DesktopGlassClock::paintedRects() const {
+  if (!m_drawn || !m_shown || !m_view || m_cutInk.shown()) {
+    return std::nullopt;
+  }
+  const std::optional<AuthRect> date = m_view->paintedDate();
+  if (!date) {
+    return std::nullopt;
+  }
+  return date->empty() ? std::vector<BackgroundRect>{} : std::vector{upright(m_shown->frame, *date)};
 }
 
 void DesktopGlassClock::setClockGlassDrawn(bool drawn) {

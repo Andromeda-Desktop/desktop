@@ -241,7 +241,6 @@ namespace andromeda {
     applyLook();
     m_opacity = state->glassMaskOpacity;
     applyAlpha();
-    m_blur.setLive(true);
     m_blur.setBackdropSampling(true);
     m_blur.update(
         tree, surface, box, box, corner_radii_none(), nullptr,

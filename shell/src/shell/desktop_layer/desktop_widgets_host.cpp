@@ -1108,6 +1108,22 @@ void DesktopWidgetsHost::prepareFrame(DesktopWidgetInstance& instance, bool need
     }
   }
   syncInput(instance, std::move(input));
+  if (instance.clock != nullptr) {
+    std::optional<std::vector<InputRect>> content;
+    if (const auto painted = instance.clock->paintedRects()) {
+      content.emplace();
+      for (const DesktopWidget::BackgroundRect& part : *painted) {
+        const float x = std::floor(left + part.x * scale);
+        const float y = std::floor(top + part.y * scale);
+        content->push_back(
+            {static_cast<int>(x), static_cast<int>(y),
+             static_cast<int>(std::ceil(left + (part.x + part.width) * scale) - x),
+             static_cast<int>(std::ceil(top + (part.y + part.height) * scale) - y)}
+        );
+      }
+    }
+    syncContent(instance, std::move(content));
+  }
 
   if (instance.widget->hasVisibleBackground()) {
     const std::optional<float> themedTint = instance.widget->themedGlassTint();
@@ -1149,6 +1165,17 @@ void DesktopWidgetsHost::syncInput(DesktopWidgetInstance& instance, std::vector<
   instance.surface->setInputRegion(input);
   instance.surface->noteUncommittedCommand();
   instance.input = std::move(input);
+}
+
+void DesktopWidgetsHost::syncContent(DesktopWidgetInstance& instance, std::optional<std::vector<InputRect>> content) {
+  DskSurfaceClient* dsk = instance.surface->dsk();
+  if (dsk == nullptr || instance.content == content) {
+    return;
+  }
+  const bool sent = content ? dsk->setContentRegion(m_wayland->compositor(), *content) : dsk->setContentRegion(nullptr);
+  if (sent) {
+    instance.content = std::move(content);
+  }
 }
 
 ClockBackdrop DesktopWidgetsHost::backdropOf(const DesktopWidgetInstance& instance, const WaylandOutput& output) const {

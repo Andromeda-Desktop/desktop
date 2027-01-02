@@ -169,6 +169,8 @@ private:
     DskSurfaceClient::Curve glideCurve = DskSurfaceClient::Curve::SpringStandard;
     // The input region last set.
     std::optional<std::vector<InputRect>> input;
+    // The content region last set; nullopt: the whole surface.
+    std::optional<std::vector<InputRect>> content;
   };
 
   struct Lift {
@@ -238,6 +240,8 @@ private:
   void forgetDrag(const wl_surface* surface);
   // Only what a widget draws takes the pointer; the rest of its box belongs to the desktop under it.
   static void syncInput(DesktopWidgetInstance& instance, std::vector<InputRect> input);
+  // Where the surface paints: glass over the clear rest may sample the stored blur of the wallpaper.
+  void syncContent(DesktopWidgetInstance& instance, std::optional<std::vector<InputRect>> content);
   // Coverage of the wallpaper as drawn on the output with this key; empty (full resolution) if the output is unknown.
   [[nodiscard]] TextureCoverage wallpaperMaskCoverage(const std::string& outputName) const;
   // Re-targets every mask after output geometry or the wallpaper fill mode may have changed.

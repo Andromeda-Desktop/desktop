@@ -12,6 +12,8 @@ namespace {
 
   // The glow inside the edge ends 11 px in (glass.frag).
   constexpr float kSpread = 12.0F;
+  // The compositor takes that much along the map's edges as clear (scene_output_choose_blur_sources).
+  static_assert(kSpread <= kGlassShapeMargin);
   // The shadow of what stands in front: its blur, how far it falls, and its strength; lengths are surface px.
   constexpr float kShadowRadius = 7.0F;
   constexpr float kShadowRight = 2.0F;

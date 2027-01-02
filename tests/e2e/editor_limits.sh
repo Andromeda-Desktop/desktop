@@ -138,6 +138,7 @@ desktop_part() {
   grim "$OUT/3-clock.png"
   # The handle of Size, on both sides.
   scene clock_slider drag 1760 380 90 0
+  result clock_slider_blur_kpx "$(awk '$5 > 0 { px += $6; n++ } END { printf "%d", n ? px / n / 1000 : 0 }' "$OUT/clock_slider.frames")"
   grim "$OUT/4-clock-slid.png"
   press "Widgets"
   sleep 1
