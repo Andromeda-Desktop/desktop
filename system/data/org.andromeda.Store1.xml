@@ -25,7 +25,7 @@
       <arg name="apps" type="aa{sv}" direction="out" />
     </method>
     <!-- Where Android apps come from, F-Droid first, without a network. Keys: address, name (what it calls itself), apps
-         (u, how many it has), own (b, the user added it). Empty until the first one was fetched. An Android app also has
+         (u, how many it has; 0 until it was fetched), own (b, the user added it). An Android app also has
          catalogue, the name of the one it is from; of one that two have, F-Droid's is offered, and the app that is here
          is updated from the one whose app its own makers signed. -->
     <method name="Catalogues">

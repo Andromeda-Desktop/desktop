@@ -125,8 +125,7 @@ struct Package {
 #[derive(Deserialize)]
 struct Kept<'a> {
     /// What the catalogue calls itself.
-    #[serde(default)]
-    name: String,
+    name: Option<String>,
     /// F-Droid's own number of this state, in milliseconds since 1970.
     timestamp: i64,
     languages: Vec<String>,
@@ -210,11 +209,12 @@ pub struct Apps {
     pub from: Vec<(String, String, usize)>,
 }
 
+/// An app in one of the catalogues.
 #[derive(Debug)]
-struct Listed {
-    offer: Offer,
+pub struct Listed {
+    pub offer: Offer,
     /// Where the icon is, or "".
-    icon: String,
+    pub icon: String,
     /// Which of the files has the rest, where in it, and its length.
     file: usize,
     page: (u64, usize),
@@ -294,7 +294,7 @@ fn sha256(bytes: &[u8]) -> String {
 }
 
 fn network(e: impl std::fmt::Display) -> anyhow::Error {
-    Failure::error("network", format!("F-Droid: {e}"))
+    Failure::error("network", e.to_string())
 }
 
 /// One DER value: its tag, what is in it, the whole of it, and what comes after.
@@ -357,12 +357,13 @@ fn key_and_signature<'a>(block: &'a [u8], fingerprint: &str) -> Option<(&'a [u8]
 
 /// `entry.json` of a jar that the key of the certificate with `fingerprint` signed.
 fn signed_entry(jar: &[u8], fingerprint: &str) -> Result<Vec<u8>> {
-    let mut jar = zip::ZipArchive::new(Cursor::new(jar)).context("F-Droid's entry is not a jar")?;
+    let mut jar = zip::ZipArchive::new(Cursor::new(jar)).context("the catalogue's entry is not a jar")?;
     let named = |end: &str| {
         let names = jar.file_names().filter_map(std::result::Result::ok);
         let mut found = names.filter(|n| n.starts_with("META-INF/") && n.ends_with(end));
         let name = found.next().map(String::from);
-        name.filter(|_| found.next().is_none()).with_context(|| format!("F-Droid's entry has no single {end} file"))
+        name.filter(|_| found.next().is_none())
+            .with_context(|| format!("the catalogue's entry has no single {end} file"))
     };
     let (list, block) = (named(".SF")?, named(".RSA")?);
     let mut read = |name: &str| -> Result<Vec<u8>> {
@@ -376,18 +377,18 @@ fn signed_entry(jar: &[u8], fingerprint: &str) -> Result<Vec<u8>> {
     let (key, signature) = key_and_signature(&block, fingerprint)
         .context("the entry has no signature of this fingerprint's certificate")?;
     let key = ring::signature::UnparsedPublicKey::new(&ring::signature::RSA_PKCS1_2048_8192_SHA256, key);
-    key.verify(&list, signature).ok().context("F-Droid's entry is not signed with its key")?;
+    key.verify(&list, signature).ok().context("the catalogue's entry is not signed with its key")?;
     let says = |text: &[u8], key: &str, of: &[u8]| {
         let wanted = format!("{key}: {}", BASE64.encode(Sha256::digest(of)));
         String::from_utf8_lossy(text).lines().filter(|line| line.starts_with(key)).eq([wanted.as_str()])
     };
-    ensure!(says(&list, "SHA-256-Digest-Manifest", &manifest), "F-Droid's entry was changed: its manifest");
+    ensure!(says(&list, "SHA-256-Digest-Manifest", &manifest), "the catalogue's entry was changed: its manifest");
     let listed = String::from_utf8_lossy(&manifest);
     ensure!(
         listed.lines().filter(|line| line.starts_with("Name")).eq(["Name: entry.json"]),
-        "F-Droid's entry: its list"
+        "the catalogue's entry: its list"
     );
-    ensure!(says(&manifest, "SHA-256-Digest", &entry), "F-Droid's entry was changed");
+    ensure!(says(&manifest, "SHA-256-Digest", &entry), "the catalogue's entry was changed");
     Ok(entry)
 }
 
@@ -552,7 +553,8 @@ impl Apps {
         self
     }
 
-    fn first(&self, id: &str) -> Option<&Listed> {
+    /// The app as the first catalogue that has it lists it.
+    pub fn first(&self, id: &str) -> Option<&Listed> {
         self.listed.get(id).and_then(|listed| listed.first())
     }
 
@@ -561,11 +563,11 @@ impl Apps {
         self.first(id).map(|listed| &listed.offer)
     }
 
-    /// What an install over `here` brings: the newest by the same makers, else what anybody gets.
-    pub fn offer_over(&self, id: &str, here: Option<&Signed>) -> Option<&Offer> {
-        let offers = || self.listed.get(id).into_iter().flatten().map(|listed| &listed.offer);
-        let same = here.and_then(|here| offers().filter(|o| o.same_maker(here)).rev().max_by_key(|o| o.code));
-        same.or_else(|| self.offer(id))
+    /// The one an install over `here` brings: the newest by the same makers, else the first.
+    pub fn over(&self, id: &str, here: Option<&Signed>) -> Option<&Listed> {
+        let all = self.listed.get(id).into_iter().flatten();
+        let same = |here| all.filter(|l| l.offer.same_maker(here)).rev().max_by_key(|l| l.offer.code);
+        here.and_then(same).or_else(|| self.first(id))
     }
 
     /// What the catalogue at `address` calls itself, or "".
@@ -573,18 +575,12 @@ impl Apps {
         self.from.iter().find(|(from, ..)| from == address).map_or("", |(_, name, _)| name)
     }
 
-    /// Where the app's icon is, or "".
-    pub fn icon(&self, id: &str) -> &str {
-        self.first(id).map_or("", |listed| &listed.icon)
-    }
-
-    /// What the page of `id` shows, from the disk. Blocking.
-    pub fn details(&self, id: &str) -> Result<Details> {
-        let listed = self.first(id).and_then(|listed| Some((listed, self.files.get(listed.file)?)));
-        let (listed, file) = listed.with_context(|| format!("{id} is not in F-Droid's catalogue"))?;
+    /// What the page of an app shows, from the disk. Blocking.
+    pub fn details(&self, listed: &Listed) -> Result<Details> {
+        let file = self.files.get(listed.file).context("no catalogue on disk")?;
         let (at, length) = listed.page;
         let mut bytes = vec![0; length];
-        file.read_exact_at(&mut bytes, at).context("F-Droid's catalogue on disk")?;
+        file.read_exact_at(&mut bytes, at).context("the catalogue on disk")?;
         Ok(serde_json::from_slice::<Package>(&bytes)?.details(&self.languages, &listed.offer.from))
     }
 
@@ -650,13 +646,13 @@ impl Repository {
         match read {
             Ok(file) => Ok(Some((file, bytes))),
             Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(e).context("F-Droid's catalogue on disk"),
+            Err(e) => Err(e).context("the catalogue on disk"),
         }
     }
 
     /// `None` when it is kept in other languages.
     fn kept<'a>(&self, bytes: &'a [u8]) -> Result<Option<Kept<'a>>> {
-        let kept: Kept = serde_json::from_slice(bytes).context("F-Droid's catalogue on disk")?;
+        let kept: Kept = serde_json::from_slice(bytes).context("the catalogue on disk")?;
         Ok(Some(kept).filter(|kept| kept.languages == self.languages))
     }
 
@@ -670,7 +666,7 @@ impl Repository {
                 apps.add(name, &package, &self.base, (at as u64, text.len()));
             }
         }
-        apps.of(&self.base, &kept.name, file)
+        apps.of(&self.base, kept.name.as_deref().unwrap_or_default(), file)
     }
 
     /// The catalogue on disk. Blocking.
@@ -683,14 +679,15 @@ impl Repository {
     pub fn refresh(&self) -> Result<Apps> {
         let mut jar = Vec::new();
         self.get("/entry.jar", ENTRY_TIME)?.take(MAX_ENTRY).read_to_end(&mut jar).map_err(network)?;
-        let entry: Entry = serde_json::from_slice(&(self.open)(&jar, &self.fingerprint)?).context("F-Droid's entry")?;
+        let entry: Entry =
+            serde_json::from_slice(&(self.open)(&jar, &self.fingerprint)?).context("the catalogue's entry")?;
         let Some((file, bytes)) = self.bytes()? else { return self.whole(&entry) };
         let kept = self.kept(&bytes).unwrap_or_else(|e| {
             log::warn!("{e:#}; fetching it again");
             None
         });
-        let Some(kept) = kept else { return self.whole(&entry) };
-        ensure!(entry.timestamp >= kept.timestamp, "F-Droid answers with an older catalogue than the one here");
+        let Some(kept) = kept.filter(|kept| kept.name.is_some()) else { return self.whole(&entry) };
+        ensure!(entry.timestamp >= kept.timestamp, "{} answers with an older catalogue than the one here", self.base);
         if entry.timestamp == kept.timestamp {
             File::options().append(true).open(self.file())?.set_modified(SystemTime::now())?;
             return Ok(self.apps(&kept, file, &bytes));
@@ -711,8 +708,8 @@ impl Repository {
             packages: BTreeMap<String, &'a RawValue>,
         }
         let bytes = self.checked(&entry.index)?;
-        let index: Index = serde_json::from_slice(&bytes).context("F-Droid's catalogue")?;
-        ensure!(!index.packages.is_empty(), "F-Droid's catalogue has no apps");
+        let index: Index = serde_json::from_slice(&bytes).context("the catalogue")?;
+        ensure!(!index.packages.is_empty(), "the catalogue has no apps");
         let packages = index.packages.into_iter().filter_map(|(name, text)| {
             let package = self.read(&name, serde_json::from_str(text.get()))?;
             Some((name, package))
@@ -728,7 +725,7 @@ impl Repository {
                 Some(package)
             }
             Err(e) => {
-                log::warn!("F-Droid's {name}: {e}");
+                log::warn!("{}: {name}: {e}", self.base);
                 None
             }
         }
@@ -738,10 +735,14 @@ impl Repository {
         #[derive(Deserialize)]
         struct Diff {
             #[serde(default)]
+            repo: BTreeMap<String, serde_json::Value>,
+            #[serde(default)]
             packages: BTreeMap<String, serde_json::Value>,
         }
         let bytes = self.checked(diff)?;
-        let mut diff: Diff = serde_json::from_slice(&bytes).with_context(|| format!("F-Droid's {}", diff.name))?;
+        let mut diff: Diff = serde_json::from_slice(&bytes).with_context(|| format!("{}{}", self.base, diff.name))?;
+        // In which language the kept name is, nothing tells.
+        ensure!(!diff.repo.contains_key("name"), "it has a new name");
         let new: Vec<String> =
             diff.packages.keys().filter(|name| !kept.packages.contains_key(*name)).cloned().collect();
         let old = kept.packages.iter().map(|(name, text)| (name.clone(), text.get()));
@@ -760,7 +761,7 @@ impl Repository {
             let package = self.read(&name, patched)?;
             Some((name, package))
         });
-        self.keep(timestamp, &kept.name, packages)
+        self.keep(timestamp, kept.name.as_deref().unwrap_or_default(), packages)
     }
 
     /// Writes the catalogue, whole or not at all: it is read again at the next start.
@@ -800,10 +801,10 @@ impl Repository {
 
     /// A file of the catalogue, when it is the one that is named.
     fn checked(&self, file: &Remote) -> Result<Vec<u8>> {
-        ensure!(file.size <= MAX_INDEX, "F-Droid's {} is too large", file.name);
+        ensure!(file.size <= MAX_INDEX, "{}{} is too large", self.base, file.name);
         let mut bytes = Vec::with_capacity(usize::try_from(file.size)?);
         self.get(&file.name, INDEX_TIME)?.take(file.size + 1).read_to_end(&mut bytes).map_err(network)?;
-        ensure!(sha256(&bytes) == file.sha256, "F-Droid's {} is not the file it signed", file.name);
+        ensure!(sha256(&bytes) == file.sha256, "{}{} is not the file it signed", self.base, file.name);
         Ok(bytes)
     }
 
@@ -819,7 +820,7 @@ impl Repository {
         if let Err(e) = fs::remove_dir_all(self.dir.join("installs"))
             && e.kind() != ErrorKind::NotFound
         {
-            log::warn!("old downloads of F-Droid: {e}");
+            log::warn!("old downloads: {e}");
         }
     }
 
@@ -832,7 +833,7 @@ impl Repository {
         progress: impl Fn(u64, u64),
     ) -> Result<PathBuf> {
         let file = &offer.file;
-        ensure!((1..=MAX_APP).contains(&file.size), "F-Droid's {} has no size to go by", file.name);
+        ensure!((1..=MAX_APP).contains(&file.size), "{}{} has no size to go by", self.base, file.name);
         progress(0, file.size);
         let mut body = self.get(&file.name, APP_TIME)?;
         let (send, pieces) = sync_channel::<std::io::Result<Vec<u8>>>(8);
@@ -866,7 +867,7 @@ impl Repository {
                     let piece = piece.map_err(network)?;
                     heard = Instant::now();
                     done += piece.len() as u64;
-                    ensure!(done <= file.size, "F-Droid's {} is larger than it says", file.name);
+                    ensure!(done <= file.size, "{}{} is larger than it says", self.base, file.name);
                     hash.update(&piece);
                     out.write_all(&piece)?;
                     progress(done, file.size);
@@ -879,7 +880,12 @@ impl Repository {
         if done < file.size {
             return Err(network("the download ended early"));
         }
-        ensure!(format!("{:x}", hash.finalize()) == file.sha256, "F-Droid's {} is not the file it signed", file.name);
+        ensure!(
+            format!("{:x}", hash.finalize()) == file.sha256,
+            "{}{} is not the file it signed",
+            self.base,
+            file.name
+        );
         Ok(path)
     }
 }
@@ -1071,20 +1077,32 @@ mod tests {
             pictures: vec![format!("{}/a/1.png", german.base)],
             links: vec![("source", "https://a.b/c".to_owned())],
         };
-        assert_eq!(apps.details("apk/a.a")?, page);
-        assert!(apps.details("apk/b.b").is_err());
+        let details = |apps: &Apps| apps.details(apps.first("apk/a.a").context("a.a")?);
+        assert_eq!(details(&apps)?, page);
+        assert!(apps.first("apk/b.b").is_none());
         let before = german.load()?.context("kept")?;
+
+        let renamed = site.put("/diff/20.json", b"{\"repo\":{\"name\":{\"en-US\":\"New\"}}}");
+        let index = site.put("/index-v2.json", packages.to_string().replace("Mine", "New").as_bytes());
+        entry(25, &index, json!({ "20": renamed }));
+        assert_eq!(german.refresh()?.named(&german.base), "New");
+        fs::write(
+            german.file(),
+            fs::read_to_string(german.file())?.replace(r#""name":"New","languages""#, r#""languages""#),
+        )?;
+        assert_eq!(german.load()?.context("kept")?.named(&german.base), "");
+        assert_eq!(german.refresh()?.named(&german.base), "New", "kept before names were");
 
         entry(15, &index, json!({}));
         assert!(german.refresh().is_err(), "an older catalogue");
-        site.put("/diff/20.json", b"{}");
-        entry(30, &index, json!({ "20": { "name": "/diff/20.json", "sha256": sha256(b"other"), "size": 2 } }));
+        site.put("/diff/25.json", b"{}");
+        entry(30, &index, json!({ "25": { "name": "/diff/25.json", "sha256": sha256(b"other"), "size": 2 } }));
         assert_eq!(ids(&german.refresh()?), ["apk/a.a", "apk/b.b"], "a changed difference: the whole instead");
         site.put("/index-v2.json", b"{\"packages\":{}}");
         entry(40, &index, json!({}));
         assert!(german.refresh().is_err(), "a changed catalogue");
         assert_eq!(ids(&german.load()?.context("kept")?), ["apk/a.a", "apk/b.b"], "the last good one stays");
-        assert_eq!(before.details("apk/a.a")?, page, "a list and its pages stay together");
+        assert_eq!(details(&before)?, page, "a list and its pages stay together");
         assert!(repository(&["fr_FR", "fr"])?.load()?.is_none(), "kept in other languages");
         Ok(())
     }
@@ -1166,7 +1184,7 @@ mod tests {
         let both = both.join(shelf(own, "Mine", &[("a.a", 9, "maker"), ("c.c", 3, "y")])?);
         let ids: Vec<&str> = both.catalogue.apps.iter().map(|a| a.id.as_str()).collect();
         assert_eq!(ids, ["apk/a.a", "apk/b.b", "apk/c.c"]);
-        let from = |id: &str, here: Option<&Signed>| both.offer_over(id, here).map(|o| (o.from.as_str(), o.code));
+        let from = |id: &str, here: Option<&Signed>| both.over(id, here).map(|l| (l.offer.from.as_str(), l.offer.code));
         assert_eq!(from("apk/a.a", None), Some((REPO, 1)), "a newer one elsewhere takes no app of F-Droid's");
         let mut here = Signed { package: "a.a".into(), code: 1, running: false, signers: vec!["maker".into()] };
         assert_eq!(from("apk/a.a", Some(&here)), Some((own, 9)));

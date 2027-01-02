@@ -9,7 +9,7 @@ use anyhow::{Context, ensure};
 
 use crate::android::{Runner, Signed};
 use crate::catalogue::App;
-use crate::fdroid::{Added, Apps, Offer, Repository};
+use crate::fdroid::{Added, Apps, Listed, Offer, Repository};
 use crate::flatpak::Failure;
 use crate::queue::ANDROID;
 use crate::updates::{self, Notes};
@@ -18,14 +18,19 @@ use crate::updates::{self, Notes};
 /// phone's code), icon-address (where its icon is, for `Picture`), warnings (F-Droid's words, as "Tracking"). `None` for
 /// every other app.
 pub(super) fn describe(apps: &Apps, app: &App) -> Option<Dict> {
-    let offer = apps.offer(&app.id)?;
+    Some(describe_as(apps, app, apps.first(&app.id)?))
+}
+
+/// The same for the one that `listed` is.
+fn describe_as(apps: &Apps, app: &App, listed: &Listed) -> Dict {
+    let offer = &listed.offer;
     let mut dict = super::describe(app, None);
     put(&mut dict, "source", Source::FDroid.name());
     put(&mut dict, "fits", if offer.phone_only { "phone" } else { "" });
-    put(&mut dict, "icon-address", apps.icon(&app.id));
+    put(&mut dict, "icon-address", listed.icon.as_str());
     put(&mut dict, "warnings", offer.warnings.clone());
     put(&mut dict, "catalogue", apps.named(&offer.from));
-    Some(dict)
+    dict
 }
 
 /// Its row of `Sources`.
@@ -66,6 +71,12 @@ impl Here {
     }
 }
 
+impl Here {
+    fn app(&self, id: &str) -> Option<&Signed> {
+        self.signed.iter().find(|app| id.strip_prefix(ANDROID) == Some(app.package.as_str()))
+    }
+}
+
 /// The icon on disk of an app that is here.
 fn put_icon(dict: &mut Dict, package: &str) {
     if let Some(icon) = crate::android::icon(package) {
@@ -82,9 +93,10 @@ pub(super) fn updates(apps: &Apps) -> anyhow::Result<Vec<Dict>> {
     let Some(here) = Here::look()? else { return Ok(Vec::new()) };
     let row = |app: &Signed| {
         let id = format!("{ANDROID}{}", app.package);
-        let offer = apps.offer_over(&id, Some(app)).filter(|offer| offer.updates(app))?;
-        let mut dict = describe(apps, apps.catalogue.get(&id)?)?;
-        let news = apps.details(&id).map(|details| paragraphs(&details.news)).unwrap_or_default();
+        let listed = apps.over(&id, Some(app)).filter(|listed| listed.offer.updates(app))?;
+        let offer = &listed.offer;
+        let mut dict = describe_as(apps, apps.catalogue.get(&id)?, listed);
+        let news = apps.details(listed).map(|details| paragraphs(&details.news)).unwrap_or_default();
         put(&mut dict, "version", offer.version.as_str());
         put_icon(&mut dict, &app.package);
         put(&mut dict, "news", news);
@@ -102,14 +114,15 @@ pub(super) fn updates(apps: &Apps) -> anyhow::Result<Vec<Dict>> {
 pub(super) fn updated(apps: &Apps) -> anyhow::Result<Vec<(i64, Dict)>> {
     let Some(here) = Here::look()? else { return Ok(Vec::new()) };
     let row = |past: updates::Past| {
-        let mut dict = apps.catalogue.get(&past.id).and_then(|app| describe(apps, app));
+        let listed = apps.over(&past.id, here.app(&past.id));
+        let mut dict = apps.catalogue.get(&past.id).zip(listed).map(|(app, listed)| describe_as(apps, app, listed));
         let dict = dict.get_or_insert_with(|| {
             let name = past.id.trim_start_matches(ANDROID).to_owned();
             super::describe(&App { id: past.id.clone(), name, ..App::default() }, None)
         });
-        // F-Droid's news are of its newest version, which the one here may not be.
-        let newest = apps.offer(&past.id).is_some_and(|offer| offer.version == past.version);
-        let news = apps.details(&past.id).ok().filter(|_| newest).map(|details| paragraphs(&details.news));
+        // A catalogue's news are of its newest version, which the one here may not be.
+        let newest = listed.filter(|listed| listed.offer.version == past.version);
+        let news = newest.and_then(|listed| apps.details(listed).ok()).map(|details| paragraphs(&details.news));
         put(dict, "news", news.unwrap_or_default());
         put(dict, "version", past.version);
         put_icon(dict, past.id.trim_start_matches(ANDROID));
@@ -125,8 +138,8 @@ pub(super) fn updated(apps: &Apps) -> anyhow::Result<Vec<(i64, Dict)>> {
 pub(super) fn keep(apps: &Apps, id: &str, keep: bool) -> anyhow::Result<()> {
     let here = Here::look()?.context("droiduin does not answer")?;
     let code = if keep {
-        let signed = here.signed.iter().find(|app| id.strip_prefix(ANDROID) == Some(app.package.as_str()));
-        apps.offer_over(id, signed).with_context(|| format!("there is no update of {id}"))?.code.to_string()
+        let listed = apps.over(id, here.app(id)).with_context(|| format!("there is no update of {id}"))?;
+        listed.offer.code.to_string()
     } else {
         String::new()
     };
@@ -136,7 +149,7 @@ pub(super) fn keep(apps: &Apps, id: &str, keep: bool) -> anyhow::Result<()> {
 /// Whether F-Droid has a newer version for the app here. Blocking.
 pub(super) fn has_update(apps: &Apps, id: &str) -> bool {
     let signed = Runner::find().and_then(|runner| runner.signed().ok()).unwrap_or_default();
-    signed.iter().any(|here| apps.offer_over(id, Some(here)).is_some_and(|offer| offer.updates(here)))
+    signed.iter().any(|here| apps.over(id, Some(here)).is_some_and(|listed| listed.offer.updates(here)))
 }
 
 impl Store {
@@ -150,7 +163,7 @@ impl Store {
         let apps = self.android();
         let dict = apps.catalogue.get(id).and_then(|app| describe(&apps, app));
         let mut dict = dict.with_context(|| format!("F-Droid has no {id}"))?;
-        let details = apps.details(id)?;
+        let details = apps.details(apps.first(id).context("no longer listed")?)?;
         let links = details.links.into_iter().map(|(kind, url)| (kind.to_owned(), url)).collect::<Vec<_>>();
         put(&mut dict, "description", details.description);
         put(&mut dict, "release-notes", details.news);
@@ -164,9 +177,8 @@ impl Store {
         let this = self.clone();
         let found = blocking(move || {
             if Runner::find().is_some() {
-                let catalogues = this.repositories();
-                catalogues.iter().for_each(Repository::tidy);
-                this.stock_android(&catalogues);
+                this.repositories().iter().for_each(Repository::tidy);
+                this.stock_android();
             }
             Ok(())
         });
@@ -186,10 +198,10 @@ impl Store {
         std::iter::once(Repository::new(&cache, languages)).chain(own).collect()
     }
 
-    /// Takes what is on disk of these. Blocking.
-    fn stock_android(&self, catalogues: &[Repository]) {
+    /// Takes what is on disk. Blocking.
+    fn stock_android(&self) {
         let _one = lock(&self.0.stocking);
-        let found = catalogues.iter().filter_map(|catalogue| {
+        let found = self.repositories().into_iter().filter_map(|catalogue| {
             catalogue.load().unwrap_or_else(|e| {
                 log::warn!("{}: {e:#}", catalogue.address());
                 None
@@ -234,8 +246,7 @@ impl Store {
                     Err(e) => log::warn!("{}: {e:#}", catalogue.address()),
                 }
             }
-            // One may have been added or taken away meanwhile.
-            this.stock_android(&this.repositories());
+            this.stock_android();
             Ok(())
         });
         if let Err(e) = asked.await {
@@ -250,15 +261,18 @@ impl Store {
     pub(super) fn catalogue_rows(&self) -> Vec<Dict> {
         let apps = self.android();
         let row = |catalogue: &Repository| {
-            let (_, name, count) = apps.from.iter().find(|(from, ..)| from == catalogue.address())?;
+            let found = apps.from.iter().find(|(from, ..)| from == catalogue.address());
+            let count = found.map_or(0, |(.., count)| *count);
+            let known = found.map(|(_, name, _)| name.as_str()).filter(|name| !name.is_empty());
+            let name = known.unwrap_or_else(|| if catalogue.is_fdroid() { "F-Droid" } else { catalogue.address() });
             let mut dict = Dict::new();
             put(&mut dict, "address", catalogue.address());
-            put(&mut dict, "name", if name.is_empty() { catalogue.address() } else { name });
-            put(&mut dict, "apps", u32::try_from(*count).unwrap_or(u32::MAX));
+            put(&mut dict, "name", name);
+            put(&mut dict, "apps", u32::try_from(count).unwrap_or(u32::MAX));
             put(&mut dict, "own", !catalogue.is_fdroid());
-            Some(dict)
+            dict
         };
-        self.repositories().iter().filter_map(row).collect()
+        self.repositories().iter().map(row).collect()
     }
 
     /// Takes the catalogue at `link` in once it answered, signed as the link says. Blocking.
@@ -281,7 +295,7 @@ impl Store {
                 Added::keep(&all)?;
             }
         }
-        self.stock_android(&self.repositories());
+        self.stock_android();
         Ok(())
     }
 
@@ -296,7 +310,7 @@ impl Store {
             Added::keep(&all)?;
             Repository::added(&crate::pictures::folder(), &self.0.languages, &gone).forget();
         }
-        self.stock_android(&self.repositories());
+        self.stock_android();
         Ok(())
     }
 
@@ -309,7 +323,7 @@ impl Store {
     ) -> anyhow::Result<()> {
         let runner = Runner::find().ok_or_else(|| Failure::error("runner", "no droiduin"))?;
         let here = runner.signed()?.into_iter().find(|app| id.strip_prefix(ANDROID) == Some(app.package.as_str()));
-        let offer = lock(&self.0.stock).android.offer_over(id, here.as_ref()).cloned();
+        let offer = lock(&self.0.stock).android.over(id, here.as_ref()).map(|listed| listed.offer.clone());
         let offer = offer.ok_or_else(|| Failure::error("gone", format!("F-Droid has no {id} for this computer")))?;
         let from = self.repositories().into_iter().find(|catalogue| catalogue.address() == offer.from);
         let from = from.ok_or_else(|| Failure::error("gone", format!("{} is no catalogue any more", offer.from)))?;
