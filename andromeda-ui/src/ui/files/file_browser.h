@@ -456,7 +456,7 @@ public:
   void onItemDrag(std::size_t index);
   void onItemRelease(std::size_t index);
   // A bound cell shows a row whose stat is not read yet (FB-SPEED).
-  void wantStat(const std::shared_ptr<const FileInfo>& row);
+  void wantStat(const std::shared_ptr<const FileInfo>& row, std::size_t index);
   void onBandStart(bool icons, float x, float y);
   void backgroundMenu(float sceneX, float sceneY); // clears the selection, then the host's background menu
   void onBandMove(bool icons, float x, float y);
@@ -758,6 +758,7 @@ private:
   std::shared_ptr<void> m_thumbWake; // ThumbnailService::Subscription
   std::uint64_t m_thumbRevision = 0; // ThumbnailService::uploadRevision() the pages last drew
   std::vector<std::shared_ptr<const FileInfo>> m_statWanted;
+  std::optional<std::pair<std::size_t, std::size_t>> m_statShown; // first and last row bound since the last ask
   bool m_statPosted = false;
   FileGroupBy m_group = FileGroupBy::None;
   bool m_extensions = true;
