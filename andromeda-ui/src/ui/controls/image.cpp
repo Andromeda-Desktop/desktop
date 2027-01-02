@@ -204,6 +204,8 @@ void Image::setCutout(TextureId front, const std::array<float, 4>& area) {
   );
 }
 
+void Image::setShownBy(TextureId front) { m_image->setCutout({.texture = front, .inverted = front.valid()}); }
+
 void Image::setPadding(float padding) {
   if (m_padding == padding) {
     return;

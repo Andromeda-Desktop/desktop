@@ -1134,24 +1134,34 @@ void DesktopWidgetsHost::syncInput(DesktopWidgetInstance& instance, std::vector<
 
 ClockBackdrop DesktopWidgetsHost::backdropOf(const DesktopWidgetInstance& instance, const WaylandOutput& output) const {
   ClockBackdrop backdrop;
-  if (m_wallpaper != nullptr
-      && desktop_edit::standsBehind(instance.placed.widget)
-      && !Style::reduceTransparency()) {
-    if (ShownWallpaper shown = m_wallpaper->shownOn(output.connectorName); !shown.picture.empty()) {
-      backdrop = {
-          .wallpaper = std::move(shown.picture),
-          .view =
-              {.screenWidth = desktop_widgets::outputLogicalWidth(output),
-               .screenHeight = desktop_widgets::outputLogicalHeight(output),
-               .fillMode = shown.fillMode,
-               .span = shown.span},
-          .originX = instance.surface->marginLeft(),
-          .originY = instance.surface->marginTop(),
-          .pixelScale = instance.surface->effectiveBufferScale(),
-      };
-    }
+  if (desktop_edit::standsBehind(instance.placed.widget)) {
+    backdrop = pictureUnder(output);
+  }
+  if (!backdrop.wallpaper.empty()) {
+    backdrop.originX = instance.surface->marginLeft();
+    backdrop.originY = instance.surface->marginTop();
+    backdrop.pixelScale = instance.surface->effectiveBufferScale();
   }
   return backdrop;
+}
+
+ClockBackdrop DesktopWidgetsHost::pictureUnder(const WaylandOutput& output) const {
+  if (m_wallpaper == nullptr || Style::reduceTransparency()) {
+    return {};
+  }
+  ShownWallpaper shown = m_wallpaper->shownOn(output.connectorName);
+  if (shown.picture.empty()) {
+    return {};
+  }
+  return {
+      .wallpaper = std::move(shown.picture),
+      .view = {
+          .screenWidth = desktop_widgets::outputLogicalWidth(output),
+          .screenHeight = desktop_widgets::outputLogicalHeight(output),
+          .fillMode = shown.fillMode,
+          .span = shown.span
+      },
+  };
 }
 
 void DesktopWidgetsHost::syncPictureDepth(

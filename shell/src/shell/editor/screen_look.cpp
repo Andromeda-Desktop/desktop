@@ -12,8 +12,10 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <filesystem>
 #include <format>
 #include <sstream>
+#include <system_error>
 
 namespace editor {
   namespace {
@@ -39,13 +41,20 @@ namespace editor {
 
     // By the order of looks().
     constexpr std::array<ReadyScreen, 6> kScreens{{
-        {{500, 270}, Corner::UnderClock, {{{"weather", WidgetSize::Medium}, {"battery", WidgetSize::Small}}}, 2},
-        {{170, 180}, Corner::TopEnd, {}, 0},
-        {{500, 300}, Corner::TopEnd, {{{"month", WidgetSize::Small}}}, 1},
-        {{500, 230}, Corner::UnderClock, {{{"media_player", WidgetSize::Medium}}}, 1},
-        {{500, 270}, Corner::TopStart, {{{"weather", WidgetSize::Medium}}}, 1},
-        {{260, 220}, Corner::TopEnd, {{{"weather", WidgetSize::Small}, {"world_clock", WidgetSize::Small}}}, 2},
+        {{500, 340}, Corner::UnderClock, {{{"weather", WidgetSize::Medium}, {"battery", WidgetSize::Small}}}, 2},
+        {{148, 220}, Corner::TopEnd, {}, 0},
+        {{500, 400}, Corner::TopEnd, {{{"month", WidgetSize::Small}}}, 1},
+        {{500, 270}, Corner::UnderClock, {{{"media_player", WidgetSize::Medium}}}, 1},
+        {{500, 310}, Corner::TopStart, {{{"weather", WidgetSize::Medium}}}, 1},
+        {{234, 296}, Corner::TopEnd, {{{"weather", WidgetSize::Small}, {"world_clock", WidgetSize::Small}}}, 2},
     }};
+
+    // The sizes of looks() are for a screen of this size.
+    constexpr float kDrawnWidth = 1280.0F;
+    constexpr float kDrawnHeight = 720.0F;
+    // Of the digits, in em; of a poster with the day over them.
+    constexpr float kDigits = 0.76F;
+    constexpr float kPosterDigits = 1.8F;
 
     constexpr float kEdge = 48.0F;
     constexpr float kTop = 84.0F;
@@ -79,6 +88,12 @@ namespace editor {
     const std::size_t at = std::min(index, looks().size() - 1);
     const ReadyScreen& ready = kScreens[at];
     ScreenLook look{.clock = lookFor(looks()[at], colours), .place = clockPlaceText(ready.clock)};
+    const float grown = std::min(screen.width / kDrawnWidth, screen.height / kDrawnHeight);
+    const float em = std::clamp(
+        std::round(clockSizeFor(look.clock.size) * grown), static_cast<float>(kClockSizeMin),
+        static_cast<float>(kClockSizeMax)
+    );
+    look.clock.size = std::format("{:.0f}", em);
     const std::span<const ReadyWidget> widgets(ready.widgets.data(), ready.count);
     float across = kGap * static_cast<float>(widgets.empty() ? 0 : widgets.size() - 1);
     for (const ReadyWidget& widget : widgets) {
@@ -87,6 +102,15 @@ namespace editor {
     // A screen too narrow or too low for them shows the clock alone.
     if (across + 2.0F * kEdge > screen.width || screen.height < 600.0F) {
       return look;
+    }
+    if (ready.corner == Corner::UnderClock) {
+      // The cards keep their size on every screen: the digits end over them.
+      const float half = em * (clockStyleById(look.clock.style).layout == ClockLayout::Poster ? kPosterDigits : kDigits) * 0.5F;
+      const float cards = screen.height * kUnderClock - desktop_widgets::extentOf(widgets.front().size).height * 0.5F;
+      const float middle = std::min(static_cast<float>(ready.clock.y) / 1000.0F * screen.height, cards - kGap - half);
+      look.place = clockPlaceText(
+          {.x = ready.clock.x, .y = static_cast<int>(std::lround(middle / screen.height * 1000.0F))}
+      );
     }
     float x = ready.corner == Corner::TopStart ? kEdge
         : ready.corner == Corner::TopEnd       ? screen.width - kEdge - across
@@ -141,6 +165,7 @@ namespace editor {
       return look;
     }
     look.side = side;
+    look.drawn.reset();
     if (side == Side::Desktop) {
       if (look.picture && look.picture->empty()) {
         look.picture.reset();
@@ -194,6 +219,11 @@ namespace editor {
     lock.placed = !look.widgets.empty();
   }
 
+  bool pictureIsThere(const std::string& picture) {
+    std::error_code error;
+    return !picture.starts_with('/') || std::filesystem::exists(picture, error);
+  }
+
   std::vector<GridWidgetState> widgetsOf(const ScreenLook& look, const std::string& output) {
     const auto stamp = static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
     std::vector<GridWidgetState> widgets = look.widgets;
@@ -231,6 +261,15 @@ namespace editor {
     });
   }
 
+  bool hasClock(const ScreenLook& look, const ClockLook& clock) {
+    if (look.side == Side::LockScreen) {
+      return look.clock == clock;
+    }
+    const auto main = std::ranges::find_if(look.widgets, isClock);
+    return main != look.widgets.end()
+        && desktop_clock::settingsFrom(settingsOf(clock, main->settings)) == desktop_clock::settingsFrom(main->settings);
+  }
+
   std::string textOf(const ScreenLook& look) {
     if (look.holds == ScreenLook::Holds::Clock) {
       return keptText(look.clock);
@@ -254,6 +293,18 @@ namespace editor {
       table.insert("stacked", look.stacked);
       table.insert("depth", look.depth);
       table.insert("row", std::move(row));
+      if (look.drawn) {
+        table.insert(
+            "drawn",
+            toml::table{
+                {"size", look.drawn->size},
+                {"x", look.drawn->x},
+                {"y", look.drawn->y},
+                {"weight", look.drawn->weight},
+                {"variations", look.drawn->variations},
+            }
+        );
+      }
     }
     table.insert(
         "widgets", widgets::detail::writePlacedSection(true, kDesktopWidgetsSchemaVersion, {}, look.widgets)
@@ -299,6 +350,18 @@ namespace editor {
             look.row.push_back(*value);
           }
         }
+      }
+      if (const auto* drawn = table["drawn"].as_table()) {
+        const auto share = [&](std::string_view key) {
+          return std::clamp((*drawn)[key].value_or(0.0F), 0.0F, 1.0F);
+        };
+        look.drawn = ScreenLook::Drawn{
+            .size = share("size"),
+            .x = share("x"),
+            .y = share("y"),
+            .weight = (*drawn)["weight"].value_or(0),
+            .variations = stringAt(*drawn, "variations", {}),
+        };
       }
     }
     bool enabled = true;

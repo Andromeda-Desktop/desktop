@@ -95,6 +95,8 @@ struct ImageFade {
 struct ImageCutout {
   TextureId texture;
   std::array<float, 4> rect{0.0F, 0.0F, 1.0F, 1.0F};
+  // The other way round: only what the texture covers shows.
+  bool inverted = false;
   bool operator==(const ImageCutout&) const = default;
 };
 

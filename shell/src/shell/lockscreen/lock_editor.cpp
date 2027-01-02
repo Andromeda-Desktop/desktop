@@ -174,7 +174,7 @@ LockEditor::Draft LockEditor::savedDraft() const {
       : own->second == lock_wallpaper::kDesktop ? std::string{}
                                                          : own->second;
   if (draft.lock.placed) {
-    draft.placed = placedWidgets();
+    draft.placed = placedWidgets(m_config->config().features.get<LockscreenWidgetsConfig>());
   }
   return draft;
 }
@@ -678,6 +678,7 @@ void LockEditor::layoutScene(float width, float height) {
         .pixelScale = m_surface->effectiveBufferScale(),
     };
   }
+  m_backdropShown = backdrop;
   const bool picture = !ryoku && input.layout == AuthLayout::Picture;
   // As on the lock: no place is looked for while the picture is still being read.
   const bool pictureComing = !plain && sharp.id == 0 && !m_sharpLease.empty() && !m_sharpLease.failed();
@@ -1042,19 +1043,40 @@ editor::PictureTools LockEditor::pictureTools() const {
   return tools;
 }
 
-// The ready-made ones, then those the user kept.
-std::vector<editor::ClockLook> LockEditor::shownLooks() const {
-  const editor::PictureColours& inks = m_shelf->colours();
-  std::vector<editor::ClockLook> shown;
-  for (const editor::Look& look : editor::looks()) {
-    shown.push_back(editor::lookFor(look, inks));
+const editor::LookShelf& LockEditor::looks() const {
+  const float scale = std::max(m_scale, 0.1F);
+  m_looks.show({
+      .side = editor::Side::LockScreen,
+      .kept = m_draft.lock.looks,
+      .before = m_draft.lock.lookBefore,
+      .colours = m_shelf->colours(),
+      .screen = {m_width / scale, m_height / scale},
+  });
+  return m_looks;
+}
+
+editor::ScreenLook LockEditor::shownLook() const {
+  std::vector<GridWidgetState> widgets;
+  for (const LockEditorFree::Item& item : m_draft.placed) {
+    widgets.push_back(item.saved(m_connector, m_width, m_height, m_scale));
   }
-  for (const std::string& text : m_draft.lock.looks) {
-    if (std::optional<editor::ClockLook> kept = editor::keptLook(text)) {
-      shown.push_back(std::move(*kept));
-    }
+  editor::ScreenLook look = editor::lockScreenLook(m_draft.lock, m_draft.picture, std::move(widgets));
+  if (layout() == AuthLayout::Picture && m_clockSpot.size > 0.0F && m_width > 0.0F && m_height > 0.0F) {
+    look.drawn = editor::ScreenLook::Drawn{
+        .size = m_clockSpot.size / m_height,
+        .x = m_clockSpot.x / m_width,
+        .y = (m_clockSpot.y + m_clockMiddle) / m_height,
+        .weight = m_clockLook.first,
+        .variations = m_clockLook.second,
+    };
   }
-  return shown;
+  return look;
+}
+
+std::string LockEditor::shownPicture() const {
+  return !m_draft.picture.empty()                    ? m_draft.picture
+      : wallpaperSettings(m_config->config()).enabled ? wallpaperChoices(*m_config).getWallpaperPath(m_connector)
+                                                      : std::string{};
 }
 
 editor::LookTools LockEditor::lookTools() const {
@@ -1083,23 +1105,16 @@ editor::LookTools LockEditor::lookTools() const {
     tools.tiles.push_back(std::move(other));
     tools.picked = m_draft.lock.theme == kRyoku ? static_cast<int>(kLayouts.size()) : indexOf(kLayouts, m_draft.lock.layout);
   } else {
-    const std::vector<editor::ClockLook> shown = shownLooks();
-    const std::span<const editor::Look> ready = editor::looks();
-    for (std::size_t i = 0; i < shown.size(); ++i) {
-      std::string name = i < ready.size()
-          ? i18n::tr("editor.looks." + std::string(ready[i].name))
-          : i18n::tr("editor.looks.yours", "number", std::to_string(i - ready.size() + 1));
-      tools.tiles.push_back(editor::lookTile(std::move(name), shown[i], accentInk(), pictureInk(), inkTo));
-      if (shown[i] == current) {
-        tools.picked = static_cast<int>(i);
-      }
-    }
+    tools.backdrop = m_backdropShown;
+    const editor::LookShelf& shelf = looks();
+    shelf.fill(tools, *m_gallery, accentInk(), pictureInk(), inkTo);
+    tools.picked = shelf.worn(shownLook(), shownPicture());
+    tools.keeps = true;
+    tools.canKeep = tools.picked < 0
+        || shelf.looks()[static_cast<std::size_t>(tools.picked)].kind == editor::LookShelf::Kind::Before;
   }
-  const bool kept = !m_layouts && tools.picked >= static_cast<int>(editor::looks().size());
   tools.chips = {
       {.glyph = "layout", .name = i18n::tr("editor.looks.layout"), .on = m_layouts},
-      {.glyph = kept ? "x" : "bookmark", .name = i18n::tr(kept ? "editor.looks.remove" : "editor.looks.keep"),
-       .enabled = kept || tools.picked < 0 || m_layouts},
       {.glyph = "copy", .name = i18n::tr("editor.looks.same-as-desktop")},
   };
   return tools;
@@ -1558,13 +1573,41 @@ void LockEditor::pickLook(std::size_t index) {
     }
     return;
   }
-  const std::vector<editor::ClockLook> shown = shownLooks();
-  if (index < shown.size()) {
-    change();
-    m_draft.lock.theme = "andromeda";
-    editor::apply(shown[index], m_draft.lock);
-    startClock();
+  const editor::LookShelf& shelf = looks();
+  if (index >= shelf.looks().size()) {
+    return;
   }
+  const editor::ScreenLook look = shelf.looks()[index].look;
+  std::string before = shelf.beforeWith(shownLook(), shownPicture());
+  change();
+  editor::wear(look, m_draft.lock);
+  m_draft.lock.lookBefore = std::move(before);
+  if (look.holds == editor::ScreenLook::Holds::Screen) {
+    m_draft.placed = placedWidgets({.widgets = editor::widgetsOf(look, m_connector)});
+    m_freeState.selected = -1;
+    if (look.picture && editor::pictureIsThere(*look.picture)) {
+      m_draft.picture = *look.picture;
+    }
+  }
+  startClock();
+}
+
+void LockEditor::keepLook() {
+  editor::ScreenLook look = shownLook();
+  look.picture = shownPicture();
+  change();
+  m_draft.lock.looks.push_back(editor::textOf(look));
+}
+
+void LockEditor::removeLook(std::size_t index) {
+  const std::vector<editor::LookShelf::Shown>& shown = looks().looks();
+  if (index >= shown.size() || shown[index].kind != editor::LookShelf::Kind::Kept
+      || shown[index].index >= m_draft.lock.looks.size()) {
+    return;
+  }
+  const auto at = static_cast<std::ptrdiff_t>(shown[index].index);
+  change();
+  m_draft.lock.looks.erase(m_draft.lock.looks.begin() + at);
 }
 
 void LockEditor::pressLookChip(std::size_t index) {
@@ -1572,13 +1615,6 @@ void LockEditor::pressLookChip(std::size_t index) {
     m_layouts = !m_layouts;
     refresh();
   } else if (index == 1) {
-    std::vector<std::string>& looks = m_draft.lock.looks;
-    const std::string text = editor::keptText(editor::lookOf(m_draft.lock));
-    change();
-    if (std::erase(looks, text) == 0) {
-      looks.push_back(text);
-    }
-  } else if (index == 2) {
     for (const GridWidgetState& widget : m_config->config().features.get<DesktopWidgetsConfig>().widgets) {
       if (widget.type == "clock" && widget.enabled && desktop_clock::drawsClock(widget.settings)) {
         change();
@@ -1844,10 +1880,9 @@ void LockEditor::pressWidgetChip(std::size_t index) {
 
 // --- Placed widgets --------------------------------------------------------------------------------------------------
 
-std::vector<LockEditorFree::Item> LockEditor::placedWidgets() const {
+std::vector<LockEditorFree::Item> LockEditor::placedWidgets(const LockscreenWidgetsConfig& config) const {
   std::vector<LockEditorFree::Item> items;
-  for (const auto& [widget, screen, box] :
-       m_widgetLayout.place(m_config->config().features.get<LockscreenWidgetsConfig>())) {
+  for (const auto& [widget, screen, box] : m_widgetLayout.place(config)) {
     if (screen == m_connector) {
       items.push_back({widget.id, widget.type, {box.x, box.y, box.width, box.height}, widget.settings});
     }
@@ -2096,6 +2131,7 @@ bool LockEditor::save() {
   change("clock_frost", next.clockFrost, lock.clockFrost);
   change("clock_motion", next.clockMotion, lock.clockMotion);
   change("looks", next.looks, lock.looks);
+  change("look_before", next.lookBefore, lock.lookBefore);
   if (next.widgets != m_opened.lock.widgets) {
     change("widgets", next.widgets, lock.widgets);
   }

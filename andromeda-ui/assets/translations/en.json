@@ -2064,7 +2064,9 @@
         "bold": "Bold",
         "devanagari": "Devanagari",
         "grotesk": "Grotesk",
+        "italic": "Italic",
         "light": "Light",
+        "poster": "Poster",
         "serif": "Serif",
         "slim": "Slim",
         "soft": "Soft"
@@ -10984,7 +10986,8 @@
       "yours": "Yours {number}",
       "layout": "Layout",
       "keep": "Keep This Look",
-      "remove": "Remove This Look",
+      "before": "Before",
+      "remove-named": "Remove {name}",
       "same-as-desktop": "Same as Desktop",
       "same-as-lock": "Same as Lock Screen"
     },

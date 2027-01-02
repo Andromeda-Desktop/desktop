@@ -35,8 +35,8 @@ namespace editor {
         {.name = "soft", .style = "flex", .axes = axes(980, 112, 100), .face = "soft"},
         {.name = "slim", .style = "flex", .axes = axes(560, 30, 0), .face = "slim"},
         {.name = "serif", .style = "editorial", .axes = {}, .face = "serif"},
-        {.name = "italic", .style = "italic", .axes = {}, .face = "serif"},
-        {.name = "poster", .style = "poster", .axes = {}, .face = "serif"},
+        {.name = "italic", .style = "italic", .axes = {}, .face = "italic"},
+        {.name = "poster", .style = "poster", .axes = {}, .face = "poster"},
         {.name = "devanagari", .style = "devanagari", .axes = {}, .face = "devanagari"},
         {.name = "grotesk", .style = "outline", .axes = {}, .face = "grotesk"},
     }};
@@ -166,14 +166,14 @@ namespace editor {
 
   std::span<const Look> looks() {
     static const std::array<Look, 6> kLooks{{
-        {.name = "summit", .clock = {.style = "flex", .axes = axes(760, 100, 0), .material = "glass", .size = "178"}},
-        {.name = "quiet", .clock = {.style = "flex", .axes = axes(330, 88, 0), .material = "solid", .size = "112"},
+        {.name = "summit", .clock = {.style = "flex", .axes = axes(640, 100, 100), .material = "glass", .size = "300"}},
+        {.name = "quiet", .clock = {.style = "flex", .axes = axes(330, 88, 0), .material = "solid", .size = "104"},
          .colour = 1},
-        {.name = "tall", .clock = {.style = "flex", .axes = axes(560, 30, 0), .material = "glass", .size = "300"}},
-        {.name = "cover", .clock = {.style = "poster", .material = "tint", .size = "120"}, .colour = 1},
-        {.name = "soft", .clock = {.style = "flex", .axes = axes(980, 112, 100), .material = "tint", .size = "150"},
+        {.name = "tall", .clock = {.style = "flex", .axes = axes(560, 30, 0), .material = "glass", .size = "400"}},
+        {.name = "cover", .clock = {.style = "poster", .material = "tint", .size = "132"}, .colour = 1},
+        {.name = "soft", .clock = {.style = "flex", .axes = axes(980, 112, 100), .material = "tint", .size = "210"},
          .colour = 3},
-        {.name = "letter", .clock = {.style = "italic", .material = "solid", .size = "170"}, .colour = 2},
+        {.name = "letter", .clock = {.style = "italic", .material = "solid", .size = "230"}, .colour = 2},
     }};
     return kLooks;
   }

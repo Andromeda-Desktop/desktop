@@ -102,7 +102,7 @@ PY
   press "Redo"
   press "Done"
   wait_for "Done did not close the editor" closed 2
-  is lockscreen clock_size 300
+  is lockscreen clock_size 400
   is lockscreen clock_width 30
   is lockscreen clock_material tint
 
@@ -188,9 +188,14 @@ PY
   wait_for "the desktop side did not open" mapped "andromeda-widget-edit"
   wait_for "the lock screen side stayed" gone "andromeda-lock-editor"
   press "Letter"
-  is desktop_widgets/widget/clock/settings face serif
-  is desktop_widgets/widget/clock/settings material solid
+  # A look brings a clock of its own in place of the one that stood there.
+  italic() { grep -rqs "face = \"italic\"" "$HOME/.local/state/andromeda/shell"; }
+  upright() { ! italic; }
+  wait_for "the look is not on the desktop" italic
+  wait_for "the clock that stood there stayed" gone "andromeda-desktop-widget-clock-clock"
   press "Undo"
+  wait_for "Undo left the clock of the look" upright
+  wait_for "Undo did not bring the clock back" mapped "andromeda-desktop-widget-clock-clock"
   press "Pictures"
   press "moss"
   is wallpaper/default path "$HOME/Pictures/Walls/moss.png"

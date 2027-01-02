@@ -135,41 +135,52 @@ editor::PictureTools DesktopTools::pictureTools(const std::string& screen) const
   return tools;
 }
 
-// The ready-made ones, then those the user kept, here or on the lock screen.
-std::vector<editor::ClockLook> DesktopTools::shownLooks() const {
-  std::vector<editor::ClockLook> shown;
-  for (const editor::Look& look : editor::looks()) {
-    shown.push_back(editor::lookFor(look, m_shelf.colours()));
+const editor::LookShelf& DesktopTools::looksOf(const std::string& screen) {
+  const LockscreenConfig& lock = m_host.config->config().features.get<LockscreenConfig>();
+  editor::LookScreen size;
+  if (const WaylandOutput* output = desktop_widgets::findOutputByKey(m_host.wayland, screen); output != nullptr) {
+    const float scale = std::max(m_host.uiScale(), 0.1F);
+    size = {
+        desktop_widgets::outputLogicalWidth(*output) / scale, desktop_widgets::outputLogicalHeight(*output) / scale
+    };
   }
-  for (const std::string& text : m_host.config->config().features.get<LockscreenConfig>().looks) {
-    if (std::optional<editor::ClockLook> kept = editor::keptLook(text)) {
-      shown.push_back(std::move(*kept));
-    }
-  }
-  return shown;
+  editor::LookShelf& shelf = m_looks[screen];
+  shelf.show({
+      .side = editor::Side::Desktop,
+      .kept = lock.looks,
+      .before = lock.desktopLookBefore,
+      .colours = m_shelf.colours(),
+      .screen = size,
+  });
+  return shelf;
 }
 
-editor::LookTools DesktopTools::lookTools(const std::string& screen) const {
+editor::ScreenLook DesktopTools::shownOn(const std::string& screen) const {
+  std::vector<GridWidgetState> widgets;
+  for (const auto& placed : m_host.layout.shown()) {
+    if (placed.screen == screen) {
+      widgets.push_back(placed.widget);
+    }
+  }
+  return editor::desktopLook(pictureOf(screen), std::move(widgets));
+}
+
+editor::LookTools DesktopTools::lookTools(const std::string& screen) {
   editor::LookTools tools{.picture = pictureOf(screen)};
+  if (const WaylandOutput* output = desktop_widgets::findOutputByKey(m_host.wayland, screen); output != nullptr) {
+    tools.backdrop = m_host.widgets.pictureUnder(*output);
+  }
   if (tools.picture.starts_with("color:")) {
     (void)tryParseHexColor(std::string_view(tools.picture).substr(6), tools.plain);
     tools.picture.clear();
   }
   const editor::PictureColours& inks = m_shelf.colours();
-  const GridWidgetState* clock = subject(screen);
-  const Settings now = clock != nullptr ? clock->settings : Settings{};
-  const std::vector<editor::ClockLook> shown = shownLooks();
-  const std::span<const editor::Look> ready = editor::looks();
-  for (std::size_t i = 0; i < shown.size(); ++i) {
-    std::string name = i < ready.size()
-        ? i18n::tr("editor.looks." + std::string(ready[i].name))
-        : i18n::tr("editor.looks.yours", "number", std::to_string(i - ready.size() + 1));
-    tools.tiles.push_back(editor::lookTile(std::move(name), shown[i], editor::accentInk(), inks[1], inks[2]));
-    if (clock != nullptr
-        && desktop_clock::settingsFrom(editor::settingsOf(shown[i], now)) == desktop_clock::settingsFrom(now)) {
-      tools.picked = static_cast<int>(i);
-    }
-  }
+  const editor::LookShelf& shelf = looksOf(screen);
+  shelf.fill(tools, m_host.gallery(), editor::accentInk(), inks[1], inks[2]);
+  tools.picked = shelf.worn(shownOn(screen), pictureOf(screen));
+  tools.keeps = true;
+  tools.canKeep = tools.picked < 0
+      || shelf.looks()[static_cast<std::size_t>(tools.picked)].kind == editor::LookShelf::Kind::Before;
   tools.chips = {{.glyph = "copy", .name = i18n::tr("editor.looks.same-as-lock")}};
   return tools;
 }
@@ -192,8 +203,10 @@ editor::ClockTools DesktopTools::clockTools(const std::string& screen) const {
   const auto set = [&tools](editor::ClockSlider slider, float min, float max, float value) {
     tools.sliders[std::to_underlying(slider)] = {.min = min, .max = max, .value = std::clamp(value, min, max)};
   };
-  set(editor::ClockSlider::Weight, std::max(static_cast<float>(face.weightMin), kThinnestWeight),
-      static_cast<float>(face.weightMax), static_cast<float>(clock.weight > 0 ? clock.weight : face.weight));
+  if (face.weightMax > face.weightMin) {
+    set(editor::ClockSlider::Weight, std::max(static_cast<float>(face.weightMin), kThinnestWeight),
+        static_cast<float>(face.weightMax), static_cast<float>(clock.weight > 0 ? clock.weight : face.weight));
+  }
   if (face.widthMax > face.widthMin) {
     set(editor::ClockSlider::Width, static_cast<float>(face.widthMin), static_cast<float>(face.widthMax),
         static_cast<float>(clock.width > 0 ? clock.width : face.width));
@@ -279,7 +292,7 @@ void DesktopTools::hang(const desktop_edit::Pictures& pictures) {
   }
 }
 
-void DesktopTools::hangOn(const std::string& picture) {
+desktop_edit::Pictures DesktopTools::picturesWith(const std::string& picture) const {
   desktop_edit::Pictures pictures = m_host.state().pictures;
   const std::string here = connector(m_host.screen());
   for (auto& [connector, shown] : pictures) {
@@ -287,8 +300,12 @@ void DesktopTools::hangOn(const std::string& picture) {
       shown = picture;
     }
   }
+  return pictures;
+}
+
+void DesktopTools::hangOn(const std::string& picture) {
   m_host.closePanels();
-  m_host.dispatch(desktop_edit::Hang{std::move(pictures)});
+  m_host.dispatch(desktop_edit::Hang{picturesWith(picture)});
 }
 
 void DesktopTools::pickPicture(std::size_t index) {
@@ -350,10 +367,51 @@ void DesktopTools::dress(const std::function<void(Settings&)>& change, const std
 }
 
 void DesktopTools::pickLook(std::size_t index) {
-  const std::vector<editor::ClockLook> shown = shownLooks();
-  if (index < shown.size()) {
-    dress([&](Settings& settings) { settings = editor::settingsOf(shown[index], std::move(settings)); });
+  const std::string screen = m_host.screen();
+  const editor::LookShelf& shelf = looksOf(screen);
+  if (index >= shelf.looks().size() || m_host.layout.readOnly()) {
+    return;
   }
+  const editor::ScreenLook look = shelf.looks()[index].look;
+  const std::string before = shelf.beforeWith(shownOn(screen), pictureOf(screen));
+  if (look.holds == editor::ScreenLook::Holds::Clock) {
+    dress([&](Settings& settings) { settings = editor::settingsOf(look.clock, std::move(settings)); });
+  } else {
+    std::vector<GridWidgetState> widgets = m_host.layout.widgets();
+    for (const auto& placed : m_host.layout.shown()) {
+      if (placed.screen == screen) {
+        std::erase_if(widgets, [&](const GridWidgetState& widget) { return widget.id == placed.widget.id; });
+      }
+    }
+    std::ranges::move(editor::widgetsOf(look, screen), std::back_inserter(widgets));
+    const bool hangs = look.picture && lock_wallpaper::liveType(*look.picture).empty() && editor::pictureIsThere(*look.picture);
+    m_host.closePanels();
+    m_host.dispatch(desktop_edit::Wear{
+        .widgets = std::move(widgets), .pictures = hangs ? picturesWith(*look.picture) : m_host.state().pictures
+    });
+  }
+  if (before != m_host.config->config().features.get<LockscreenConfig>().desktopLookBefore) {
+    (void)m_host.config->setOverride({"lockscreen", "desktop_look_before"}, before);
+  }
+  m_host.refresh();
+}
+
+void DesktopTools::keepLook() {
+  std::vector<std::string> looks = m_host.config->config().features.get<LockscreenConfig>().looks;
+  looks.push_back(editor::textOf(shownOn(m_host.screen())));
+  (void)m_host.config->setOverride({"lockscreen", "looks"}, std::move(looks));
+  m_host.refresh();
+}
+
+void DesktopTools::removeLook(std::size_t index) {
+  const std::vector<editor::LookShelf::Shown>& shown = looksOf(m_host.screen()).looks();
+  std::vector<std::string> looks = m_host.config->config().features.get<LockscreenConfig>().looks;
+  if (index >= shown.size() || shown[index].kind != editor::LookShelf::Kind::Kept || shown[index].index >= looks.size()) {
+    return;
+  }
+  looks.erase(looks.begin() + static_cast<std::ptrdiff_t>(shown[index].index));
+  (void)m_host.config->setOverride({"lockscreen", "looks"}, std::move(looks));
+  m_host.refresh();
 }
 
 void DesktopTools::pressLookChip(std::size_t index) {

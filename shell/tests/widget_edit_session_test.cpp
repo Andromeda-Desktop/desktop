@@ -84,6 +84,7 @@ namespace {
             [](const Dress&) { return "Dress"; },
             [](const Settled&) { return "Settled"; },
             [](const Hang&) { return "Hang"; },
+            [](const Wear&) { return "Wear"; },
             [](const Undo&) { return "Undo"; },
             [](const Redo&) { return "Redo"; },
             [](const TidyUp&) { return "TidyUp"; },
@@ -372,6 +373,9 @@ namespace {
   Event sampleEvent(std::type_identity<Dress>) { return Dress{"clock-1", {{"face", std::string("serif")}}}; }
   Event sampleEvent(std::type_identity<Settled>) { return Settled{}; }
   Event sampleEvent(std::type_identity<Hang>) { return Hang{{{"DP-1", "/lake.png"}}}; }
+  Event sampleEvent(std::type_identity<Wear>) {
+    return Wear{{makeWidget("weather-1", "weather", "DP-1", WidgetSize::Small, {4, 0, 0})}, {{"DP-1", "/lake.png"}}};
+  }
   Event sampleEvent(std::type_identity<Undo>) { return Undo{}; }
   Event sampleEvent(std::type_identity<Redo>) { return Redo{}; }
   Event sampleEvent(std::type_identity<TidyUp>) { return TidyUp{"DP-1", busyLeftLuma(), std::nullopt}; }
@@ -427,6 +431,7 @@ namespace {
       {"Dress", {"-", "Resting|UpdateWidget,Save", "-", "-", "-", "-"}},
       {"Settled", {"-", "Resting|", "-", "-", "-", "-"}},
       {"Hang", {"-", "Resting|HangPictures", "-", "-", "-", "-"}},
+      {"Wear", {"-", "Resting|HangPictures,RestoreLayout,Save", "-", "-", "-", "-"}},
       {"Undo", {"-", "Resting|RestoreLayout,Save", "-", "-", "-", "Styling|RestoreLayout,Save"}},
       {"Redo", {"-", "Resting|RestoreLayout,Save", "-", "-", "-", "Styling|RestoreLayout,Save"}},
       {"TidyUp", {"-", "Resting|ApplyPlaces,Save", "-", "-", "-", "-"}},
@@ -643,6 +648,15 @@ namespace {
       send(Undo{});
     }
     check(settings() == start && state.pictures == first, "back to the start");
+
+    // A look changes the widgets and the picture in one step.
+    const std::vector<GridWidgetState> own = layout.widgets();
+    const Wear look{{makeWidget("weather-9", "weather", "DP-1", WidgetSize::Small, {4, 0, 0})}, second};
+    send(look);
+    check(applied.saved && applied.pictures == second, "a look hangs its picture and is saved");
+    check(layout.widgets().size() == 1 && layout.widgets().front().id == "weather-9", "its widgets are all there are");
+    send(Undo{});
+    check(layout.widgets() == own && applied.pictures == first && state.undo.empty(), "one step takes all of it back");
 
     // What belongs to the step before goes with it, and the run it starts too.
     send(Dress{"clock-1", size(60.0)});

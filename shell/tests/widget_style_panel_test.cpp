@@ -217,7 +217,7 @@ namespace {
   void aFaceBringsItsOwnRows(RenderContext& context) {
     for (const desktop_clock::Face& face : desktop_clock::faces()) {
       Host host(context, "clock", {{"face", std::string(face.id)}});
-      TEST_CHECK(host.focus("Weight"));
+      TEST_CHECK(host.focus("Weight") == (face.weightMax > face.weightMin));
       TEST_CHECK(host.focus("Width") == (face.widthMax > face.widthMin));
     }
   }

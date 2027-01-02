@@ -10,6 +10,7 @@
 #include "shell/editor/shape_pad.h"
 #include "tokens/desktop_edit.h"
 #include "tokens/editor.h"
+#include "tokens/lock.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/button.h"
@@ -210,6 +211,9 @@ namespace editor {
     m_content = nullptr;
     m_contentTab.reset();
     m_contentFonts = false;
+    m_lookFronts.clear();
+    m_lookFront.reset();
+    m_lookDepth.reset();
     m_pictures.clear();
     m_scroll = nullptr;
     m_choices.clear();
@@ -428,6 +432,9 @@ namespace editor {
     m_host.dispatcher.forgetDetached();
     m_syncing = before;
     content = nullptr;
+    m_lookFronts.clear();
+    m_lookFront.reset();
+    m_lookDepth.reset();
     m_pictures.clear();
     m_scroll = nullptr;
     m_choices.clear();
@@ -787,15 +794,117 @@ namespace editor {
     }
   }
 
+  float EditorChrome::lookWidth() const noexcept {
+    return m_tools.looks.aspect > 0.0F ? std::round(kTileHeight * m_scale * m_tools.looks.aspect) : kTileWidth * m_scale;
+  }
+
+  // A small screen: the picture, the clock, what stands in front of it, then the widgets.
+  std::unique_ptr<Node> EditorChrome::lookTile(Renderer& renderer, std::size_t index, float w, float h) {
+    const float s = m_scale;
+    const LookTools& tools = m_tools.looks;
+    const LookTile& look = tools.tiles[index];
+    const float radius = Style::scaledRadius(Tokens::radiusR16, s);
+    auto tile = ui::node({});
+    tile->setSize(w, h);
+    tile->setHitTestVisible(false);
+    tile->setClipChildren(true);
+    const std::string& source = look.picture ? *look.picture : tools.picture;
+    const auto addPicture = [&] {
+      auto image = std::make_unique<Image>();
+      image->setFit(ImageFit::Cover);
+      image->setRadius(radius);
+      image->setAsyncReadyCallback([this] { m_host.redraw(); });
+      Image* picture = over(*tile, std::move(image), 0.0F, 0.0F);
+      picture->setFrameSize(w, h);
+      picture->setSize(w, h);
+      picture->load(renderer, source, {.targetSize = static_cast<int>(w * 2.0F)});
+      picture->layout(renderer);
+      return picture;
+    };
+    if (source.empty() || source.starts_with("color:")) {
+      Color plain = tools.plain;
+      if (!source.empty()) {
+        (void)tryParseHexColor(std::string_view(source).substr(6), plain);
+      }
+      auto fill = ui::box({.radius = radius});
+      fill->setFill(plain);
+      fill->setSize(w, h);
+      over(*tile, std::move(fill), 0.0F, 0.0F);
+    } else {
+      addPicture();
+    }
+    if (!look.clock.lines.empty() || !look.clock.glyph.empty()) {
+      const float size = look.size * h;
+      const float room = w * 0.94F;
+      auto clock = clockSample(renderer, look.clock, room, size, size, &look.ink);
+      clock->setOpacity(look.opacity);
+      over(*tile, std::move(clock), std::round(w * look.middle - room * 0.5F), std::round(look.top * h));
+      // The date over the time, as a line.
+      const float dateW = w * 0.2F;
+      const float dateH = std::max(2.0F, 2.0F * s);
+      auto date = ui::box({.radius = dateH * 0.5F});
+      date->setFill(rgba(1.0F, 1.0F, 1.0F, 0.85F));
+      date->setSize(dateW, dateH);
+      over(*tile, std::move(date), w * look.middle - dateW * 0.5F, std::round(std::max(0.03F, look.top) * h - 4.0F * s));
+      if (look.behind && !look.picture && !tools.backdrop.wallpaper.empty()) {
+        m_lookFronts.push_back(addPicture());
+      }
+    }
+    for (const LookWidget& widget : look.widgets) {
+      const TileStill& still = widget.still;
+      if (!still.texture) {
+        continue;
+      }
+      const float x = std::round(w * widget.x - still.width * 0.5F);
+      const float y = std::round(h * widget.y - still.height * 0.5F);
+      if (still.radius > 0.0F) {
+        auto ground = ui::box({.radius = still.radius});
+        ground->setFill(rgbaHex(Tokens::componentLockGlass));
+        ground->setSize(still.ground.w, still.ground.h);
+        over(*tile, std::move(ground), x + still.ground.x, y + still.ground.y);
+      }
+      auto image = std::make_unique<ImageNode>();
+      image->setTextureId(still.texture);
+      image->setPremultiplied(true);
+      image->setUvRect({0.0F, 1.0F, 1.0F, -1.0F}); // a still's rows start at the bottom
+      image->setFrameSize(still.width, still.height);
+      over(*tile, std::move(image), x, y);
+    }
+    return tile;
+  }
+
+  void EditorChrome::syncLookFronts(Renderer& renderer) {
+    const ClockBackdrop& backdrop = m_tools.looks.backdrop;
+    std::shared_ptr<const TextureHandle> front;
+    if (!m_lookFronts.empty()) {
+      if (m_lookDepth == nullptr) {
+        m_lookDepth = std::make_unique<ClockDepth>(WallpaperDepth::defaultCacheDir());
+        m_lookDepth->setOnReady([this] { m_host.relayout(); });
+      }
+      front = m_lookDepth->screenFront(renderer.textureManager(), backdrop, {});
+    }
+    const TextureId texture = front != nullptr ? front->id : TextureId{};
+    for (Image* picture : m_lookFronts) {
+      picture->setVisible(texture.valid());
+      picture->setShownBy(texture);
+    }
+    m_lookFront = std::move(front);
+    if (m_lookFronts.empty()) {
+      m_lookDepth.reset();
+    }
+  }
+
   void EditorChrome::rebuildLooks(Renderer& renderer) {
-    dropContent(m_content);
-    m_content = m_tray->addChild(ui::node({}));
     m_builtLooks = builtFrom(m_tools.looks);
     const float s = m_scale;
     const LookTools& tools = m_tools.looks;
     const float radius = Style::scaledRadius(Tokens::radiusR16, s);
-    const float w = kTileWidth * s;
+    const float w = lookWidth();
     const float h = kTileHeight * s;
+    const float at = m_scroll != nullptr ? m_scroll->scrollOffset() : 0.0F;
+    const bool again = m_scroll != nullptr && m_contentTab == Tab::Looks && !m_contentFonts;
+    dropContent(m_content);
+    m_content = m_tray->addChild(ui::node({}));
     auto scroll = ui::scrollView({
         .out = &m_scroll,
         .contentScale = s,
@@ -808,11 +917,62 @@ namespace editor {
     Flex* tiles = scroll->content();
     tiles->setDirection(FlexDirection::Horizontal);
     tiles->setAlign(FlexAlign::Start);
-    const auto count = static_cast<float>(tools.tiles.size());
+    const auto count = static_cast<float>(tools.tiles.size() + (tools.keeps ? 1 : 0));
     const float room = count > 1.0F ? (m_body.w - count * w) / (count - 1.0F) : 0.0F;
-    tiles->setGap(std::clamp(room, kTileGap * s, kTileGapMost * s));
+    const float gap = std::clamp(room, kTileGap * s, kTileGapMost * s);
+    tiles->setGap(gap);
+    const auto named = [&](std::unique_ptr<Node> tile, const std::string& text, Label** out) {
+      tiles->addChild(ui::column(
+          {.align = FlexAlign::Center, .gap = Tokens::spaceP4 * s}, std::move(tile),
+          ui::label({
+              .out = out,
+              .text = text,
+              .fontSize = Tokens::typeFootnote.size * s,
+              .fontWeight = FontWeight::SemiBold,
+              .maxWidth = w,
+              .maxLines = 1,
+          })
+      ));
+    };
+    if (tools.keeps) {
+      auto keep = ui::button({
+          .enabled = tools.canKeep,
+          .customPalette = choicePalette(false, quiet()),
+          .padding = 0.0F,
+          .radius = radius,
+          .onClick = [this] { m_host.listener.keepLook(); },
+      });
+      keep->setMinWidth(w);
+      keep->setMinHeight(h);
+      keep->setFocusRingInset(true);
+      const std::string name = i18n::tr("editor.looks.keep");
+      keep->setAccessible({.role = AccessibleRole::Button, .name = name, .actionName = "press"});
+      const ColorSpec ink = colorSpecFromRole(tools.canKeep ? ColorRole::Label1 : ColorRole::Label3);
+      auto words = ui::column(
+          {.align = FlexAlign::Center, .justify = FlexJustify::Center, .gap = Tokens::spaceP4 * s},
+          ui::glyph({.glyph = "plus", .glyphSize = Tokens::spaceP24 * s, .color = ink}),
+          ui::label({
+              .text = name,
+              .fontSize = Tokens::typeFootnote.size * s,
+              .fontWeight = FontWeight::SemiBold,
+              .color = ink,
+              .maxWidth = w - Tokens::spaceP16 * s,
+              .maxLines = 1,
+          })
+      );
+      words->setSize(w, h);
+      words->layout(renderer);
+      over(*keep, std::move(words), 0.0F, 0.0F);
+      tiles->addChild(std::move(keep));
+    }
     for (std::size_t i = 0; i < tools.tiles.size(); ++i) {
       const LookTile& look = tools.tiles[i];
+      if (look.apart) {
+        auto line = ui::box({});
+        line->setFill(colorSpecFromRole(ColorRole::Separator));
+        line->setSize(std::max(1.0F, std::round(s)), h);
+        tiles->addChild(std::move(line));
+      }
       const bool on = static_cast<int>(i) == tools.picked;
       Button* button = nullptr;
       auto tile = ui::button({
@@ -828,52 +988,57 @@ namespace editor {
       button->setAccessible({
           .role = AccessibleRole::RadioButton, .name = look.name, .checked = on, .actionName = "press"
       });
-      if (tools.picture.empty()) {
-        auto fill = ui::box({.radius = radius});
-        fill->setFill(tools.plain);
-        fill->setSize(w, h);
-        over(*button, std::move(fill), 0.0F, 0.0F);
-      } else {
-        auto image = std::make_unique<Image>();
-        image->setFit(ImageFit::Cover);
-        image->setRadius(radius);
-        image->setAsyncReadyCallback([this] { m_host.redraw(); });
-        Image* picture = over(*button, std::move(image), 0.0F, 0.0F);
-        picture->setFrameSize(w, h);
-        picture->setSize(w, h);
-        picture->load(renderer, tools.picture, {.targetSize = static_cast<int>(w * 2.0F)});
-        picture->layout(renderer);
-      }
-      const float size = look.size * h;
-      auto clock = clockSample(renderer, look.clock, w * 0.8F, size, size, &look.ink);
-      clock->setOpacity(look.opacity);
-      clock->setParticipatesInLayout(false);
-      clock->setPosition(std::round(w * 0.1F), std::round(look.top * h));
-      button->addChild(std::move(clock));
-      // The date over the time, as a line.
-      const float dateW = w * 0.2F;
-      const float dateH = std::max(2.0F, 2.0F * s);
-      auto date = ui::box({.radius = dateH * 0.5F});
-      date->setFill(rgba(1.0F, 1.0F, 1.0F, 0.85F));
-      date->setSize(dateW, dateH);
-      over(*button, std::move(date), (w - dateW) * 0.5F, std::round(look.top * h - 8.0F * s));
-
+      over(*button, lookTile(renderer, i, w, h), 0.0F, 0.0F);
       m_choices.push_back(button);
+      std::unique_ptr<Node> whole = std::move(tile);
+      if (look.removable) {
+        // Beside the tile, not in it: a button within a button cannot be reached by the keyboard.
+        auto both = ui::node({});
+        both->setSize(w, h);
+        button->setSize(w, h);
+        button->layout(renderer);
+        both->addChild(std::move(whole));
+        const float side = Tokens::spaceP24 * s;
+        Button* remove = nullptr;
+        auto cross = ui::button({
+            .out = &remove,
+            .glyph = "x",
+            .glyphSize = Tokens::sizeSymbolInline * s,
+            .customPalette = choicePalette(true, quiet()),
+            .padding = 0.0F,
+            .radius = side * 0.5F,
+            .onClick = [this, i] { m_host.listener.removeLook(i); },
+        });
+        cross->setMinWidth(side);
+        cross->setMinHeight(side);
+        cross->setSize(side, side);
+        cross->setAccessible(
+            {.role = AccessibleRole::Button, .name = i18n::tr("editor.looks.remove-named", "name", look.name),
+             .actionName = "press"}
+        );
+        cross->layout(renderer);
+        cross->setPosition(w - side - Tokens::spaceP4 * s, Tokens::spaceP4 * s);
+        both->addChild(std::move(cross));
+        whole = std::move(both);
+      }
       Label* name = nullptr;
-      tiles->addChild(ui::column(
-          {.align = FlexAlign::Center, .gap = Tokens::spaceP4 * s}, std::move(tile),
-          ui::label({
-              .out = &name,
-              .text = look.name,
-              .fontSize = Tokens::typeFootnote.size * s,
-              .fontWeight = FontWeight::SemiBold,
-              .maxWidth = w,
-              .maxLines = 1,
-          })
-      ));
+      named(std::move(whole), look.name, &name);
       m_choiceNames.push_back(name);
     }
     m_content->addChild(std::move(scroll));
+    float to = again ? at : 0.0F;
+    if (tools.picked >= 0) {
+      // The one in use in view, with one before it where the strip opens.
+      const auto picked = static_cast<std::size_t>(tools.picked);
+      const auto lines = static_cast<float>(
+          std::ranges::count(tools.tiles.begin(), tools.tiles.begin() + tools.picked + 1, true, &LookTile::apart)
+      );
+      const float x = static_cast<float>(picked + (tools.keeps ? 1 : 0)) * (w + gap)
+          + lines * (std::max(1.0F, std::round(s)) + gap);
+      to = again ? std::clamp(at, std::min(x, x + w - m_body.w), x) : std::max(0.0F, x - w - gap);
+    }
+    m_scroll->requestScrollToOffset(std::max(0.0F, to));
+    m_choiceShown = tools.picked;
 
     auto row = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::End, .gap = Tokens::spaceP8 * s});
     for (std::size_t i = 0; i < tools.chips.size(); ++i) {
@@ -1296,8 +1461,8 @@ namespace editor {
 
     const Range& weight = clock.sliders[std::to_underlying(ClockSlider::Weight)];
     const Range& wide = clock.sliders[std::to_underlying(ClockSlider::Width)];
-    // A text's font with one weight and one width has no shape to set.
-    const bool shaped = !clock.words || weight.usable() || wide.usable();
+    // A font with one weight and one width has no shape to set.
+    const bool shaped = weight.usable() || wide.usable();
     if (shaped) {
       column->addChild(heading("editor.clock.shape"));
     }
@@ -1652,12 +1817,17 @@ namespace editor {
       const int picked = m_contentFonts ? m_tools.clock.allPicked : m_tools.looks.picked;
       for (std::size_t i = 0; i < m_choices.size(); ++i) {
         const bool on = static_cast<int>(i) == picked;
+        if (on && m_scroll != nullptr && m_choiceShown != picked) {
+          m_scroll->requestScrollIntoView(m_choices[i]);
+        }
         m_choices[i]->accessibleState().checked = on;
         m_choices[i]->setCheckBadge(on, s, Style::scaledRadius(Tokens::radiusR16, s), /*badge=*/false);
         m_choiceNames[i]->setColor(colorSpecFromRole(on ? ColorRole::Label1 : ColorRole::Label2));
       }
+      m_choiceShown = picked;
     }
     m_syncing = false;
+    syncLookFronts(renderer);
     for (const std::unique_ptr<Node>& child : m_content->children()) {
       child->layout(renderer);
     }

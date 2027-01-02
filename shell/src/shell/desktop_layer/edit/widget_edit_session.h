@@ -220,6 +220,11 @@ namespace desktop_edit {
   struct Hang {
     Pictures pictures;
   };
+  // All widgets of every screen and its picture at once, as a look puts them on: one step.
+  struct Wear {
+    SavedWidgets widgets;
+    Pictures pictures;
+  };
   struct Undo {};
   struct Redo {};
   struct TidyUp {
@@ -248,7 +253,7 @@ namespace desktop_edit {
   using Event = std::variant<
       Enter, Done, Escape, ScreenLocked, Select, Tab, ArrowMove, BeginDragExisting, BeginDragNew, BeginDragSize,
       DragMove, DragEnd, DragCancel, OpenPopover, OpenCrop, OpenStyle, Resize, Remove, CommitSettings, AdjustSettings, Dress, Settled, Hang,
-      Undo, Redo, TidyUp,
+      Wear, Undo, Redo, TidyUp,
       WidgetRemovedByPlugin, ConfigReload, SaveFailed, ScreenRemoved, ScreensChanged, WidgetAdded>;
 
   struct MoveWidget {

@@ -5,6 +5,7 @@
 #include "shell/desktop_layer/edit/widget_edit_session.h"
 #include "shell/editor/clock_samples.h"
 #include "shell/editor/editor_chrome.h"
+#include "shell/editor/look_shelf.h"
 #include "shell/editor/picture_shelf.h"
 
 #include <functional>
@@ -12,7 +13,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <vector>
+#include <unordered_map>
 
 class ConfigService;
 class DesktopWidgetsHost;
@@ -42,6 +43,9 @@ public:
     // The keys go to the words on the Text tab.
     std::function<void()> typeWords;
     std::function<void(const std::string&)> announce;
+    // Draws the widgets of the looks.
+    std::function<WidgetGallery&()> gallery;
+    std::function<float()> uiScale;
   };
 
   explicit DesktopTools(Host host);
@@ -73,6 +77,8 @@ public:
   void setBlur(float) override {}
   void setDim(float) override {}
   void pickLook(std::size_t index) override;
+  void keepLook() override;
+  void removeLook(std::size_t index) override;
   void pressLookChip(std::size_t index) override;
   void pickFont(std::size_t index, bool all) override;
   void showAllFonts(bool) override {}
@@ -94,7 +100,7 @@ private:
   using Settings = desktop_clock::SettingsMap;
 
   [[nodiscard]] editor::PictureTools pictureTools(const std::string& screen) const;
-  [[nodiscard]] editor::LookTools lookTools(const std::string& screen) const;
+  [[nodiscard]] editor::LookTools lookTools(const std::string& screen);
   [[nodiscard]] editor::ClockTools clockTools(const std::string& screen) const;
   [[nodiscard]] editor::ClockTools textTools(const std::string& screen) const;
   // Why nothing stands in front of `widget`, which shows as `settings`.
@@ -102,18 +108,24 @@ private:
   bool makeText();
   [[nodiscard]] bool onText() const noexcept { return m_tab == editor::Tab::Text; }
   [[nodiscard]] std::string_view subjectType() const noexcept;
-  [[nodiscard]] std::vector<editor::ClockLook> shownLooks() const;
+  // The looks for a screen, and that screen as it is.
+  [[nodiscard]] const editor::LookShelf& looksOf(const std::string& screen);
+  [[nodiscard]] editor::ScreenLook shownOn(const std::string& screen) const;
   [[nodiscard]] std::string connector(const std::string& screen) const;
   [[nodiscard]] std::string pictureOf(const std::string& screen) const;
   [[nodiscard]] std::string pictureFolder() const;
   // The lock screen's own picture, where the desktop can show it.
   [[nodiscard]] std::string lockPicture() const;
+  // The pictures of all screens with this one on those that the tools set.
+  [[nodiscard]] desktop_edit::Pictures picturesWith(const std::string& picture) const;
   void hangOn(const std::string& picture);
   // Makes the subject's settings what `change` makes of them, one where there is none, no larger than its room.
   void dress(const std::function<void(Settings&)>& change, const std::string& run = {}, bool joins = false);
 
   Host m_host;
   editor::PictureShelf m_shelf;
+  // By screen.
+  std::unordered_map<std::string, editor::LookShelf> m_looks;
   std::optional<editor::Tab> m_tab;
   bool m_allDisplays = true;
   // The text just made: its first words belong to that step.

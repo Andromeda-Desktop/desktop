@@ -58,6 +58,8 @@ public:
   // Hides what the alpha of `front` covers, which lies over `area` (x, y, width, height) of the scene; an invalid
   // `front` hides nothing. Counts from where the image is now: set again once it has moved.
   void setCutout(TextureId front, const std::array<float, 4>& area);
+  // Shows only what the alpha of `front` covers, which lies over the whole image wherever it goes.
+  void setShownBy(TextureId front);
   void setPadding(float padding);
   void setAsyncReadyCallback(AsyncReadyCallback callback);
 

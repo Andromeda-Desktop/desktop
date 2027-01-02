@@ -660,6 +660,7 @@ _noctalia_source_paths = [
   'src/shell/greeter/greeter_appearance_sync.cpp',
   'src/shell/editor/clock_samples.cpp',
   'src/shell/editor/editor_chrome.cpp',
+  'src/shell/editor/look_shelf.cpp',
   'src/shell/editor/picture_colours.cpp',
   'src/shell/editor/picture_list.cpp',
   'src/shell/editor/picture_shelf.cpp',

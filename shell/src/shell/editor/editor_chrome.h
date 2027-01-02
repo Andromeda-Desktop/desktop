@@ -6,6 +6,7 @@
 #include "render/core/color.h"
 #include "render/core/texture_handle.h"
 #include "shell/auth/auth_layout.h"
+#include "shell/auth/clock_depth.h"
 
 #include <array>
 #include <cstdint>
@@ -91,16 +92,47 @@ namespace editor {
     bool operator==(const Swatch&) const = default;
   };
 
+  // A still of a widget, as large as its tile. The glass under it: where in the tile and how round; no radius: none.
+  struct TileStill {
+    TextureId texture;
+    // Another one: the same texture has other pixels.
+    std::uint32_t revision = 0;
+    float width = 0.0F;
+    float height = 0.0F;
+    AuthRect ground;
+    float radius = 0.0F;
+    bool operator==(const TileStill&) const = default;
+  };
+
+  // A widget of a look, its middle in shares of the tile.
+  struct LookWidget {
+    float x = 0.5F;
+    float y = 0.5F;
+    TileStill still;
+    bool operator==(const LookWidget&) const = default;
+  };
+
   struct LookTile {
     std::string name;
+    // None of `lines` and `glyph`: the look has no clock.
     ClockSample clock;
     Swatch ink;
     // The height of the digits as a share of the tile's.
     float size = 0.3F;
     // How opaque the digits are: glass and tint let the picture through.
     float opacity = 1.0F;
-    // The top of the digits as a share of the tile's height.
+    // The top of the digits as a share of the tile's height, and their middle as one of its width.
     float top = 0.25F;
+    float middle = 0.5F;
+    // Behind what stands in front in the picture.
+    bool behind = false;
+    std::vector<LookWidget> widgets;
+    // Of its own, in place of LookTools::picture: a file or "color:#rrggbb".
+    std::optional<std::string> picture;
+    // One of the user's own, with a button that takes it away.
+    bool removable = false;
+    // A line before it: the first of its kind.
+    bool apart = false;
     bool operator==(const LookTile&) const = default;
   };
 
@@ -117,6 +149,13 @@ namespace editor {
     // The picture under every look; empty: `plain`.
     std::string picture;
     Color plain;
+    // As that picture is on the screen, for what of it stands in front of a clock; no wallpaper: nothing does.
+    ClockBackdrop backdrop;
+    // The width of the screen over its height: a tile is a small screen. 0: a tile of the usual width.
+    float aspect = 0.0F;
+    // A tile before the others that keeps the screen as it is: whether it is there, and can be pressed.
+    bool keeps = false;
+    bool canKeep = false;
     std::vector<LookTile> tiles;
     int picked = -1;
     std::vector<Chip> chips;
@@ -161,18 +200,6 @@ namespace editor {
     int colour = -1;
     bool anyColour = false;
     bool operator==(const ClockTools&) const = default;
-  };
-
-  // A still of a widget, as large as its tile. The glass under it: where in the tile and how round; no radius: none.
-  struct TileStill {
-    TextureId texture;
-    // Another one: the same texture has other pixels.
-    std::uint32_t revision = 0;
-    float width = 0.0F;
-    float height = 0.0F;
-    AuthRect ground;
-    float radius = 0.0F;
-    bool operator==(const TileStill&) const = default;
   };
 
   // A widget to add, or one that is there: its still, else what it says now, else its symbol.
@@ -235,6 +262,8 @@ namespace editor {
     virtual void setBlur(float value) = 0;
     virtual void setDim(float value) = 0;
     virtual void pickLook(std::size_t index) = 0;
+    virtual void keepLook() = 0;
+    virtual void removeLook(std::size_t index) = 0;
     virtual void pressLookChip(std::size_t index) = 0;
     // Index into ClockTools::fonts, or `all`.
     virtual void pickFont(std::size_t index, bool all) = 0;
@@ -328,6 +357,10 @@ namespace editor {
     void buildTray();
     void rebuildPictures(Renderer& renderer);
     void rebuildLooks(Renderer& renderer);
+    std::unique_ptr<Node> lookTile(Renderer& renderer, std::size_t index, float w, float h);
+    // What stands in front of the clocks of the looks, over the picture in use.
+    void syncLookFronts(Renderer& renderer);
+    [[nodiscard]] float lookWidth() const noexcept;
     void rebuildFonts(Renderer& renderer);
     void rebuildWidgets(Renderer& renderer);
     // The tiles alone: the search field keeps its focus while its text changes them.
@@ -385,6 +418,11 @@ namespace editor {
     std::vector<Button*> m_choices;
     std::vector<Label*> m_choiceNames;
     std::vector<Button*> m_rowChips;
+    // The one of m_choices last shown as in use.
+    int m_choiceShown = -1;
+    std::vector<Image*> m_lookFronts;
+    std::unique_ptr<ClockDepth> m_lookDepth;
+    std::shared_ptr<const TextureHandle> m_lookFront;
     Node* m_widgetStrip = nullptr;
     // The tiles with glass under them.
     std::vector<std::pair<Node*, TileStill>> m_stills;

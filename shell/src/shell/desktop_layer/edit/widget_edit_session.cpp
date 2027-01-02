@@ -784,6 +784,27 @@ namespace desktop_edit {
       effects.emplace_back(HangPictures{state.pictures});
     }
 
+    void on(State& state, const WidgetLayout& layout, const Wear& event, Effects& effects) {
+      if (!std::holds_alternative<Resting>(state.mode)) {
+        return;
+      }
+      if (layout.readOnly()) {
+        effects.emplace_back(Notice{NoticeKind::ReadOnly, {}});
+        return;
+      }
+      if (state.pictures == event.pictures && layout.widgets() == event.widgets) {
+        return;
+      }
+      pushUndo(state, layout);
+      state.mode = Resting{};
+      if (state.pictures != event.pictures) {
+        state.pictures = event.pictures;
+        effects.emplace_back(HangPictures{state.pictures});
+      }
+      effects.emplace_back(RestoreLayout{event.widgets, kDesktopWidgetsSchemaVersion});
+      effects.emplace_back(Save{});
+    }
+
     // One step back or on: the newest of `from`, with what is there now kept in `to`.
     void walk(
         State& state, const WidgetLayout& layout, std::vector<Step> State::* from, std::vector<Step> State::* to,

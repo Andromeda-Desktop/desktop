@@ -329,6 +329,8 @@ WidgetEditOverlay::WidgetEditOverlay(Services services, Actions actions)
           .add = [this](std::string_view type) { return addWidget(type); },
           .typeWords = [this] { typeWords(); },
           .announce = [this](const std::string& text) { announce(text); },
+          .gallery = [this]() -> WidgetGallery& { return m_gallery; },
+          .uiScale = [this] { return uiScale(); },
       })),
       m_gallery(WidgetGallery::Host{
           .renderContext = services.renderContext,

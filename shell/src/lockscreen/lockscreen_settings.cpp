@@ -240,6 +240,8 @@ const Schema<LockscreenConfig>& lockscreenSettingsSchema() {
       field(&LockscreenConfig::clockColor, "clock_color"),
       field(&LockscreenConfig::clockMotion, "clock_motion"),
       field(&LockscreenConfig::looks, "looks"),
+      field(&LockscreenConfig::lookBefore, "look_before"),
+      field(&LockscreenConfig::desktopLookBefore, "desktop_look_before"),
       field(&LockscreenConfig::widgets, "widgets"),
       field(&LockscreenConfig::bottomSlot, "bottom_slot"),
       field(

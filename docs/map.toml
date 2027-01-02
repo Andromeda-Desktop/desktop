@@ -762,9 +762,9 @@ notes = "A look of the lock surface itself: the lock, its password field and wha
 
 [[feature]]
 name = "lock screen editor (appearance)"
-keywords = ["lock editor", "lock appearance", "lock wallpaper", "lock gallery", "lock style"]
+keywords = ["lock editor", "lock appearance", "lock wallpaper", "lock gallery", "lock style", "looks", "one-tap look"]
 module = "shell"
-entry = ["shell/src/shell/editor/editor_chrome.cpp", "shell/src/shell/lockscreen/lock_editor.cpp", "shell/src/shell/desktop_layer/edit/desktop_tools.cpp"]
+entry = ["shell/src/shell/editor/editor_chrome.cpp", "shell/src/shell/editor/look_shelf.cpp", "shell/src/shell/editor/screen_look.cpp","shell/src/shell/lockscreen/lock_editor.cpp", "shell/src/shell/desktop_layer/edit/desktop_tools.cpp"]
 test = "tests/e2e/lock_editor.sh"
 build = "shell"
 

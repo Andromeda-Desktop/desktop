@@ -9,6 +9,7 @@
 #include "render/render_target.h"
 #include "render/scene/node.h"
 #include "shell/desktop/cards/widget_card.h"
+#include "shell/desktop/clock_model.h"
 #include "shell/desktop/desktop_widget.h"
 #include "shell/desktop/desktop_widget_factory.h"
 #include "shell/desktop/desktop_widget_settings_registry.h"
@@ -59,9 +60,12 @@ void WidgetGallery::close() {
   m_open.reset();
   m_pending = false;
   m_offers.clear();
-  if (!m_stills.empty()) {
+  m_drawing = false;
+  m_wanted.clear();
+  if (!m_stills.empty() || !m_samples.empty()) {
     (void)m_host.renderContext.backend().makeCurrentNoSurface();
     m_stills.clear();
+    m_samples.clear();
   }
 }
 
@@ -149,7 +153,102 @@ void WidgetGallery::restyle() {
   for (auto& [key, drawn] : m_stills) {
     drawn->stale = true;
   }
+  if (!m_samples.empty()) {
+    (void)m_host.renderContext.backend().makeCurrentNoSurface();
+    m_samples.clear();
+    m_host.changed();
+  }
   request();
+}
+
+const WidgetGallery::Still* WidgetGallery::sample(
+    const std::string& key, const GridWidgetState& widget, const desktop_widgets::WidgetExtent& box, float part
+) {
+  if (const auto it = m_samples.find(key); it != m_samples.end()) {
+    return &it->second->still;
+  }
+  if (m_open == nullptr || std::ranges::contains(m_wanted, key, &std::pair<std::string, Subject>::first)) {
+    return nullptr;
+  }
+  const desktop_edit::CatalogueEntry* entry = desktop_edit::entryOf(widget.type);
+  const float scale = m_host.uiScale();
+  m_wanted.emplace_back(
+      key,
+      Subject{
+          .type = widget.type,
+          .settings = widget.settings,
+          .shape = desktop_edit::shapeOf(widget),
+          .plain = entry != nullptr && entry->still,
+          .box = {box.width * scale, box.height * scale},
+          .width = std::max(1.0F, box.width * scale * part),
+          .height = std::max(1.0F, box.height * scale * part),
+      }
+  );
+  if (!m_drawing) {
+    m_drawing = true;
+    DeferredCall::callLaterIfAlive(m_open, [this] { drawWanted(); });
+  }
+  return nullptr;
+}
+
+// One in each turn of the loop, so that a strip full of them never holds a frame up.
+void WidgetGallery::drawWanted() {
+  const Shown shown = m_host.shown();
+  if (shown.target == nullptr || m_host.factory() == nullptr || m_wanted.empty()) {
+    m_drawing = false;
+    m_wanted.clear();
+    return;
+  }
+  auto [key, subject] = std::move(m_wanted.front());
+  m_wanted.pop_front();
+  m_host.renderContext.makeCurrent(*shown.target);
+  auto it = m_samples.find(key);
+  if (it == m_samples.end()) {
+    it = m_samples.emplace(key, nullptr).first;
+    // A picture that was still loading is there.
+    it->second = make(std::move(subject), shown.contentScale, [this, key] {
+      const auto drawn = m_samples.find(key);
+      if (drawn == m_samples.end() || drawn->second == nullptr || std::exchange(drawn->second->stale, true)) {
+        return;
+      }
+      m_wanted.emplace_back(key, Subject{});
+      if (!std::exchange(m_drawing, true)) {
+        DeferredCall::callLaterIfAlive(m_open, [this] { drawWanted(); });
+      }
+    });
+  }
+  if (Drawn& drawn = *it->second; drawn.stale && drawn.widget != nullptr) {
+    render(drawn);
+  }
+  if (!m_wanted.empty()) {
+    DeferredCall::callLaterIfAlive(m_open, [this] { drawWanted(); });
+    return;
+  }
+  m_drawing = false;
+  m_host.changed();
+}
+
+WidgetGallery::Subject WidgetGallery::subjectOf(const desktop_edit::Offer& offer, float width) const {
+  const float scale = m_host.uiScale();
+  const float height = Tokens::componentDesktopEditPreviewHeight * scale;
+  const WidgetBox box = desktop_widgets::boxOf({.scale = scale}, {}, offer.size);
+  auto settings = previewOf(offer.previewSettings());
+  if (offer.type == "photo") {
+    // With no picture every shape would show the same empty frame.
+    settings.insert_or_assign("path", paths::assetPath("andromeda-wallpaper.png").string());
+  }
+  // A clock has no size of a card: it fills the slot.
+  const bool clock = desktop_clock::drawn(offer.type, settings);
+  return {
+      .type = offer.type,
+      .settings = std::move(settings),
+      .shape = offer.size,
+      .plain = offer.entry->still,
+      .box = clock ? desktop_widgets::WidgetExtent{width, height}
+                   : desktop_widgets::WidgetExtent{box.width, box.height},
+      .width = width,
+      .height = height,
+  };
 }
 
 void WidgetGallery::renderStills() {
@@ -168,7 +267,13 @@ void WidgetGallery::renderStills() {
     }
     auto it = m_stills.find(offer.key());
     if (it == m_stills.end()) {
-      it = m_stills.emplace(offer.key(), make(offer, slots[i], shown.contentScale)).first;
+      it = m_stills.emplace(offer.key(), nullptr).first;
+      it->second = make(subjectOf(offer, slots[i]), shown.contentScale, [this, key = offer.key()] {
+        if (const auto drawn = m_stills.find(key); drawn != m_stills.end() && drawn->second != nullptr) {
+          drawn->second->stale = true;
+          request();
+        }
+      });
       changed = true;
     }
     if (Drawn& drawn = *it->second; drawn.stale && drawn.widget != nullptr) {
@@ -182,38 +287,31 @@ void WidgetGallery::renderStills() {
 }
 
 std::unique_ptr<WidgetGallery::Drawn>
-WidgetGallery::make(const desktop_edit::Offer& offer, float width, float contentScale) {
+WidgetGallery::make(Subject subject, float contentScale, std::function<void()> stale) {
   const DesktopWidgetFactory& factory = *m_host.factory();
   const float scale = m_host.uiScale();
-  const desktop_widgets::GridSpec grid{.scale = scale};
   auto drawn = std::make_unique<Drawn>();
   Still& still = drawn->still;
-  still.width = width;
-  still.height = Tokens::componentDesktopEditPreviewHeight * scale;
-  auto settings = previewOf(offer.previewSettings());
-  if (offer.type == "photo") {
-    // With no picture every shape would show the same empty frame.
-    settings.insert_or_assign("path", paths::assetPath("andromeda-wallpaper.png").string());
-  }
-  auto widget = factory.createCard(offer.type, settings, scale, offer.size);
+  still.width = subject.width;
+  still.height = subject.height;
+  auto& [type, settings, shape, plain, box, width, height] = subject;
+  auto widget = factory.createCard(type, settings, scale, shape);
   if (auto* card = dynamic_cast<desktop_cards::WidgetCard*>(widget.get()); card != nullptr) {
-    const WidgetBox box = desktop_widgets::boxOf(grid, {}, offer.size);
     card->showSample();
     card->setBox(box.width, box.height);
     card->setGlassDrawn(true);
   } else if (dynamic_cast<DesktopGlassClock*>(widget.get()) != nullptr) {
     // A still has no backdrop to make glass of.
     settings.insert_or_assign("material", std::string("solid"));
-    widget = factory.createCard(offer.type, settings, scale, offer.size);
+    widget = factory.createCard(type, settings, scale, shape);
     auto* solid = static_cast<DesktopGlassClock*>(widget.get());
     solid->showSample();
-    solid->setBox(still.width, still.height);
-    solid->setPlace(still.width, still.height, {0.0F, 0.0F, still.width, still.height});
-  } else if (offer.entry->still) {
-    widget = factory.create(offer.type, settings, scale);
+    solid->setBox(box.width, box.height);
+    solid->setPlace(box.width, box.height, {0.0F, 0.0F, box.width, box.height});
+  } else if (plain) {
+    widget = factory.create(type, settings, scale);
     if (widget != nullptr) {
       widget->showSample();
-      const WidgetBox box = desktop_widgets::boxOf(grid, {}, offer.size);
       widget->setGridBox(box.width, box.height);
       widget->setEditorPreview(true);
     }
@@ -223,10 +321,6 @@ WidgetGallery::make(const desktop_edit::Offer& offer, float width, float content
   if (widget == nullptr) {
     return drawn;
   }
-  const auto stale = [this, raw = drawn.get()] {
-    raw->stale = true;
-    request();
-  };
   widget->setUpdateCallback(stale);
   widget->setLayoutCallback(stale);
   widget->setRedrawCallback(stale);

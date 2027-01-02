@@ -58,7 +58,10 @@ namespace desktop_clock {
       };
     }
 
-    constexpr std::array<Face, 7> kFaces{
+    constexpr std::array<StrokeShare, 1> kInstrument{{{400, .037F}}};
+    constexpr std::array<StrokeShare, 3> kFraunces{{{100, .028F}, {500, .067F}, {900, .105F}}};
+
+    constexpr std::array<Face, 9> kFaces{
         flex("light", 330, 88, "ROND=0,opsz=144"),
         flex("bold", 760, 100, "ROND=0,opsz=144"),
         flex("soft", 980, 112, "ROND=100,opsz=144"),
@@ -72,6 +75,23 @@ namespace desktop_clock {
             .widthMin = 62,
             .widthMax = 100,
             .strokes = kSerifStrokes,
+        },
+        Face{
+            .id = "italic",
+            .file = "InstrumentSerif-Italic.ttf",
+            .family = "Instrument Serif",
+            .weight = 400,
+            .weightMin = 400,
+            .weightMax = 400,
+            .strokes = kInstrument,
+        },
+        Face{
+            .id = "poster",
+            .file = "Fraunces-Variable.ttf",
+            .family = "Fraunces",
+            .weight = 800,
+            .axes = "SOFT=100",
+            .strokes = kFraunces,
         },
         Face{
             .id = "grotesk",
@@ -104,9 +124,7 @@ namespace desktop_clock {
     constexpr auto kBricolage = shares({{200, .061F}, {500, .09F}, {800, .111F}});
     constexpr auto kUnbounded = shares({{200, .062F}, {550, .142F}});
     constexpr auto kNunito = shares({{200, .056F}, {600, .102F}, {1000, .165F}});
-    constexpr auto kFraunces = shares({{100, .028F}, {500, .067F}, {900, .105F}});
     constexpr auto kCormorant = shares({{300, .021F}, {500, .032F}});
-    constexpr auto kInstrument = shares({{400, .037F}});
     constexpr auto kBebas = shares({{400, .124F}});
     constexpr auto kDancing = shares({{400, .033F}, {700, .049F}});
     constexpr auto kGreatVibes = shares({{400, .02F}});

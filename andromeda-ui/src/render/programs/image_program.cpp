@@ -136,7 +136,8 @@ void main() {
     float outer_distance = rounded_rect_distance(centered, u_size * 0.5, radius);
     float outer_coverage = coverage_for(outer_distance);
     if (u_cutout_enabled != 0) {
-        outer_coverage *= 1.0 - texture2D(u_cutout, u_cutout_rect.xy + v_local / u_size * u_cutout_rect.zw).a;
+        float front = texture2D(u_cutout, u_cutout_rect.xy + v_local / u_size * u_cutout_rect.zw).a;
+        outer_coverage *= u_cutout_enabled == 2 ? front : 1.0 - front;
     }
     if (outer_coverage <= 0.0) {
         discard;
@@ -338,7 +339,7 @@ void ImageProgram::draw(
   glUniform1i(m_premultipliedLocation, premultiplied ? 1 : 0);
   glUniform4f(m_fadeLocation, fade.stops[0], fade.stops[1], fade.stops[2], fade.stops[3]);
   glUniform2f(m_fadeAxisLocation, fade.horizontal ? 1.0F : 0.0F, fade.horizontal ? 0.0F : 1.0F);
-  glUniform1i(m_cutoutEnabledLocation, cutout.texture.valid() ? 1 : 0);
+  glUniform1i(m_cutoutEnabledLocation, !cutout.texture.valid() ? 0 : cutout.inverted ? 2 : 1);
   glUniform1i(m_cutoutLocation, 1);
   glUniform4f(m_cutoutRectLocation, cutout.rect[0], cutout.rect[1], cutout.rect[2], cutout.rect[3]);
   if (cutout.texture.valid()) {

@@ -6,11 +6,13 @@
 #include "shell/editor/widget_style.h"
 
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 class DesktopWidgetFactory;
@@ -71,16 +73,34 @@ public:
   [[nodiscard]] const Still* still(const std::string& key) const;
   // Draws the missing and the changed stills, outside the frame that asks.
   void request();
+  // A still of a placed widget with made-up facts, `part` times as large as its `box` (before the UI scale). `key` names
+  // the widget, its box and `part`. Null while it is not drawn yet: asking has it drawn, one at a time, and `changed`
+  // tells when those asked for are there. No texture for a widget without a still.
+  [[nodiscard]] const Still*
+  sample(const std::string& key, const GridWidgetState& widget, const desktop_widgets::WidgetExtent& box, float part);
   // The stills are drawn in the style too.
   void restyle();
 
 private:
   struct Drawn;
+  // What a still shows: the widget at its full size, and the slot it is drawn into.
+  struct Subject {
+    std::string type;
+    desktop_edit::WidgetSettings settings;
+    desktop_widgets::WidgetSize shape = desktop_widgets::WidgetSize::Small;
+    // CatalogueEntry::still
+    bool plain = false;
+    desktop_widgets::WidgetExtent box;
+    float width = 0.0F;
+    float height = 0.0F;
+  };
 
+  void drawWanted();
   void update();
   [[nodiscard]] desktop_edit::WidgetSettings previewOf(desktop_edit::WidgetSettings settings) const;
   void renderStills();
-  std::unique_ptr<Drawn> make(const desktop_edit::Offer& offer, float width, float contentScale);
+  [[nodiscard]] Subject subjectOf(const desktop_edit::Offer& offer, float width) const;
+  std::unique_ptr<Drawn> make(Subject subject, float contentScale, std::function<void()> stale);
   void render(Drawn& drawn);
 
   Host m_host;
@@ -93,6 +113,9 @@ private:
   std::vector<desktop_edit::Offer> m_offers;
   std::unordered_map<std::string, std::unique_ptr<Drawn>> m_stills;
   bool m_pending = false;
+  std::unordered_map<std::string, std::unique_ptr<Drawn>> m_samples;
+  std::deque<std::pair<std::string, Subject>> m_wanted;
+  bool m_drawing = false;
   // None while closed.
   std::shared_ptr<int> m_open;
 };

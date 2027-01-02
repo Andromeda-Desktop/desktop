@@ -36,6 +36,17 @@ namespace editor {
     bool depth = true;
     std::vector<std::string> row;
     std::vector<GridWidgetState> widgets;
+    // How the lock screen drew the clock whose size or place it chose itself, for the tile alone.
+    struct Drawn {
+      // Shares of the screen's height, and of both its sides for the middle of the digits.
+      float size = 0.0F;
+      float x = 0.5F;
+      float y = 0.3F;
+      int weight = 0;
+      std::string variations;
+      bool operator==(const Drawn&) const = default;
+    };
+    std::optional<Drawn> drawn;
 
     bool operator==(const ScreenLook&) const = default;
   };
@@ -44,6 +55,7 @@ namespace editor {
   struct LookScreen {
     float width = 0.0F;
     float height = 0.0F;
+    bool operator==(const LookScreen&) const = default;
   };
 
   // The ready-made look at `index` of looks(), with the picture's colours, laid out for `screen`.
@@ -60,12 +72,16 @@ namespace editor {
   // Puts the clock of a look of the lock screen's side on `lock`, and for Holds::Screen all that stands round it but the
   // picture and the widgets.
   void wear(const ScreenLook& look, LockscreenConfig& lock);
+  // False for a picture whose file is gone: the one in use stays then.
+  [[nodiscard]] bool pictureIsThere(const std::string& picture);
   // The widgets of `look` under ids no other widget has, on `output`.
   [[nodiscard]] std::vector<GridWidgetState> widgetsOf(const ScreenLook& look, const std::string& output);
 
   // The same but for the ids, the screens and what rounding does to a place. A look without a picture is the same with
   // any.
   [[nodiscard]] bool sameScreen(const ScreenLook& a, const ScreenLook& b);
+  // Whether the clock of `look` is this one, as far as its side can show it.
+  [[nodiscard]] bool hasClock(const ScreenLook& look, const ClockLook& clock);
 
   // As the config keeps it. lookFrom() also reads the form of editor::keptText(); nullopt for a text that is none, or
   // that a newer version wrote.

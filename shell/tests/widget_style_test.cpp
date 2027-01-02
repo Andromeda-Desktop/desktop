@@ -65,13 +65,16 @@ namespace {
     TEST_CHECK(std::get<bool>(find(specs, "date")->schema.defaultValue) == drawn.date);
     TEST_CHECK(std::get<bool>(find(specs, "stacked")->schema.defaultValue) == drawn.stacked);
 
-    // Each face has its own range, and a face without a width axis no width.
+    // Each face has its own range, and a face without a width axis or with one weight no row for it.
     for (const desktop_clock::Face& face : desktop_clock::faces()) {
       const auto own = styleSpecs("clock", {{"face", std::string(face.id)}}, kConfig);
       const WidgetSettingSpec* weight = find(own, "weight");
-      TEST_CHECK(std::get<std::int64_t>(weight->schema.defaultValue) == face.weight);
-      TEST_CHECK(weight->schema.maxValue == static_cast<double>(face.weightMax));
-      TEST_CHECK(face.weight >= *weight->schema.minValue);
+      TEST_CHECK((weight != nullptr) == (face.weightMax > face.weightMin));
+      if (weight != nullptr) {
+        TEST_CHECK(std::get<std::int64_t>(weight->schema.defaultValue) == face.weight);
+        TEST_CHECK(weight->schema.maxValue == static_cast<double>(face.weightMax));
+        TEST_CHECK(face.weight >= *weight->schema.minValue);
+      }
       TEST_CHECK((find(own, "width") != nullptr) == (face.widthMax > 0));
     }
 

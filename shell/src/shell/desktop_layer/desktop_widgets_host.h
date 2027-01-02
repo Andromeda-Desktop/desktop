@@ -115,6 +115,8 @@ public:
   // The corner radius of what a widget draws; nullopt when it draws no body.
   [[nodiscard]] std::optional<float> cornerRadiusOf(const std::string& id) const;
   [[nodiscard]] const DesktopWidgetFactory* factory() const noexcept { return m_factory.get(); }
+  // The still wallpaper of a screen, for what of it stands in front; no wallpaper where nothing can.
+  [[nodiscard]] ClockBackdrop pictureUnder(const WaylandOutput& output) const;
 
 private:
   struct DropTargetRelease {

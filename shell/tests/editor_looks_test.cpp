@@ -6,6 +6,7 @@
 #include "shell/auth/clock_style.h"
 #include "shell/desktop/clock_model.h"
 #include "shell/editor/clock_samples.h"
+#include "shell/editor/look_shelf.h"
 #include "shell/editor/picture_colours.h"
 #include "shell/editor/screen_look.h"
 #include "tests/test_check.h"
@@ -194,6 +195,43 @@ namespace {
     TEST_CHECK(editor::onSide(hidden, editor::Side::LockScreen).widgets.size() == 1);
   }
 
+  void testTheScreenBeforeTheLooksStays() {
+    const editor::ScreenLook own = lockLook();
+    const std::string picture = *own.picture;
+    editor::LookShelf::From from{.side = editor::Side::LockScreen, .screen = {1920.0F, 1080.0F}};
+    editor::LookShelf shelf;
+    shelf.show(from);
+    TEST_CHECK(shelf.looks().size() == editor::looks().size());
+    TEST_CHECK(shelf.worn(own, picture) < 0);
+
+    const auto wornOver = [&](const editor::ScreenLook& now, std::size_t index) {
+      from.before = shelf.beforeWith(now, picture);
+      LockscreenConfig config;
+      editor::wear(shelf.looks()[index].look, config);
+      const editor::ScreenLook put =
+          editor::lockScreenLook(config, now.picture, editor::widgetsOf(shelf.looks()[index].look, "DP-1"));
+      shelf.show(from);
+      return put;
+    };
+    const editor::ScreenLook first = wornOver(own, 0);
+    TEST_CHECK(shelf.looks().front().kind == editor::LookShelf::Kind::Before && shelf.worn(first, picture) == 1);
+    // From look to look it is still the user's own screen.
+    const editor::ScreenLook second = wornOver(first, 2);
+    TEST_CHECK(editor::lookFrom(from.before) == own);
+    const editor::ScreenLook back = wornOver(second, 0);
+    TEST_CHECK(editor::sameScreen(back, own) && shelf.worn(back, picture) == 0);
+    // A change by hand makes the changed screen the one to come back to.
+    editor::ScreenLook changed = second;
+    changed.place = "111,222";
+    TEST_CHECK(editor::lookFrom(shelf.beforeWith(changed, picture)) == changed);
+
+    // One that was kept is named before the same screen as it was.
+    from.kept = {"broken", editor::textOf(own)};
+    shelf.show(from);
+    const int kept = shelf.worn(own, picture);
+    TEST_CHECK(kept == 1 && shelf.looks()[1].kind == editor::LookShelf::Kind::Kept && shelf.looks()[1].index == 1);
+  }
+
   void testReadyScreensFitTheirScreen() {
     const PictureColours inks = editor::pictureColours({});
     const auto check = [&](float width, float height) {
@@ -234,6 +272,7 @@ TEST_MAIN(editor_looks) {
   testAScreenIsWornWhole();
   testALookGoesToTheOtherSide();
   testReadyScreensFitTheirScreen();
+  testTheScreenBeforeTheLooksStays();
   testSizesAreNamedOrNumbers();
   testEveryFontHasASample();
   return 0;

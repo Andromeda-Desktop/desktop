@@ -2796,7 +2796,8 @@
       "yours": "तपाईंको {number}",
       "layout": "सजावट",
       "keep": "यो रूप राख्नुहोस्",
-      "remove": "यो रूप हटाउनुहोस्",
+      "before": "पहिलेको",
+      "remove-named": "{name} हटाउनुहोस्",
       "same-as-desktop": "डेस्कटप जस्तै",
       "same-as-lock": "लक स्क्रिन जस्तै"
     },

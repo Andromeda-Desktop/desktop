@@ -71,10 +71,12 @@ namespace desktop_edit {
       specs.push_back(std::move(faces));
 
       // A clock without a weight or width of its own shows its face's.
-      specs.push_back(rangeSpec(
-          "weight", "desktop-widgets.style.weight", WidgetControlKind::Int, std::int64_t{face.weight},
-          std::max(face.weightMin, kThinnestWeight), face.weightMax, 10.0
-      ));
+      if (face.weightMax > face.weightMin) {
+        specs.push_back(rangeSpec(
+            "weight", "desktop-widgets.style.weight", WidgetControlKind::Int, std::int64_t{face.weight},
+            std::max(face.weightMin, kThinnestWeight), face.weightMax, 10.0
+        ));
+      }
       if (face.widthMax > face.widthMin) {
         specs.push_back(rangeSpec(
             "width", "desktop-widgets.style.width", WidgetControlKind::Int, std::int64_t{face.width}, face.widthMin,

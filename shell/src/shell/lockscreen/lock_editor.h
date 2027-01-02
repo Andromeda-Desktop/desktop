@@ -12,6 +12,7 @@
 #include "shell/auth/clock_placer.h"
 #include "shell/editor/clock_samples.h"
 #include "shell/editor/editor_chrome.h"
+#include "shell/editor/look_shelf.h"
 #include "shell/editor/picture_shelf.h"
 #include "shell/editor/text_tools.h"
 #include "shell/editor/widget_style_panel.h"
@@ -110,6 +111,8 @@ public:
   void setBlur(float value) override;
   void setDim(float value) override;
   void pickLook(std::size_t index) override;
+  void keepLook() override;
+  void removeLook(std::size_t index) override;
   void pressLookChip(std::size_t index) override;
   void pickFont(std::size_t index, bool all) override;
   void showAllFonts(bool shown) override;
@@ -159,7 +162,11 @@ private:
   [[nodiscard]] editor::WidgetTools widgetTools() const;
   [[nodiscard]] std::vector<ClockToggle> clockToggles() const;
   [[nodiscard]] std::vector<editor::Swatch> colours() const;
-  [[nodiscard]] std::vector<editor::ClockLook> shownLooks() const;
+  [[nodiscard]] const editor::LookShelf& looks() const;
+  // The draft as a look.
+  [[nodiscard]] editor::ScreenLook shownLook() const;
+  // The file of the picture that shows, also where the draft names the desktop's.
+  [[nodiscard]] std::string shownPicture() const;
   // The inks that Color accent and the picture give a clock.
   [[nodiscard]] Color accentInk() const;
   [[nodiscard]] Color pictureInk() const;
@@ -171,7 +178,7 @@ private:
   [[nodiscard]] std::string pictureFolder() const;
   // Widgets.
   void loadSamples(const LockCards::Data& cards);
-  [[nodiscard]] std::vector<LockEditorFree::Item> placedWidgets() const;
+  [[nodiscard]] std::vector<LockEditorFree::Item> placedWidgets(const LockscreenWidgetsConfig& config) const;
   void addPlaced(const desktop_edit::Offer& offer);
   // How many kinds of the row under the clock stand before the gallery's offers.
   [[nodiscard]] std::size_t rowKinds() const;
@@ -332,6 +339,10 @@ private:
   // The Looks tab shows the layouts.
   bool m_layouts = false;
   std::unique_ptr<editor::PictureShelf> m_shelf;
+  // Reads the looks when they change.
+  mutable editor::LookShelf m_looks;
+  // What of the picture may stand in front of a clock, as the last layout had it.
+  ClockBackdrop m_backdropShown;
   // One of each kind of row widget with this computer's own data: value, name.
   std::vector<std::pair<std::string, std::string>> m_samples;
 
