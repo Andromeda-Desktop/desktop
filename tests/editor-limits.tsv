@@ -1,0 +1,24 @@
+# tests/e2e/editor_limits.sh: name, limit, why it is not lower.
+open_rest_frames	2	a clock may turn its minute
+open_rest_timeouts	40	the bar reads its numbers; 7 to 22 seen
+card_drag_kpx	1900	glass over glass: every card under the moving one is drawn again; the whole screen is 2304
+card_drag_layouts	130	the moved card stands still inside; the tools follow it
+card_resize_kpx	300	the card and its frame
+card_resize_layouts	130	one surface per frame
+clock_drag_kpx	1400	the glass clock and the cards it passes
+clock_drag_layouts	140	one surface per frame
+clock_resize_kpx	1100	the glass clock and the cards it passes
+clock_resize_layouts	150	the clock, and once more when its glass is ready
+clock_slider_kpx	1850	the glass clock, its card and the cards it passes
+clock_slider_layouts	140	one surface per frame
+tidy_up_kpx	1750	all 24 widgets move at once
+tidy_up_layouts	110	each widget is laid out once, then only moves
+undo_kpx	1250	all 24 widgets move at once
+undo_layouts	80	each widget is laid out once, then only moves
+lock_slider_kpx	1950	the clock fills most of the lock screen
+lock_slider_layouts	130	one surface per frame
+lock_rest_frames	2	a clock may turn its minute
+lock_rest_timeouts	15	4 to 5 seen
+left_rest_frames	14	the bar shows new numbers; 2 to 8 seen
+left_rest_timeouts	25	the bar reads its numbers; 7 to 10 seen
+memory_mib	120	64 to 86 seen, the editor used on both sides
