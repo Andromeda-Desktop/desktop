@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The widget editor (a cover on the bottom layer) shows the desktop alone: windows, a fullscreen one too, and a bar on
 # the top layer do not draw while it is mapped, the overview stays shut, and what the bar reserves stays reserved. All
-# of it is back when the editor goes, also when its program is killed.
+# of it is back when the editor goes, also when its program is killed. A widget then lies again under what came after it.
 set -euo pipefail
 source "$ANDROMEDA_HARNESS_LIB"
 
@@ -86,3 +86,23 @@ open_editor
 shows "in the editor over a fullscreen window" black black blue
 close_editor KILL
 shows "after a killed editor" black red red
+
+"$ANDROMEDA" msg window-toggle-fullscreen > /dev/null
+"$ANDROMEDA" msg window-close > /dev/null
+widget_log="$ANDROMEDA_RUNTIME_DIR/widget.log"
+mkfifo "$ANDROMEDA_RUNTIME_DIR/widget.fifo"
+env LAYER_CONTROL=1 LAYER_NAMESPACE=andromeda-desktop-widget-clock-a "$ANDROMEDA_LAYER_CLIENT" HEADLESS-1 0 \
+  bottom-layer < "$ANDROMEDA_RUNTIME_DIR/widget.fifo" > "$widget_log" 2>&1 &
+exec {widget_fd}> "$ANDROMEDA_RUNTIME_DIR/widget.fifo"
+await_lines "$widget_log" ready 1
+echo "color red FFFF0000" >&"$widget_fd"
+await_lines "$widget_log" "done red" 1
+shows "a widget" green black red
+env LAYER_CONTROL=1 LAYER_NAMESPACE=later "$ANDROMEDA_LAYER_CLIENT" HEADLESS-1 0 \
+  bottom-layer < <(sleep infinity) > "$ANDROMEDA_RUNTIME_DIR/later.log" 2>&1 &
+await_lines "$ANDROMEDA_RUNTIME_DIR/later.log" ready 1
+shows "a surface over the widget" green black green
+open_editor
+shows "in the editor over both" black black blue
+close_editor TERM
+shows "after the editor over both" green black green
