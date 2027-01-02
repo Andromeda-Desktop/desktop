@@ -906,7 +906,7 @@ pub(crate) fn fit_box_with(items: Vec<Placed>, height: f32, cut: bool) -> Vec<Pl
     out
 }
 
-/// Word joins neighbouring paragraphs with the same borders and indents into one box: the top
+/// Word joins neighbouring paragraphs with the same borders and edges into one box: the top
 /// border goes above the first of them only, the bottom one below the last, and the shading and
 /// side borders run on through the space between them (`table`: the cell's paragraph properties).
 /// Paragraphs with no borders and the same shading are of one group too: their shading runs on
@@ -919,7 +919,11 @@ fn border_group(doc: &Document, a: &Paragraph, b: &Paragraph, table: Option<&wor
     let (a, b) = (doc.styles.resolve_para_in(&a.props, table), doc.styles.resolve_para_in(&b.props, table));
     // The line between them may differ: each draws its own.
     let box_of = |b: Option<wordcraft_doc::props::Borders>| b.map(|b| wordcraft_doc::props::Borders { between: None, ..b });
-    let same_borders = a.borders.is_some() && box_of(a.borders) == box_of(b.borders) && a.indent_left == b.indent_left && a.indent_right == b.indent_right;
+    // Their boxes line up; the indents themselves may differ (measured in Word: bullets and the
+    // paragraphs under them, each hanging from the same edge).
+    let edges = |p: &wordcraft_doc::resolve::ResolvedPara| (p.indent_left.min(p.indent_left + p.indent_first), p.indent_right);
+    let same = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).abs() < 0.01 && (a.1 - b.1).abs() < 0.01;
+    let same_borders = a.borders.is_some() && box_of(a.borders) == box_of(b.borders) && same(edges(&a), edges(&b));
     let same_shading = a.borders.is_none() && b.borders.is_none() && a.shading.is_some() && a.shading == b.shading;
     same_borders || same_shading
 }
