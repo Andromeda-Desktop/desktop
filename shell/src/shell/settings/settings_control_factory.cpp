@@ -57,7 +57,8 @@ using row_clicks::rowActivation;
 
 namespace {
 
-  // Switches, sliders and menus have no text of their own: their row's title names them for assistive technology.
+  // The controls have no text of their own: their row's title names them for assistive technology, also past the reset
+  // button that stands between them.
   void nameControls(Node& node, const std::string& name) {
     if (dynamic_cast<Select*>(&node) != nullptr) {
       node.setAccessible({.role = AccessibleRole::Button, .name = name, .actionName = "press"});
@@ -65,6 +66,10 @@ namespace {
     }
     if ((dynamic_cast<Toggle*>(&node) != nullptr || dynamic_cast<Slider*>(&node) != nullptr)
         && node.accessibleState().name.empty()) {
+      node.accessibleState().name = name;
+    }
+    if (const Accessible* accessible = node.accessible();
+        accessible != nullptr && accessibleRoleNeedsName(accessible->role) && accessibleName(node).empty()) {
       node.accessibleState().name = name;
     }
     for (const auto& child : node.children()) {
