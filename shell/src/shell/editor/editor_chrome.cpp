@@ -63,6 +63,8 @@ namespace editor {
     const float& kFontTile = Tokens::componentEditorFontTile;
     constexpr int kFontColumns = 4;
     const float& kWordsHeight = Tokens::componentEditorWords;
+    // The card shows at least the field at its top, with its name and the room around it.
+    float cardLeast() noexcept { return 2.0F * kWordsHeight; }
     const float& kPadWidth = Tokens::componentEditorPadWidth;
     const float& kPadHeight = Tokens::componentEditorPadHeight;
     const float& kSwatch = Tokens::componentEditorSwatch;
@@ -188,7 +190,7 @@ namespace editor {
     if (m_root == nullptr) {
       return;
     }
-    for (AnimationManager::Id* id : {&m_trayAnim, &m_cardAnim, &m_shownAnim}) {
+    for (AnimationManager::Id* id : {&m_trayAnim, &m_cardAnim, &m_shownAnim, &m_arrivedAnim}) {
       if (*id != 0) {
         m_host.animations.cancel(*id);
         *id = 0;
@@ -1736,7 +1738,7 @@ namespace editor {
     if (open()) {
       const float rows = (kRowHeight + kRowBottom) * s;
       const float room = area.h - (kEdge * 3.0F + kTopHeight) * s;
-      const float height = std::min(contentHeight() * s + rows, room);
+      const float height = std::min(contentHeight() * s + rows, std::max(room, rows + kContentTop * s));
       m_trayOpen = {std::round(area.x + (area.w - openW) * 0.5F), bottom - height, openW, height};
       const float pad = Tokens::spaceP16 * s;
       m_body = {
@@ -1842,7 +1844,7 @@ namespace editor {
     const float width = kCardWidth * m_scale;
     return {
         left ? m_area.x + side : m_area.right() - side - width, top, width,
-        m_area.bottom() - (kEdge * 2.0F + kTrayClosed) * m_scale - top
+        std::max(cardLeast() * m_scale, m_area.bottom() - (kEdge * 2.0F + kTrayClosed) * m_scale - top)
     };
   }
 
@@ -1866,8 +1868,8 @@ namespace editor {
     }
     syncCard();
     m_cardRect = cardRoom(m_cardLeft);
+    m_cardMost = m_cardRect.h;
     m_cardRect.h = std::min(m_cardHeight, m_cardRect.h);
-    m_card->setSize(m_cardRect.w, m_cardRect.h);
     m_cardScroll->setPosition(0.0F, 0.0F);
     m_cardScroll->setSize(m_cardRect.w, m_cardRect.h);
     m_cardScroll->layout(renderer);
@@ -1877,13 +1879,63 @@ namespace editor {
     }
   }
 
-  void EditorChrome::layout(Renderer& renderer, const AuthRect& area, float scale) {
+  AuthRect roomBeside(const AuthRect& area, const std::optional<InputRect>& keyboard) noexcept {
+    if (!keyboard.has_value()) {
+      return area;
+    }
+    const AuthRect taken{
+        static_cast<float>(keyboard->x), static_cast<float>(keyboard->y), static_cast<float>(keyboard->width),
+        static_cast<float>(keyboard->height)
+    };
+    if (!taken.meets(area)) {
+      return area;
+    }
+    const float above = taken.y - area.y;
+    const float below = area.bottom() - taken.bottom();
+    return above >= below ? AuthRect{area.x, area.y, area.w, std::max(0.0F, above)}
+                          : AuthRect{area.x, taken.bottom(), area.w, below};
+  }
+
+  void EditorChrome::moveTo(const AuthRect& whole, const AuthRect& area) {
+    if (whole == m_whole && area == m_area) {
+      return;
+    }
+    const float left = 1.0F - m_arrived;
+    const float top = m_area.y + m_topFrom * left;
+    const float bottom = m_area.bottom() + m_bottomFrom * left;
+    if (m_arrivedAnim != 0) {
+      m_host.animations.cancel(m_arrivedAnim);
+      m_arrivedAnim = 0;
+    }
+    // On another screen, or one of another size, they are there at once.
+    const bool moves = whole == m_whole;
+    m_topFrom = moves ? top - area.y : 0.0F;
+    m_bottomFrom = moves ? bottom - area.bottom() : 0.0F;
+    m_arrived = moves ? 0.0F : 1.0F;
+    m_whole = whole;
+    m_area = area;
+  }
+
+  void EditorChrome::layout(
+      Renderer& renderer, const AuthRect& whole, const std::optional<InputRect>& keyboard, float scale
+  ) {
     if (m_root == nullptr) {
       return;
     }
-    m_area = area;
     m_scale = scale;
-    m_root->setSize(area.right(), area.bottom());
+    m_room = roomBeside(whole, keyboard);
+    AuthRect area = m_room;
+    // Too low for the top bar and a field below it: everything stands higher, and the bar is out of sight.
+    const float least = open() ? contentHeight() + kRowHeight + kRowBottom + 3.0F * kEdge + kTopHeight
+        : opensCard(m_tools.tab) ? kCardTop + cardLeast() + 2.0F * kEdge + kTrayClosed
+                                 : 0.0F;
+    if (m_room != whole && m_room.h < least * scale) {
+      const float higher = (kCardTop - kEdge) * scale;
+      area.y -= higher;
+      area.h += higher;
+    }
+    moveTo(whole, area);
+    m_root->setSize(whole.right(), whole.bottom());
     layoutTop(renderer, area);
     layoutTray(renderer, area);
     layoutCard(renderer);
@@ -1891,6 +1943,7 @@ namespace editor {
     drive(m_shownAnim, m_shown, m_away ? 0.0F : 1.0F);
     drive(m_trayAnim, m_trayOpenness, open() ? 1.0F : 0.0F);
     drive(m_cardAnim, m_cardOpen, opensCard(m_tools.tab) && !m_tools.allFonts ? 1.0F : 0.0F);
+    drive(m_arrivedAnim, m_arrived, 1.0F);
     place();
   }
 
@@ -1903,19 +1956,22 @@ namespace editor {
     if (m_trayOpen.empty()) {
       now = m_trayClosed;
     }
-    now.y += (1.0F - m_shown) * (m_area.bottom() - now.y + kEdge * m_scale);
+    now.y += m_bottomFrom * (1.0F - m_arrived);
+    now.y += (1.0F - m_shown) * (m_whole.bottom() - now.y + kEdge * m_scale);
     return now;
   }
 
   float EditorChrome::contentOpacity() const noexcept { return std::clamp(m_trayOpenness * 2.0F - 1.0F, 0.0F, 1.0F); }
 
-  // Where everything is now, by its three springs.
+  // Where everything is now, by its springs.
   void EditorChrome::place() {
     if (m_root == nullptr || m_top == nullptr || m_tabRow == nullptr) {
       return;
     }
     const float s = m_scale;
-    const float rise = (1.0F - m_shown) * (m_topRect.bottom() - m_area.y + kTopEdge * s);
+    const float topFrom = m_topFrom * (1.0F - m_arrived);
+    const float bottomFrom = m_bottomFrom * (1.0F - m_arrived);
+    const float rise = (1.0F - m_shown) * (m_topRect.bottom() + topFrom - m_whole.y + kTopEdge * s) - topFrom;
     m_top->setPosition(m_topRect.x, m_topRect.y - rise);
     m_message->setPosition(m_messageRect.x, m_messageRect.y - rise);
     m_message->setOpacity(std::clamp(m_shown, 0.0F, 1.0F));
@@ -1933,7 +1989,8 @@ namespace editor {
     m_card->setVisible(m_cardOpen > 0.0F);
     if (m_cardOpen > 0.0F) {
       const float slide = (1.0F - m_cardOpen * m_shown) * (m_cardLeft ? -Tokens::spaceP24 : Tokens::spaceP24) * s;
-      m_card->setPosition(m_cardRect.x + slide, m_cardRect.y);
+      m_card->setPosition(m_cardRect.x + slide, m_cardRect.y + topFrom);
+      m_card->setSize(m_cardRect.w, std::clamp(m_cardMost + bottomFrom - topFrom, 0.0F, m_cardHeight));
       m_card->setOpacity(std::clamp(m_cardOpen * m_shown, 0.0F, 1.0F));
       m_card->setClipRadii(Radii{kTrayRadius * s});
     }
@@ -1971,7 +2028,10 @@ namespace editor {
       card(trayNow(), kTrayRadius * s, glass::Role::Panel, m_tray, 1.0F);
     }
     if (!m_messageRect.empty() && m_shown >= 1.0F) {
-      card(m_messageRect, Tokens::spaceP16 * s, glass::Role::Notice, m_message, 1.0F);
+      card(
+          {m_message->x(), m_message->y(), m_messageRect.w, m_messageRect.h}, Tokens::spaceP16 * s,
+          glass::Role::Notice, m_message, 1.0F
+      );
     }
     if (contentOpacity() >= 1.0F && m_shown > 0.0F) {
       for (const auto& [tile, still] : m_stills) {
@@ -1987,7 +2047,7 @@ namespace editor {
     }
     if (m_card->visible()) {
       card(
-          {m_card->x(), m_card->y(), m_cardRect.w, m_cardRect.h}, kTrayRadius * s, glass::Role::Panel, m_card,
+          {m_card->x(), m_card->y(), m_card->width(), m_card->height()}, kTrayRadius * s, glass::Role::Panel, m_card,
           std::clamp(m_cardOpen * m_shown, 0.0F, 1.0F)
       );
     }

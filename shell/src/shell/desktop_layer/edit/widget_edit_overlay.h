@@ -76,6 +76,8 @@ public:
     std::function<void(std::optional<editor::Tab>)> showLockScreen;
     // Its first frame is drawn.
     std::function<void()> shown;
+    // The on-screen keyboard's place on a screen, by its key.
+    std::function<std::optional<InputRect>(const std::string& screen)> keyboardOn;
   };
 
   WidgetEditOverlay(Services services, Actions actions);

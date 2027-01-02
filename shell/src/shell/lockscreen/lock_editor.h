@@ -90,6 +90,9 @@ public:
   void setDepthStatus(std::function<std::optional<WallpaperDepth::Status>(const std::string& picture)> status) {
     m_depthStatus = std::move(status);
   }
+  // Where the on-screen keyboard is on an output: the tools stand beside it and the preview stays.
+  void setKeyboardPlace(std::function<std::optional<InputRect>(wl_output*)> place) { m_keyboardPlace = std::move(place); }
+  void onKeyboardMoved();
 
   // The editor's surface as the parent of a file dialog.
   [[nodiscard]] std::optional<LayerPopupParentContext> popupParentContextForSurface(Surface* surface) const;
@@ -267,6 +270,7 @@ private:
   void reportDepthWallpaper(std::string path);
   std::function<void(const std::string&)> m_depthWallpaperChanged;
   std::function<std::optional<WallpaperDepth::Status>(const std::string& picture)> m_depthStatus;
+  std::function<std::optional<InputRect>(wl_output*)> m_keyboardPlace;
   AnimationManager m_animations;
   std::unique_ptr<Node> m_root;
   Node* m_background = nullptr; // the picture and its dim, in m_root or in m_backdrop

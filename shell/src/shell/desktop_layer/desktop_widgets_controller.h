@@ -82,6 +82,9 @@ public:
   void setShowLockScreenCallback(std::function<void(std::optional<editor::Tab>)> callback);
   // The first frame of the editor is drawn.
   void setEditShownCallback(std::function<void()> callback);
+  // Where the on-screen keyboard is on an output: the editor's tools stand beside it.
+  void setKeyboardPlace(std::function<std::optional<InputRect>(wl_output*)> place);
+  void onKeyboardMoved();
 
   /// Ephemeral, IPC-driven runtime visibility override layered on top of the saved
   /// `desktop_widgets.enabled` setting (in the spirit of the bar's bar-show/bar-hide/bar-toggle, but
@@ -165,6 +168,7 @@ private:
   std::function<void()> m_onExitEdit;
   std::function<void(std::optional<editor::Tab>)> m_showLockScreen;
   std::function<void()> m_onEditShown;
+  std::function<std::optional<InputRect>(wl_output*)> m_keyboardPlace;
   std::function<void(std::string, std::function<void()>)> m_notice;
   std::unique_ptr<DesktopWidgetsHost> m_host;
   // Edit mode's surfaces; it uses the layout and the host above, and goes first.

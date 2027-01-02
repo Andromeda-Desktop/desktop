@@ -287,6 +287,9 @@ namespace editor {
 
   class ShapePad;
 
+  // The larger part of `area` above or below the on-screen keyboard.
+  [[nodiscard]] AuthRect roomBeside(const AuthRect& area, const std::optional<InputRect>& keyboard) noexcept;
+
   class EditorChrome {
   public:
     // `redraw`: a frame is needed; `relayout`: with a layout.
@@ -313,8 +316,11 @@ namespace editor {
     void setAway(bool away);
     // Where the clock stands: its card opens on the side that hides less of it, and stays there while it is open.
     void setClockAt(const AuthRect& clock) { m_clockAt = clock; }
-    // Lays the tools out within `area` of the surface.
-    void layout(Renderer& renderer, const AuthRect& area, float scale);
+    // Lays the tools out within `area` of the surface, above or below the on-screen keyboard. They move there as it
+    // comes, goes or rests elsewhere.
+    void layout(Renderer& renderer, const AuthRect& area, const std::optional<InputRect>& keyboard, float scale);
+    // The part of `area` the tools have.
+    [[nodiscard]] AuthRect room() const noexcept { return m_room; }
 
     // The tool under a point; the picture and the clock are under every other one.
     [[nodiscard]] bool covers(float x, float y) const;
@@ -372,6 +378,7 @@ namespace editor {
     void layoutCard(Renderer& renderer);
     void loadPictures(Renderer& renderer);
     void place();
+    void moveTo(const AuthRect& whole, const AuthRect& area);
     void drive(AnimationManager::Id& id, float& value, float to);
     [[nodiscard]] std::unique_ptr<Node> clockSample(
         Renderer& renderer, const ClockSample& sample, float width, float height, float size, const Swatch* ink
@@ -446,7 +453,17 @@ namespace editor {
     std::array<Slider*, kClockSliders> m_sliders{};
     float m_cardHeight = 0.0F;
 
+    // The tools leave to the edges of m_whole. m_room is the part beside the on-screen keyboard; they are laid out in
+    // m_area, which starts higher than a low room so that only the top bar is outside of it.
+    AuthRect m_whole;
+    AuthRect m_room;
     AuthRect m_area;
+    // How far the edges of m_area were from where they are, and 0 to 1: the way from there.
+    float m_topFrom = 0.0F;
+    float m_bottomFrom = 0.0F;
+    float m_arrived = 1.0F;
+    AnimationManager::Id m_arrivedAnim = 0;
+    float m_cardMost = 0.0F;
     AuthRect m_topRect;
     AuthRect m_trayClosed;
     AuthRect m_trayOpen;

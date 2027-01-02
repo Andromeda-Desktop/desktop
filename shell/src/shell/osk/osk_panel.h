@@ -51,6 +51,8 @@ public:
     std::function<void()> emoji;
     // Its surface came or goes: an open panel must not take a tap on it for a tap outside.
     std::function<void(wl_surface*, bool shown)> surface;
+    // rectOn() has another answer: it came, went, rests elsewhere or is of another size.
+    std::function<void()> moved;
   };
 
   OskPanel() = default;

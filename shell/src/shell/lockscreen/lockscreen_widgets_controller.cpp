@@ -410,6 +410,18 @@ void LockscreenWidgetsController::setDepthStatus(
   }
 }
 
+void LockscreenWidgetsController::setKeyboardPlace(std::function<std::optional<InputRect>(wl_output*)> place) {
+  if (m_lockEditor != nullptr) {
+    m_lockEditor->setKeyboardPlace(std::move(place));
+  }
+}
+
+void LockscreenWidgetsController::onKeyboardMoved() {
+  if (m_lockEditor != nullptr) {
+    m_lockEditor->onKeyboardMoved();
+  }
+}
+
 void LockscreenWidgetsController::onDepthMasksChanged() {
   if (m_lockEditor != nullptr) {
     m_lockEditor->onDepthMasksChanged();

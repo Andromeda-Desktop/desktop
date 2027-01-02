@@ -1704,6 +1704,9 @@ void Application::initDockAndWidgetControllers() {
   const auto depthStatus = [this](const std::string& picture) { return m_wallpaperDepthModule->status(picture); };
   m_desktopWidgetsController.setDepthStatus(depthStatus);
   m_lockscreenWidgetsController.setDepthStatus(depthStatus);
+  const auto keyboardPlace = [this](wl_output* output) { return m_onScreenKeyboard.rectOn(output); };
+  m_desktopWidgetsController.setKeyboardPlace(keyboardPlace);
+  m_lockscreenWidgetsController.setKeyboardPlace(keyboardPlace);
   m_desktopWidgetsController.setOnExitEditCallback([this, islandUnderEditor] {
     islandUnderEditor();
     DeferredCall::callLaterIfAlive(m_alive, [this] {
@@ -1837,6 +1840,11 @@ void Application::initHotCornersAndKeyboard() {
                 } else if (m_panelManager.isOpen()) {
                   m_panelManager.registerPopupSurface(surface);
                 }
+              },
+          .moved =
+              [this] {
+                m_desktopWidgetsController.onKeyboardMoved();
+                m_lockscreenWidgetsController.onKeyboardMoved();
               },
       }
   );

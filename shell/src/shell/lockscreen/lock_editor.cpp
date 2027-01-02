@@ -940,8 +940,13 @@ void LockEditor::prepareTools() {
   m_chrome->setTools(tools());
   m_chrome->setAway(m_free.dragging() || m_stretchDrag || (m_moveDrag && m_moveDrag->moved));
   m_chrome->setClockAt(m_frameRect);
+  std::optional<InputRect> keyboard;
+  const auto output = std::ranges::find(m_wayland->outputs(), m_outputName, &WaylandOutput::name);
+  if (m_keyboardPlace && output != m_wayland->outputs().end()) {
+    keyboard = m_keyboardPlace(output->output);
+  }
   m_chrome->layout(
-      m_toolSurface->renderTarget().renderer(), {0.0F, 0.0F, width, height},
+      m_toolSurface->renderTarget().renderer(), {0.0F, 0.0F, width, height}, keyboard,
       accessibilitySettings(m_config->config()).uiScale
   );
   layoutStyle(m_toolSurface->renderTarget().renderer());
@@ -2167,6 +2172,12 @@ bool LockEditor::save() {
   m_opened = m_draft;
   m_saveRefused = false;
   return true;
+}
+
+void LockEditor::onKeyboardMoved() {
+  if (m_toolSurface != nullptr) {
+    m_toolSurface->requestLayout();
+  }
 }
 
 void LockEditor::refresh() {

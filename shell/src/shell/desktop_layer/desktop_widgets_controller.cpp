@@ -153,6 +153,10 @@ void DesktopWidgetsController::initialize(const DesktopWidgetsControllerServices
                 m_onEditShown();
               }
             },
+            .keyboardOn = [this](const std::string& screen) -> std::optional<InputRect> {
+              const WaylandOutput* output = desktop_widgets::findOutputByKey(*m_wayland, screen);
+              return output != nullptr && m_keyboardPlace ? m_keyboardPlace(output->output) : std::nullopt;
+            },
         }
     );
   }
@@ -712,6 +716,16 @@ void DesktopWidgetsController::setDepthStatus(
 ) {
   if (m_host != nullptr) {
     m_host->setDepthStatus(std::move(status));
+  }
+}
+
+void DesktopWidgetsController::setKeyboardPlace(std::function<std::optional<InputRect>(wl_output*)> place) {
+  m_keyboardPlace = std::move(place);
+}
+
+void DesktopWidgetsController::onKeyboardMoved() {
+  if (m_overlay != nullptr) {
+    m_overlay->requestLayout();
   }
 }
 

@@ -940,7 +940,10 @@ void WidgetEditOverlay::draw(OverlaySurface& surface) {
     }
   }
   surface.chrome->setClockAt(clockAt);
-  surface.chrome->layout(renderer, {area.x, area.y, area.width, area.height}, scale);
+  surface.chrome->layout(
+      renderer, {area.x, area.y, area.width, area.height},
+      m_actions.keyboardOn ? m_actions.keyboardOn(surface.key) : std::nullopt, scale
+  );
   desktop_edit::ToolsInput tools;
   if (!dragging) {
     tools.top = boxOf(surface.chrome->top());
@@ -965,7 +968,7 @@ void WidgetEditOverlay::draw(OverlaySurface& surface) {
   desktop_edit::ViewInput input{
       .screenWidth = screen->width,
       .screenHeight = screen->height,
-      .usable = screen->controls,
+      .usable = boxOf(surface.chrome->room()),
       .scroll = m_scroll,
       .chipScroll = m_chipScroll,
       .tools = tools,

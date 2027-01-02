@@ -375,6 +375,9 @@ void OskPanel::rest() {
     sendAnnounced();
   }
   syncDock();
+  if (m_host.moved) {
+    m_host.moved();
+  }
 }
 
 void OskPanel::tapHandle() {
@@ -398,6 +401,9 @@ void OskPanel::announce(const std::optional<InputRect>& box) {
   }
   m_announced = box;
   sendAnnounced();
+  if (m_host.moved) {
+    m_host.moved();
+  }
 }
 
 void OskPanel::sendAnnounced() {
