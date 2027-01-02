@@ -310,7 +310,6 @@ impl Warp {
     /// The warp `w` fitted to `frame` for text whose box is `aspect` times as tall as it is
     /// wide. `None` for text that isn't bent or stretched at all.
     pub fn new(w: &TextWarp, frame: Rect, aspect: f32) -> Option<Warp> {
-        use std::f32::consts::PI;
         if !(frame.w > 0.5 && frame.h > 0.5 && frame.w.is_finite() && frame.h.is_finite()) {
             return None;
         }

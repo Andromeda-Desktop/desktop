@@ -91,6 +91,8 @@ pub(super) struct Breaker<'e> {
     wrapped_tab: Option<usize>,
     /// Before Word 2013 mode, tabs keep counting their stops behind a float (see `Scan::tab`).
     tabs_behind_floats: bool,
+    /// A comma or full stop may hang past the right indent.
+    hangs_marks: bool,
     /// Where tabs that ran behind a float left the text: the next span's line starts there.
     carry: Option<f32>,
 }
@@ -306,6 +308,7 @@ impl<'e> Breaker<'e> {
             skipped: 0,
             joined: env.joined,
             wrapped_tab: None,
+            hangs_marks: pl.rp.overflow_punct && settings.latin_marks_hang,
             tabs_behind_floats: settings.effective_compat_mode() < wordcraft_doc::COMPAT_MODE_CURRENT,
             carry: None,
         }
@@ -1369,7 +1372,12 @@ impl Scan {
             || c.kind == ClKind::Space
             || c.kind == ClKind::Marker
             || j < self.kept_to;
-        let fits = fits || (!self.narrowed && pl.is_edit_boundary(c.start) && { let text = bk.text; keep_word(self, bk, pl, text) });
+        // A comma or full stop that ends a word may hang in the margin (`w:overflowPunct`).
+        let hangs = !fits && bk.hangs_marks && !self.narrowed && self.x <= self.right_edge + 0.001 && {
+            let ends = pl.clusters.get(j + 1).is_none_or(|n| n.kind != ClKind::Text);
+            ends && matches!(bk.text.get(c.start..c.end), Some("," | "."))
+        };
+        let fits = fits || hangs || (!self.narrowed && pl.is_edit_boundary(c.start) && { let text = bk.text; keep_word(self, bk, pl, text) });
         if !fits && pl.is_edit_boundary(c.start) {
             if (c0..j).any(|k| pl.clusters.get(k).is_some_and(takes_room)) {
                 self.wrap(bk, pl);

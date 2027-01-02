@@ -163,7 +163,9 @@ impl Reader<'_> {
             <w:rFonts w:ascii="Aptos" w:hAnsi="Aptos" w:eastAsia="Aptos" w:cs="Arial"/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr></w:rPrDefault>
             <w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="278" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults></w:styles>"#,
         )?;
-        let root = self.xml(path)?.unwrap_or_else(|| own.clone());
+        let file = self.xml(path)?;
+        self.doc.settings.latin_marks_hang = file.as_ref().is_some_and(|f| f.child("w:docDefaults").is_none());
+        let root = file.unwrap_or_else(|| own.clone());
         self.call_the_default_paragraph_style_normal(&root);
         // Word in other languages names the TOC styles' ids in that language (`toc 1` is `Sumrio1`
         // in Portuguese): they take the engine's ids, which Update Table and the writer's TOC

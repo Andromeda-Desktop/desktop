@@ -155,6 +155,10 @@ pub struct Settings {
     /// East Asian text breaks at spaces only: a settings part of before Word 2010 layout.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub asian_space_breaks: bool,
+    /// A Latin comma or full stop may hang past the right indent: only in a file without
+    /// `w:docDefaults` (measured).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub latin_marks_hang: bool,
     /// The file has no default table style: then a table's own style doesn't bring Word's cell
     /// margins, nor does it move a table out into the margin before Word 2013 layout.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -377,6 +381,7 @@ impl Default for Settings {
             compress_punctuation: false,
             balance_widths: false,
             asian_space_breaks: false,
+            latin_marks_hang: false,
             no_default_table_style: false,
             do_not_expand_shift_return: false,
             adjust_line_height_in_table: false,

@@ -261,6 +261,8 @@ fn read_opened_in(pkg: &Package, chunks: ChunkState) -> Result<(Document, usize,
     if let Some(p) = part(rt::SETTINGS) {
         lenient("settings", r.read_settings(&p));
         r.doc.settings.asian_space_breaks = r.doc.settings.compat_mode.is_none_or(|m| m < 14);
+    } else {
+        r.doc.settings.latin_marks_hang = false;
     }
     r.doc.settings.no_default_table_style = r.no_default_table_style;
     // Comments before notes: a comment range inside a footnote or endnote resolves its id against
