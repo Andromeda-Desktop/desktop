@@ -24,6 +24,7 @@ namespace viewer {
   void CopySheet::Rows::show(const Node* row, bool shown) {
     if (const auto at = std::ranges::find(m_rows, row, &Row::node); row != nullptr && at != m_rows.end()) {
       at->to = shown ? 1.0F : 0.0F;
+      at->clip->setExcludeSubtreeFromTabOrder(!shown);
       if (shown) {
         at->clip->setVisible(true); // it takes the keyboard right away
       }

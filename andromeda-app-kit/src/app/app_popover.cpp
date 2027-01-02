@@ -417,7 +417,8 @@ void AppPopover::clearMotion() {
 
 namespace {
   InputArea* focusArea(Node* node) {
-    if (node == nullptr || !node->visible()) {
+    // What is on its way out does not get the keyboard back.
+    if (node == nullptr || !node->visible() || node->excludeSubtreeFromTabOrder()) {
       return nullptr;
     }
     if (auto* area = dynamic_cast<InputArea*>(node); area != nullptr && area->tabFocusKey() == AppPopover::kFocusKey) {
