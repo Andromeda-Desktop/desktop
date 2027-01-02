@@ -317,8 +317,8 @@ public:
       return;
     }
     const std::shared_ptr<const FileInfo>& row = (*m_rows)[index];
-    if (row->pendingStat && m_live) {
-      m_browser.wantStat(row);
+    if (m_live) {
+      m_browser.wantStat(row, index);
     }
     FileCellState state = stateFor(index, hovered);
     const float width = tile.width();
@@ -352,7 +352,7 @@ public:
       return false;
     }
     if (row->pendingStat && m_live && shown.info != row) { // a new listing: its model has not been asked yet
-      m_browser.wantStat(row);
+      m_browser.wantStat(row, index);
     }
     return true;
   }
@@ -3452,7 +3452,10 @@ void FileBrowser::onRowsPatched(std::span<const std::size_t> rows) {
   logLoadTimes(!rows.empty());
   Page& page = m_ui->cur();
   const auto& view = m_modelView->rows();
+  // Of a row's stat the rest of the window shows only what a selected row, the gallery and the columns take from it.
+  bool told = rows.empty() || !m_model->statPending() || m_options.view == View::Gallery || m_options.view == View::Columns;
   for (const std::size_t r : rows) {
+    told = told || m_selected.contains(view[r]->name);
     m_rows[r] = view[r];
     page.rows[r] = view[r];
     if (page.icons != nullptr) {
@@ -3460,8 +3463,10 @@ void FileBrowser::onRowsPatched(std::span<const std::size_t> rows) {
       page.list->notifyItemChanged(r);
     }
   }
-  refreshChrome();
-  notifyChanged();
+  if (told) {
+    refreshChrome();
+    notifyChanged();
+  }
 }
 
 void FileBrowser::updateStatDemand(bool selecting) {
@@ -3533,20 +3538,41 @@ void FileBrowser::onModelChanged() {
   refreshRows();
 }
 
-void FileBrowser::wantStat(const std::shared_ptr<const FileInfo>& row) {
-  m_statWanted.push_back(row);
+void FileBrowser::wantStat(const std::shared_ptr<const FileInfo>& row, std::size_t index) {
+  if (m_model == nullptr || !m_model->statPending()) {
+    return;
+  }
+  if (row->pendingStat) {
+    m_statWanted.push_back(row);
+  }
+  m_statShown = m_statShown ? std::pair{std::min(m_statShown->first, index), std::max(m_statShown->second, index)}
+                            : std::pair{index, index};
   if (m_statPosted) {
     return;
   }
   m_statPosted = true;
-  // The cells bound in one frame are the viewport: ask for their stat first, in one call.
+  // The cells bound in one frame are the viewport: ask for their stat first, in one call, and then for the rows a
+  // scroll brings next, so that those are filled in once.
   DeferredCall::callLater([this, alive = std::weak_ptr<bool>(m_alive)] {
     if (alive.expired()) {
       return;
     }
     m_statPosted = false;
     auto rows = std::exchange(m_statWanted, {});
-    if (m_model != nullptr && !rows.empty()) {
+    const auto shown = std::exchange(m_statShown, std::nullopt);
+    if (m_model == nullptr || !shown) {
+      return;
+    }
+    constexpr std::size_t kAhead = 96;
+    for (std::size_t i = 1; i <= kAhead; ++i) {
+      if (shown->second + i < m_rows.size() && m_rows[shown->second + i]->pendingStat) {
+        rows.push_back(m_rows[shown->second + i]);
+      }
+      if (i <= shown->first && shown->first - i < m_rows.size() && m_rows[shown->first - i]->pendingStat) {
+        rows.push_back(m_rows[shown->first - i]);
+      }
+    }
+    if (!rows.empty()) {
       m_model->prioritizeStat(rows);
     }
   });

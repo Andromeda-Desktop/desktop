@@ -87,6 +87,33 @@ TEST_MAIN(input_area) {
   {
     InputArea area;
     area.setSize(20.0F, 20.0F);
+
+    int clicks = 0;
+    bool drags = true;
+    area.setOnClick([&clicks](const InputArea::PointerData&) { ++clicks; });
+    area.setOnPress([&area, &drags](const InputArea::PointerData& data) {
+      if (!data.pressed && drags) {
+        area.dropClick();
+      }
+    });
+
+    area.dispatchPress(10.0F, 10.0F, BTN_LEFT, true);
+    area.dispatchPress(10.0F, 10.0F, BTN_LEFT, false);
+    ok = expect(clicks == 0, "a release that drops its click does not click") && ok;
+    area.activate();
+    ok = expect(clicks == 1, "an activation after a dropped click clicks") && ok;
+
+    area.dispatchPress(10.0F, 10.0F, BTN_LEFT, true);
+    area.dispatchPress(30.0F, 10.0F, BTN_LEFT, false);
+    drags = false;
+    area.dispatchPress(10.0F, 10.0F, BTN_LEFT, true);
+    area.dispatchPress(10.0F, 10.0F, BTN_LEFT, false);
+    ok = expect(clicks == 2, "a click dropped outside the area does not reach the next press") && ok;
+  }
+
+  {
+    InputArea area;
+    area.setSize(20.0F, 20.0F);
     area.setHitTestOutset({.right = 10.0F});
 
     int clicks = 0;
