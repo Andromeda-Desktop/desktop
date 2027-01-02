@@ -783,8 +783,16 @@ fn place_floating_table(ctx: &mut Ctx, pb: &mut PageBuilder, tl: &table::TableLa
     let h: f32 = tl.rows.iter().map(|r| r.height).sum::<f32>().clamp(0.0, 100_000.0);
     let w = tl.width.clamp(1.0, 100_000.0);
     let [dl, dt, dr, db] = f.dist_from_text();
+    // A table standing by its text and aligned in it (`tblpYSpec`) takes the place of the empty
+    // line before it, which goes below the table (measured).
+    let mut line_before = f.v_rel == Anchor::Paragraph && f.v_align.is_some();
     for attempt in 0..2 {
         let s = pb.sect;
+        let at = pb.y;
+        let displaced = if line_before { pb.page().and_then(|pg| empty_line_before(&pg.items, &Path::top(block).0, at)) } else { None };
+        if let Some((_, y, _)) = displaced {
+            pb.y = y;
+        }
         let h_area = float_table_h_area(pb, f, ctx.mirror);
         // The text a table anchored to it stands in: where the next paragraph starts.
         let v_area = match f.v_rel {
@@ -815,8 +823,19 @@ fn place_floating_table(ctx: &mut Ctx, pb: &mut PageBuilder, tl: &table::TableLa
             covers_text && pb.y + h > pb.bottom + 0.01
         };
         if attempt == 0 && moves && !pb.at_top() {
+            if let Some((_, y, h)) = displaced {
+                pb.y = y + h;
+            }
+            line_before = false;
             pb.advance(block, body_top);
             continue;
+        }
+        if let Some((item, y, h)) = displaced {
+            let to = r.bottom() + db;
+            if let Some(it) = pb.page().and_then(|pg| pg.items.get_mut(item)) {
+                it.translate(0.0, to - y);
+            }
+            pb.y = to + h;
         }
         if let Some(pg) = pb.page() {
             let mut y = r.y;
@@ -845,6 +864,17 @@ fn place_floating_table(ctx: &mut Ctx, pb: &mut PageBuilder, tl: &table::TableLa
         pb.float_tables.push(area);
         return;
     }
+}
+
+/// The empty line that ends `items`, laid out down to `at`, when it belongs to the paragraph
+/// before the block at `block`: its item, top and height.
+pub(crate) fn empty_line_before(items: &[Placed], block: &[u32], at: f32) -> Option<(usize, f32, f32)> {
+    let (last, within) = block.split_last()?;
+    let Some(Placed::Lines { path, para, l0: 0, y, .. }) = items.last() else { return None };
+    let before = path.0.split_last().is_some_and(|(p, w)| w == within && p.checked_add(1) == Some(*last));
+    let empty = para.lines.len() == 1 && para.label.is_none() && para.clusters.iter().all(|c| c.adv == 0.0);
+    let h = at - y;
+    (before && empty && (0.0..200.0).contains(&h)).then_some((items.len() - 1, *y, h))
 }
 
 fn placed_intersects(item: &Placed, rect: &Rect) -> bool {

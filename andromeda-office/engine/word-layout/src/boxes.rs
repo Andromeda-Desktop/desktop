@@ -6,7 +6,7 @@ use super::floats::{
 use super::flow::again;
 use super::page::{PageFrame, margin_y};
 use super::placed::Placed;
-use super::table_flow::below;
+use super::table_flow::{below, empty_line_before};
 use super::{
     Anchor, Arc, Block, Blocks, Border, Document, Float, FloatAlign, HashMap, ParaLayout, Paragraph, Path, Rect, StoryRef, TableFloat, TextDirection,
     Wrap, WrapText, display, para, table,
@@ -15,6 +15,7 @@ use wordcraft_doc::props::Rgb;
 use wordcraft_geom::Spin;
 
 /// Cell identity is independent of optional table-style formatting.
+#[derive(Clone, Copy)]
 pub(crate) enum BoxContext<'a> {
     Other,
     /// Outer cell edges relative to its text origin (not including wrap distances).
@@ -29,6 +30,7 @@ pub(crate) enum BoxContext<'a> {
     },
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct BoxInput<'a> {
     pub(crate) story: StoryRef,
     pub(crate) blocks: &'a Blocks,
@@ -80,6 +82,7 @@ struct TableBlockContext<'ctx, 'state, 'doc> {
     float_tables: &'state mut Vec<Rect>,
     table_areas: &'state mut Vec<Rect>,
     page_table_wraps: &'state mut Vec<WrapArea>,
+    early_tables: &'state mut Vec<WrapArea>,
     previous_after: &'state mut f32,
     previous_style: &'state mut Option<(String, bool)>,
 }
@@ -148,6 +151,7 @@ fn layout_table_block(input: TableBlockContext<'_, '_, '_>) -> bool {
         float_tables,
         table_areas,
         page_table_wraps,
+        early_tables,
         previous_after,
         previous_style,
     } = input;
@@ -166,6 +170,12 @@ fn layout_table_block(input: TableBlockContext<'_, '_, '_>) -> bool {
     let (tx, ty) = match t.props.float {
         Some(float) => {
             let place = FloatPlace { shift: table::float_offset_shift(ctx, t), modern: ctx.doc.settings.effective_compat_mode() >= 15 };
+            // As on a page: an aligned table takes the place of the empty line before it.
+            let aligned = float.v_rel == Anchor::Paragraph && float.v_align.is_some();
+            let displaced = if aligned { empty_line_before(items, path, *y) } else { None };
+            if let Some((_, top, _)) = displaced {
+                *y = top;
+            }
             let (mut rect, mut area) = box_float_table_rect(frame, width, *y, &layout, &float, place, float_tables);
             // A cell holds the floating tables in it: one set further left or up than its text
             // starts where that does (measured in Word).
@@ -174,6 +184,15 @@ fn layout_table_block(input: TableBlockContext<'_, '_, '_>) -> bool {
                 for r in [&mut rect, &mut area] {
                     (r.x, r.y) = (r.x + dx, r.y + dy);
                 }
+            }
+            if frame.is_some() && float.v_rel != Anchor::Paragraph && area.y < *y - 0.5 {
+                early_tables.push((area, false, None, WrapText::BothSides, AreaKind::Table));
+            }
+            if let Some((item, top, h)) = displaced {
+                if let Some(it) = items.get_mut(item) {
+                    it.translate(0.0, area.bottom() - top);
+                }
+                *y = area.bottom() + h;
             }
             exclusions.push((area, false, None, WrapText::BothSides, AreaKind::Table));
             float_tables.push(area);
@@ -268,6 +287,24 @@ fn legacy_header_reach(text_bottom: f32, reach: &[(f32, f32)]) -> f32 {
 /// says where the box sits on its page, for floating objects positioned relative to the page or
 /// its margins; without it (cells, notes, text boxes) they're positioned in the box.
 pub(crate) fn layout_box(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
+    // A header's table placed on the page or its margins keeps the lines before it clear too, as on
+    // the body's pages (measured): the header is laid out again with the table known from the start.
+    let on_page = |b: &Arc<Block>| b.as_table().and_then(|t| t.props.float).is_some_and(|f| f.v_rel != Anchor::Paragraph);
+    let modern = ctx.doc.settings.effective_compat_mode() >= wordcraft_doc::COMPAT_MODE_CURRENT;
+    if input.frame.is_none() || !modern || !matches!(input.context, BoxContext::Other) || !input.blocks.iter().any(on_page) {
+        return layout_box_around(ctx, input, Vec::new());
+    }
+    let snap = (ctx.counters.clone(), ctx.eq_count);
+    let first = layout_box_around(ctx, input, Vec::new());
+    if first.early_tables.is_empty() {
+        return first;
+    }
+    (ctx.counters, ctx.eq_count) = snap;
+    layout_box_around(ctx, input, first.early_tables)
+}
+
+/// [`layout_box`] with the wrap areas `known` from the start.
+fn layout_box_around(ctx: &mut Ctx, input: BoxInput<'_>, known: Vec<WrapArea>) -> BoxLayout {
     let BoxInput { story, blocks, prefix, width, context, depth, frame } = input;
     // Deletions in balloons leave the body's text only: a header, note or text box keeps its own
     // inline (restored for the story around this box when it's done).
@@ -285,7 +322,8 @@ pub(crate) fn layout_box(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
     // Pictures behind the text go first; `behind` counts them.
     let mut behind = 0;
     // Wrap areas of the box's floating objects.
-    let mut excl: Vec<WrapArea> = Vec::new();
+    let mut excl = known;
+    let mut early_tables = Vec::new();
     // Areas of the box's floating tables, which other floating tables may have to avoid.
     let mut float_tables: Vec<Rect> = Vec::new();
     // Deepest a floating picture or shape that takes part in the text flow reaches, so the box
@@ -550,6 +588,7 @@ pub(crate) fn layout_box(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                     float_tables: &mut float_tables,
                     table_areas: &mut table_areas,
                     page_table_wraps: &mut page_table_wraps,
+                    early_tables: &mut early_tables,
                     previous_after: &mut prev_after,
                     previous_style: &mut prev_style,
                 }) {
@@ -562,7 +601,7 @@ pub(crate) fn layout_box(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
     let floats_bottom = float_tables.iter().map(|r| r.bottom()).fold(float_objects_bottom, f32::max);
     ctx.hide_deleted = outer_hide;
     ctx.joined = outer_joined;
-    BoxLayout { items, height: y.max(0.0), reach_above, floats_bottom, last_top: last_top.max(0.0), mark_top, table_areas, page_table_wraps }
+    BoxLayout { items, height: y.max(0.0), reach_above, floats_bottom, last_top: last_top.max(0.0), mark_top, table_areas, page_table_wraps, early_tables }
 }
 
 /// A floating table in a cell raised over the empty paragraph before it, with no room beside it:
@@ -689,6 +728,8 @@ pub(crate) struct BoxLayout {
     pub(crate) items: Vec<Placed>,
     pub(crate) table_areas: Vec<Rect>,
     pub(crate) page_table_wraps: Vec<WrapArea>,
+    /// Tables placed on the page above where the text was when they came.
+    early_tables: Vec<WrapArea>,
     pub(crate) height: f32,
     /// How far the box's own objects reach above its top and take room there: a legacy footer's
     /// top and bottom object set above its text (#6805). The text stays where `height` puts it.
@@ -736,6 +777,9 @@ fn box_float_table_rect(
         let s = fr.sect;
         match f.v_rel {
             Anchor::Page => Some((0.0, s.page_h)),
+            // Aligned at the top of the margins, where the page's setup has them, not where a tall
+            // header pushes the text to (measured).
+            Anchor::Margin if f.v_align == Some(FloatAlign::Start) => Some((s.margin_top.abs(), s.text_height())),
             Anchor::Margin => Some(margin_y(fr)),
             _ => None,
         }
