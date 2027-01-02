@@ -32,7 +32,6 @@ andromeda-ui/src/ui/controls/stepper.cpp|S1|constexpr float kDefaultMinWidth = 1
 andromeda-ui/src/ui/controls/stepper.cpp|S1|constexpr float kInputTextInnerInset = 3.0F;
 andromeda-ui/src/ui/dialogs/search_picker_popup.cpp|S1|constexpr float kPopupHeight = 380.0F;
 andromeda-ui/src/ui/dialogs/search_picker_popup.cpp|S1|constexpr float kPopupWidth = 420.0F;
-shell/src/shell/bar/bar.cpp|S1|.width = std::clamp(2.0F * (halfFree - kGap), 0.0F, kCenterIslandRestMaxWidth * centerIslandScale(cfg.scale)),
 shell/src/shell/bar/bar.cpp|S1|.width = std::max(0.0F, static_cast<float>(it->logicalWidth) - 4.0F * (instance->bg->width() + 2.0F * kGap)),
 shell/src/shell/bar/bar.cpp|S1|constexpr float kGap = 12.0F;
 shell/src/shell/bar/bar_internal.h|S1|constexpr float kGroupHoverCrossInset = 2.0F;
