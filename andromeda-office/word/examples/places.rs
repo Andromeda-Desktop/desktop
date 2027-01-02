@@ -20,6 +20,11 @@ fn words(word: &Word) -> String {
             let tall = b[3] - b[1];
             let apart = held.as_ref().is_some_and(|(_, h)| {
                 let held = h[3] - h[1];
+                // Turned letters stand above each other.
+                let turned = (b[0] - h[0]).abs() < 0.1 && (b[2] - h[2]).abs() < 0.1 && b[2] - b[0] > 1.5 * tall.min(held);
+                if turned || (b[0] - h[0]).abs() < 0.1 && (b[2] - h[2]).abs() < 0.1 && (b[1] > h[3] - 0.1 || b[3] < h[1] + 0.1) {
+                    return b[1] - h[3] > 0.09 * (h[2] - h[0]) || h[1] - b[3] > 0.09 * (h[2] - h[0]);
+                }
                 b[0] - h[2] > 0.09 * held || h[0] - b[2] > 0.09 * held || (tall - held).abs() > 0.12 * held
             });
             if c.is_whitespace() || apart {

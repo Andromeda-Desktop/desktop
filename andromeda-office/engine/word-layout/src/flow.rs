@@ -1102,7 +1102,7 @@ impl<'a> Flow<'a> {
             }
             Some(LineEnd::PageBreak) if starts_with_break && !pb.web => {
                 pb.new_page(block, body_top);
-                self.space_here = self.pl.rp.space_before.max(0.0);
+                self.space_here = 0.0;
                 pb.y += self.space_here;
             }
             Some(LineEnd::PageBreak) => pb.new_page(block, body_top),
