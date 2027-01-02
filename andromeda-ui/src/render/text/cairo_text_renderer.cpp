@@ -461,6 +461,16 @@ void setGrayscaleFontOptions(PangoContext* context) {
     return true;
   }
 
+  // Whether the text is drawn as filled outlines. Cairo keeps the picture of every glyph it draws for as long as the font
+  // map keeps the font at that size: of a clock's digits, whose size changes under a slider, megabytes a step.
+  bool drawsOutlines(const ShapedText& shaped) {
+    const PangoFontDescription* font = pango_layout_get_font_description(shaped.blocks.front().layout);
+    return font != nullptr
+        && static_cast<float>(pango_font_description_get_size(font)) > kAtlasMaxPx * PANGO_SCALE
+        && layoutInk(shaped) == LayoutInk::Plain
+        && paintsOnlyGlyphs(shaped);
+  }
+
   struct VerticalExtents {
     float top = 0.0F;
     float bottom = 0.0F;
@@ -2093,6 +2103,7 @@ void CairoTextRenderer::rasterizeLayout(
     tight.reserve(static_cast<std::size_t>(tightRowBytes) * static_cast<std::size_t>(reserveH));
   }
 
+  const bool outlines = drawsOutlines(shaped);
   const auto rasterTile = [&](const TilePlan& tilePlan, unsigned char* out) {
     const int tileH = tilePlan.heightPx;
     const cairo_format_t fmt = tinted ? CAIRO_FORMAT_A8 : CAIRO_FORMAT_ARGB32;
@@ -2138,6 +2149,9 @@ void CairoTextRenderer::rasterizeLayout(
         cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
         cairo_fill(cr);
         cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+      } else if (outlines) {
+        pango_cairo_layout_line_path(cr, ls.line);
+        cairo_fill(cr);
       } else {
         pango_cairo_show_layout_line(cr, ls.line);
       }
@@ -2504,6 +2518,7 @@ CairoTextRenderer::rasterizeAlpha(float contentScale, std::string_view text, flo
   maybeSyncFontConfig();
   PangoLayout* layout =
       buildLayout(contentScale, text, fontSize, font, 0.0F, 1, TextAlign::Start, TextEllipsize::End, false);
+  const ShapedText shaped(layout);
   PangoRectangle ink;
   PangoRectangle logical;
   pango_layout_get_pixel_extents(layout, &ink, &logical);
@@ -2520,13 +2535,15 @@ CairoTextRenderer::rasterizeAlpha(float contentScale, std::string_view text, flo
   if (strokePx > 0.0) {
     pango_cairo_layout_path(cr, layout);
     strokeOutline(cr, strokePx);
+  } else if (drawsOutlines(shaped)) {
+    pango_cairo_layout_path(cr, layout);
+    cairo_fill(cr);
   } else {
     pango_cairo_show_layout(cr, layout);
   }
   cairo_destroy(cr);
   takeAlpha(surface, out);
   const int baselinePx = pango_layout_get_baseline(layout) / PANGO_SCALE;
-  g_object_unref(layout);
   out.scale = contentScale;
   out.left = static_cast<float>(x0) / contentScale;
   out.top = static_cast<float>(y0 - baselinePx) / contentScale;
