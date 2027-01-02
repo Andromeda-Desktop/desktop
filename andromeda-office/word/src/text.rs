@@ -76,18 +76,27 @@ pub fn letters(draws: &[Draw]) -> Letters {
         let wide = |gid: u32| face.advance(gid) / upem * size * f64::from(*x_scale);
         let chars: Vec<(usize, char)> = text.char_indices().collect();
         let mut boxes: Vec<Option<Area>> = vec![None; chars.len()];
+        // Letters with a tab's gap after them.
+        let mut gaps = vec![false; chars.len()];
         for (i, &(gid, x, y)) in glyphs.iter().enumerate() {
             let (x, y) = (f64::from(x), f64::from(y));
             // A glyph's width on the page, its share of spread-out text included.
             let mut w = wide(gid);
+            let mut gap = false;
             if let Some(&(_, next, _)) = glyphs.get(i + 1) {
                 let step = f64::from(next) - x;
-                if step > 0.0 && step < 4.0 * size { w = step; }
+                gap = step > w + 0.3 * size;
+                if step > 0.0 && !gap {
+                    w = step;
+                }
             }
             let held: Vec<usize> = match ranges.get(i) {
                 Some(r) => (0..chars.len()).filter(|&c| r.contains(&chars[c].0)).collect(),
                 None => vec![i.min(chars.len() - 1)],
             };
+            if let Some(gap_after) = held.last().and_then(|c| gaps.get_mut(*c)) {
+                *gap_after = gap;
+            }
             let share = w / held.len().max(1) as f64;
             for (n, c) in held.iter().enumerate() {
                 let b = [x + share * n as f64, y - up, x + share * (n + 1) as f64, y + down];
@@ -103,13 +112,21 @@ pub fn letters(draws: &[Draw]) -> Letters {
             if !(on || back) && !out.text.ends_with('\n') {
                 out.text.push('\n');
                 out.boxes.push([0.0; 4]);
+            } else if on && first[0] - end > 0.2 * size && !out.text.ends_with(char::is_whitespace) {
+                out.text.push(' ');
+                out.boxes.push(turn.area([end, first[1], first[0], first[3]]));
             }
         }
         let mut at = first;
-        for ((_, c), b) in chars.iter().zip(&boxes) {
+        for (i, ((_, c), b)) in chars.iter().zip(&boxes).enumerate() {
             at = b.unwrap_or([at[2], at[1], at[2], at[3]]);
             out.text.push(if *c == '\n' { ' ' } else { *c });
             out.boxes.push(turn.area(at));
+            let next = boxes.get(i + 1).copied().flatten().filter(|n| gaps[i] && !c.is_whitespace() && n[0] > at[2]);
+            if let Some(next) = next.filter(|_| chars.get(i + 1).is_some_and(|c| !c.1.is_whitespace())) {
+                out.text.push(' ');
+                out.boxes.push(turn.area([at[2], at[1], next[0], at[3]]));
+            }
         }
         last = Some((at[2], line, size));
     });

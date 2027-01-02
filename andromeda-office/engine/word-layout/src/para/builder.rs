@@ -623,16 +623,21 @@ impl<'a> Builder<'a> {
             // Khmer shaping builds its syllables (pre-base vowels, stacked signs) in `liga` and
             // `clig`, so a run's ligature setting never reaches Khmer text: Word ignores it there.
             let ligatures = rc.ligatures.filter(|_| !shape_text.chars().any(is_khmer));
-            let all = match ligatures {
-                Some(l) => {
-                    let [a, b, c, d] = ligature_features(l);
-                    [kern_off, a, b, c, d]
-                }
-                None => [kern_off; 5],
-            };
-            let from = usize::from(rc.kerned());
-            let to = if ligatures.is_some() { all.len() } else { 1 };
-            let features: &[wordcraft_fonts::Feature] = all.get(from..to).unwrap_or_default();
+            // Word draws Latin, Greek and Cyrillic letters without ligatures unless the run asks for them, and so where
+            // the widths of a font that isn't here are kept. Other scripts are built with them.
+            let plain = (ligatures.is_none() && !shape_text.chars().any(|c| c >= '\u{590}' && !('\u{1d00}'..='\u{218f}').contains(&c)))
+                || st.office.is_some_and(|o| o.has('f'));
+            let off = |tag: &[u8; 4]| wordcraft_fonts::feature_value(tag, 0);
+            let mut features: Vec<wordcraft_fonts::Feature> = Vec::new();
+            if !rc.kerned() {
+                features.push(kern_off);
+            }
+            if plain {
+                features.extend([off(b"liga"), off(b"clig"), off(b"calt")]);
+            } else if let Some(l) = ligatures {
+                features.extend(ligature_features(l));
+            }
+            let features = features.as_slice();
             // Letters join across a change of font or direction inside the run too.
             let around = ShapeContext {
                 before: if a == 0 { around.before } else { text.get(..a).unwrap_or("") },
