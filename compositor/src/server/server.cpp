@@ -481,6 +481,16 @@ namespace andromeda {
       }
     }
 
+    // Whether the bus is a login session's whose runtime directory is not ours: a compositor with a private runtime
+    // directory (a test) that inherited the bus, whose session has a compositor of its own.
+    bool busOfAnotherSession() {
+      constexpr std::string_view kSessionBus = "unix:path=/run/user/";
+      const char* bus = std::getenv("DBUS_SESSION_BUS_ADDRESS");
+      return bus != nullptr
+          && std::string_view(bus).starts_with(kSessionBus)
+          && !std::string_view(bus).starts_with("unix:path=" + xdg::runtimeDir() + "/");
+    }
+
     std::string sessionEnvironmentCommand(bool managedReadiness) {
       std::string configuredAssignments;
       for (const auto& [name, value] : config().environment.variables) {
@@ -2880,7 +2890,7 @@ namespace andromeda {
       sessionUnit = testUnit;
     }
 #endif
-    if (m_nested || (m_applicationScopesRequired && currentSystemdUnit() != sessionUnit)) {
+    if (m_nested || busOfAnotherSession() || (m_applicationScopesRequired && currentSystemdUnit() != sessionUnit)) {
       return true;
     }
     // The child keeps the inherited PATH and bus addresses: applyConfiguredEnvironment() runs after the fork.
