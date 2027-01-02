@@ -382,6 +382,13 @@ void main() {
   vec4 bend;
   vec4 line;
   glass_outline(p, bend, line);
+#if SHAPE
+  // Most of the box round digits holds neither the glass nor its shadow.
+  if (line.w <= 0.0 && line.z <= 0.0) {
+    gl_FragColor = vec4(0.0);
+    return;
+  }
+#endif
   // Squared, as the blur's size is (surface_blur.cpp applyStrength): a bend that outlasts the blur smears a sharp backdrop.
   vec4 color = backdrop(lens_mirror(v_texcoord + bend.xy * glass_state.y * glass_state.y * glass_texel));
   vec3 face = glass_encoded(color.rgb / max(color.a, 1e-4));
