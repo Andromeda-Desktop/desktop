@@ -26,6 +26,7 @@ public:
   using CursorShapeCallback = std::function<void(std::uint32_t serial, CursorShape shape)>;
   using HoverChangeCallback = std::function<void(InputArea* oldArea, InputArea* newArea)>;
   using FocusChangeCallback = std::function<void(InputArea* oldArea, InputArea* newArea)>;
+  using FocusRevealCallback = std::function<void(InputArea&)>;
   // Every button press at scene x, y, before it reaches its area.
   using PressCallback = std::function<void(float x, float y)>;
   // An area takes a held button, or gives it up on release or cancel (button 0); called before the area hears of it.
@@ -61,6 +62,8 @@ public:
   void setCursorShapeCallback(CursorShapeCallback callback);
   void setHoverChangeCallback(HoverChangeCallback callback);
   void setFocusChangeCallback(FocusChangeCallback callback);
+  // Reveal keyboard/explicit focus. A pointer already reached its target; scrolling it on press can lose the click.
+  void setFocusRevealCallback(FocusRevealCallback callback);
   void setPressChangeCallback(PressChangeCallback callback) { m_pressChangeCallback = std::move(callback); }
   void setPressCallback(PressCallback callback);
   void setTextInputContext(
@@ -128,6 +131,8 @@ private:
   void updateHover(float x, float y, std::uint32_t serial);
   // Every hover change ends here: the trackers above `next` (and those it left), then the change callback.
   void hoverChanged(InputArea* old, InputArea* next);
+  enum class FocusPlacement { Reveal, KeepViewport };
+  void changeFocus(InputArea* area, FocusPlacement placement);
   void updateCursor(std::uint32_t serial);
   void trackArea(InputArea* area);
   void clearTextInputFocus(InputArea* area);
@@ -148,6 +153,7 @@ private:
   CursorShapeCallback m_cursorShapeCallback;
   HoverChangeCallback m_hoverChangeCallback;
   FocusChangeCallback m_focusChangeCallback;
+  FocusRevealCallback m_focusRevealCallback;
   PressCallback m_pressCallback;
   PressChangeCallback m_pressChangeCallback;
   Surface* m_textInputSurface = nullptr;

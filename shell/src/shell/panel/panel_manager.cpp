@@ -2095,9 +2095,9 @@ void PanelManager::bindInputDispatcher() {
       TooltipManager::instance().onHoverChange(next, m_surface.get(), m_platform->wayland().outputId(m_output));
     }
   });
-  m_inputDispatcher.setFocusChangeCallback([this](InputArea* /*old*/, InputArea* next) {
-    if (m_activePanel != nullptr && next != nullptr) {
-      m_activePanel->scrollFocusedInputIntoView(next);
+  m_inputDispatcher.setFocusRevealCallback([this](InputArea& next) {
+    if (m_activePanel != nullptr) {
+      m_activePanel->scrollFocusedInputIntoView(&next);
     }
   });
 }

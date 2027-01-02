@@ -582,6 +582,48 @@ TEST_MAIN(input_dispatcher) {
     dispatcher.setSceneRoot(nullptr);
   }
 
+  // The visible edge of a control is a valid mouse target. Revealing it synchronously on focus
+  // would move it away from the original release point. Tab and explicit (including AT) focus still reveal it.
+  {
+    Node viewport;
+    viewport.setSize(100.0F, 100.0F);
+    viewport.setClipChildren(true);
+    auto* scrollArea = addArea(viewport);
+    scrollArea->setSize(100.0F, 100.0F);
+    scrollArea->setTouchScrollAxis(InputArea::TouchScrollAxis::Vertical);
+    auto* area = addArea(*scrollArea);
+    area->setFocusable(true);
+    area->setRetainsFocusOnPointerRelease(true); // text fields and several other controls retain pointer focus
+    int clicks = 0;
+    int gains = 0;
+    int reveals = 0;
+    area->setOnClick([&](const InputArea::PointerData&) { ++clicks; });
+    InputDispatcher dispatcher;
+    dispatcher.setSceneRoot(&viewport);
+    dispatcher.setFocusChangeCallback([&](InputArea*, InputArea* next) { gains += next == area; });
+    dispatcher.setFocusRevealCallback([&](InputArea& next) {
+      ++reveals;
+      // Stand in for a host revealing a 40px control inside a 100px viewport with 8px bottom margin.
+      next.setPosition(0.0F, 52.0F);
+    });
+    for (bool touch : {false, true}) {
+      dispatcher.setFocus(nullptr);
+      area->setPosition(0.0F, 94.0F);
+      clicks = gains = reveals = 0;
+      dispatcher.pointerEnter(10.0F, 98.0F, 1);
+      (void)dispatcher.pointerButton(10.0F, 98.0F, BTN_LEFT, true, 2, 0, touch);
+      (void)dispatcher.pointerButton(10.0F, 98.0F, BTN_LEFT, false, 3, 0, touch);
+      ok = expect(clicks == 1 && gains == 1 && reveals == 0 && dispatcher.focusedArea() == area,
+                  "an edge click or touch tap focuses and activates the target without moving it") && ok;
+      dispatcher.setFocus(area); // assistive/programmatic focus on the same retained target
+      ok = expect(gains == 1 && reveals == 1, "explicit focus reveals the retained target without a second gain") && ok;
+      area->setPosition(0.0F, 94.0F);
+      ok = expect(dispatcher.cycleTabFocus(false) && gains == 1 && reveals == 2 && InputDispatcher::focusVisible(),
+                  "a single Tab stop still reveals and shows its ring even if it was already focused") && ok;
+    }
+    dispatcher.setSceneRoot(nullptr);
+  }
+
   // Tab passes over a control that is off.
   {
     InputDispatcher dispatcher;

@@ -157,6 +157,10 @@ void InputDispatcher::setFocusChangeCallback(FocusChangeCallback callback) {
   m_focusChangeCallback = std::move(callback);
 }
 
+void InputDispatcher::setFocusRevealCallback(FocusRevealCallback callback) {
+  m_focusRevealCallback = std::move(callback);
+}
+
 void InputDispatcher::setPressCallback(PressCallback callback) { m_pressCallback = std::move(callback); }
 
 void InputDispatcher::setCursorShapeCallback(CursorShapeCallback callback) {
@@ -342,7 +346,7 @@ bool InputDispatcher::pointerButton(
         }
       }
       if (target->focusable()) {
-        setFocus(target);
+        changeFocus(target, FocusPlacement::KeepViewport);
       }
     }
 
@@ -725,8 +729,15 @@ void InputDispatcher::restoreTabFocus(TabFocusSnapshot snapshot) {
   setFocus(order[index]);
 }
 
-void InputDispatcher::setFocus(InputArea* area) {
+void InputDispatcher::setFocus(InputArea* area) { changeFocus(area, FocusPlacement::Reveal); }
+
+void InputDispatcher::changeFocus(InputArea* area, FocusPlacement placement) {
   if (area == m_focusedArea) {
+    // A text field can retain its pointer focus while clipped. A later Tab or AT request on this
+    // very target must still reveal it, without sending a duplicate focus gain/change.
+    if (placement == FocusPlacement::Reveal && area != nullptr && m_focusRevealCallback) {
+      m_focusRevealCallback(*area);
+    }
     return;
   }
   InputArea* const old = m_focusedArea;
@@ -745,6 +756,10 @@ void InputDispatcher::setFocus(InputArea* area) {
   }
   if (m_focusChangeCallback) {
     m_focusChangeCallback(old, m_focusedArea);
+  }
+  // A general focus observer may have moved focus or rebuilt the scene.
+  if (placement == FocusPlacement::Reveal && area != nullptr && area == m_focusedArea && m_focusRevealCallback) {
+    m_focusRevealCallback(*area);
   }
 }
 
