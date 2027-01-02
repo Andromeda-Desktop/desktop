@@ -42,7 +42,7 @@ BUS=$(sed -n 1p <<< "$bus_info")
 BUS_PID=$(sed -n 2p <<< "$bus_info")
 trap 'kill "$BUS_PID" 2> /dev/null || true; kill $(jobs -p) 2> /dev/null || true; wait 2> /dev/null; rm_runtime' EXIT
 WAIT_S=10
-spawn env DBUS_SESSION_BUS_ADDRESS="$BUS" ANDROMEDA_PREVIEW_HELPER="$PREVIEW_HELPER" ANDROMEDA_LOG_LEVEL=debug \
+spawn env DBUS_SESSION_BUS_ADDRESS="$BUS" ANDROMEDA_PREVIEW_HELPER="$PREVIEW_HELPER" ANDROMEDA_LOG_LEVEL=debug MALLOC_PERTURB_=165 \
   "$VIEWER" "$FILE" > "$OUT/viewer.log" 2>&1
 count() { grep -c "$1" "$OUT/viewer.log" || true; }
 logged() { (($(count "$1") >= ${2:-1})); }
@@ -186,4 +186,19 @@ sleep 0.3
 save
 [[ -z $(python3 -I "$RUNTIME/word.py" look Temple "$FILE") ]] || fail "Cut left the words where they were"
 run grim "$OUT/4-done.png"
+
+# In less than half the screen the bar has fewer buttons, and the caret still goes through the text: freed memory is filled, so that
+# a button that is gone is not written to unseen.
+run "$ANDROMEDA" msg window-toggle-floating > /dev/null
+sleep 0.5
+run "$ANDROMEDA" msg window-snap:left > /dev/null
+run "$ANDROMEDA" settle > /dev/null
+sleep 0.5
+pointer move 639 300 pause 150 press 272 pause 80 move 560 300 pause 60 move 480 300 pause 80 release 272
+sleep 1
+for _ in 1 2 3; do keys -k Up; done
+sleep 0.5
+run grim "$OUT/5-narrow.png"
+(($(run "$ANDROMEDA" windows --json | jq "[.. | objects | select(.app_id? == \"$APP\")][0].w // 9999") <= 520)) ||
+  fail "the window is gone, or is not narrow"
 echo PASS

@@ -74,6 +74,7 @@ namespace viewer {
     const float small = Tokens::sizeControlS * s;
     auto bar = barCapsule(s);
     WordBar& now = m_wordBar;
+    now = {}; // what a wider form had is gone
     now.few = fit >= 2;
     // Wells as wide as they are, whatever the font: nothing beside them moves while the caret goes through the text.
     const auto well = [&](Button** out, const char* tip, float wide, std::function<void()> run) {
