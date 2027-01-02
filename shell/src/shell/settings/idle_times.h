@@ -25,6 +25,22 @@ namespace settings::idle_times {
   [[nodiscard]] std::vector<IdleBehavior>
   setDim(std::vector<IdleBehavior> rules, bool on, bool hasBattery);
 
+  // What else locks the session, and how long a locked one plays its screensaver.
+  struct LockRules {
+    bool afterScreenOff = false;
+    bool beforeSleep = false;
+    double saverSeconds = 0.0;
+  };
+
+  // Seconds after the last input until each step really happens on a source; 0 = it never does.
+  struct Away {
+    double dim = 0.0;
+    double screenOff = 0.0;
+    double lock = 0.0;
+    double sleep = 0.0;
+  };
+  [[nodiscard]] Away away(std::span<const IdleBehavior> rules, Source source, const LockRules& locks);
+
   // The command rules that run.
   [[nodiscard]] std::size_t customRuleCount(std::span<const IdleBehavior> rules);
 

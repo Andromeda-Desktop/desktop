@@ -195,20 +195,15 @@ namespace settings {
       return row;
     }
 
-    // The idle timers lock the session whether or not the lock screen is turned on.
-    void addTimers(Flex& card, const RowPieces& page) {
-      page.control(card, page.row("idle.behavior.lock"), i18n::tr("settings.power-page.lock"));
-    }
-
-    void addDimFirst(Flex& card, const RowPieces& page) {
-      page.control(card, page.row("idle.behavior.dim"), i18n::tr("settings.power-page.dim"));
+    // The times stand on the Battery page; they lock the session whether or not the lock screen is turned on.
+    void addTimers(Flex& card, const SettingsLockContext& ctx, float scale) {
+      card.addChild(group::link(i18n::tr("settings.power-page.rest"), ctx.locks, scale, ctx.openTimes));
     }
 
     // When it locks; what few change stands behind "More".
-    void addWhen(Flex& content, const RowPieces& page, const OpenPart& parts) {
+    void addWhen(Flex& content, const SettingsLockContext& ctx, const RowPieces& page, const OpenPart& parts) {
       const float scale = page.scale();
       const auto* off = page.row("lockscreen.lock_after_screen_off");
-      const auto* dim = page.row("idle.behavior.dim");
       const auto* quiet = page.row("lockscreen.dnd");
       const auto* clock = page.row("lockscreen.clock_style");
       const auto* eye = page.row("lockscreen.eye");
@@ -216,14 +211,13 @@ namespace settings {
       const auto* loginLogo = page.row("lockscreen.logo_on_login");
       const auto* widgets = page.row("lockscreen_widgets.enabled");
       const auto* theme = page.row("lockscreen.theme");
-      const bool more = page.opened(parts, "when-more", {off, dim, quiet, theme, clock, eye, logo, loginLogo, widgets});
+      const bool more = page.opened(parts, "when-more", {off, quiet, theme, clock, eye, logo, loginLogo, widgets});
       Flex& card = group::add(content, text("when"), scale, page.more(parts, "when-more", text("when-more")));
-      addTimers(card, page);
+      addTimers(card, ctx, scale);
       page.control(card, page.row("lockscreen.lock_before_suspend"), text("before-sleep"));
       page.control(card, page.row("lockscreen.grace_period_seconds"), text("password-after"));
       if (more) {
         page.control(card, off, text("screen-off"));
-        addDimFirst(card, page);
         page.control(card, quiet, text("quiet"));
         page.words(card, theme, text("look"), {"andromeda", "ryoku"});
         page.control(card, clock, text("clock"));
@@ -340,8 +334,7 @@ namespace settings {
     if (!lock.enabled) {
       content.addChild(pieces::note(text("off"), scale));
       auto idle = group::card(scale);
-      addTimers(*idle, page);
-      addDimFirst(*idle, page);
+      addTimers(*idle, ctx, scale);
       group::rule(*idle, scale);
       content.addChild(std::move(idle));
       return;
@@ -376,7 +369,7 @@ namespace settings {
     }
 
     const OpenPart& parts = ctx.parts;
-    addWhen(content, page, parts);
+    addWhen(content, ctx, page, parts);
 
     auto rest = group::card(scale);
     page.words(*rest, page.row("lockscreen.notification_content"), text("notifications"));

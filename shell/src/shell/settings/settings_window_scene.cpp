@@ -68,6 +68,7 @@
 #include "shell/settings/printers_model.h"
 #include "shell/settings/proxy_page.h"
 #include "shell/settings/settings_alert.h"
+#include "shell/settings/settings_away_line.h"
 #include "shell/settings/settings_bar_management.h"
 #include "shell/settings/settings_content.h"
 #include "shell/settings/settings_content_accessibility.h"
@@ -1310,6 +1311,11 @@ void SettingsWindow::addLockContent(const std::function<settings::SettingsConten
     }
   }
   ctx.openUnlock = [this] { navigateTo("sign-in"); };
+  const bool onBattery = m_upower != nullptr && m_upower->state().onBattery;
+  ctx.locks = settings::locksText(
+      awayTimes(onBattery ? settings::idle_times::Source::Battery : settings::idle_times::Source::Ac)
+  );
+  ctx.openTimes = [this] { navigateTo("power", {}, "idle.behavior.lock"); };
   ctx.openWallpaper = m_openLockWallpaper;
   settings::addSettingsLock(*m_contentContainer, ctx);
 }

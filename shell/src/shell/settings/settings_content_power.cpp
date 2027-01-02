@@ -7,11 +7,13 @@
 #include "dbus/upower/upower_service.h"
 #include "i18n/i18n.h"
 #include "render/scene/accessible.h"
+#include "shell/settings/settings_away_line.h"
 #include "shell/settings/settings_content.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_group.h"
 #include "shell/settings/settings_page_rows.h"
+#include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_pieces.h"
 #include "shell/settings/settings_power_use.h"
 #include "shell/settings/settings_row_pieces.h"
@@ -869,6 +871,77 @@ namespace settings {
       return group::row(text("rules"), std::move(end), ctx.scale);
     }
 
+    // The source whose times the card shows: the one in use until the other is picked.
+    std::optional<bool>& pickedBattery() {
+      static std::optional<bool> picked;
+      return picked;
+    }
+
+    // When you step away: what happens and when, then the times behind it.
+    void addAway(Flex& content, const SettingsPowerContext& ctx, const RowPieces& page) {
+      using idle_times::Source;
+      const float scale = page.scale();
+      const auto* batteryOff = page.row("idle.behavior.screen_off.battery");
+      const auto* batterySleep = page.row("idle.behavior.sleep.battery");
+      const auto* pluggedOff = page.row("idle.behavior.screen_off.ac");
+      const auto* pluggedSleep = page.row("idle.behavior.sleep.ac");
+      const auto* dim = page.row("idle.behavior.dim");
+      const auto* leave = page.row("idle.on_leave");
+      const auto* delay = page.row("idle.leave_delay_seconds");
+      const auto* wake = page.row("idle.wake_on_approach");
+
+      const bool sources = batteryOff != nullptr && pluggedOff != nullptr;
+      const auto found = [&](const SettingEntry* row) {
+        return row != nullptr && !ctx.parts.highlight.empty() && settingEntryKey(*row) == ctx.parts.highlight;
+      };
+      if (found(batteryOff) || found(batterySleep)) {
+        pickedBattery() = true;
+      } else if (found(pluggedOff) || found(pluggedSleep)) {
+        pickedBattery() = false;
+      }
+      const bool inUse = ctx.upower != nullptr && ctx.upower->state().onBattery;
+      const bool onBattery = sources && pickedBattery().value_or(inUse);
+
+      auto acts = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * scale});
+      if (sources) {
+        acts->addChild(
+            ui::segmented({
+                .options = {{.label = text("on-battery")}, {.label = text("plugged-in")}},
+                .selectedIndex = onBattery ? 0U : 1U,
+                .scale = scale,
+                .compact = true,
+                .onChange =
+                    [rebuild = ctx.parts.rebuild](std::size_t index) {
+                      pickedBattery() = index == 0;
+                      rebuild();
+                    },
+            })
+        );
+      }
+      const bool more = page.opened(ctx.parts, "away-more", {dim, leave, delay, wake});
+      acts->addChild(page.more(ctx.parts, "away-more", text("away-more")));
+      Flex& card = group::add(content, text("rest"), scale, std::move(acts));
+      if (ctx.away) {
+        card.addChild(awayLine(ctx.away(onBattery ? Source::Battery : Source::Ac), scale));
+      }
+      page.control(
+          card, sources ? (onBattery ? batteryOff : pluggedOff) : page.row("idle.behavior.screen_off.always"),
+          text("screen-off")
+      );
+      page.control(card, page.row("idle.behavior.lock"), text("lock"));
+      page.control(
+          card, sources ? (onBattery ? batterySleep : pluggedSleep) : page.row("idle.behavior.sleep.always"),
+          text("sleep")
+      );
+      if (more) {
+        page.control(card, dim, text("dim"));
+        page.control(card, leave, text("on-leave"));
+        page.control(card, delay, text("leave-delay"));
+        page.control(card, wake, text("wake"));
+      }
+      group::rule(card, scale);
+    }
+
   } // namespace
 
   void addSettingsPower(Flex& content, const SettingsPowerContext& ctx) {
@@ -930,36 +1003,7 @@ namespace settings {
       }
     }
 
-    section(text("on-battery"), [&](Flex& card) {
-      entryRow(card, page.row("idle.behavior.screen_off.battery"), text("screen-off"));
-      entryRow(card, page.row("idle.behavior.sleep.battery"), text("sleep"));
-      entryRow(card, page.row("battery.profile_on_battery"), text("switch-mode"));
-      if (battery != nullptr) {
-        save(card);
-      }
-    });
-    section(text("plugged-in"), [&](Flex& card) {
-      entryRow(card, page.row("idle.behavior.screen_off.ac"), text("screen-off"));
-      entryRow(card, page.row("idle.behavior.sleep.ac"), text("sleep"));
-      entryRow(card, page.row("battery.profile_on_ac"), text("switch-mode"));
-    });
-    section(text("rest"), [&](Flex& card) {
-      entryRow(card, page.row("idle.behavior.screen_off.always"), text("screen-off"));
-      entryRow(card, page.row("idle.behavior.sleep.always"), text("sleep"));
-      if (ctx.openLockScreen) {
-        card.addChild(
-            group::link(
-                ctx.locksAfter.has_value()
-                    ? i18n::tr("settings.power.locks-after", "time", formatDuration(*ctx.locksAfter))
-                    : i18n::tr("settings.power.locks-never"),
-                {}, scale, ctx.openLockScreen
-            )
-        );
-      }
-      entryRow(card, page.row("idle.on_leave"), text("on-leave"));
-      entryRow(card, page.row("idle.leave_delay_seconds"), text("leave-delay"));
-      entryRow(card, page.row("idle.wake_on_approach"), text("wake"));
-    });
+    addAway(*stack, ctx, page);
 
     if (battery != nullptr) {
       power_use::addHistory(*stack, ctx, *battery);
@@ -976,7 +1020,12 @@ namespace settings {
         }
       }
     });
-    section(text("apps"), [&](Flex& card) {
+    section(text("apps-power"), [&](Flex& card) {
+      entryRow(card, page.row("battery.profile_on_battery"), text("mode-battery"));
+      entryRow(card, page.row("battery.profile_on_ac"), text("mode-plugged"));
+      if (battery != nullptr) {
+        save(card);
+      }
       entryRow(card, page.row("andromeda.general.optimize_background_apps"), text("background"));
       if (ctx.health != nullptr) {
         card.addChild(rulesRow(*ctx.health, ctx));

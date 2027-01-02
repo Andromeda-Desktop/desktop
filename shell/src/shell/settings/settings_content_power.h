@@ -1,9 +1,10 @@
 #pragma once
 
-#include <chrono>
+#include "shell/settings/idle_times.h"
+#include "shell/settings/settings_row_pieces.h"
+
 #include <functional>
 #include <memory>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -35,9 +36,9 @@ namespace settings {
     ActivityMonitor* activity = nullptr;
     const ActivityDetails* activityDetails = nullptr;
     ScreenTimeService* screenTime = nullptr;
-    // How long the session idles before it locks; nothing when it does not lock by itself.
-    std::optional<std::chrono::seconds> locksAfter;
-    std::function<void()> openLockScreen;
+    OpenPart parts;
+    // When the screen goes dark, the session locks and the computer sleeps on a source.
+    std::function<idle_times::Away(idle_times::Source)> away;
     // An app's picture by its icon name; null where the theme has none.
     std::function<std::unique_ptr<Node>(const std::string& icon, float size)> appIcon;
     // Opens Activity on a row key (empty: the Battery tab).

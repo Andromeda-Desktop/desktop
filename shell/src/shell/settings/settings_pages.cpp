@@ -174,9 +174,6 @@ namespace settings {
         {"battery.", "power"},
         {"lockscreen.", "lock-screen"},
         {"lockscreen_widgets.", "lock-screen"},
-        // When the screen locks by itself stands with the lock screen.
-        {"idle.behavior.lock", "lock-screen"},
-        {"idle.behavior.dim", "lock-screen"},
         {"nightlight.", "displays"},
         {"brightness.", "displays"},
         {"audio.", "sound"},

@@ -1,5 +1,7 @@
 #include "shell/settings/idle_times.h"
 
+#include "idle/screen_off_lock.h"
+
 #include <algorithm>
 #include <cmath>
 #include <format>
@@ -195,6 +197,57 @@ namespace settings::idle_times {
       return write(std::move(rules), Kind::Dim, stored ? Source::Ac : Source::Both, seconds);
     }
     return rules;
+  }
+
+  Away away(std::span<const IdleBehavior> rules, Source source, const LockRules& locks) {
+    struct First {
+      double seconds = 0.0;
+      const IdleBehavior* rule = nullptr;
+    };
+    // A session locked at `lockedAt` starts the rules that have a time of their own for it again.
+    const auto first = [&](Kind kind, double lockedAt) {
+      First found;
+      for (const auto& rule : rules) {
+        if (!isKind(rule, kind) || !covers(rule, source) || !runs(rule)) {
+          continue;
+        }
+        double seconds = rule.timeoutSeconds;
+        if (lockedAt > 0.0 && lockedAt < seconds && rule.lockedTimeoutSeconds > 0.0) {
+          seconds = lockedAt
+              + (kind == Kind::ScreenOff ? std::max(rule.lockedTimeoutSeconds, locks.saverSeconds)
+                                         : rule.lockedTimeoutSeconds);
+        }
+        if (found.rule == nullptr || seconds < found.seconds) {
+          found = {seconds, &rule};
+        }
+      }
+      return found;
+    };
+    const auto earlier = [](double a, double b) { return a == 0.0 ? b : b == 0.0 ? a : std::min(a, b); };
+
+    Away out;
+    out.lock = read(rules, Kind::Lock, source);
+    out.screenOff = first(Kind::ScreenOff, out.lock).seconds;
+    if (locks.afterScreenOff && out.screenOff > 0.0) {
+      constexpr auto kDelay = static_cast<double>(ScreenOffLock::kDelay.count());
+      out.lock = earlier(out.lock, out.screenOff + kDelay);
+    }
+    const First sleep = first(Kind::Sleep, out.lock);
+    out.sleep = sleep.seconds;
+    if (sleep.rule != nullptr
+        && (sleep.rule->action == "lock_and_suspend" || (sleep.rule->action == "hibernate" && locks.beforeSleep))) {
+      out.lock = earlier(out.lock, out.sleep);
+    }
+    // Nothing runs while the computer sleeps, and a dark screen does not dim.
+    if (out.sleep > 0.0) {
+      out.screenOff = out.screenOff < out.sleep ? out.screenOff : 0.0;
+      out.lock = out.lock <= out.sleep ? out.lock : 0.0;
+    }
+    out.dim = first(Kind::Dim, out.lock).seconds;
+    if (const double dark = earlier(out.screenOff, out.sleep); dark > 0.0 && out.dim >= dark) {
+      out.dim = 0.0;
+    }
+    return out;
   }
 
   std::size_t customRuleCount(std::span<const IdleBehavior> rules) {

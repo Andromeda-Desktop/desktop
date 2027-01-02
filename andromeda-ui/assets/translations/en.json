@@ -5147,7 +5147,15 @@
       "video-broken-note": "A still frame shows instead."
     },
     "power-page": {
-      "apps": "Apps",
+      "apps-power": "Apps and power",
+      "away-dim": "Dim",
+      "away-lock": "Lock",
+      "away-more": "More about when you step away",
+      "away-nothing": "Nothing",
+      "away-nothing-note": "Stays on and unlocked",
+      "away-screen-off": "Screen off",
+      "away-sleep": "Sleep",
+      "away-start": "You leave",
       "background": "Apps in the background",
       "buttons": "Buttons and lid",
       "capacity": "Maximum capacity",
@@ -5166,6 +5174,8 @@
       "lock": "Lock after",
       "menu": "Power menu",
       "mode": "Power mode",
+      "mode-battery": "Power mode, on battery",
+      "mode-plugged": "Power mode, plugged in",
       "more": "More",
       "on-battery": "On battery",
       "on-leave": "When I leave",
@@ -5178,7 +5188,6 @@
       "sleep": "Sleep after",
       "since": "This charge",
       "sleep-kind": "Sleep mode",
-      "switch-mode": "Power mode",
       "use": "Battery use",
       "wake": "Wake when I come back",
       "warn-below": "Warn me below"
