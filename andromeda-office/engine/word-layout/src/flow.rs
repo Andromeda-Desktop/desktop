@@ -808,6 +808,11 @@ impl<'a> Flow<'a> {
             pb.y += rp.space_before.min(0.0);
             return rp.space_before.min(0.0);
         }
+        // Nothing holds a paragraph that opens with a page break together: the break stays on the full
+        // page, and the text starts the next one (measured in Word).
+        if !pb.web && self.pl.lines.first().is_some_and(|l| l.end == LineEnd::PageBreak && self.stays_at_bottom(pb, l)) {
+            return before;
+        }
         let keep_next = rp.keep_next && (pb.web || !holds_break(&self.pl));
         // A terminal page-break mark stays with the break and draws no bottom border there.
         let break_mark = !pb.web && ends_in_break_mark(self.p, &self.pl);
