@@ -2,7 +2,7 @@
 # Usage: tests/e2e/app_rest.sh [app...]
 # Every app of the registry (tools/app_definition.py), or the named ones, each alone and in focus in a headless session
 # of its own, against tests/app-rest-limits.tsv: wake-ups, processor time and the frames it causes while nothing
-# changes, in sight and on another workspace, and its memory; then the processor time of two scrolls, typing and a
+# changes, in sight and on another workspace, and its memory; the processor time of its start until it rests, of two scrolls, typing and a
 # drag in it, and the rest and memory it comes back to. Fails above a limit, for an app without limits, and for one that opens
 # no window. $OUT/<app>/use.txt has the frames of each use, and pictures before and after it lie beside it.
 # A limit starts at what the app does today; it only falls, and it rises only with the reason in its last column.
@@ -118,8 +118,11 @@ case $app in
     ;;
   time)
     mkdir -p "$RUNTIME/calendars/day"
+    # A day with 100, then eight a day; none today, where the hour of the run decides how many are left to list.
+    tomorrow=$(date -d tomorrow\ 00:00 +%s)
     for n in {0..199}; do
-      start=$(date -u -d "today 08:00 +$((n / 8)) days +$((n % 8)) hours" +%Y%m%dT%H%M%SZ)
+      if ((n < 100)); then at=$((n % 24 * 3600)); else at=$(((n / 8 - 11) * 86400 + (8 + n % 8) * 3600)); fi
+      start=$(date -u -d "@$((tomorrow + at))" +%Y%m%dT%H%M%SZ)
       printf '%s\r\n' BEGIN:VCALENDAR VERSION:2.0 PRODID:-//rest//EN BEGIN:VEVENT "UID:$n@local" "DTSTAMP:$start" \
         "DTSTART:$start" DURATION:PT45M "SUMMARY:Event $n" END:VEVENT END:VCALENDAR > "$RUNTIME/calendars/day/$n.ics"
     done
@@ -206,6 +209,7 @@ measure() { # PHASE
   local cpu frame
   threads > "$OUT/before"
   cpu=$(cpu_ms) frame=$(frames)
+  [[ $1 != seen ]] || echo "start${no_gpu}_ms $cpu"
   sleep "$WINDOW_S"
   [[ -d /proc/$pid ]] || fail "it ended by itself"
   threads > "$OUT/after"
