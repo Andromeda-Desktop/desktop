@@ -576,12 +576,13 @@ fn place_line(env: &ParaEnv, pi: usize, rl: &RawLine, li: usize, is_last: bool, 
         Some(Spacing::Pts(v)) => v * (1.0 - env.reduce),
         None => natural * (1.0 - env.reduce),
     };
-    let ratio = if natural > 0.0 { lh / natural } else { 1.0 };
     let top = flow.y;
     // Exact spacing (`spcPts`), as PowerPoint sets it: the baseline sits at 80 % of the
     // line pitch, and the text ends at the last line's descent rather than a full pitch.
     let exact = matches!(props.line_spacing, Some(Spacing::Pts(_)));
-    let baseline = if exact { top + lh * 0.8 } else { top + asc * ratio };
+    // What a percentage takes from a line, it takes above the letters: in the pages PowerPoint made of decks at 90 % the
+    // letters stand 0.12 em higher in their box. What it adds goes half above and half below (BetterOffice measured it).
+    let baseline = if exact { top + lh * 0.8 } else { top + asc + (lh - natural) * if lh > natural { 0.5 } else { 1.0 } };
     flow.tail = if exact { (lh * 0.2 - desc).max(-lh) } else { 0.0 };
     flow.y += lh;
     let x0 = env.start_x(li);

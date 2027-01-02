@@ -11,6 +11,9 @@ pub struct Word {
     pub x1: f64,
     pub top: f64,
     pub bottom: f64,
+    /// Where its first letter starts on the line it stands on, and how large it is.
+    pub start: (f64, f64),
+    pub size: f64,
 }
 
 impl super::Slides {
@@ -54,7 +57,7 @@ fn words_of(layout: &deckcraft_text::TextLayout, to_slide: Affine, out: &mut Vec
                     w.bottom = w.bottom.max(bottom);
                     *end = x + wide;
                 }
-                None => open = Some((Word { text: c.to_string(), x0, x1, top, bottom }, x + wide)),
+                None => open = Some((Word { text: c.to_string(), x0, x1, top, bottom, start: { let p = to_slide * Point::new(*x, *y); (p.x, p.y) }, size: run.size }, x + wide)),
             }
         }
     }
