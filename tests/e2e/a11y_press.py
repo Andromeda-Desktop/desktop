@@ -2,9 +2,12 @@
 """Usage: a11y_press.py <name> [tree-file]: does the first action of the control called <name> in the shell's windows.
 
 $A11Y_APP names another program than the shell, $A11Y_ROLE the role the control must have ("list item").
+--center prints the showing control’s center in window coordinates, without invoking it.
+--checked waits for the control to report CHECKED; neither option changes state.
 Waits up to 10 seconds for it to show; writes the last tree it saw to tree-file when it never does.
 """
 
+import argparse
 import os
 import sys
 import time
@@ -26,7 +29,14 @@ def walk(node, depth, out):
 
 
 def main():
-    name = sys.argv[1]
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("name")
+    parser.add_argument("tree_file", nargs="?")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--center", action="store_true")
+    mode.add_argument("--checked", action="store_true")
+    args = parser.parse_args()
+    name = args.name
     deadline = time.monotonic() + 10
     rows = []
     while time.monotonic() < deadline:
@@ -48,15 +58,24 @@ def main():
                 and os.environ.get("A11Y_ROLE", node.get_role_name()) == node.get_role_name()
                 and node.get_n_actions() > 0
                 and node.get_state_set().contains(Atspi.StateType.SHOWING)
-                and node.do_action(0)
             ):
-                return 0
+                if args.center:
+                    rect = node.get_extents(Atspi.CoordType.WINDOW)
+                    if rect.width > 0 and rect.height > 0:
+                        print(rect.x + rect.width // 2, rect.y + rect.height // 2)
+                        return 0
+                elif args.checked:
+                    if node.get_state_set().contains(Atspi.StateType.CHECKED):
+                        return 0
+                elif node.do_action(0):
+                    return 0
         time.sleep(0.2)
-    if len(sys.argv) > 2:
-        with open(sys.argv[2], "w", encoding="utf-8") as tree:
+    if args.tree_file:
+        with open(args.tree_file, "w", encoding="utf-8") as tree:
             for node, depth in rows:
                 tree.write(f"{'  ' * depth}{node.get_role_name()} {node.get_name()!r}\n")
-    print(f"FAIL: nothing called {name!r} to press", file=sys.stderr)
+    expected = "checked" if args.checked else "clickable" if args.center else "pressable"
+    print(f"FAIL: no {expected} control called {name!r}", file=sys.stderr)
     return 1
 
 
