@@ -10,7 +10,8 @@ andromeda-ui = { deps = ["protocol", "motion"] }
 andromeda-services = { deps = ["andromeda-ui", "protocol"] }
 libdesk-markup = { deps = [] }
 andromeda-app-kit = { deps = ["andromeda-ui", "andromeda-services"] }
-andromeda-preview = { deps = ["andromeda-app-kit", "andromeda-ui", "andromeda-services", "system", "protocol"] }
+andromeda-office = { deps = [] }
+andromeda-preview = { deps = ["andromeda-app-kit", "andromeda-ui", "andromeda-services", "andromeda-office", "system", "protocol"] }
 andromeda-term = { deps = ["andromeda-ui"] }
 apps = { deps = ["andromeda-app-kit", "andromeda-ui", "andromeda-services", "andromeda-term", "libdesk-markup", "andromeda-preview", "protocol"] }
 shell = { deps = ["andromeda-ui", "andromeda-services", "protocol", "motion"] }

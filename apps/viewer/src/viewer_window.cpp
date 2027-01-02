@@ -93,18 +93,18 @@ namespace viewer {
     constexpr std::uint32_t kTextBox = 8000; // a picture for the text reader: at most picture_text::kMaxPixels
     // proto MAX_PAYLOAD: a longer request ends the helper.
     constexpr std::size_t kMaxQuery = 256;
-    std::string pdfFailure(const preview::HelperReply& reply) {
+    std::string pdfFailure(const preview::HelperReply& reply, bool word) {
       if (reply.msg.op != preview::op::Error) {
         return i18n::tr("viewer.errors.helper");
       }
       const auto reason = [&] {
         switch (reply.msg.a) {
-        case preview::kNotPdf: return i18n::tr("viewer.errors.not-pdf");
-        case preview::kDamaged: return i18n::tr("viewer.errors.damaged");
-        case preview::kEncryption: return i18n::tr("viewer.errors.encryption");
+        case preview::kNotPdf: return i18n::tr(word ? "viewer.errors.damaged-word" : "viewer.errors.not-pdf");
+        case preview::kDamaged: return i18n::tr(word ? "viewer.errors.damaged-word" : "viewer.errors.damaged");
+        case preview::kEncryption: return i18n::tr(word ? "viewer.errors.encryption-word" : "viewer.errors.encryption");
         case preview::kPermission: return i18n::tr("viewer.errors.permission");
         case preview::kMissing: return i18n::tr("viewer.errors.missing");
-        default: return i18n::tr("viewer.errors.invalid-pdf");
+        default: return i18n::tr(word ? "viewer.errors.damaged-word" : "viewer.errors.invalid-pdf");
         }
       }();
       const std::string detail(reply.payload.begin(), reply.payload.end());
@@ -334,6 +334,7 @@ namespace viewer {
       m_kept->forget();
     }
     m_edit.reset(); // its textures go with the others
+    m_wordEdit.reset();
     m_aloud.reset();
     m_reader.reset();
     m_decoder.cancel();
@@ -427,6 +428,11 @@ namespace viewer {
     m_hideView.reset();
     m_hideDrag.reset();
     m_edit.reset();
+    if (!m_lost) {
+      m_wordEdit.reset();
+    } else if (m_wordEdit) {
+      m_wordEdit->forget(); // what is typed meanwhile waits in it
+    }
     m_formMaker.reset();
     if (m_tool == Tool::Form) {
       m_signTool = Tool::Type;
@@ -484,6 +490,8 @@ namespace viewer {
     m_asleep.reset();
     m_identity = file;
     clearDocument();
+    m_word = false;
+    m_wordEdit.reset();
     ++m_document;
     m_saving = false;
     m_file.reset();
@@ -506,10 +514,14 @@ namespace viewer {
     follow();
     updateTitle();
     std::string failure;
-    const auto kind = preview::kindForContentType(contentTypeOf(path, failure));
+    const std::string type = contentTypeOf(path, failure);
+    const auto kind = preview::kindForContentType(type);
     if (!failure.empty()) {
       fail(std::move(failure));
     } else if (kind == preview::FileKind::Pdf || g_ascii_strcasecmp(path.extension().c_str(), ".pdf") == 0) {
+      openPdf();
+    } else if (preview::isWordType(type)) {
+      m_word = true;
       openPdf();
     } else if (kind == preview::FileKind::Image) {
       setPhotoSet(group);
@@ -538,7 +550,7 @@ namespace viewer {
   }
 
   bool ViewerWindow::holdsPdf() const {
-    return isPdf() || (m_mode == Mode::Locked && !m_lockedOffice) || (m_asleep && g_ascii_strcasecmp(m_path.extension().c_str(), ".pdf") == 0);
+    return isPdf() || (m_mode == Mode::Locked && !m_lockedOffice && !m_word) || (m_asleep && g_ascii_strcasecmp(m_path.extension().c_str(), ".pdf") == 0);
   }
 
   void ViewerWindow::fail(std::string reason) {
@@ -579,7 +591,7 @@ namespace viewer {
       m_file = OpenedFile::open(m_path);
     }
     // Without a file the helper says what is wrong with its name.
-    m_helper = preview::HelperClient::start(preview::HelperKind::Pdf, m_file ? m_file->path() : m_path.string());
+    m_helper = preview::HelperClient::start(m_word ? preview::HelperKind::Word : preview::HelperKind::Pdf, m_file ? m_file->path() : m_path.string());
     m_paper = Paper::White; // a new helper draws on white
     if (!m_helper) {
       m_lost ? tellNotRepaired(false) : fail(i18n::tr("viewer.errors.helper"));
@@ -623,7 +635,7 @@ namespace viewer {
         } else if (m_lost) {
           tellNotRepaired(false);
         } else {
-          fail(pdfFailure(reply));
+          fail(pdfFailure(reply, m_word));
         }
         return;
       }
@@ -2448,7 +2460,7 @@ namespace viewer {
   }
 
   bool ViewerWindow::dragSelects() const {
-    return m_selecting || m_hideDrag || (m_tool == Tool::Edit && m_edit && m_edit->selecting());
+    return m_selecting || m_hideDrag || (m_wordEdit && m_wordEdit->selecting()) || (m_tool == Tool::Edit && m_edit && m_edit->selecting());
   }
 
   void ViewerWindow::dragMoved(float sceneX, float sceneY) {
@@ -2474,7 +2486,9 @@ namespace viewer {
     (void)Node::mapFromScene(m_markLayers[m_drag->page], m_drag->sceneX, m_drag->sceneY, x, y);
     x /= m_model.zoom();
     y /= m_model.zoom();
-    if (m_tool == Tool::Edit && m_edit) {
+    if (m_wordEdit) {
+      m_wordEdit->motion(m_drag->page, {x, y});
+    } else if (m_tool == Tool::Edit && m_edit) {
       m_edit->motion(m_drag->page, {x, y});
     } else {
       onPageMotion(x, y, false);
@@ -2568,14 +2582,16 @@ namespace viewer {
         label += "…";
       }
       add(kCopy, "edit.copy");
-      entries.push_back({.id = kHighlight, .label = i18n::tr("viewer.tools.highlight"), .enabled = !m_selection->rects.empty()});
-      if (!mark && !m_selection->rects.empty()) {
-        entries.push_back(colorRow(kColors, preview::kAnnotHighlight, markColor(preview::kAnnotHighlight).rgb));
-      }
-      entries.push_back({.id = kUnderline, .label = i18n::tr("viewer.tools.underline"), .enabled = !m_selection->rects.empty()});
-      entries.push_back({.id = kStrike, .label = i18n::tr("viewer.tools.strike"), .enabled = !m_selection->rects.empty()});
-      if (!link) {
-        add(kLink, "links.add");
+      if (!m_word) {
+        entries.push_back({.id = kHighlight, .label = i18n::tr("viewer.tools.highlight"), .enabled = !m_selection->rects.empty()});
+        if (!mark && !m_selection->rects.empty()) {
+          entries.push_back(colorRow(kColors, preview::kAnnotHighlight, markColor(preview::kAnnotHighlight).rgb));
+        }
+        entries.push_back({.id = kUnderline, .label = i18n::tr("viewer.tools.underline"), .enabled = !m_selection->rects.empty()});
+        entries.push_back({.id = kStrike, .label = i18n::tr("viewer.tools.strike"), .enabled = !m_selection->rects.empty()});
+        if (!link) {
+          add(kLink, "links.add");
+        }
       }
       add(kFind, "edit.find", i18n::tr("viewer.commands.search-for", "text", label));
       if (canReadAloud()) {
@@ -2630,6 +2646,10 @@ namespace viewer {
   }
 
   void ViewerWindow::selectAll() {
+    if (m_wordEdit) {
+      m_wordEdit->selectAll();
+      return;
+    }
     if (arranging()) {
       m_pagesView->chooseAll();
       return;
@@ -2667,6 +2687,10 @@ namespace viewer {
   }
 
   void ViewerWindow::copySelection() {
+    if (m_wordEdit) {
+      m_wordEdit->copy();
+      return;
+    }
     TextClipboard* clipboard = Input::textClipboard();
     if (m_selection && !m_selection->text.empty() && clipboard != nullptr) {
       clipboard->setClipboardText(m_selection->text);
@@ -2686,6 +2710,10 @@ namespace viewer {
       return;
     }
     finishTyping();
+    if (m_word) {
+      saveWordCopy(chooser);
+      return;
+    }
     std::vector<float> widths(m_model.pageCount());
     for (std::size_t i = 0; i < widths.size(); ++i) {
       const RectF box = m_model.pageBox(i);
@@ -3036,6 +3064,9 @@ namespace viewer {
     if (m_edit && m_edit->onKey(event)) {
       return true;
     }
+    if (m_wordEdit && m_wordEdit->onKey(event)) {
+      return true;
+    }
     if (m_tool == Tool::Form && m_formMaker && m_formMaker->onKey(event)) {
       return true;
     }
@@ -3146,6 +3177,9 @@ namespace viewer {
     }
     if (m_edit) {
       m_edit->forget();
+    }
+    if (m_wordEdit) {
+      m_wordEdit->forget();
     }
     m_ghost.reset();
     m_root = nullptr;
@@ -3829,6 +3863,12 @@ namespace viewer {
       if (m_edit) {
         m_edit->build(i, *sheet);
       }
+      if (m_word) {
+        if (!m_wordEdit) {
+          enterWord();
+        }
+        m_wordEdit->build(i, *sheet);
+      }
       sheet->setOnPress([this, i, zoom, sheetArea](const InputArea::PointerData& d) {
         if (d.button == BTN_LEFT) {
           m_dragEdge.reset();
@@ -3853,6 +3893,12 @@ namespace viewer {
           return;
         }
         dragMoved(d.sceneX, d.sceneY);
+        if (m_wordEdit) {
+          const bool opens = (m_window.keyboardModifiers() & KeyMod::Ctrl) != 0 && linkAt(i, d.localX / zoom, d.localY / zoom) != nullptr;
+          sheetArea->setCursorShape(opens ? ::CursorShape::Pointer : ::CursorShape::Text);
+          m_wordEdit->motion(i, {d.localX / zoom, d.localY / zoom});
+          return;
+        }
         const bool onLink = (m_tool == Tool::Select || m_tool == Tool::Link) && !m_selecting && linkAt(i, d.localX / zoom, d.localY / zoom) != nullptr;
         const Mark* mark = m_tool == Tool::Select && !m_selecting ? markAt(i, d.localX / zoom, d.localY / zoom) : nullptr;
         const bool onNote = mark != nullptr && mark->kind == preview::kAnnotNote;
@@ -4309,6 +4355,9 @@ namespace viewer {
   }
 
   void ViewerWindow::setTool(Tool tool) {
+    if (m_word && tool != Tool::Select) {
+      return; // the tools work on a PDF
+    }
     const Word before = wordOf(m_tool);
     const std::size_t shown = currentPage();
     const bool flowed = flows();
@@ -4425,6 +4474,11 @@ namespace viewer {
   }
 
   void ViewerWindow::onPagePress(std::size_t page, float x, float y, bool pressed, std::uint32_t time) {
+    if (m_wordEdit) {
+      const auto keys = m_window.keyboardModifiers();
+      m_wordEdit->press(page, {x, y}, pressed, time, (keys & KeyMod::Shift) != 0, (keys & KeyMod::Ctrl) != 0);
+      return;
+    }
     if (pressed) {
       m_closedComment = m_comment ? m_comment->id : 0;
       closeComment();

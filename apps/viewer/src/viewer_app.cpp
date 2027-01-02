@@ -103,7 +103,7 @@ namespace viewer {
                     }});
     commands().add({.id = "file.save-copy", .label = i18n::tr("viewer.commands.save-copy"), .group = "File",
                     .shortcut = KeyChord{XKB_KEY_s, KeyMod::Ctrl | KeyMod::Shift},
-                    .enabled = [this] { return active() != nullptr && active()->isPdf(); },
+                    .enabled = [this] { return active() != nullptr && (active()->isPdf() || active()->isWord()); },
                     .run = [this] {
                       if (ViewerWindow* w = active(); w != nullptr) {
                         w->showSaveCopy(chooser(), m_linkShare.get());

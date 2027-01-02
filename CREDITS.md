@@ -29,6 +29,8 @@ of its own.
 | [Wuffs](https://github.com/google/wuffs) | Safe picture decoders | Apache-2.0 or MIT |
 | [fzy](https://github.com/jhawthorn/fzy) by John Hawthorn | How search ranks what matches | MIT |
 | [nanolight](https://github.com/justrach/nanolight) by Rach Pradhan | How search forgives a typo | MIT |
+| [WordCraft](https://github.com/storytold/wordcraft) and [craft-libs](https://github.com/storytold/craft-libs) by the ArtCraft team and contributors | The start of the engine that opens, lays out and saves Word files in the Viewer | MIT or Apache-2.0 |
+| [BetterOffice](https://github.com/openooxml/betteroffice) by Elia Hilse and the OpenOOXML project | How wide the letters of Word's fonts are, so a page breaks where Word breaks it | Apache-2.0 |
 | [Galaxy-Renderer](https://github.com/beltoforion/Galaxy-Renderer) by Ingo Berg | The model of the galaxy | BSD-2-Clause |
 | [speaker-tuning-to-easyeffects](https://github.com/antoinecellerier/speaker-tuning-to-easyeffects) by Antoine Cellerier | Reads the speaker tuning of Dolby, Sonitude and Surface drivers | MIT |
 | [JSON for Modern C++](https://github.com/nlohmann/json), [toml++](https://github.com/marzer/tomlplusplus), [stb](https://github.com/nothings/stb) | JSON, settings files, resizing pictures | MIT |
@@ -50,6 +52,8 @@ and, on Arch, [alpm.rs](https://github.com/archlinux/alpm.rs) (GPL-3.0).
 | [Outfit](https://github.com/Outfitio/Outfit-Fonts) | The wordmark | OFL-1.1 |
 | Amita, Baloo 2, Bebas Neue, Bricolage Grotesque, Cormorant Garamond, Dancing Script, Doto, DSEG7, Fraunces, Great Vibes, Instrument Serif, JetBrains Mono, Kalam, Kaushan Script, Mukta, Nunito, Ranga, Recursive, Sacramento, Space Grotesk, Tillana, Tiro Devanagari Hindi, Unbounded | The clocks of the lock screen and the greetings, by the authors named in [each font's licence](andromeda-ui/assets/fonts/lock) | OFL-1.1 |
 | [Noto Serif Devanagari](https://github.com/notofonts/devanagari) by Google | The letters that stand in for Preeti and other old Nepali fonts | OFL-1.1 |
+| Inter, Source Sans 3, Source Serif 4 and JetBrains Mono | What Word files are drawn in when no other font has the letters, by the authors named in [each font's licence](andromeda-office/engine/word-fonts/fonts) | OFL-1.1 |
+| [Moby Hyphenator II](https://www.gutenberg.org/ebooks/3204) by Grady Ward | English words | Public domain |
 | [Unicode and CLDR](https://home.unicode.org) | Emoji, characters and their names | Unicode License v3 |
 | [Adobe Glyph List](https://github.com/adobe-type-tools/agl-aglfn) by Adobe | Which letter a glyph of a PDF is | BSD-3-Clause |
 | [GeoNames](https://www.geonames.org/) | Cities on the map and in the world clock | CC BY 4.0 |

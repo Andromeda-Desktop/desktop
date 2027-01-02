@@ -29,7 +29,7 @@ namespace preview {
     // Before text/plain: application/rtf is one of its subclasses.
     for (const char* office : {"application/vnd.oasis.opendocument.", "application/vnd.openxmlformats-officedocument.",
                                "application/msword", "application/vnd.ms-excel", "application/vnd.ms-powerpoint",
-                               "application/rtf"}) {
+                               "application/vnd.ms-word.", "application/rtf"}) {
       if (type.starts_with(office)) {
         return FileKind::Office;
       }
@@ -47,6 +47,11 @@ namespace preview {
       }
     }
     return FileKind::Other;
+  }
+
+  bool isWordType(std::string_view contentType) {
+    return contentType == "application/msword" || contentType.starts_with("application/vnd.openxmlformats-officedocument.wordprocessingml.")
+        || contentType.starts_with("application/vnd.ms-word.");
   }
 
 } // namespace preview

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Viewer: a Word, Excel or PowerPoint file becomes a PDF beside it and opens. A stand-in for LibreOffice makes it.
+# Viewer: an Excel or PowerPoint file (a Word file opens as it is, viewer_word.sh) becomes a PDF beside it and opens. A stand-in for LibreOffice makes it.
 # Fails when:
 #   - no PDF comes beside the file, under its name, or the file itself changes,
 #   - a name with quotes, brackets and other scripts reaches LibreOffice as anything but that file,
@@ -17,7 +17,7 @@ fail() { echo "FAIL: $*"; exit 1; }
 DOCS=$RUNTIME/home/docs
 SHEET="$DOCS/Shops \"North\", 100% (आशा) #2.xlsx"
 LETTER=$DOCS/Letter.docx
-LOCKED=$DOCS/Locked.docx
+LOCKED=$DOCS/Locked.xlsx
 mkdir -p "$DOCS" "$RUNTIME/bin"
 echo sheet > "$SHEET"
 echo letter > "$LETTER"
