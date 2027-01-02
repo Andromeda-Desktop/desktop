@@ -2,6 +2,8 @@
 
 #include "helper_client.h"
 #include "render/core/texture_handle.h"
+#include "core/timer_manager.h"
+#include "upload_retry.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -32,6 +34,10 @@ namespace viewer {
     void want(const std::vector<std::size_t>& pages, std::uint32_t width);
     // The picture, of before the last change while a new one is drawn.
     [[nodiscard]] TextureHandle texture(Renderer& renderer, std::size_t page);
+    // One drawn elsewhere, smaller or larger, until its own comes; it is this one's from now on.
+    void lend(std::size_t page, TextureHandle texture);
+    // The picture of a page, which is the caller's from now on; the slot is empty then.
+    [[nodiscard]] TextureHandle take(std::size_t page);
     void stale(std::size_t page);
     void forget(std::size_t page);
     // Page i is the one that was at was[i]; UINT32_MAX: a new one.
@@ -50,6 +56,7 @@ namespace viewer {
     void pump();
     void drop(Slot& slot);
     void unloadDropped(Renderer& renderer);
+    void retry();
 
     AppLoop& m_loop;
     AppWindow& m_window;
@@ -59,6 +66,8 @@ namespace viewer {
     std::uint32_t m_width = 0;
     int m_inFlight = 0;
     std::vector<TextureHandle> m_dropped;
+    UploadRetry m_uploads; // by page
+    Timer m_again;
     std::shared_ptr<int> m_epoch = std::make_shared<int>(0); // a new one drops the replies under way
   };
 

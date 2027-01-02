@@ -675,6 +675,10 @@ namespace andromeda {
     std::optional<wlr_box>
     endLaunchBusy(const std::optional<std::string>& token, std::string_view windowAppId = {}) override;
 
+#ifdef ANDROMEDA_TEST_IPC
+    // Every capture of this output has asked for its next frame.
+    [[nodiscard]] bool recorderReady(const wlr_output* output) const;
+#endif
   private:
     void invalidateUtilityShortcut();
     [[nodiscard]] Workspace* utilityShortcutTarget(View& view) const override;
