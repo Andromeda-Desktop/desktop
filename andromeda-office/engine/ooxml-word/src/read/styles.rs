@@ -547,11 +547,11 @@ impl Reader<'_> {
         let restart = l.child_val("w:lvlRestart").and_then(int);
         lv.restart = restart.is_none_or(|v| v != 0);
         lv.restart_after = restart.filter(|v| (1..=9).contains(v)).map(|v| v as u8);
-        // The tab stop after the number ("num" tab in the level's paragraph properties).
-        lv.tab = l
-            .child("w:pPr")
-            .and_then(|p| p.child("w:tabs"))
+        // The tab stop after the number: the level's "num" tab, else its first stop of another kind.
+        let tabs = l.child("w:pPr").and_then(|p| p.child("w:tabs"));
+        lv.tab = tabs
             .and_then(|t| t.children("w:tab").find(|t| t.attr("w:val") == Some("num")))
+            .or_else(|| tabs.and_then(|t| t.children("w:tab").find(|t| matches!(t.attr("w:val"), Some("left" | "start")))))
             .and_then(|t| tw(t, "w:pos"))
             .filter(|v| v.is_finite())
             .map(|v| v.clamp(-1584.0, 1584.0));

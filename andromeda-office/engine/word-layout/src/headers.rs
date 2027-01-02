@@ -207,15 +207,13 @@ fn part_for_slot(set: HeaderSet, slot: HfSlot) -> Option<u32> {
     }
 }
 
-/// `section_tops` measures the first or default part with the declared margins.
-/// An even slot can use that same default part, including an explicit reference to it.
+/// `section_tops` measures the slot's part with the declared margins.
 /// A turned section or an exact (negative) top margin uses a fixed body top.
 fn measured_for_body(sect: &SectionProps, set: HeaderSet, slot: HfSlot, id: u32) -> bool {
     if sect.margin_top < 0.0 || sect.text_direction.is_turned() {
         return false;
     }
-    let measured = if slot == HfSlot::First { set.first } else { set.default };
-    measured == Some(id)
+    part_for_slot(set, slot) == Some(id)
 }
 
 /// Lays a header out with `frame` and returns the layout to keep: if `measured` is true and the

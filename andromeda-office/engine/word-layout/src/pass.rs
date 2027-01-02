@@ -40,6 +40,8 @@ struct Tops {
     first: f32,
     foot: f32,
     first_foot: f32,
+    /// Those of odd and of even pages, when even ones have a header or a footer of their own.
+    sides: Option<[(f32, f32); 2]>,
 }
 
 /// A section being laid out: its index, its properties as laid out (turned for vertical text),
@@ -262,6 +264,7 @@ fn new_page_builder<'p>(
         sect_beneath: false,
         beneath: false,
         foot_top: f32::MAX,
+        sides: None,
         leading_floor: 0.0,
         early,
         seeded: 0,
@@ -325,7 +328,12 @@ fn section_tops(ctx: &mut Ctx, hf: &HfLinks, (si, sect): (usize, &SectionProps),
     let first = if fixed || !sect.title_page { body } else { with_pct_base(ctx, hb(heads.first), |c| body_top_for(c, sect, heads.first)) };
     let foot = if fixed { f32::MAX } else { with_pct_base(ctx, fb(feet.default), |c| foot_top_for(c, sect, feet.default)) };
     let first_foot = if fixed || !sect.title_page { foot } else { with_pct_base(ctx, fb(feet.first), |c| foot_top_for(c, sect, feet.first)) };
-    Tops { body, first, foot, first_foot }
+    let sides = (!fixed && ctx.doc.settings.even_odd_headers && (heads.even.is_some() || feet.even.is_some())).then(|| {
+        let (head, footer) = (heads.even.or(heads.default), feet.even.or(feet.default));
+        let top = with_pct_base(ctx, hb(head), |c| body_top_for(c, sect, head));
+        [(body, foot), (top, with_pct_base(ctx, fb(footer), |c| foot_top_for(c, sect, footer)))]
+    });
+    Tops { body, first, foot, first_foot, sides }
 }
 
 /// Set up the walk state for a section before its header and footer room is measured: no grid yet
@@ -367,6 +375,7 @@ fn apply_section_grid(ctx: &mut Ctx, pb: &mut PageBuilder<'_>, sect: &SectionPro
 fn end_previous_section<'p>(ctx: &mut Ctx, pb: &mut PageBuilder<'p>, hf: &HfLinks<'p>, si: usize, block: usize, totals: &Totals) {
     let Some((_, prev)) = si.checked_sub(1).and_then(|k| hf.sections.get(k)) else { return };
     pb.sect = prev;
+    pb.sides = None;
     pb.page_format = prev.page_num_format;
     ctx.fields.page_format = prev.page_num_format;
     pb.sect_idx = si - 1;
@@ -420,6 +429,7 @@ fn start_section_page<'p>(ctx: &mut Ctx, pb: &mut PageBuilder<'p>, hf: &HfLinks<
         pb.restart_at = restart;
     }
     pb.foot_top = sec.tops.first_foot;
+    pb.sides = sec.tops.sides.filter(|_| !sec.sect.title_page);
     pb.new_page(block, sec.tops.first);
 }
 
@@ -719,7 +729,7 @@ pub(crate) fn layout_pass(
             continue_page(&mut pb, sect, (block, noted));
         }
         prev_turn = turn;
-        pb.foot_top = sec.tops.foot;
+        (pb.foot_top, pb.sides) = (sec.tops.foot, sec.tops.sides);
         let last = (*end).min(doc.body.len().saturating_sub(1));
         let balance = prepare_section_end(&mut pb, sections, (si, mode.web));
         let (next, discarded) = place_section_blocks(&mut ctx, &mut pb, &outline, (block, last), (balance, sec.tops.body));

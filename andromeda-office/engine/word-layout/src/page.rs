@@ -108,6 +108,9 @@ pub(crate) struct PageBuilder<'a> {
     /// Top of the footer of the pages being started: a footer reaching above the bottom margin
     /// pushes the body up (`f32::MAX`: no footer).
     pub(crate) foot_top: f32,
+    /// Where the text starts and the footer's room does on odd and on even pages, where the two have
+    /// headers and footers of their own.
+    pub(crate) sides: Option<[(f32, f32); 2]>,
     /// How low the last line's leading may reach on the current page: the bottom margin, or the
     /// top of a footer reaching above it (set as the page starts, from that page's footer).
     pub(crate) leading_floor: f32,
@@ -425,6 +428,8 @@ impl PageBuilder<'_> {
         }
         let s = self.sect;
         self.number = self.restart_at.take().unwrap_or_else(|| self.number.saturating_add(1));
+        let (body_top, foot_top) = self.side(self.number, body_top);
+        self.foot_top = foot_top;
         let (w, h) = if self.web { (s.page_w, f32::MAX / 4.0) } else { (s.page_w, s.page_h) };
         let bottom = self.body_bottom(body_top);
         self.leading_floor = (s.page_h - s.margin_bottom.abs()).min(self.foot_top);
@@ -467,6 +472,10 @@ impl PageBuilder<'_> {
         self.content_bottom = self.top;
         self.cap_columns();
         self.open_column_lines(first_block);
+    }
+    /// Where the text and the footer's room start on page `number`, `body_top` where all are alike.
+    fn side(&self, number: u32, body_top: f32) -> (f32, f32) {
+        self.sides.map_or((body_top, self.foot_top), |[odd, even]| if number.is_multiple_of(2) { even } else { odd })
     }
     /// Start the lines between the current section's columns at `top` on this page, when it has
     /// them (Line between, `w:sep`).
@@ -540,6 +549,7 @@ impl PageBuilder<'_> {
     /// last: there, below its body top (`body_top`) and above its footer and the notes carried
     /// onto it (#3907 CodeRabbit: a different first page's header or footer doesn't shrink it).
     pub(crate) fn next_room(&self, body_top: f32) -> f32 {
+        let (body_top, _) = self.side(self.number.saturating_add(1), body_top);
         if self.col + 1 < self.cols.len() {
             self.uncapped_bottom() - self.top
         } else if self.web {
