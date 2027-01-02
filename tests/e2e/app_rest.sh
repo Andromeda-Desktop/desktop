@@ -10,7 +10,7 @@
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd -P)
 export OUT=${OUT:-/var/tmp/agent/app-rest}
-REST_S=15 WINDOW_S=20 LOAD_S=5 WAIT_S=40
+REST_S=15 WINDOW_S=20 LOAD_S=5 ROLL_S=2 WAIT_S=40
 
 if [[ ${1:-} != --one ]]; then
   mkdir -p "$OUT"
@@ -170,6 +170,8 @@ use() { # PHASE POINTER_COMMAND...
   run grim "$OUT/$phase-before.png"
   cpu=$(cpu_ms) frame=$(frames)
   run "$POINTER" 1280 720 "$@" > /dev/null
+  # The content rolls on after the last notch, which the compositor does not know of.
+  sleep "$ROLL_S"
   run "$ANDROMEDA" settle > /dev/null
   [[ -d /proc/$pid ]] || fail "it ended by itself: $phase"
   # Without a GPU the processor draws the pictures too.
@@ -181,14 +183,22 @@ use() { # PHASE POINTER_COMMAND...
 # the scroll, so a few notches more show whether it moves.
 scrolls() {
   run "$POINTER" 1280 720 "${notches[@]}" > /dev/null
+  sleep "$ROLL_S"
   run "$ANDROMEDA" settle > /dev/null
   run grim "$OUT/scroll-more.png"
   python3 - "$OUT/scroll-after.png" "$OUT/scroll-more.png" << 'PYTHON'
 import sys
 from PIL import Image, ImageChops
 before, after = (Image.open(path).convert("L") for path in sys.argv[1:])
-same = ImageChops.difference(before, after).histogram()[0]
-sys.exit(same > 0.99 * before.width * before.height)
+moved = ImageChops.difference(before, after).point(lambda step: 255 * (step > 8))
+# How much of the window changes, not how many pixels: numbered lines differ in a digit each. A scroll reaches 6 % and
+# more of these squares, a clock, a caret and a scroll bar together less than 2 %.
+squares = [
+    moved.crop((x, y, min(x + 40, moved.width), min(y + 40, moved.height))).getbbox() is not None
+    for y in range(0, moved.height, 40)
+    for x in range(0, moved.width, 40)
+]
+sys.exit(sum(squares) < 0.03 * len(squares))
 PYTHON
 }
 measure() { # PHASE

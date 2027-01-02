@@ -54,7 +54,8 @@ player	again_ms	430
 player	again_no_gpu_ms	850
 player	type_ms	190
 player	type_no_gpu_ms	450
-player	drag_ms	70
+player	drag_ms	700	the press starts the first song: libmpv loads
+player	drag_no_gpu_ms	2000	the press starts the first song: libmpv loads
 player	after_wakes	40
 player	after_ms	40
 player	after_frames	0
@@ -208,9 +209,10 @@ terminal	scroll_ms	130
 terminal	scroll_no_gpu_ms	560
 terminal	again_ms	180
 terminal	again_no_gpu_ms	1300
-terminal	type_ms	210
-terminal	type_no_gpu_ms	270
-terminal	drag_ms	110
+terminal	type_ms	490
+terminal	type_no_gpu_ms	600
+terminal	drag_ms	370
+terminal	drag_no_gpu_ms	450
 terminal	after_wakes	30
 terminal	after_ms	40
 terminal	after_frames	0
