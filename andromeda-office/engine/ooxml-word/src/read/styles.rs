@@ -156,15 +156,14 @@ impl Reader<'_> {
     pub(super) fn read_styles(&mut self, path: &str) -> Result<(), DocxError> {
         /// Largest `w:latentStyles` kept (Word's has ~380 exceptions, ~40 KB).
         const MAX_LATENT_STYLES_XML: usize = 1 << 20;
-        // Without the part Word takes the styles of a new document of its own (seen in Word's pages of such a file).
-        let root = match self.xml(path)? {
-            Some(root) => root,
-            None => crate::xml::parse(
-                br#"<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr>
-                <w:rFonts w:ascii="Aptos" w:hAnsi="Aptos" w:eastAsia="Aptos" w:cs="Arial"/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr></w:rPrDefault>
-                <w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="278" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults></w:styles>"#,
-            )?,
-        };
+        // Without the part, or without defaults in it, Word takes those of a new document of its
+        // own; defaults that say nothing of paragraphs leave it those for paragraphs (measured).
+        let own = crate::xml::parse(
+            br#"<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr>
+            <w:rFonts w:ascii="Aptos" w:hAnsi="Aptos" w:eastAsia="Aptos" w:cs="Arial"/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr></w:rPrDefault>
+            <w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="278" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults></w:styles>"#,
+        )?;
+        let root = self.xml(path)?.unwrap_or_else(|| own.clone());
         self.call_the_default_paragraph_style_normal(&root);
         // Word in other languages names the TOC styles' ids in that language (`toc 1` is `Sumrio1`
         // in Portuguese): they take the engine's ids, which Update Table and the writer's TOC
@@ -187,7 +186,11 @@ impl Reader<'_> {
         let mut sheet = StyleSheet::empty();
         let mut normal_is_default = None;
         sheet.default_para_present = root.child("w:docDefaults").and_then(|dd| dd.child("w:pPrDefault")).is_some();
-        if let Some(dd) = root.child("w:docDefaults") {
+        let paragraphs = own.child("w:docDefaults").and_then(|dd| dd.child("w:pPrDefault")).and_then(|d| d.child("w:pPr"));
+        if !sheet.default_para_present && let Some(p) = paragraphs {
+            sheet.default_para = self.pc.ppr(p).0;
+        }
+        if let Some(dd) = root.child("w:docDefaults").or_else(|| own.child("w:docDefaults")) {
             if let Some(r) = dd.child("w:rPrDefault").and_then(|d| d.child("w:rPr")) {
                 sheet.default_chr = self.pc.rpr(r);
             }
