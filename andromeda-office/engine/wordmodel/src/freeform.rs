@@ -71,6 +71,19 @@ impl InkTool {
 pub struct FreePath {
     pub pts: Vec<[f32; 2]>,
     pub closed: bool,
+    /// Only filled, without the outline.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub bare: bool,
+    /// Filled together with the path before it, which it cuts a hole in.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub hole: bool,
+    /// How much lighter than the shape's fill, or below 0 darker: a face of a cube or a can.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub shade: f32,
+}
+
+fn is_zero(v: &f32) -> bool {
+    *v == 0.0
 }
 
 /// A freeform shape's geometry: paths in a `w` × `h` coordinate space that is stretched over the
@@ -103,7 +116,7 @@ impl Default for Freeform {
 impl Freeform {
     /// An ink stroke through `pts` (shape-local points, already in the `w` × `h` frame).
     pub fn ink(tool: InkTool, w: f32, h: f32, pts: Vec<[f32; 2]>) -> Freeform {
-        Freeform { w, h, paths: vec![FreePath { pts, closed: false }], alpha: tool.alpha(), ink: Some(tool), order: None }.sanitized()
+        Freeform { w, h, paths: vec![FreePath { pts, closed: false, ..Default::default() }], alpha: tool.alpha(), ink: Some(tool), order: None }.sanitized()
     }
 
     /// The same geometry with non-finite points dropped, coordinates clamped, the counts capped
@@ -131,14 +144,14 @@ impl Freeform {
 
     /// The paths mapped onto a frame at (`x`, `y`) of size `fw` × `fh` (page points). A zero
     /// coordinate space takes the frame's own size.
-    pub fn placed(&self, x: f32, y: f32, fw: f32, fh: f32) -> Vec<(Vec<[f32; 2]>, bool)> {
+    pub fn placed(&self, x: f32, y: f32, fw: f32, fh: f32) -> Vec<FreePath> {
         let sx = if self.w > 0.0 { fw / self.w } else { 1.0 };
         let sy = if self.h > 0.0 { fh / self.h } else { 1.0 };
         let (sx, sy) = (if sx.is_finite() { sx } else { 1.0 }, if sy.is_finite() { sy } else { 1.0 });
         self.paths
             .iter()
             .take(MAX_PATHS)
-            .map(|p| (p.pts.iter().take(MAX_POINTS).map(|[px, py]| [x + px * sx, y + py * sy]).collect(), p.closed))
+            .map(|p| FreePath { pts: p.pts.iter().take(MAX_POINTS).map(|[px, py]| [x + px * sx, y + py * sy]).collect(), ..*p })
             .collect()
     }
 
@@ -146,7 +159,7 @@ impl Freeform {
     /// (`x`, `y`), `fw` × `fh` (page points); `None` when it has no points.
     pub fn distance(&self, x: f32, y: f32, fw: f32, fh: f32, px: f32, py: f32) -> Option<f32> {
         let mut best: Option<f32> = None;
-        for (pts, closed) in self.placed(x, y, fw, fh) {
+        for FreePath { pts, closed, .. } in self.placed(x, y, fw, fh) {
             let n = pts.len();
             let segs = if closed && n > 2 { n } else { n.saturating_sub(1) };
             let mut consider = |a: [f32; 2], b: [f32; 2]| {
@@ -187,7 +200,7 @@ mod tests {
     fn hostile_geometry_is_sanitized() {
         let mut pts = vec![[f32::NAN, 1.0], [2.0, f32::INFINITY], [1.0, 2.0], [1e30, -1e30]];
         pts.extend(std::iter::repeat_n([3.0, 3.0], MAX_POINTS * 2));
-        let f = Freeform { w: f32::NAN, h: -4.0, paths: vec![FreePath { pts, closed: false }], alpha: 7.0, ink: None, order: None }.sanitized();
+        let f = Freeform { w: f32::NAN, h: -4.0, paths: vec![FreePath { pts, closed: false, ..Default::default() }], alpha: 7.0, ink: None, order: None }.sanitized();
         assert_eq!((f.w, f.h, f.alpha), (0.0, 0.0, 1.0));
         let p = &f.paths[0].pts;
         assert_eq!(p.len(), MAX_POINTS);

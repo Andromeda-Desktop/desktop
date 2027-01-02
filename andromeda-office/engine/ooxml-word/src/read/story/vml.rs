@@ -321,6 +321,12 @@ impl Reader<'_> {
             }
             _ => None,
         };
+        let (spt_name, own_path) = (vml_spt(shape, shapetype, type_id).and_then(crate::read::shape_style::vml_preset_name), kind.is_none());
+        let drawn = spt_name.filter(|_| shape.local() == "shape" && !own_path && shape.child("v:textpath").is_none()).and_then(|name| {
+            let adj = shape.attr("adj").or_else(|| shapetype.and_then(|t| t.attr("adj"))).unwrap_or("");
+            let (f, room) = crate::read::freeform::preset(name, &crate::read::shape_style::vml_adjust(name, adj, w, h), w, h)?;
+            Some((Arc::new(f), room, super::drawing::drawn_by_kind(name)))
+        });
         // Word 2007 WordArt: a `v:shape` whose `v:textpath` draws its `string` (the header watermark
         // is taken before this). Shown as a text box holding that text, in the textpath's font and the
         // shape's `fillcolor`; the box itself has neither fill nor outline, as the letters are the art.
@@ -392,6 +398,9 @@ impl Reader<'_> {
                     }
                 }
                 part.body.inset = (inset != craft_wordmodel::TEXT_BOX_INSET).then_some(inset);
+                if let Some((_, room, _)) = &drawn {
+                    part.body.inset = super::drawing::text_inset(part.body.inset, *room);
+                }
                 // Resize shape to fit text (DrawingML's `a:spAutoFit`).
                 let fit = vml_style(tb.attr("style").unwrap_or(""), "mso-fit-shape-to-text").or_else(|| vml_style(style, "mso-fit-shape-to-text"));
                 part.body.auto_fit = fit.is_some_and(|v| v.eq_ignore_ascii_case("t") || v.eq_ignore_ascii_case("true"));
@@ -409,7 +418,11 @@ impl Reader<'_> {
             }
             let story = Some(id);
             // Text in a preset shape keeps the shape around it; otherwise it is a text box.
-            let kind = kind.filter(|k| *k != ShapeKind::Rectangle && !k.is_open()).unwrap_or(ShapeKind::TextBox);
+            let freeform = drawn.and_then(|(f, _, by_kind)| (!by_kind).then_some(f));
+            let kind = match &freeform {
+                Some(_) => ShapeKind::Freeform,
+                None => kind.filter(|k| *k != ShapeKind::Rectangle && !k.is_open()).unwrap_or(ShapeKind::TextBox),
+            };
             return Some(InlineObject::Shape {
                 kind,
                 w,
@@ -419,7 +432,7 @@ impl Reader<'_> {
                 stroke_width,
                 float,
                 story,
-                freeform: None,
+                freeform,
                 effects: Default::default(),
                 extra: ShapeExtra { cap, ..Default::default() },
             });
@@ -453,7 +466,8 @@ impl Reader<'_> {
                 extra: ShapeExtra { cap, ..Default::default() },
             });
         }
-        let kind = kind?;
+        let freeform = drawn.and_then(|(f, _, by_kind)| (!by_kind).then_some(f));
+        let kind = if freeform.is_some() { ShapeKind::Freeform } else { kind? };
         let mut extra = ShapeExtra { cap, ..Default::default() };
         // A horizontal rule (`o:hr`, a pasted `<hr>`): across `o:hrpct` tenths of a percent of its
         // line, or its own width (`o:hrpct="0"`); a width of 0 with no percentage is the whole
@@ -522,7 +536,7 @@ impl Reader<'_> {
             stroke_width,
             float,
             story: None,
-            freeform: None,
+            freeform,
             effects: Default::default(),
             extra,
         })

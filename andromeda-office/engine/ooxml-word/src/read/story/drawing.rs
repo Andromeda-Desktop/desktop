@@ -651,6 +651,13 @@ impl Reader<'_> {
             extra.arrow_end = true;
             extra.end_style = style;
         }
+        let geom = sppr.and_then(|s| s.child("a:prstGeom"));
+        let adjust = preset_adjust(prst, geom);
+        let drawn = crate::read::freeform::preset(prst, &adjust, w, h);
+        // Text stands inside the shape: in a circle or an arrow far from the corners of its box.
+        if let (Some((_, room)), Some(part)) = (&drawn, story.and_then(|id| self.doc.parts.get_mut(&id))) {
+            part.body.inset = text_inset(part.body.inset, *room);
+        }
         // A connector's glued ends (ECMA-376 §20.1.2.2.36, §20.1.2.2.13).
         if let Some(cn) = wsp.child("wps:cNvCnPr") {
             let end = |tag: &str| {
@@ -669,6 +676,11 @@ impl Reader<'_> {
             f.alpha = crate::read::freeform::line_alpha(ln);
             kind = ShapeKind::Freeform;
             Arc::new(f)
+        });
+        let freeform = freeform.or_else(|| {
+            let (f, _) = drawn.filter(|_| !drawn_by_kind(prst))?;
+            kind = ShapeKind::Freeform;
+            Some(Arc::new(f))
         });
         InlineObject::Shape { kind, w, h, fill, stroke, stroke_width, float, story, freeform, effects, extra }
     }
@@ -894,6 +906,36 @@ fn text_warp(e: &El) -> Option<TextWarp> {
 }
 
 /// A preset geometry's adjust value `name` (`a:avLst/a:gd` with `fmla="val N"`).
+/// Whether the shape's kind says all there is to its outline.
+pub(super) fn drawn_by_kind(prst: &str) -> bool {
+    matches!(prst, "rect" | "roundRect" | "ellipse" | "line" | "flowChartProcess") || prst.contains("Connector") && !prst.starts_with("flowChart")
+}
+
+/// The adjust values of a preset shape in their order (`adj`, or `adj1`, `adj2`…), its own where the file gives none.
+fn preset_adjust(prst: &str, geom: Option<&El>) -> Vec<f64> {
+    let own = craft_drawingml::preset::adjust_defaults(prst);
+    let mut out = own.to_vec();
+    for (i, v) in out.iter_mut().enumerate() {
+        let given = geom.and_then(|g| preset_adj(g, &format!("adj{}", i + 1)).or_else(|| preset_adj(g, "adj").filter(|_| i == 0)));
+        if let Some(given) = given {
+            *v = given as f64;
+        }
+    }
+    out
+}
+
+/// A text box's inner margins (EMUs, Word's own when `None`) with the room of its shape (points) added.
+pub(super) fn text_inset(inset: Option<[u32; 4]>, room: [f32; 4]) -> Option<[u32; 4]> {
+    if room.iter().all(|r| *r < 0.05) {
+        return inset;
+    }
+    let mut out = inset.unwrap_or(craft_wordmodel::TEXT_BOX_INSET);
+    for (o, r) in out.iter_mut().zip(room) {
+        *o = o.saturating_add((r * 12_700.0) as u32).min(craft_wordmodel::MAX_TEXT_BOX_INSET);
+    }
+    Some(out)
+}
+
 fn preset_adj(geom: &El, name: &str) -> Option<i64> {
     let gd = geom.child("a:avLst")?.children("a:gd").find(|g| g.attr("name") == Some(name))?;
     gd.attr("fmla")?.trim().strip_prefix("val")?.trim().parse::<i64>().ok()

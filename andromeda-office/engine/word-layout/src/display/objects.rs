@@ -3,6 +3,7 @@ use super::paint::{Paint, paint_for};
 use super::{BezPath, Document, Draw, FaceRef, Graphic, GraphicItem, GraphicKind, InlineObject, PathSeg, Rect, Rgb, ShapeKind, Spin, TextAlign};
 use unicode_segmentation::UnicodeSegmentation;
 use wordcraft_doc::connector::{ArrowStyle, LineCap};
+use wordcraft_doc::freeform::FreePath;
 
 /// The draws of a chart or diagram's items inside `rect` (page coordinates). The items were built
 /// for the size `g.w` × `g.h` (0: `rect`'s own size), so they are scaled to `rect`; strokes and text
@@ -208,7 +209,8 @@ pub(super) fn shape_draws(rect: Rect, look: &ShapeLook, opts: &DisplayOptions, o
         return;
     }
     let width = if stroke_width.is_finite() { stroke_width.clamp(0.0, 200.0) } else { 0.75 };
-    for (pts, closed) in f.placed(rect.x, rect.y, rect.w, rect.h) {
+    let mut paths = f.placed(rect.x, rect.y, rect.w, rect.h).into_iter().peekable();
+    while let Some(FreePath { pts, closed, bare, shade, .. }) = paths.next() {
         if f.is_ink() || (!closed && fill.is_none()) {
             if let Some(color) = stroke {
                 let mut pts: Vec<(f32, f32)> = pts.iter().map(|[x, y]| (*x, *y)).collect();
@@ -226,17 +228,23 @@ pub(super) fn shape_draws(rect: Rect, look: &ShapeLook, opts: &DisplayOptions, o
             continue;
         }
         let mut segs: Vec<PathSeg> = Vec::with_capacity(pts.len() + 1);
-        for (i, [x, y]) in pts.iter().enumerate() {
-            segs.push(if i == 0 { PathSeg::Move(*x, *y) } else { PathSeg::Line(*x, *y) });
-        }
-        if closed {
-            segs.push(PathSeg::Close);
+        let mut add = |pts: &[[f32; 2]]| {
+            for (i, [x, y]) in pts.iter().enumerate() {
+                segs.push(if i == 0 { PathSeg::Move(*x, *y) } else { PathSeg::Line(*x, *y) });
+            }
+            if closed {
+                segs.push(PathSeg::Close);
+            }
+        };
+        add(&pts);
+        while let Some(hole) = paths.next_if(|p| p.hole) {
+            add(&hole.pts);
         }
         let width = path_stroke_width(width);
         out.push(Draw::Path {
             segs,
-            fill: if closed { fill.clone() } else { None },
-            stroke,
+            fill: if closed { fill.clone().map(|f| shaded(f, shade)) } else { None },
+            stroke: stroke.filter(|_| !bare),
             stroke_width: width,
             dash: extra.dash.pattern_with_cap(width, extra.cap),
             cap: extra.cap,
@@ -250,6 +258,20 @@ pub(super) fn shape_draws(rect: Rect, look: &ShapeLook, opts: &DisplayOptions, o
                 out.push(arrow);
             }
         }
+    }
+}
+
+/// The fill of a face of a solid, lighter (above 0) or darker than the shape's own.
+fn shaded(fill: Paint, by: f32) -> Paint {
+    match fill {
+        Paint::Solid(Rgb(r, g, b), alpha) if by != 0.0 => {
+            let to = |v: u8| {
+                let v = f32::from(v);
+                (if by > 0.0 { v + (255.0 - v) * by } else { v * (1.0 + by) }).round().clamp(0.0, 255.0) as u8
+            };
+            Paint::Solid(Rgb(to(r), to(g), to(b)), alpha)
+        }
+        other => other,
     }
 }
 

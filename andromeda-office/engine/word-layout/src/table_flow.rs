@@ -364,10 +364,9 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, t: &wordcraft_doc
         // half its border in.
         let legacy = table::float_offset_shift(ctx, t);
         let h: f32 = tl.rows.iter().map(|r| r.height).sum();
-        // From Word 2013 on, one that stands in the text and runs out of the page goes on on the next one.
+        // One that stands in the text and runs out of the page goes on on the next one.
         let goes_on = f.v_rel == Anchor::Paragraph
-            && f.v_align.is_none()
-            && ctx.doc.settings.effective_compat_mode() >= wordcraft_doc::COMPAT_MODE_CURRENT
+            && f.y >= 0.0
             && pb.y + f.y.max(0.0) + h > pb.bottom + 0.01
             && tl.rows.len() > 1;
         if !goes_on && h <= pb.uncapped_bottom() - pb.top + 0.01 {
@@ -564,6 +563,8 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, t: &wordcraft_doc
     // than that is left on a page that already holds something, the row starts the next page
     // whole; a row taller than a page then splits from the top of that page.
     let short_of_min = |ri: usize, room: f32| {
+        // The border below it counts too.
+        let room = room - tl.rows.get(ri).map_or(0.0, |r| r.edge);
         t.rows.get(ri).is_some_and(|r| r.props.height_rule == HeightRule::AtLeast && r.props.height.is_some_and(|h| h > room + 0.01))
     };
     let align_merge = |ctx: &mut Ctx, ri, room: f32| tl.align_row_in(ctx, t, &[block as u32], ri, room.max(0.0));
@@ -794,6 +795,8 @@ fn place_floating_table(ctx: &mut Ctx, pb: &mut PageBuilder, tl: &table::TableLa
             h_area.0 - legacy,
             &obstacles,
         );
+        // However far up from its text it is placed, it stays on the page.
+        let r = if f.v_rel == Anchor::Paragraph && r.y < 0.0 { Rect::new(r.x, 0.0, r.w, r.h) } else { r };
         // Like Word, a table that doesn't fit below the text before it moves to the next page with
         // its anchor: one placed relative to the paragraph when it would run off the page, one
         // placed on the page or margin when it would also cover the text already on the page.

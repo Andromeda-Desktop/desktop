@@ -69,11 +69,78 @@ pub fn cust_geom(sppr: &El, w: f32, h: f32) -> Option<Freeform> {
         }
         let fill_none = p.fill == craft_drawingml::preset::FillMode::None;
         for (pts, closed) in done.into_iter().take(MAX_PATHS.saturating_sub(paths.len())) {
-            paths.push(FreePath { pts: pts.into_iter().take(MAX_POINTS).map(scale).collect(), closed: closed && !fill_none });
+            paths.push(FreePath { pts: pts.into_iter().take(MAX_POINTS).map(scale).collect(), closed: closed && !fill_none, ..FreePath::default() });
         }
     }
     let f = Freeform { w, h, paths, alpha: 1.0, ink: None, order: None }.sanitized();
     (!f.paths.is_empty()).then_some(f)
+}
+
+/// The paths of preset shape `name` with the adjust values of its `a:avLst` (`a:prstGeom`, ECMA-376 §20.1.9.18), for a
+/// `w` × `h` shape, and how far inside each side of it its text stands (left, top, right, bottom). In points.
+pub fn preset(name: &str, adjust: &[f64], w: f32, h: f32) -> Option<(Freeform, [f32; 4])> {
+    use craft_drawingml::preset::{FillMode, build};
+    use kurbo::PathEl;
+    let g = build(name, f64::from(w), f64::from(h), adjust)?;
+    let mut paths: Vec<FreePath> = Vec::new();
+    for part in &g.paths {
+        let filled = part.fill != FillMode::None;
+        let shade = match part.fill {
+            FillMode::Lighten => 0.4,
+            FillMode::LightenLess => 0.2,
+            FillMode::Darken => -0.4,
+            FillMode::DarkenLess => -0.2,
+            FillMode::Norm | FillMode::None => 0.0,
+        };
+        let mut lines: Vec<(Vec<[f32; 2]>, bool)> = Vec::new();
+        let at = |p: kurbo::Point| [p.x as f32, p.y as f32];
+        kurbo::flatten(part.path.iter(), 0.03, |el| match el {
+            PathEl::MoveTo(p) => lines.push((vec![at(p)], false)),
+            PathEl::LineTo(p) => {
+                if let Some(l) = lines.last_mut() {
+                    l.0.push(at(p));
+                }
+            }
+            PathEl::ClosePath => {
+                if let Some(l) = lines.last_mut() {
+                    l.1 = true;
+                }
+            }
+            _ => {}
+        });
+        let mut first: Option<f32> = None;
+        for (mut pts, closed) in lines.into_iter().filter(|l| l.0.len() > 1) {
+            if filled {
+                // A hole runs the other way round than what it is in.
+                let area = turn(&pts);
+                let hole = part.even_odd && first.is_some();
+                if hole && first.is_some_and(|a| a * area > 0.0) {
+                    pts.reverse();
+                }
+                first.get_or_insert(area);
+                let bare = !part.stroke || !closed;
+                paths.push(FreePath { pts: pts.clone(), closed: true, bare, hole, shade });
+                if !bare {
+                    continue;
+                }
+            }
+            if part.stroke {
+                if closed {
+                    pts.extend(pts.first().copied());
+                }
+                paths.push(FreePath { pts, ..FreePath::default() });
+            }
+        }
+    }
+    let f = Freeform { w, h, paths, ..Freeform::default() }.sanitized();
+    let t = g.text_rect;
+    let inset = [t.x0 as f32, t.y0 as f32, w - t.x1 as f32, h - t.y1 as f32].map(|v| if v.is_finite() { v.clamp(0.0, w.max(h)) } else { 0.0 });
+    (!f.paths.is_empty()).then_some((f, inset))
+}
+
+/// Twice the area inside, below 0 for one drawn the other way round.
+fn turn(pts: &[[f32; 2]]) -> f32 {
+    pts.iter().zip(pts.iter().cycle().skip(1)).map(|(a, b)| a[0] * b[1] - b[0] * a[1]).sum()
 }
 
 /// Largest VML path coordinate kept (coordinate-space units).
@@ -175,7 +242,7 @@ pub fn vml_path(path: &str, coordsize: Option<&str>, coordorigin: Option<&str>, 
         }
     }
     d.end(false);
-    let paths = d.done.into_iter().map(|(pts, closed)| FreePath { pts: pts.into_iter().map(scale).collect(), closed }).collect();
+    let paths = d.done.into_iter().map(|(pts, closed)| FreePath { pts: pts.into_iter().map(scale).collect(), closed, ..FreePath::default() }).collect();
     let freeform = Freeform { w, h, paths, alpha: 1.0, ink: None, order: None }.sanitized();
     (!freeform.paths.is_empty()).then_some(VmlPath { freeform, no_fill, no_stroke })
 }

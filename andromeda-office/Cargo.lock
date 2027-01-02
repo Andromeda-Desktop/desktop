@@ -330,6 +330,7 @@ dependencies = [
  "craft-wordmodel",
  "craft-xml",
  "image",
+ "kurbo",
  "log",
  "proptest",
  "quick-xml",
