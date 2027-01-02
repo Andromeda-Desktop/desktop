@@ -181,7 +181,7 @@ namespace {
 } // namespace
 
 CalculatorApp::CalculatorApp()
-    : DeskApp({.id = wire::kClient, .name = "Calculator", .sharedGl = false}),
+    : DeskApp({.id = wire::kClient, .name = "Calculator"}),
       m_history(StateStore::pathFor(wire::kClient).parent_path() / "history.json") {
   i18n::Service::instance().addDomain("calculator", ANDROMEDA_TRANSLATIONS_DIR);
 }

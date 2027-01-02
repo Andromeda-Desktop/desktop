@@ -32,7 +32,6 @@ namespace term {
   TerminalApp::TerminalApp()
       : DeskApp({.id = kAppId,
                  .name = "Terminal",
-                 .sharedGl = false,
                  .updateManifest = "https://github.com/Andromeda-Desktop/desktop/releases/latest/download/"
                                    "Andromeda-Terminal-macos-arm64.json"}),
         m_settings(m_dirs),

@@ -33,8 +33,6 @@ public:
     std::string id;   // reverse-DNS app id and D-Bus name, e.g. "dev.andromeda.Files"
     std::string name; // shown in the window title
     bool singleInstance = true; // false: every launch runs alone and claims no D-Bus name (a per-request helper)
-    // false: no GL context for texture caches (loop().gl()); saves a Mesa context (~1 MB) and its thread.
-    bool sharedGl = true;
     // The self-update manifest URL (macOS bundles with the update helper); empty: no update checks.
     std::string updateManifest;
   };
