@@ -352,9 +352,11 @@ namespace viewer {
     }
     for (const auto* pages : {&m_pages, &m_thumbs}) {
       std::ranges::transform(*pages, std::back_inserter(textures), &Page::texture);
+      std::ranges::transform(*pages, std::back_inserter(textures), &Page::next);
     }
     for (const auto& [key, tile] : m_tiles) {
       textures.push_back(tile.px.texture);
+      textures.push_back(tile.px.next);
     }
     std::ranges::transform(m_oldTiles, std::back_inserter(textures), [](const Tile& tile) { return tile.px.texture; });
     std::erase_if(textures, [](const TextureHandle& texture) { return !texture.valid(); });
@@ -455,6 +457,8 @@ namespace viewer {
     m_swaps.clear();
     m_drawnAt.clear();
     m_sharpen.stop();
+    m_uploads.clear();
+    m_uploadAgain.stop();
     m_jobs.clear();
     releaseJobs();
     m_pendingInk.clear();
@@ -835,7 +839,11 @@ namespace viewer {
         });
       }
     }
+    if (m_photo.path == photo.path) {
+      photo.texture = std::exchange(m_photo.texture, {}); // until the new one is on the graphics card
+    }
     dropPhoto();
+    m_uploads.clear(kPhotoKey);
     m_photo = std::move(photo);
     m_photoPlace = place;
     m_mode = Mode::Image;
@@ -881,16 +889,27 @@ namespace viewer {
 
   TextureHandle ViewerWindow::photoTexture(Renderer& renderer) {
     TextureManager& textures = renderer.textureManager();
-    if (!m_photo.pixels.bytes.empty()) {
-      const preview::Pixels& px = m_photo.pixels;
-      m_photo.texture = textures.loadFromRaw(px.bytes.data(), px.bytes.size(), static_cast<int>(px.width),
-                                             static_cast<int>(px.height), static_cast<int>(px.stride),
-                                             PixmapFormat::RGBA, true);
-      m_photo.pixels = {};
-    } else if (m_photo.texture.valid() && m_photo.texture.generation != textures.generation()) {
+    if (m_photo.texture.valid() && m_photo.texture.generation != textures.generation()) {
       // The GL context was lost with the texture.
       m_photo.texture = {};
-      decodePhoto(m_path);
+      if (m_photo.pixels.bytes.empty()) {
+        decodePhoto(m_path);
+      }
+    }
+    if (!m_photo.pixels.bytes.empty() && m_uploads.due(kPhotoKey, std::chrono::steady_clock::now())) {
+      const preview::Pixels& px = m_photo.pixels;
+      const TextureHandle next = textures.loadFromRaw(px.bytes.data(), px.bytes.size(), static_cast<int>(px.width),
+                                                      static_cast<int>(px.height), static_cast<int>(px.stride), PixmapFormat::RGBA, true);
+      if (next.valid()) {
+        if (m_photo.texture.valid()) {
+          m_dropped.push_back(m_photo.texture);
+        }
+        m_photo.texture = next;
+        m_photo.pixels = {};
+        m_uploads.clear(kPhotoKey);
+      } else {
+        uploadFailed(kPhotoKey);
+      }
     }
     return m_photo.texture;
   }
@@ -1830,7 +1849,7 @@ namespace viewer {
         requestRender(cache, job.page, job.width);
       }
     }
-    if (m_edit && m_inFlight == 0 && m_jobs.empty()) {
+    if (m_edit && m_inFlight == 0 && m_jobs.empty() && m_swaps.empty()) { // what was typed stays until its page shows it
       m_edit->settled();
     }
   }
@@ -1840,9 +1859,7 @@ namespace viewer {
   }
 
   void ViewerWindow::dropTile(Tile& tile) {
-    if (tile.px.texture.valid()) {
-      m_dropped.push_back(tile.px.texture);
-    }
+    dropPage(tile.px);
     if (tile.node != nullptr && tile.node->parent() != nullptr) {
       (void)tile.node->parent()->removeChild(tile.node);
       m_window.invalidate();
@@ -1881,6 +1898,10 @@ namespace viewer {
           && m.b <= m.d / 4 && static_cast<std::uint64_t>(m.d) * m.c <= reply.data->bytes().size();
       if (it != m_tiles.end() && it->second.pageWidth == job.width && turn == m_model.turns().of(job.page) && valid) {
         Tile& tile = it->second;
+        if (tile.px.next.valid()) {
+          m_dropped.push_back(std::exchange(tile.px.next, {}));
+        }
+        m_uploads.clear(job.page);
         tile.px.pixels = reply.data;
         tile.px.width = m.b;
         tile.px.height = m.c;
@@ -1900,19 +1921,18 @@ namespace viewer {
     if (tile.page >= m_tileLayers.size() || m_tileLayers[tile.page] == nullptr) {
       return; // the next build places it
     }
+    if (!m_uploads.due(tile.page, std::chrono::steady_clock::now())) {
+      return; // with the others of its page
+    }
+    bool staged = true;
     m_window.updateInPlace([&](Renderer& renderer) {
-      for (TextureHandle& texture : m_dropped) {
-        renderer.textureManager().unload(texture);
-      }
-      m_dropped.clear();
-      const TextureHandle texture = pageTexture(renderer, tile.px);
-      if (tile.node == nullptr) {
-        tile.node = placeTile(tile);
-      }
-      if (tile.node != nullptr) {
-        tile.node->setExternalTexture(renderer, texture);
-      }
+      unloadDropped(renderer);
+      staged = stageTile(renderer, tile);
+      wearTile(renderer, tile);
     });
+    if (!staged) {
+      uploadFailed(tile.page);
+    }
   }
 
   Image* ViewerWindow::placeTile(const Tile& tile) {
@@ -1927,8 +1947,10 @@ namespace viewer {
   }
 
   void ViewerWindow::dropPage(Page& page) {
-    if (page.texture.valid()) {
-      m_dropped.push_back(page.texture);
+    for (const TextureHandle& texture : {page.texture, page.next}) {
+      if (texture.valid()) {
+        m_dropped.push_back(texture);
+      }
     }
     page = {};
   }
@@ -1939,11 +1961,8 @@ namespace viewer {
       return; // the next build uploads it
     }
     m_window.updateInPlace([&](Renderer& renderer) {
-      for (TextureHandle& texture : m_dropped) {
-        renderer.textureManager().unload(texture);
-      }
-      m_dropped.clear();
-      (void)pageTexture(renderer, cache[page]);
+      unloadDropped(renderer);
+      freshenPicture(renderer, cache[page], &cache == &m_pages ? page : thumbKey(page));
       dressPage(renderer, page);
     });
   }
@@ -2104,29 +2123,6 @@ namespace viewer {
     }
   }
 
-  TextureHandle ViewerWindow::pageTexture(Renderer& renderer, Page& page) {
-    if (page.pixels != nullptr) {
-      if (page.texture.valid()) {
-        m_dropped.push_back(page.texture);
-      }
-      const auto bytes = page.pixels->bytes();
-      page.texture = renderer.textureManager().loadFromRaw(bytes.data(), bytes.size(), static_cast<int>(page.width),
-                                                           static_cast<int>(page.height), static_cast<int>(page.stride),
-                                                           PixmapFormat::BGRA);
-      page.pixels.reset();
-    }
-    if (page.texture.valid() && page.texture.generation != renderer.textureManager().generation()) {
-      // The GL context was lost with the texture; render the page again.
-      page = {};
-      DeferredCall::callLaterIfAlive(m_alive, [this, generation = m_generation] {
-        if (generation == m_generation) {
-          requestVisiblePages();
-        }
-      });
-    }
-    return page.texture;
-  }
-
   void ViewerWindow::requestRender(std::vector<Page>& cache, std::size_t page, std::uint32_t width) {
     cache[page].requestedWidth = width;
     takeJob();
@@ -2165,11 +2161,15 @@ namespace viewer {
             return;
           }
           Page& slot = cache[page];
+          if (slot.next.valid()) {
+            m_dropped.push_back(std::exchange(slot.next, {}));
+          }
+          m_uploads.clear(&cache == &m_pages ? page : thumbKey(page));
           slot.pixels = reply.data;
           slot.width = m.b;
           slot.height = m.c;
           slot.stride = m.d;
-          slot.turn = turn;
+          slot.nextTurn = turn;
           if (&cache == &m_pages) {
             m_drawnAt[page] = seq;
             if (!slot.texture.valid()) {
@@ -3258,10 +3258,7 @@ namespace viewer {
   }
 
   std::unique_ptr<Node> ViewerWindow::build(Renderer& renderer, float width, float height) {
-    for (TextureHandle& texture : m_dropped) {
-      renderer.textureManager().unload(texture);
-    }
-    m_dropped.clear();
+    unloadDropped(renderer);
     forgetNodes();
     const float before = m_areaHeight;
     if (m_window.fullscreen()) {
@@ -3824,8 +3821,12 @@ namespace viewer {
       paper->setParticipatesInLayout(false);
       sheet->addChild(std::move(paper));
       auto image = ui::image({.fit = ImageFit::Contain, .width = w, .height = h});
+      if (lostPicture(renderer, m_pages[i])) {
+        m_pages[i].requestedWidth = 0;
+        requestSoon();
+      }
       if (!m_swaps.contains(i) || !m_pages[i].texture.valid()) {
-        (void)pageTexture(renderer, m_pages[i]);
+        freshenPicture(renderer, m_pages[i], i);
       }
       image->setParticipatesInLayout(false);
       m_pageImages[i] = image.get();
@@ -3930,8 +3931,15 @@ namespace viewer {
       const RectF box = m_model.pageBox(tile.page);
       const auto width = static_cast<std::uint32_t>(std::lround((box.x1 - box.x0) * m_window.pixelScale()));
       const bool swaps = m_swaps.contains(tile.page);
+      if (lostPicture(renderer, tile.px)) {
+        tile.pageWidth = 0;
+        requestSoon();
+      }
       if ((tile.drawn != 0 ? tile.drawn : tile.pageWidth) != width) {
         tile.px.pixels.reset(); // never shown
+        if (tile.px.next.valid()) {
+          m_dropped.push_back(std::exchange(tile.px.next, {}));
+        }
         if (tile.px.texture.valid()) {
           swapPage(tile.page);
           m_oldTiles.push_back(std::exchange(tile, {}));
@@ -3939,17 +3947,20 @@ namespace viewer {
         it = m_tiles.erase(it);
         continue;
       }
-      if (const TextureHandle texture = swaps ? tile.px.texture : pageTexture(renderer, tile.px); texture.valid()) {
+      if (!swaps) {
+        freshenPicture(renderer, tile.px, tile.page);
+      }
+      if (tile.px.texture.valid()) {
         tile.node = placeTile(tile);
-        tile.node->setExternalTexture(renderer, texture);
+        tile.node->setExternalTexture(renderer, tile.px.texture);
       }
       ++it;
     }
     for (Tile& tile : m_oldTiles) {
-      if (const TextureHandle texture = pageTexture(renderer, tile.px); texture.valid()) {
+      if (!lostPicture(renderer, tile.px) && tile.px.texture.valid()) {
         tile.node = placeTile(tile);
         tile.node->setZIndex(-1);
-        tile.node->setExternalTexture(renderer, texture);
+        tile.node->setExternalTexture(renderer, tile.px.texture);
       }
     }
     hscroll->setOnScrollChanged([this](float offset) {
@@ -4329,7 +4340,11 @@ namespace viewer {
       paper->setParticipatesInLayout(false);
       thumb->addChild(std::move(paper));
       auto image = ui::image({.fit = ImageFit::Contain, .width = w, .height = h});
-      (void)pageTexture(renderer, m_thumbs[i]);
+      if (lostPicture(renderer, m_thumbs[i])) {
+        m_thumbs[i].requestedWidth = 0;
+        requestSoon();
+      }
+      freshenPicture(renderer, m_thumbs[i], thumbKey(i));
       image->setParticipatesInLayout(false);
       m_thumbImages[i] = image.get();
       thumb->addChild(std::move(image));

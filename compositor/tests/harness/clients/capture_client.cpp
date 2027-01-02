@@ -11,9 +11,11 @@
 // --thumbnail WxH takes the window's source from andromeda_toplevel_thumbnail_manager_v1 with those bounds; it prints
 // "thumbnail-manager-missing" when the compositor offers no such global. --drop-source destroys the source object once
 // its session exists, as the protocol allows. --save PATH writes every shared-memory frame
-// to PATH as a PNG and then prints "saved LABEL N". --record PATH appends the bare pixels of every shared-memory frame to
-// PATH, four bytes each, and "WIDTH HEIGHT MILLISECONDS FORMAT" to PATH.idx: nothing on the way is missed for the time a PNG
-// takes. A protocol error ends the client with "protocol-error INTERFACE CODE".
+// to PATH as a PNG and then prints "saved LABEL N". --record PATH appends the bare pixels of every shared-memory frame it
+// gets to PATH, four bytes each, and "WIDTH HEIGHT MILLISECONDS FORMAT NANOSECONDS" to PATH.idx. It asks for the next frame
+// before it writes the last one, and SIGTERM ends it once all are written. It gets no frame that comes before it asked
+// again, so whoever needs every one compares the nanoseconds with `andromeda output-frames`, which names them the same way.
+// A protocol error ends the client with "protocol-error INTERFACE CODE".
 #include "ext-foreign-toplevel-list-v1-client-protocol.h"
 #include "ext-image-capture-source-v1-client-protocol.h"
 #include "ext-image-copy-capture-v1-client-protocol.h"
@@ -28,16 +30,22 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <condition_variable>
+#include <csignal>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <deque>
+#include <mutex>
 #include <poll.h>
 #include <print>
 #include <sstream>
 #include <string>
 #include <string_view>
 #include <sys/mman.h>
+#include <thread>
 #include <unistd.h>
+#include <vector>
 #include <wayland-client.h>
 
 namespace {
@@ -58,8 +66,7 @@ namespace {
     bool dropSource = false;
     std::string savePath;
     std::FILE* record = nullptr;
-    std::FILE* recordIndex = nullptr;
-    std::uint64_t shownAt = 0; // in ms
+    std::uint64_t shownAt = 0; // in ns
     bool wantCursor = false;
     bool started = false;
     // Separate from `started`: session's done event arrive after startCapture() set it.
@@ -144,6 +151,105 @@ namespace {
   constexpr wl_seat_listener kSeatListener = {.capabilities = seatCapabilities, .name = seatName};
 
   void requestFrame(Target& target);
+  void createBuffer(Target& target);
+
+  // Writes recorded frames on its own thread, each from the buffer it came in.
+  class Recorder {
+  public:
+    struct Frame {
+      wl_buffer* buffer = nullptr;
+      const std::uint32_t* pixels = nullptr;
+      std::size_t pixelCount = 0;
+      std::uint32_t width = 0;
+      std::uint32_t height = 0;
+      std::uint32_t format = 0;
+      std::uint64_t shownAt = 0;
+    };
+
+    ~Recorder() { finish(); }
+
+    void start(std::FILE* record, std::FILE* index) {
+      m_record = record;
+      m_index = index;
+      m_thread = std::thread([this] { write(); });
+    }
+
+    // The target goes on with a buffer that is written already, or with none.
+    void take(Target& target) {
+      const std::scoped_lock lock(m_mutex);
+      m_frames.push_back({.buffer = target.buffer, .pixels = target.pixels, .pixelCount = target.pixelCount,
+                          .width = target.bufferWidth, .height = target.bufferHeight, .format = target.format,
+                          .shownAt = target.shownAt});
+      target.buffer = nullptr;
+      target.pixels = nullptr;
+      target.pixelCount = 0;
+      for (auto it = m_free.begin(); it != m_free.end(); ++it) {
+        if (it->width == target.width && it->height == target.height) {
+          target.buffer = it->buffer;
+          target.pixels = it->pixels;
+          target.pixelCount = it->pixelCount;
+          m_free.erase(it);
+          break;
+        }
+      }
+      m_changed.notify_one();
+    }
+
+    // Another buffer for later: the time to make one is longer than the time to the next frame.
+    void lay(Target& target) {
+      const std::scoped_lock lock(m_mutex);
+      m_free.push_back({.buffer = target.buffer, .pixels = target.pixels, .pixelCount = target.pixelCount,
+                        .width = target.bufferWidth, .height = target.bufferHeight, .format = target.format});
+      target.buffer = nullptr;
+      target.pixels = nullptr;
+      target.pixelCount = 0;
+    }
+
+    void finish() {
+      if (!m_thread.joinable()) {
+        return;
+      }
+      {
+        const std::scoped_lock lock(m_mutex);
+        m_ends = true;
+        m_changed.notify_one();
+      }
+      m_thread.join();
+      std::fclose(m_record);
+      std::fclose(m_index);
+    }
+
+  private:
+    void write() {
+      std::unique_lock lock(m_mutex);
+      while (true) {
+        m_changed.wait(lock, [this] { return m_ends || !m_frames.empty(); });
+        if (m_frames.empty()) {
+          return;
+        }
+        const Frame frame = m_frames.front();
+        m_frames.pop_front();
+        lock.unlock();
+        std::fwrite(frame.pixels, sizeof(std::uint32_t), frame.pixelCount, m_record);
+        std::fflush(m_record);
+        std::println(m_index, "{} {} {} {} {}", frame.width, frame.height, frame.shownAt / 1000000, frame.format, frame.shownAt);
+        std::fflush(m_index);
+        lock.lock();
+        m_free.push_back(frame);
+      }
+    }
+
+    std::FILE* m_record = nullptr;
+    std::FILE* m_index = nullptr;
+    std::mutex m_mutex;
+    std::condition_variable m_changed;
+    std::deque<Frame> m_frames;
+    std::vector<Frame> m_free;
+    bool m_ends = false;
+    std::thread m_thread;
+  } recorder;
+
+  volatile std::sig_atomic_t ended = 0;
 
   // Writes the frame through a temporary file, so a reader never sees a partial PNG.
   bool savePng(const Target& target) {
@@ -183,7 +289,7 @@ namespace {
       void* data, ext_image_copy_capture_frame_v1*, uint32_t secondsHigh, uint32_t secondsLow, uint32_t nanoseconds
   ) {
     static_cast<Target*>(data)->shownAt =
-        ((static_cast<std::uint64_t>(secondsHigh) << 32) | secondsLow) * 1000 + nanoseconds / 1000000;
+        ((static_cast<std::uint64_t>(secondsHigh) << 32) | secondsLow) * 1000000000 + nanoseconds;
   }
   void frameReady(void* data, ext_image_copy_capture_frame_v1* frame) {
     auto& target = *static_cast<Target*>(data);
@@ -204,10 +310,8 @@ namespace {
       std::println("{} {} {}", savePng(target) ? "saved" : "save-failed", target.label, target.frames);
     }
     if (target.record != nullptr && target.pixels != nullptr) {
-      std::fwrite(target.pixels, sizeof(std::uint32_t), target.pixelCount, target.record);
-      std::println(target.recordIndex, "{} {} {} {}", target.frameWidth, target.frameHeight, target.shownAt, target.format);
-      std::fflush(target.record);
-      std::fflush(target.recordIndex);
+      recorder.take(target);
+      createBuffer(target);
     }
     std::fflush(stdout);
     ext_image_copy_capture_frame_v1_destroy(frame);
@@ -307,7 +411,8 @@ namespace {
     if (target.pixels != nullptr) {
       munmap(const_cast<std::uint32_t*>(target.pixels), target.pixelCount * 4);
     }
-    void* map = mmap(nullptr, size, PROT_READ, MAP_SHARED, fd, 0);
+    // Filled in now: the compositor does not wait for pages while it copies a frame.
+    void* map = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_POPULATE, fd, 0);
     target.pixels = map == MAP_FAILED ? nullptr : static_cast<const std::uint32_t*>(map);
     target.pixelCount = target.pixels != nullptr ? size / 4 : 0;
     close(fd);
@@ -353,6 +458,11 @@ namespace {
     if (!target.announced) {
       target.announced = true;
       printTarget(target, "session-ready");
+    }
+    constexpr int kLaid = 8;
+    for (int i = 0; target.record != nullptr && target.frame == nullptr && i < kLaid; ++i) {
+      createBuffer(target);
+      recorder.lay(target);
     }
     createBuffer(target);
     requestFrame(target);
@@ -526,11 +636,15 @@ int main(int argc, char** argv) {
     } else if (arg == "--record" && i + 1 < argc) {
       const std::string path = argv[++i];
       state.primary.record = std::fopen(path.c_str(), "wb");
-      state.primary.recordIndex = std::fopen((path + ".idx").c_str(), "w");
-      if (state.primary.record == nullptr || state.primary.recordIndex == nullptr) {
+      std::FILE* index = std::fopen((path + ".idx").c_str(), "w");
+      if (state.primary.record == nullptr || index == nullptr) {
         printLine("capture-client: cannot write the record");
         return 2;
       }
+      recorder.start(state.primary.record, index);
+      struct sigaction action = {};
+      action.sa_handler = [](int) { ended = 1; };
+      sigaction(SIGTERM, &action, nullptr);
     } else {
       printLine(
           "usage: capture-client [--cursor] [--dmabuf] [--output NAME | --window ID [--thumbnail WxH]] "
@@ -566,7 +680,7 @@ int main(int argc, char** argv) {
   }
   const bool control = std::getenv("CAPTURE_CONTROL") != nullptr;
   std::string commands;
-  while (wl_display_dispatch_pending(state.display) >= 0) {
+  while (ended == 0 && wl_display_dispatch_pending(state.display) >= 0) {
     if (wl_display_flush(state.display) < 0 && errno != EAGAIN) {
       break;
     }
@@ -587,6 +701,10 @@ int main(int argc, char** argv) {
     if ((sources[1].revents & (POLLIN | POLLHUP)) != 0 && !readCommands(commands)) {
       break;
     }
+  }
+  recorder.finish();
+  if (ended != 0) {
+    return 0;
   }
   const wl_interface* interface = nullptr;
   if (wl_display_get_error(state.display) == EPROTO) {

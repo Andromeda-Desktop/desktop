@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Viewer: nothing flashes, goes blank or jumps on the way. Every frame the display shows is recorded and looked at.
-# Fails when:
+# Viewer: nothing flashes, goes blank or jumps on the way. What the display shows is recorded and looked at frame by frame,
+# and the record is held against the display's own list of the frames it showed. Fails when:
+#   - a frame of that list is not in the record: what was not seen is not said to be clean,
 #   - the sheet that saves a copy stands there and then pushes its Save button down, or the button is gone or jumps while
 #     another kind of copy is picked,
 #   - the words on the screen go for a frame: while a page is turned, the pages are shown side by side, the view goes to
-#     full screen, the file is written anew on the disk, or the text view opens,
+#     full screen, the file is written anew on the disk, the text view opens, or it is zoomed and turned fast,
 #   - going to full screen and back leaves the view at another place,
 #   - a highlight on an enlarged page goes again before it stays,
 #   - the letters stay soft after one step of the wheel made the page a little larger.
@@ -55,21 +56,30 @@ open(sys.argv[1], "wb").write(out)
 PY
 
 cat > "$LOOK" <<'PY'
-# look.py HOW NAME RECORD OUT X Y W H: what the frames of one action show in the window; exit 1 when it is a fault.
+# look.py HOW NAME RECORD OUT X Y W H SHOWN: what the frames of one action show in the window; exit 1 when it is a fault.
+# SHOWN lists when the display showed each frame since the action began, in ns, as the record names them.
 import sys
 from PIL import Image, ImageChops
 how, name, record, out = sys.argv[1:5]
 x, y, w, h = map(int, sys.argv[5:9])
-frames, times = [], []
+frames, times, seen = [], [], set()
 with open(record, "rb") as raw:
     for line in open(record + ".idx"):
-        fw, fh, ms, form = map(int, line.split())
+        fw, fh, ms, form, ns = map(int, line.split())
         data = raw.read(fw * fh * 4)
         if len(data) < fw * fh * 4:
             break
         red_first = form in (0x34324258, 0x34324241)  # XBGR8888, ABGR8888
         frames.append(Image.frombytes("RGB", (fw, fh), data, "raw", "RGBX" if red_first else "BGRX").crop((x, y, x + w, y + h)))
         times.append(ms)
+        seen.add(ns)
+with open(sys.argv[9]) as lines:
+    shown = [int(line) for line in lines]
+missed = [t for t in shown if t not in seen]
+print(f"{name}: {len(shown) - len(missed)} of the {len(shown)} frames the display showed are in the record")
+if missed:
+    print(f"FAIL: {name}: not recorded:", ", ".join(f"{t // 1000000 - times[0]} ms" for t in missed))
+    sys.exit(1)
 
 def fault(why, at):
     for i in range(max(0, at - 1), min(len(frames), at + 2)):
@@ -165,13 +175,16 @@ film() {
   local pid=$!
   poll_for 5 test -s "$record.idx" || fail "the display is not recorded: $(tail -n 2 "$RUNTIME/capture.log")"
   sleep 0.1
+  run "$ANDROMEDA" output-frames --json > /dev/null # the list begins
   "$@"
   sleep "$seconds"
   run "$ANDROMEDA" settle > /dev/null
-  pkill -P "$pid" 2> /dev/null || true
-  kill "$pid" 2> /dev/null || true
+  run "$ANDROMEDA" output-frames --json | jq -r '.[][]' > "$RUNTIME/shown"
+  sleep 0.1
+  pkill -P "$pid" 2> /dev/null || true # it writes what it has, then ends
   wait "$pid" 2> /dev/null || true
-  python3 -I "$LOOK" "$how" "$name" "$record" "$OUT" "$X" "$Y" "$W" "$H" || FAILED=1
+  python3 -I "$LOOK" "$how" "$name" "$record" "$OUT" "$X" "$Y" "$W" "$H" "$RUNTIME/shown" > "$RUNTIME/looked" || { FAILED=1; grep "^FAIL" "$RUNTIME/looked" >> "$RUNTIME/faults" || true; }
+  cat "$RUNTIME/looked"
   rm -f "$record"
 }
 
@@ -199,6 +212,10 @@ keys -k Next -k Next -k Next
 sleep 1
 film turn blank 0.8 action view.turn-right
 film turn-back blank 0.8 action view.turn-left
+fast() {
+  for _ in {1..4}; do action view.zoom-in; sleep 0.05; action view.turn-right; sleep 0.05; action view.zoom-out; sleep 0.05; done
+}
+film fast blank 1.2 fast
 film pages blank 1 action tool.pages
 film read blank 1 action tool.read
 keys -k Next -k Next -k Next -k Next -k Next -k Next
@@ -257,5 +274,19 @@ action tool.mark
 sleep 0.5
 film highlight mark 1.5 pointer move "$((X + 420))" "$((Y + 330))" press 272 pause 50 move "$((X + 600))" "$((Y + 330))" pause 30 move "$((X + 900))" "$((Y + 330))" pause 30 release 272
 
-[[ $FAILED == 0 ]] || exit 1
+# The check itself: a recorder that stands still for a moment is found out.
+stalled() {
+  pkill -STOP -f -- "--record $RUNTIME/record"
+  action tool.read; sleep 0.25
+  pkill -CONT -f -- "--record $RUNTIME/record"
+}
+SO_FAR=$FAILED
+cp "$RUNTIME/faults" "$RUNTIME/faults-so-far" 2> /dev/null || true
+film stalled blank 0.5 stalled > "$OUT/stalled.txt"
+sed -n "s/^FAIL: stalled: /stalled, as it has to be: /p" "$OUT/stalled.txt" | cut -c1-120
+grep -q "^FAIL: stalled: not recorded" "$OUT/stalled.txt" || { echo "FAIL: frames that were not recorded went unnoticed"; SO_FAR=1; }
+FAILED=$SO_FAR
+
+# Said once more at the end: the run on GitHub shows the last lines alone.
+[[ $FAILED == 0 ]] || { cat "$RUNTIME/faults-so-far" 2> /dev/null || true; exit 1; }
 echo "PASS"

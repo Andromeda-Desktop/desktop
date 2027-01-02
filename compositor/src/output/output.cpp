@@ -2383,6 +2383,24 @@ namespace andromeda {
     }
   }
 
+#ifdef ANDROMEDA_TEST_IPC
+  bool Output::holdForRecorder() {
+    constexpr uint64_t kMostNs = 50'000'000; // one that stands still does not stop the display
+    const uint64_t now = monotonicNsec();
+    if (!m_frameTimes || !m_recorderReady || m_recorderReady()) {
+      m_heldSinceNs = 0;
+      return false;
+    }
+    if (m_heldSinceNs == 0) {
+      m_heldSinceNs = now;
+    } else if (now - m_heldSinceNs > kMostNs) {
+      return false;
+    }
+    armFrameRetry(1);
+    return true;
+  }
+#endif
+
   bool Output::frameDoneRoundDue(uint64_t nowNs, bool tearing) {
     return m_frameDoneRounds.send(latestVblankNs(nowNs, m_lastPresentNs, m_refreshNs), m_refreshNs, tearing);
   }
@@ -3419,6 +3437,11 @@ namespace andromeda {
       fx_renderer_kick(m_model.device.renderer(), onRendererHome, this);
       return;
     }
+#ifdef ANDROMEDA_TEST_IPC
+    if (holdForRecorder()) {
+      return;
+    }
+#endif
     m_lateLatch.taking();
     advanceHeldFrame(HeldFrameEvent::GreeterShown);
     const OutputFrameScope frameScope(m_model.animation);
@@ -4244,6 +4267,13 @@ namespace andromeda {
 
   void Output::onCommitted(Output* self, void* data) {
     const wlr_output_state& state = *static_cast<wlr_output_event_commit*>(data)->state;
+#ifdef ANDROMEDA_TEST_IPC
+    if (self->m_frameTimes && (state.committed & WLR_OUTPUT_STATE_BUFFER) != 0
+        && ((state.committed & WLR_OUTPUT_STATE_DAMAGE) == 0 || !pixman_region32_empty(&state.damage))) {
+      const timespec& when = static_cast<wlr_output_event_commit*>(data)->when;
+      self->m_frameTimes->push_back(static_cast<std::int64_t>(when.tv_sec) * 1000000000 + when.tv_nsec);
+    }
+#endif
     if ((state.committed & WLR_OUTPUT_STATE_ENABLED) != 0 && !state.enabled) {
       self->forgetFrame();
       if (FifoManager* fifo = self->m_model.protocols.fifo.get()) {
