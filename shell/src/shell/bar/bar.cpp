@@ -778,7 +778,7 @@ std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const
     instance->centerSpace = CenterIslandSpace{
         .edgeMargin = cfg.marginEdge,
         .height = instance->bg->height(),
-        .width = std::clamp(2.0F * (halfFree - kGap), least, kCenterIslandRestMaxWidth * centerIslandScale(cfg.scale)),
+        .width = std::clamp((halfFree - kGap) * 2.0F, least, kCenterIslandRestMaxWidth * centerIslandScale(cfg.scale)),
         .bottom = cfg.position == "bottom",
         .restless = restless,
         .livePlaces = !restless && hasLivePills(*instance),
