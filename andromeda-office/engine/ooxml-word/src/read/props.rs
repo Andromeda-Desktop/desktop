@@ -23,9 +23,11 @@ fn text_frame(k: &El) -> craft_wordmodel::props::TextFrame {
     let len = |name: &str| tw(k, name).filter(|v| v.is_finite()).map(|v| v.clamp(-1584.0, 1584.0));
     let word = |name: &str, allowed: &[&str], default: &str| k.attr(name).filter(|v| allowed.contains(v)).unwrap_or(default).to_string();
     let align = |name: &str, allowed: &[&str]| k.attr(name).filter(|v| allowed.contains(v)).map(str::to_string);
+    // Word writes one "inline" in the text where a paragraph has no frame though its style has one.
+    let none = k.attr("w:yAlign") == Some("inline");
     craft_wordmodel::props::TextFrame {
-        w: len("w:w").filter(|v| *v >= 0.0),
-        h: len("w:h").map(f32::abs),
+        w: if none { Some(0.0) } else { len("w:w").filter(|v| *v >= 0.0) },
+        h: if none { Some(0.0) } else { len("w:h").map(f32::abs) },
         h_exact: k.attr("w:hRule") == Some("exact"),
         x: len("w:x").unwrap_or(0.0),
         y: len("w:y").unwrap_or(0.0),
