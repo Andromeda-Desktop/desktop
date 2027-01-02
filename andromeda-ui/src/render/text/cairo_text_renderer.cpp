@@ -7,6 +7,7 @@
 #include "render/core/box_blur.h"
 #include "render/core/texture_manager.h"
 #include "render/text/font_registry.h"
+#include "render/text/hinted_faces.h"
 #include "render/text/pango_caret.h"
 
 #include <algorithm>
@@ -808,6 +809,13 @@ void CairoTextRenderer::preloadFonts(const std::vector<std::filesystem::path>& f
       pango_layout_set_font_description(layout, desc);
       pango_layout_set_text(layout, text.c_str(), -1);
       pango_layout_get_pixel_extents(layout, nullptr, nullptr);
+      const PangoLayoutLine* shaped = pango_layout_get_line_readonly(layout, 0);
+      if (shaped != nullptr && shaped->runs != nullptr) {
+        PangoFont* font = static_cast<const PangoGlyphItem*>(shaped->runs->data)->item->analysis.font;
+        if (PANGO_IS_CAIRO_FONT(font)) {
+          HintedFaces::shared().warm(font, pango_cairo_font_get_scaled_font(PANGO_CAIRO_FONT(font)));
+        }
+      }
       g_object_unref(layout);
       pango_font_description_free(desc);
     }
@@ -2482,7 +2490,7 @@ bool CairoTextRenderer::buildAtlasQuads(
                 static_cast<long>(std::floor(static_cast<double>(quarter) / TextGlyphAtlas::kSubpixelSteps));
             const auto phase = static_cast<int>(quarter - whole * TextGlyphAtlas::kSubpixelSteps);
             TextGlyphAtlas& from = !perGlyph ? atlas : info.attr.is_color != 0 ? m_colorAtlas : m_atlas;
-            const TextGlyphAtlas::Glyph* glyph = from.glyph(*m_textureManager, scaled, info.glyph, phase);
+            const TextGlyphAtlas::Glyph* glyph = from.glyph(*m_textureManager, font, scaled, info.glyph, phase);
             if (glyph == nullptr) {
               continue;
             }
@@ -2833,6 +2841,7 @@ void CairoTextRenderer::evictUnusedBefore(std::chrono::steady_clock::time_point 
   if (m_atlas.texture() != 0 && m_atlasLastUsed <= cutoff) {
     m_atlas.clear(m_textureManager);
   }
+  HintedFaces::shared().closeUnusedBefore(cutoff);
 }
 
 // ── draw ────────────────────────────────────────────────────────────────────
