@@ -144,7 +144,8 @@ pub fn office(family: &str, drawn: &str, bold: bool, italic: bool) -> Option<&'s
     if family.is_empty() || family.len() > 128 || family.eq_ignore_ascii_case(drawn) {
         return None;
     }
-    let mut name = family.to_lowercase();
+    // LibreOffice gives a font with the ones to try after it.
+    let mut name = family.split(';').next().unwrap_or(family).trim().to_lowercase();
     match name.as_str() {
         "ｍｓ 明朝" => name = "ms mincho".into(),
         "ｍｓ ｐ明朝" => name = "ms pmincho".into(),
@@ -160,7 +161,8 @@ pub fn office(family: &str, drawn: &str, bold: bool, italic: bool) -> Option<&'s
     *known.entry((name, bold, italic)).or_insert_with_key(|(name, ..)| {
         let of = t.widths.get(name.as_str());
         let style = usize::from(bold) + 2 * usize::from(italic);
-        let widths = of.and_then(|w| w.get(style).copied().flatten()).or_else(|| of.filter(|_| name.starts_with("ms ")).and_then(|w| w[0]));
+        // A font without a bold or a slanted face of its own is thickened or slanted, and keeps its widths.
+        let widths = of.and_then(|w| [style, style & 2, style & 1, 0].into_iter().find_map(|i| w.get(i).copied().flatten()));
         let line = t.lines.get(name.as_str());
         let bold_line = t.bold_lines.get(name.as_str()).filter(|_| bold);
         let m = bold_line.copied().or(line.map(|l| l.0)).or(widths.map(|w| w.1));

@@ -35,6 +35,13 @@ for table, letter in (("EAST_ASIAN_FACES", "T"), ("LATIN_FACES", "T"), ("BOLD_FA
         upem, ascent, descent, gap = (numbers + [0])[:4]
         print("|".join(map(str, (letter, names, upem, ascent, descent, gap, int(east), scale))))
 
+# The names that files made elsewhere carry, with what Word draws instead.
+for names, like in (
+    ("arial unicode ms,opensymbol,starsymbol", "2048|2189|-555|0|1|1"),
+    ("仿宋_gb2312,fangsong_gb2312,楷体_gb2312,kaiti_gb2312,华文中宋,华文仿宋,华文楷体,华文宋体,方正小标宋简体", "256|220|-36|0|1|1"),
+):
+    print(f"T|{names}|{like}")
+
 seen = set()
 
 
