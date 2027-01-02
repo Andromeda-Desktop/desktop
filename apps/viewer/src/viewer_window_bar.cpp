@@ -97,6 +97,7 @@ namespace viewer {
                         .radius = h / 2.0F, .height = h});
     const float pad = (kBarHeight - Tokens::sizeControlM) / 2.0F * s; // the same around every control
     row->setPadding(0.0F, pad);
+    row->setBorder(colorSpecFromRole(ColorRole::Stroke), std::max(1.0F, 0.5F * s)); // a light bar on white paper has an edge
     return row;
   }
 
