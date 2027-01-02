@@ -138,7 +138,7 @@ private:
   void prepareFrame(OverlaySurface& surface);
   void draw(OverlaySurface& surface);
   // `all` holds every close button, also the ones the held widget covers now.
-  void drawWidgets(OverlaySurface& surface, Node& parent, const desktop_edit::View& all);
+  void drawWidgets(OverlaySurface& surface, const desktop_edit::View& all);
   void placeDrag(OverlaySurface& surface);
   [[nodiscard]] std::vector<std::string> dragScreens() const;
   void drawGallery(OverlaySurface& surface, Node& parent);

@@ -409,6 +409,8 @@ namespace editor {
     Node* m_tray = nullptr;
     std::array<Button*, kTabs.size()> m_tabs{};
     Flex* m_tabRow = nullptr;
+    // The fonts that it was laid out with (Renderer::textMetricsGeneration()).
+    std::uint64_t m_tabMetrics = 0;
     // One of them at a time: what the open tab shows.
     Node* m_content = nullptr;
     std::optional<Tab> m_contentTab;

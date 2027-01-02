@@ -261,6 +261,9 @@ struct WidgetEditOverlay::OverlaySurface {
   GlassSurface glass;
   // Bottom to top; each keeps its node while the surface lives, so the glass's ink stays on it.
   Node* under = nullptr;
+  // In it: the outlines, drawn anew each time, and over them the buttons, which stay and move.
+  Node* outlines = nullptr;
+  Node* corners = nullptr;
   desktop_edit::DropFrame drop;
   // In the tray of the tools: the gallery of the Widgets tab.
   Node* galleryGroup = nullptr;
@@ -293,7 +296,11 @@ struct WidgetEditOverlay::OverlaySurface {
   struct WidgetButton {
     desktop_edit::Part part;
     std::string id;
-    Node* node;
+    Node* node = nullptr;
+    // What it was drawn for.
+    std::string name = {};
+    float scale = 0.0F;
+    bool hovered = false;
   };
   // The close button and the handle of each widget: a drag shows and hides them.
   std::vector<WidgetButton> buttons;
@@ -879,6 +886,8 @@ void WidgetEditOverlay::draw(OverlaySurface& surface) {
     surface.root = ui::node({});
     surface.root->setAnimationManager(&surface.animations);
     surface.under = surface.root->addChild(ui::node({}));
+    surface.outlines = surface.under->addChild(ui::node({}));
+    surface.corners = surface.under->addChild(ui::node({}));
     surface.drop.create(*surface.root);
     surface.chrome->build(*surface.root);
     surface.galleryGroup = surface.chrome->trayNode()->addChild(ui::node({}));
@@ -922,7 +931,8 @@ void WidgetEditOverlay::draw(OverlaySurface& surface) {
   const auto height = static_cast<float>(surface.surface->height());
   surface.root->setSize(width, height);
   for (Node* group :
-       {surface.under, surface.galleryContent, surface.popoverGroup, surface.ringGroup}) {
+       {surface.under, surface.outlines, surface.corners, surface.galleryContent, surface.popoverGroup,
+        surface.ringGroup}) {
     group->setSize(width, height);
   }
 
@@ -1012,7 +1022,7 @@ void WidgetEditOverlay::draw(OverlaySurface& surface) {
 
   if (std::exchange(surface.stale, false)) {
     input.held.reset();
-    drawWidgets(surface, *surface.under, desktop_edit::buildView(input, metrics));
+    drawWidgets(surface, desktop_edit::buildView(input, metrics));
     if (tools.gallery) {
       drawGallery(surface, *surface.galleryContent);
     }
@@ -1086,10 +1096,9 @@ void WidgetEditOverlay::placeDrag(OverlaySurface& surface) {
   }
 }
 
-void WidgetEditOverlay::drawWidgets(OverlaySurface& surface, Node& parent, const desktop_edit::View& all) {
-  surface.glassFallbackNodes.clear();
+void WidgetEditOverlay::drawWidgets(OverlaySurface& surface, const desktop_edit::View& all) {
+  Node& parent = *surface.outlines;
   clearChildren(parent);
-  surface.buttons.clear();
   Renderer& renderer = surface.surface->renderTarget().renderer();
   const float scale = uiScale();
   const std::optional<std::string> selected = selectedId();
@@ -1135,28 +1144,53 @@ void WidgetEditOverlay::drawWidgets(OverlaySurface& surface, Node& parent, const
     }
   }
   // Over every selection outline.
+  std::vector<const ViewItem*> corners;
   for (const ViewItem& item : all.items) {
-    const bool handle = item.part == Part::Handle;
-    if (!handle && item.part != Part::Close) {
+    if (item.part == Part::Handle || item.part == Part::Close) {
+      corners.push_back(&item);
+    }
+  }
+  if (!std::ranges::equal(corners, surface.buttons, [](const ViewItem* item, const auto& button) {
+        return item->part == button.part && item->id == button.id;
+      })) {
+    clearChildren(*surface.corners);
+    surface.buttons.clear();
+    for (const ViewItem* item : corners) {
+      surface.buttons.push_back({.part = item->part, .id = item->id, .node = surface.corners->addChild(ui::node({}))});
+    }
+  }
+  for (std::size_t i = 0; i < corners.size(); ++i) {
+    const ViewItem& item = *corners[i];
+    OverlaySurface::WidgetButton& button = surface.buttons[i];
+    const bool close = item.part == Part::Close;
+    button.node->setPosition(std::round(item.rect.x), std::round(item.rect.y));
+    std::string name;
+    if (close) {
+      const auto placed = std::ranges::find(m_services.layout.widgets(), item.id, &GridWidgetState::id);
+      name = i18n::tr(
+          "desktop-widgets.edit.remove", "name",
+          placed != m_services.layout.widgets().end() ? desktop_edit::widgetName(placed->type) : std::string{}
+      );
+    }
+    const bool hovered = m_hover && m_hover->part == item.part && m_hover->id == item.id;
+    if (button.scale == scale && button.hovered == hovered && button.name == name) {
       continue;
     }
-    auto group = ui::node({});
-    group->setSize(parent.width(), parent.height());
-    Node& button = *parent.addChild(std::move(group));
-    surface.buttons.push_back({item.part, item.id, &button});
-    const bool hovered = m_hover && m_hover->part == item.part && m_hover->id == item.id;
+    button.scale = scale;
+    button.hovered = hovered;
+    button.name = name;
+    clearChildren(*button.node);
+    button.node->setSize(item.rect.width, item.rect.height);
+    const WidgetBox own{0.0F, 0.0F, item.rect.width, item.rect.height};
     desktop_edit::drawCornerButton(
-        button, renderer, handle ? desktop_edit::CornerButton::Resize : desktop_edit::CornerButton::Remove, item.rect,
+        *button.node, renderer, close ? desktop_edit::CornerButton::Remove : desktop_edit::CornerButton::Resize, own,
         scale, hovered
     );
-    if (handle) {
-      continue;
+    if (close) {
+      addAccessible(*button.node, own, std::move(name), [this, id = item.id, key] {
+        click({.part = Part::Close, .id = id}, key);
+      });
     }
-    const auto placed = std::ranges::find(m_services.layout.widgets(), item.id, &GridWidgetState::id);
-    const std::string name = placed != m_services.layout.widgets().end() ? desktop_edit::widgetName(placed->type) : std::string{};
-    addAccessible(button, item.rect, i18n::tr("desktop-widgets.edit.remove", "name", name), [this, id = item.id, key] {
-      click({.part = Part::Close, .id = id}, key);
-    });
   }
 }
 

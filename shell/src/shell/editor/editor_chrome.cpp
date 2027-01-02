@@ -1727,9 +1727,13 @@ namespace editor {
         m_tabs[i]->label()->setVisible(words || on);
       }
     }
-    const LayoutSize tabs = m_tabRow->measure(renderer, {});
-    m_tabRow->setSize(std::ceil(tabs.width), kRowHeight * s);
-    m_tabRow->layout(renderer);
+    // Each layout paints its names again.
+    if (m_tabRow->layoutDirty() || m_tabMetrics != renderer.textMetricsGeneration()) {
+      m_tabMetrics = renderer.textMetricsGeneration();
+      const LayoutSize tabs = m_tabRow->measure(renderer, {});
+      m_tabRow->setSize(std::ceil(tabs.width), kRowHeight * s);
+      m_tabRow->layout(renderer);
+    }
     const float closedW = m_tabRow->width() + 2.0F * kRowBottom * s;
     const float bottom = area.bottom() - kEdge * s;
     m_trayClosed = {
