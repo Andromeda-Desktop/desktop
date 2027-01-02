@@ -61,6 +61,24 @@ TEST_MAIN(desktop_entry_watch) {
 
   writeEntry(applications / "nested/watch-probe-later.desktop", "Later Probe");
   TEST_CHECK(watchEventPending(dirs));
+  dirs.processEvents();
+  TEST_CHECK(runDeferredUntil([] { return hasId(desktopEntries(), "watch-probe-later"); }));
+
+  // An applications directory that appears after the first scan, with the first app in it.
+  fs::create_directories(root / "empty/applications");
+  writeEntry(root / "empty/applications/watch-probe-first.desktop", "First Probe");
+  TEST_CHECK(watchEventPending(dirs));
+  dirs.processEvents();
+  TEST_CHECK(runDeferredUntil([] { return hasId(desktopEntries(), "watch-probe-first"); }));
+
+  // Removed and made again.
+  fs::remove_all(root / "empty/applications");
+  dirs.processEvents();
+  TEST_CHECK(runDeferredUntil([] { return !hasId(desktopEntries(), "watch-probe-first"); }));
+  fs::create_directories(root / "empty/applications");
+  writeEntry(root / "empty/applications/watch-probe-again.desktop", "Again Probe");
+  dirs.processEvents();
+  TEST_CHECK(runDeferredUntil([] { return hasId(desktopEntries(), "watch-probe-again"); }));
 
   watch.reset();
   std::error_code ec;

@@ -437,8 +437,8 @@ namespace {
     return dirs;
   }
 
-  // Scans every applications directory. When `visitedDirs` is set, it receives each real directory the scan walked,
-  // so the cache watches exactly what was scanned.
+  // Scans every applications directory. When `visitedDirs` is set, it receives each real directory the scan walked and
+  // each applications directory that does not exist yet, so the cache watches exactly what was scanned.
   std::vector<DesktopEntry> scanApplicationDirectories(std::string_view language, std::vector<fs::path>* visitedDirs) {
     std::vector<DesktopEntry> entries;
 
@@ -449,13 +449,12 @@ namespace {
 
     for (const auto& dataDir : xdgDataDirs()) {
       const fs::path appDir = fs::path(dataDir) / "applications";
+      if (visitedDirs != nullptr) {
+        visitedDirs->push_back(appDir);
+      }
       std::error_code ec;
       if (!fs::is_directory(appDir, ec)) {
         continue;
-      }
-
-      if (visitedDirs != nullptr) {
-        visitedDirs->push_back(appDir);
       }
 
       FileUtils::walkDirectoryTree(
@@ -672,8 +671,16 @@ namespace {
           m_watches.erase(kept);
           continue;
         }
-        const auto id = m_dirs->watch(path, [this, dir](DirectoryWatcher::Event event, const std::string&,
-                                                        const std::string&) { onDirectoryEvent(dir, event); });
+        // A new account has no applications directory of its own, and Flatpak makes one with the first app: wait for it.
+        std::error_code ec;
+        const auto follow = fs::is_directory(path, ec) ? DirectoryWatcher::Follow::Inode : DirectoryWatcher::Follow::Path;
+        const auto id = m_dirs->watch(
+            path,
+            [this, dir](DirectoryWatcher::Event event, const std::string&, const std::string&) {
+              onDirectoryEvent(dir, event);
+            },
+            follow
+        );
         if (id < 0) {
           kLog.warn("failed to watch desktop entry directory '{}'", dir);
           continue;
