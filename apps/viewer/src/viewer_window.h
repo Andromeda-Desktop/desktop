@@ -34,6 +34,7 @@
 #include "ui/controls/multi_click.h"
 #include "ui/controls/zoom_area.h"
 #include "ui/palette.h"
+#include "upload_retry.h"
 
 #include <array>
 #include <chrono>
@@ -298,9 +299,11 @@ namespace viewer {
       std::uint32_t height = 0;
       std::uint32_t stride = 0;
       std::uint32_t requestedWidth = 0;
-      // Uploaded on the next build; the pixels are then dropped.
+      // The pixels go once they are a texture. That one waits in `next` until it can take the place of what is shown.
+      TextureHandle next;
       TextureHandle texture;
-      int turn = 0; // of the page when it was drawn
+      int nextTurn = 0; // of the page when the pixels, or `next`, were drawn
+      int turn = 0;     // when `texture` was
     };
     struct Job {
       enum class Kind : std::uint8_t { Page, Tile, Thumb };
@@ -496,6 +499,8 @@ namespace viewer {
     void queueTiles();
     void queueThumbs();
     void pump();
+    static constexpr UploadRetry::Key kPhotoKey = 2ULL << 32U;
+    [[nodiscard]] static UploadRetry::Key thumbKey(std::size_t page) { return 1ULL << 32U | page; }
     [[nodiscard]] static std::uint64_t tileKey(std::size_t page, std::uint32_t tx, std::uint32_t ty);
     void dropTile(Tile& tile);
     void requestTile(const Job& job);
@@ -521,7 +526,19 @@ namespace viewer {
     void refreshMarks();
     void refreshLabels();
     void revealThumb(std::size_t page);
-    [[nodiscard]] TextureHandle pageTexture(Renderer& renderer, Page& page);
+    // Forgets textures that went with their GL context; true when the picture has to be drawn again.
+    [[nodiscard]] static bool lostPicture(Renderer& renderer, Page& page);
+    void unloadDropped(Renderer& renderer);
+    // Makes the pixels a texture, next to the one that is shown. False when that failed: nothing changed then.
+    [[nodiscard]] bool stagePicture(Renderer& renderer, Page& page);
+    void wearPicture(Page& page); // the staged one in place of the other
+    // Both, for a picture that changes alone; with `key` it waits its turn after a failure.
+    void freshenPicture(Renderer& renderer, Page& page, UploadRetry::Key key);
+    [[nodiscard]] bool stageTile(Renderer& renderer, Tile& tile);
+    void wearTile(Renderer& renderer, Tile& tile);
+    void uploadFailed(UploadRetry::Key key);
+    void retryUploads();
+    void requestSoon();
     void onScroll();
     void search(const std::string& query);
     void scanNext();
@@ -979,6 +996,9 @@ namespace viewer {
     std::unordered_set<std::size_t> m_swaps;
     std::unordered_map<std::size_t, int> m_coming;             // renders under way that a swap waits for, by page
     std::unordered_map<std::size_t, std::uint64_t> m_drawnAt; // the render a page shows, or will with its swap
+    UploadRetry m_uploads; // by page, its tiles with it, and by thumbKey
+    Timer m_uploadAgain;
+    bool m_requestsSoon = false;
     std::vector<Job> m_jobs;
     Timer m_sharpen; // a zoom that came to rest
     bool m_exact = false;

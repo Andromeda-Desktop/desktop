@@ -53,6 +53,9 @@ if not get_option('tests').disabled()
   test('page_sheet', executable('page_sheet_test', 'tests/page_sheet_test.cpp', 'src/page_sheet.cpp',
     include_directories: include_directories('src'), cpp_args: _warnings))
 
+  test('upload_retry', executable('upload_retry_test', 'tests/upload_retry_test.cpp',
+    include_directories: include_directories('src'), cpp_args: _warnings))
+
   test('page_order', executable('page_order_test', 'tests/page_order_test.cpp', link_with: _model,
     include_directories: include_directories('src'), cpp_args: _warnings))
 
