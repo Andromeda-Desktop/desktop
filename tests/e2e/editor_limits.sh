@@ -56,9 +56,10 @@ body() {
   check_shell
   WAIT_S=15
   cpu_ms() { sed 's/.*) //' "/proc/$shell/stat" | awk -v hz="$(getconf CLK_TCK)" '{ print ($12 + $13) * 1000 / hz }'; }
+  drawn() { awk '$16 > 0 { n++ } END { print n + 0 }' "$1"; }
   # scene NAME COMMAND...: kilopixels redrawn per frame that drew (a busy machine adds empty ones), and layouts per frame of the shell's surfaces, while COMMAND runs.
   scene() {
-    local name=$1 frame0 log0 cpu0
+    local name=$1 frame0 log0 cpu0 try=${TRY:-1}
     shift
     settle_shell
     new_profile
@@ -70,6 +71,12 @@ body() {
     new_profile
     tail -n +"$((frame0 + 1))" "$OUT/frames.log" > "$OUT/$name.frames"
     tail -n +"$((log0 + 1))" "$OUT/noctalia.log" | grep "idle profile surface " > "$OUT/$name.profile" || true
+    # A busy machine takes many steps of a drag in one frame, which then covers more than a frame of a hand does.
+    if [[ $1 == drag ]] && (($(drawn "$OUT/$name.frames") < 60)); then
+      ((try < 3)) || fail "$name: the machine is too busy, $(drawn "$OUT/$name.frames") frames for 120 steps"
+      TRY=$((try + 1)) scene "$name" "$@"
+      return
+    fi
     echo "${name}_frames=$(lines "$OUT/$name.frames")" >> "$OUT/times"
     awk '$16 > 0 { drew = 1 } END { exit !drew }' "$OUT/$name.frames" || fail "$name drew nothing"
     # The longest mean layout of one surface: the processor's time depends on the machine, so it is only printed.
