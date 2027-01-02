@@ -418,12 +418,18 @@ fn place_para_alone(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: u
             // keeps a same-style paragraph's space before after it (Word). What the mark left of the
             // space after above it (`y_left`) drops only as it would before the mark itself.
             // (Only a section's visible closing mark: a hidden empty paragraph is no paragraph at all.)
-            let (style, labelled) = (ctx.doc.styles.resolve_para(&p.props).style, ctx.has_label(p));
+            let (own, labelled) = (ctx.doc.styles.resolve_para(&p.props), ctx.has_label(p));
+            let style = own.style.clone();
             // Under a table (no paragraph above) it is the paragraph above all the same, with no
             // space after left above it (#11436).
             let prev = if closes_section {
                 match prev {
                     Some((above, ctxl, after, after_auto, listed)) => {
+                        // The paragraph above keeps its whole space after, and the mark's own takes its
+                        // part of the next one's space before (measured: 12 pt after, 8 pt after the
+                        // mark and 10 pt before are 14 pt).
+                        let plain = p.section.is_some() && !after_auto && !(above == style && (ctxl || own.contextual_spacing));
+                        let after = if plain { own.space_after.max(0.0) } else { after };
                         Some((style.clone(), ctxl && above == style, after, after_auto && listed, labelled))
                     }
                     None if below_content => Some((style, false, 0.0, false, labelled)),
