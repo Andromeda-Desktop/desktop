@@ -1,0 +1,64 @@
+# The system
+base
+linux
+mkinitcpio
+mkinitcpio-archiso
+plymouth
+pv
+sudo
+syslinux
+amd-ucode
+intel-ucode
+
+# Firmware for Wi-Fi, Bluetooth, graphics and sound
+linux-firmware
+linux-firmware-marvell
+sof-firmware
+wireless-regdb
+
+# The desktop, from its own signed repository
+andromeda
+
+# Graphics: everything here is open source (README.md, "NVIDIA")
+intel-media-driver
+libva-intel-driver
+mesa
+vulkan-intel
+vulkan-nouveau
+vulkan-radeon
+
+# Network, sound and devices
+bluez
+bluez-utils
+gvfs
+gvfs-mtp
+modemmanager
+networkmanager
+pipewire
+pipewire-alsa
+pipewire-audio
+pipewire-jack
+pipewire-pulse
+rtkit
+usb_modeswitch
+wireplumber
+wpa_supplicant
+
+# Reading and writing other people's drives
+dosfstools
+exfatprogs
+ntfs-3g
+
+# Letters: the desktop's own, Latin, Devanagari and most others, Chinese, Japanese and Korean, emoji
+inter-font
+noto-fonts
+noto-fonts-cjk
+noto-fonts-emoji
+
+# What people open first
+bash-completion
+firefox
+libnotify
+nano
+xdg-user-dirs
+xdg-utils

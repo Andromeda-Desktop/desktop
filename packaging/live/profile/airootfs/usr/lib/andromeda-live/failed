@@ -1,0 +1,42 @@
+#!/bin/bash
+# The screen someone gets when neither the desktop nor its login screen could start: plain words, no black screen.
+cards=$(for card in /sys/bus/pci/devices/*/class; do
+  [[ $(< "$card") == 0x03* ]] || continue
+  udevadm info --query=property --property=ID_MODEL_FROM_DATABASE --value "${card%/class}"
+done | sort -u)
+basic=
+grep -qw nomodeset /proc/cmdline && basic=1
+
+clear
+cat << TEXT
+
+
+   Andromeda Desktop could not start on this computer.
+
+   Nothing on the computer was changed. Take out the USB stick and restart,
+   and it starts as it always did.
+
+TEXT
+if [[ -z $basic ]]; then
+  cat << 'TEXT'
+   Worth one more try: restart, and in the first menu choose the entry
+   with basic graphics.
+
+TEXT
+fi
+[[ -z $cards ]] || printf '   Graphics: %s\n' "${cards//$'\n'/$'\n             '}"
+cat << 'TEXT'
+   To help fix it, tell us which computer this is at
+   github.com/Andromeda-Desktop/desktop/issues
+
+   Enter: restart        P: shut down        T: a command line
+
+TEXT
+while IFS= read -rsn1 key; do
+  case $key in
+    '') systemctl reboot ;;
+    p | P) systemctl poweroff ;;
+    t | T) exec runuser -l live ;;
+  esac
+done
+sleep 1

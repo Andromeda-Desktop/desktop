@@ -1,0 +1,12 @@
+# What differs from an installed Andromeda Desktop: nobody here has a password, and nothing may lock or sleep.
+[lockscreen]
+allow_empty_password = true
+lock_after_screen_off = false
+
+[idle.behavior.screen-off]
+timeout = 900
+action = "screen_off"
+enabled = true
+
+[dock]
+pinned = ["dev.andromeda.Files", "firefox", "dev.andromeda.Terminal", "dev.andromeda.AppStore", "dev.andromeda.Settings", "andromeda-live-install"]
