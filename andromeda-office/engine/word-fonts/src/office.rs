@@ -57,10 +57,73 @@ impl Widths {
         let code = u32::from(c);
         let width = match code.checked_sub(0x20).and_then(|i| self.ascii.get(i as usize)) {
             Some(w) => *w,
-            None => self.others.binary_search_by_key(&code, |o| o.0).ok().and_then(|i| self.others.get(i))?.1,
+            None => match self.others.binary_search_by_key(&code, |o| o.0).ok().and_then(|i| self.others.get(i)) {
+                Some(w) => w.1,
+                None => return self.of(like(c)?),
+            },
         };
         (width > 0).then(|| f32::from(width) / 1000.0)
     }
+}
+
+/// Letters as wide as another: with a mark above or below it, or drawn like it in Cyrillic or Greek.
+#[rustfmt::skip]
+const LIKE: &[(char, &str)] = &[
+    ('A', "ÀÁÂÃÄÅĀĂĄǍȀȂȦΑАḀẠẢẤẦẨẪẬẮẰẲẴẶ"),
+    ('B', "ΒВḂḄḆ"),
+    ('C', "ÇĆĈĊČСḈ"),
+    ('D', "ĎĐḊḌḎḐḒ"),
+    ('E', "ÈÉÊËĒĔĖĘĚȄȆȨΕЀЁЕḔḖḘḚḜẸẺẼẾỀỂỄỆ"),
+    ('F', "Ḟ"),
+    ('G', "ĜĞĠĢǦḠ"),
+    ('H', "ĤĦȞΗНḢḤḦḨḪ"),
+    ('I', "ÌÍÎÏĨĪĬĮİǏȈȊΙІЇḬḮỈỊ"),
+    ('J', "ĴЈ"),
+    ('K', "ĶǨΚḰḲḴ"),
+    ('L', "ĹĻŁḶḸḺḼ"),
+    ('M', "ΜМḾṀṂ"),
+    ('N', "ÑŃŅŇΝṄṆṈṊ"),
+    ('O', "ÒÓÔÕÖŌŎŐǑǪǬȌȎȪȬȮȰΟОṌṎṐṒỌỎỐỒỔỖỘ"),
+    ('P', "ΡРṔṖ"),
+    ('R', "ŔŖŘȐȒṘṚṜṞ"),
+    ('S', "ŚŜŞŠȘЅṠṢṤṦṨ"),
+    ('T', "ŢŤȚΤТṪṬṮṰ"),
+    ('U', "ÙÚÛÜŨŪŬŮŰŲǓǕǗǙǛȔȖṲṴṶṸṺỤỦ"),
+    ('V', "ṼṾ"),
+    ('W', "ŴẀẂẄẆẈ"),
+    ('X', "ΧХẊẌ"),
+    ('Y', "ÝŶŸȲΥẎỲỴỶỸ"),
+    ('Z', "ŹŻŽΖẐẒẔ"),
+    ('a', "àáâãäåāăąǎȁȃȧаḁạảấầẩẫậắằẳẵặ"),
+    ('b', "ḃḅḇ"),
+    ('c', "çćĉċčсḉ"),
+    ('d', "đḋḍḏḑḓ"),
+    ('e', "èéêëēĕėęěȅȇȩеѐёḕḗḙḛḝẹẻẽếềểễệ"),
+    ('f', "ḟ"),
+    ('g', "ĝğġģǧḡ"),
+    ('h', "ĥħȟḣḥḧḩḫẖ"),
+    ('i', "ìíîïĩīĭįıǐȉȋіїḭḯỉị"),
+    ('j', "ĵј"),
+    ('k', "ķǩḱḳḵ"),
+    ('l', "ĺļłḷḹḻḽ"),
+    ('m', "ḿṁṃ"),
+    ('n', "ñńņňṅṇṉṋ"),
+    ('o', "òóôõöōŏőǒǫǭȍȏȫȭȯȱοоṍṏṑṓọỏốồổỗộ"),
+    ('p', "рṕṗ"),
+    ('r', "ŕŗřȑȓṙṛṝṟ"),
+    ('s', "śŝşšșѕṡṣṥṧṩ"),
+    ('t', "ţțṫṭṯṱẗ"),
+    ('u', "ùúûüũūŭůűųǔǖǘǚǜȕȗṳṵṷṹṻụủ"),
+    ('v', "ṽṿ"),
+    ('w', "ŵẁẃẅẇẉẘ"),
+    ('x', "хẋẍ"),
+    ('y', "ýÿŷȳуẏẙỳỵỷỹ"),
+    ('z', "źżžẑẓẕ"),
+];
+
+fn like(c: char) -> Option<char> {
+    static LETTERS: OnceLock<HashMap<char, char>> = OnceLock::new();
+    LETTERS.get_or_init(|| LIKE.iter().flat_map(|(base, same)| same.chars().map(|c| (c, *base))).collect()).get(&c).copied()
 }
 
 impl Office {

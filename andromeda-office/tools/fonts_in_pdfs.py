@@ -8,6 +8,7 @@ say is told in office_fonts.py.
 import collections
 import re
 import struct
+import subprocess
 import sys
 
 from pypdf import PdfReader
@@ -65,7 +66,8 @@ def read(path):
                 if "/Widths" in font and "/FirstChar" in font:
                     for i, w in enumerate(font["/Widths"].get_object()):
                         code = font["/FirstChar"] + i
-                        if w and code < 256:
+                        # Past the letters of ASCII the codes are the PDF's own.
+                        if w and code < 127:
                             one["w"][bytes([code]).decode("cp1252", "replace")] = round(float(w))
                 continue
             if "/ToUnicode" not in font:
@@ -81,13 +83,20 @@ def read(path):
                 else:
                     wide.update((i, float(w[2])) for i in range(int(w[0]), min(int(second), int(w[0]) + 65536) + 1))
                     w = w[3:]
+            # A range may name letters that the page doesn't have, and name them wrong: only those of its text
+            # count, and only where every code for one is as wide.
+            told = collections.defaultdict(set)
             for code, text in unicode_map(font["/ToUnicode"].get_object().get_data()).items():
-                if len(text) == 1 and wide.get(code):
-                    one["w"].setdefault(text, round(wide[code]))
+                if len(text) == 1 and wide.get(code) and text in used:
+                    told[text].add(round(wide[code]))
+            for text, widths in told.items():
+                if len(widths) == 1:
+                    one["w"].setdefault(text, widths.pop())
 
 
 for path in sys.argv[2:]:
     seen = set()
+    used = set(subprocess.run(["pdftotext", path, "-"], capture_output=True, text=True, errors="replace").stdout)
     try:
         read(path)
     except Exception as e:  # a broken file holds nothing for us
