@@ -45,8 +45,18 @@ for _ in $(seq 60); do
   sleep 0.05
 done
 
+# The shell's password prompts take their layout from password_index.
+expect_password_layout() {
+  local got
+  got=$("$ANDROMEDA" keyboard-layouts --json | jq -r '.names[.password_index]')
+  [[ $got == "$1" ]] && return 0
+  echo "$2: the password layout is '$got', expected '$1'"
+  exit 1
+}
+
 "$DESKTOP" settings-set input.keyboard.layout us,np
 "$ANDROMEDA" msg "keyboard-layout-set:Nepali" > /dev/null
+expect_password_layout "English (US)" "with Nepali in use"
 lock_cycle nepali "English (US)"
 expect_layout Nepali "after the unlock"
 lock_cycle changed "English (US)" Nepali
@@ -66,6 +76,7 @@ expect_layout "English (US)" "after the unlock, one layout per window, English"
 
 "$DESKTOP" settings-set input.keyboard.track_layout global
 "$DESKTOP" settings-set input.keyboard.layout np
+expect_password_layout Nepali "with Nepali alone"
 lock_cycle only-nepali Nepali
 expect_layout Nepali "after the unlock, Nepali alone"
 echo "the lock screen types Latin letters and the unlock brings the layout back"
