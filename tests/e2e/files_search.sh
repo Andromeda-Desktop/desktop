@@ -13,7 +13,8 @@
 #   - results do not show as a list, or leaving the search does not bring the icons view back,
 #   - a query with no hits does not show the no-results state,
 #   - Recents does not add the files the index saw change in the last 30 days,
-#   - a search on the This PC page does not show its hits, or a path typed into search does not go there.
+#   - a search on the This PC page does not show its hits, or a path typed into search does not go there,
+#   - a hit found from This PC or from the Trash does not open on Enter or a double click, be it a file or a folder.
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/files-search}
 source "$(dirname "$0")/lib.sh"
@@ -34,6 +35,14 @@ echo deep > "$SRC/clients/acme/invoice-acme.txt"
 echo hidden > "$HOME_DIR/.drafts/old/invoice-hidden.txt"
 printf '%%PDF-1.4\n%%%%EOF\n' > "$HOME_DIR/Documents/invoice-march.pdf"
 echo text > "$HOME_DIR/Documents/invoice-notes.txt"
+# What opens a text file writes its path down.
+OPENED=$RUNTIME/opened
+mkdir -p "$HOME_DIR/.config" "$HOME_DIR/.local/share/applications"
+printf '#!/bin/sh\necho "$1" >> "%s"\n' "$OPENED" > "$RUNTIME/opener"
+chmod +x "$RUNTIME/opener"
+printf '[Desktop Entry]\nType=Application\nName=Opener\nExec=%s %%f\nMimeType=text/plain;\n' "$RUNTIME/opener" \
+  > "$HOME_DIR/.local/share/applications/org.test.Opener.desktop"
+printf '[Default Applications]\ntext/plain=org.test.Opener.desktop\n' > "$HOME_DIR/.config/mimeapps.list"
 printf '\x89PNG\r\n\x1a\n' > "$HOME_DIR/Pictures/invoice-scan.png"
 
 bus_info=$(dbus-daemon --config-file="$ROOT/tests/e2e/private-bus.conf" --fork --print-address=1 --print-pid=1)
@@ -48,7 +57,7 @@ env XDG_RUNTIME_DIR="$RUNTIME" HOME="$HOME_DIR" XDG_STATE_HOME="$HOME_DIR/.local
 wait_for "the index daemon did not start" test -S "$RUNTIME/andromeda-index.sock"
 
 run env DBUS_SESSION_BUS_ADDRESS="$BUS" HOME="$HOME_DIR" XDG_STATE_HOME="$HOME_DIR/.local/state" \
-  XDG_CONFIG_HOME="$HOME_DIR/.config" LC_ALL=C.UTF-8 ANDROMEDA_LOG_LEVEL=debug DESK_MOTION_TRACE=1 DESK_FILES_GEOMETRY=1 \
+  XDG_CONFIG_HOME="$HOME_DIR/.config" XDG_DATA_HOME="$HOME_DIR/.local/share" LC_ALL=C.UTF-8 ANDROMEDA_LOG_LEVEL=debug DESK_MOTION_TRACE=1 DESK_FILES_GEOMETRY=1 \
   "$FILES" "$SRC" > "$OUT/files.log" 2>&1 &
 
 win() { run "$ANDROMEDA" windows --json | jq -c "[.. | objects | select(.app_id? == \"$APP\")][0] // empty"; }
@@ -131,6 +140,33 @@ m=$(mark); keys mod control tap 33 mod none "${INVOICE[@]}"       # Ctrl+F, "inv
 wait_log "$m" "page this-pc hidden" || fail "a search on the This PC page kept the page over its hits"
 wait_log "$m" "geometry item invoice-march.pdf" || fail "a search on the This PC page did not list its hits"
 shot 8-this-pc-page-search
+# A hit opens from here as from a folder: This PC itself has no rows to open.
+opens() { # how: the file reached its app
+  wait_for "$1 did not open Documents/invoice-notes.txt" grep -qsx "$HOME_DIR/Documents/invoice-notes.txt" "$OPENED"
+  rm "$OPENED"
+}
+wait_log "$m" "geometry item invoice-notes.txt" || fail "a search on the This PC page did not list invoice-notes.txt"
+run "$ANDROMEDA" settle > /dev/null
+ptr move $(at "item invoice-notes.txt") click 272 pause 80 click 272
+opens "a double click on a hit found from This PC"
+keys tap 28                                                         # Enter: the double click left it selected
+opens "Enter on a hit found from This PC"
+m=$(mark); keys mod control tap 33 mod none tap 46 tap 38 tap 23 tap 18 tap 49 tap 20 tap 31 # Ctrl+F, "clients"
+wait_log "$m" "geometry item clients" || fail "a search on the This PC page did not list the folder clients"
+run "$ANDROMEDA" settle > /dev/null
+m=$(mark); ptr move $(at "item clients") click 272 pause 80 click 272
+wait_log "$m" "location $SRC/clients$" || fail "a double click on a folder found from This PC did not open it"
+# The Trash opens none of its own rows, but it opens what a search of Home finds.
+m=$(mark); ptr move $(at "place Trash") click 272
+wait_log "$m" "location trash$" || fail "the Trash did not show"
+m=$(mark); keys mod control tap 33 mod none "${INVOICE[@]}"
+wait_log "$m" "geometry chip Home" || fail "a search in the Trash does not offer Home"
+m=$(mark); ptr move $(at "chip Home") click 272
+wait_log "$m" "geometry item invoice-notes.txt" || fail "a search of Home from the Trash did not list invoice-notes.txt"
+run "$ANDROMEDA" settle > /dev/null
+ptr move $(at "item invoice-notes.txt") click 272
+keys tap 28
+opens "Enter on a hit found from the Trash"
 
 # A path typed into the search field opens Go to Folder with it; Enter goes there.
 m=$(mark); keys mod control tap 33 mod none tap 14 tap 53 pause 300 tap 28  # Ctrl+F, Backspace, "/", Enter
