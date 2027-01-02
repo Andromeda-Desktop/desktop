@@ -463,6 +463,7 @@ namespace viewer {
     m_making = false;
     m_noOffice = false;
     m_lockedOffice = false;
+    m_word = false;
     m_unlocked = false;
   }
 
@@ -492,10 +493,14 @@ namespace viewer {
     follow();
     updateTitle();
     std::string failure;
-    const auto kind = preview::kindForContentType(contentTypeOf(path, failure));
+    const std::string type = contentTypeOf(path, failure);
+    const auto kind = preview::kindForContentType(type);
     if (!failure.empty()) {
       fail(std::move(failure));
     } else if (kind == preview::FileKind::Pdf || g_ascii_strcasecmp(path.extension().c_str(), ".pdf") == 0) {
+      openPdf();
+    } else if (preview::isWordType(type)) {
+      m_word = true;
       openPdf();
     } else if (kind == preview::FileKind::Image) {
       setPhotoSet(group);
@@ -524,7 +529,7 @@ namespace viewer {
   }
 
   bool ViewerWindow::holdsPdf() const {
-    return isPdf() || (m_mode == Mode::Locked && !m_lockedOffice) || (m_asleep && g_ascii_strcasecmp(m_path.extension().c_str(), ".pdf") == 0);
+    return isPdf() || (m_mode == Mode::Locked && !m_lockedOffice && !m_word) || (m_asleep && g_ascii_strcasecmp(m_path.extension().c_str(), ".pdf") == 0);
   }
 
   void ViewerWindow::fail(std::string reason) {
@@ -565,7 +570,7 @@ namespace viewer {
       m_file = OpenedFile::open(m_path);
     }
     // Without a file the helper says what is wrong with its name.
-    m_helper = preview::HelperClient::start(preview::HelperKind::Pdf, m_file ? m_file->path() : m_path.string());
+    m_helper = preview::HelperClient::start(m_word ? preview::HelperKind::Word : preview::HelperKind::Pdf, m_file ? m_file->path() : m_path.string());
     m_paper = Paper::White; // a new helper draws on white
     if (!m_helper) {
       m_lost ? tellNotRepaired(false) : fail(i18n::tr("viewer.errors.helper"));
@@ -2507,14 +2512,16 @@ namespace viewer {
         label += "…";
       }
       add(kCopy, "edit.copy");
-      entries.push_back({.id = kHighlight, .label = i18n::tr("viewer.tools.highlight"), .enabled = !m_selection->rects.empty()});
-      if (!mark && !m_selection->rects.empty()) {
-        entries.push_back(colorRow(kColors, preview::kAnnotHighlight, markColor(preview::kAnnotHighlight).rgb));
-      }
-      entries.push_back({.id = kUnderline, .label = i18n::tr("viewer.tools.underline"), .enabled = !m_selection->rects.empty()});
-      entries.push_back({.id = kStrike, .label = i18n::tr("viewer.tools.strike"), .enabled = !m_selection->rects.empty()});
-      if (!link) {
-        add(kLink, "links.add");
+      if (!m_word) {
+        entries.push_back({.id = kHighlight, .label = i18n::tr("viewer.tools.highlight"), .enabled = !m_selection->rects.empty()});
+        if (!mark && !m_selection->rects.empty()) {
+          entries.push_back(colorRow(kColors, preview::kAnnotHighlight, markColor(preview::kAnnotHighlight).rgb));
+        }
+        entries.push_back({.id = kUnderline, .label = i18n::tr("viewer.tools.underline"), .enabled = !m_selection->rects.empty()});
+        entries.push_back({.id = kStrike, .label = i18n::tr("viewer.tools.strike"), .enabled = !m_selection->rects.empty()});
+        if (!link) {
+          add(kLink, "links.add");
+        }
       }
       add(kFind, "edit.find", i18n::tr("viewer.commands.search-for", "text", label));
       if (canReadAloud()) {
@@ -3538,7 +3545,9 @@ namespace viewer {
     bar->addChild(ui::row({.flexGrow = 1.0F}));
     // A split pane and a narrow window have room for one button: it says the word in hand and opens the others as a menu.
     m_wordsFolded = m_window.contentSize().first < kAllWords * s;
-    if (m_window.contentCards() || m_wordsFolded) {
+    if (m_word) {
+      // Reading is all there is so far.
+    } else if (m_window.contentCards() || m_wordsFolded) {
       bar->addChild(ui::button({.out = &m_wordButton, .text = wordName(wordOf(m_tool)), .glyph = std::string("chevron-down"),
                                 .glyphSize = Tokens::sizeSymbolInline * s, .variant = ButtonVariant::Ghost,
                                 .radius = Style::scaledRadius(Tokens::radiusR8, s), .height = Tokens::sizeControlM * s,
@@ -4209,6 +4218,9 @@ namespace viewer {
   }
 
   void ViewerWindow::setTool(Tool tool) {
+    if (m_word && tool != Tool::Select) {
+      return; // the tools work on a PDF
+    }
     const Word before = wordOf(m_tool);
     const std::size_t shown = currentPage();
     const bool flowed = flows();

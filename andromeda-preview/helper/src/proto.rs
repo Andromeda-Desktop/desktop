@@ -374,6 +374,8 @@ pub const OP_ERROR: u32 = 0xff;
 
 pub const KIND_TEXT: u32 = 1;
 pub const KIND_PDF: u32 = 2;
+/// A Word file: the info reply is as for a PDF.
+pub const KIND_WORD: u32 = 4;
 /// Info reply for media: b = width, c = height, d = duration in ms, e = FLAG_* bits.
 pub const KIND_MEDIA: u32 = 3;
 pub const FLAG_VIDEO: u32 = 1;

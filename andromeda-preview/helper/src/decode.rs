@@ -53,7 +53,7 @@ pub(crate) fn paint(page: &poppler::Page, turn: Turn, scale: f64, x: u32, y: u32
 
 /// `area` (points) in the pixels of a `w` x `h` drawing at `scale` that starts at (`x`, `y`).
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-fn pixels(area: [f64; 4], scale: f64, x: u32, y: u32, w: u32, h: u32) -> crate::paper::Area {
+pub(crate) fn pixels(area: [f64; 4], scale: f64, x: u32, y: u32, w: u32, h: u32) -> crate::paper::Area {
     let at = |v: f64, from: u32, len: u32| (v * scale - f64::from(from)).round().clamp(0.0, f64::from(len)) as usize;
     [at(area[0], x, w), at(area[1], y, h), at(area[2], x, w), at(area[3], y, h)]
 }
@@ -200,7 +200,7 @@ impl Drop for Pdf {
     }
 }
 
-fn centi_points(v: f64) -> u32 {
+pub(crate) fn centi_points(v: f64) -> u32 {
     // Page sizes are positive and far below u32::MAX / 100 points.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let out = (v * 100.0).round().clamp(0.0, f64::from(u32::MAX)) as u32;

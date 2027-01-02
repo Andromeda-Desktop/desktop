@@ -1,0 +1,75 @@
+# Andromeda's engine for Office files. Word first; README.md says what each part is and where it began.
+[workspace]
+resolver = "3"
+members = ["engine/*", "word"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Andromeda-Desktop/desktop"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.release]
+lto = "thin"
+
+# For trying a change: as fast as a release, built in a part of the time.
+[profile.quick]
+inherits = "release"
+lto = "off"
+incremental = true
+
+[workspace.dependencies]
+base64 = "0.23"
+brotli-decompressor = "5"
+cfb = "0.15"
+chrono = { version = "0.4.45", default-features = false, features = ["std"] }
+craft-cfb = { path = "engine/cfb" }
+craft-codepage = { path = "engine/codepage" }
+craft-doc-binary = { path = "engine/word-97" }
+craft-docx = { path = "engine/ooxml-word" }
+craft-drawingml = { path = "engine/drawingml" }
+craft-math = { path = "engine/math" }
+craft-metafile = { path = "engine/metafile" }
+craft-offcrypto = { path = "engine/offcrypto" }
+craft-opc = { path = "engine/opc" }
+craft-wordmodel = { path = "engine/wordmodel" }
+craft-xml = { path = "engine/xml" }
+craft-zip = { path = "engine/zip" }
+encoding_rs = "0.8"
+harfrust = "0.15"
+image = { version = "0.25", default-features = false }
+kurbo = { version = "0.13", features = ["serde"] }
+log = "0.4"
+miniz_oxide = "0.8"
+proptest = "1.7"
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+skrifa = "0.47"
+thiserror = "2"
+unicode-bidi = "0.3"
+unicode-linebreak = "0.1"
+unicode-script = "0.5"
+unicode-segmentation = "1"
+url = "2.5"
+vello_cpu = "0.2"
+wordcraft-doc = { path = "engine/word-doc" }
+wordcraft-docbin = { path = "engine/word-docbin" }
+wordcraft-docx = { path = "engine/word-docx" }
+wordcraft-render = { path = "engine/word-render" }
+wordcraft-fonts = { path = "engine/word-fonts" }
+wordcraft-geom = { path = "engine/word-geom" }
+wordcraft-layout = { path = "engine/word-layout" }
+wordcraft-proof = { package = "craft-proof", path = "engine/proof" }
+wuff = "0.2.9"

@@ -24,6 +24,7 @@ pub mod scans;
 mod seal;
 pub mod select;
 pub mod turn;
+pub mod word;
 pub mod words;
 pub mod system_fonts;
 pub use andromeda_sandbox as sandbox;
@@ -43,6 +44,9 @@ pub enum Source {
     Compare(Option<compare::Opening>),
     OpeningPdf(File),
     Pdf(decode::Pdf),
+    /// A Word file, before the first request and after.
+    OpeningWord(File),
+    Word(Box<word::WordFile>),
     Media(media::Media),
     Font(font::Font),
 }
@@ -70,9 +74,32 @@ pub fn serve(sock: BorrowedFd<'_>, mut source: Source) -> std::io::Result<()> {
                 }
             }
         }
+        if let Source::OpeningWord(file) = source {
+            let opened = word::WordFile::open(file, if req.op == OP_INFO { &payload } else { &[] });
+            payload.fill(0);
+            std::hint::black_box(&payload);
+            match opened {
+                Ok(word) => source = Source::Word(Box::new(word)),
+                Err(code) => {
+                    proto::send(sock, &Msg::error(code), None)?;
+                    return Ok(());
+                }
+            }
+        }
         // No reply: the window asks for its pages again after it.
         if let (Source::Pdf(pdf), proto::OP_PAPER) = (&mut source, req.op) {
             pdf.set_paper(paper::Paper::from_wire(req.a));
+            continue;
+        }
+        if let Source::Word(word) = &mut source {
+            if req.op == proto::OP_PAPER {
+                word.set_paper(paper::Paper::from_wire(req.a));
+                continue;
+            }
+            match word.answer(&req, &payload) {
+                Ok((msg, fd)) => proto::send(sock, &msg, fd.as_ref().map(AsFd::as_fd))?,
+                Err(code) => proto::send(sock, &Msg::error(code), None)?,
+            }
             continue;
         }
         if let Source::Media(m) = &mut source {
