@@ -52,6 +52,7 @@ namespace viewer {
                 m_toast(std::move(text), std::move(action), std::move(run));
               }
             },
+        .paper = [this] { return paperSpec(m_paper); },
         .others = [this] { return m_otherPdfs ? m_otherPdfs() : std::vector<OpenPdf>{}; },
         .chooser = [this] { return m_chooser ? m_chooser() : nullptr; }, .chapters = [this] { return chapters(); },
         .clean = [this](std::vector<std::size_t> pages) { pages.empty() ? stopCleaning() : cleanPages(std::move(pages)); },
@@ -334,6 +335,8 @@ namespace viewer {
       dropTile(tile);
     }
     m_tiles.clear();
+    dropOldTiles();
+    m_swaps.clear();
     m_jobs.clear();
     PageTurns turns{.all = m_model.turns().all, .pages = {}};
     for (std::size_t i = 0; i < was.size(); ++i) {

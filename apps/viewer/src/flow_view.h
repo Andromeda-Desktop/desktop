@@ -14,6 +14,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -23,6 +24,8 @@ class Node;
 class ScrollView;
 
 namespace viewer {
+
+  class PictureNode;
 
   // The document as text that fits the window, one page after the other: headings, paragraphs and lists in one column,
   // tables and pictures as the page has them. Pages are read as they come near the view.
@@ -48,6 +51,7 @@ namespace viewer {
       std::function<PageSize(std::size_t page)> size;                      // of the page as it shows
       std::function<RectF(std::size_t page, const RectF& area)> shown;     // from the file to the page as it shows
       std::function<std::uint32_t(std::size_t page)> turned;               // the page as the helper is asked to draw it
+      std::function<TextureHandle(std::size_t page)> picture;              // one there is of the whole page as it shows
       std::function<ColorSpec()> paper;
       std::function<ColorSpec()> ink;
       std::function<Color()> link; // the ink of a link
@@ -70,9 +74,13 @@ namespace viewer {
     void start(std::size_t page, float above, std::size_t block = 0);
     [[nodiscard]] std::unique_ptr<Node> build(float below); // `below`: what the bar covers
     void forget();                                          // the nodes
+    // Reads what the view would begin with at this page, before it is built: `ready` when it is there.
+    void read(std::size_t page, std::function<void()> ready);
+    [[nodiscard]] bool known(std::size_t page) const;
     void changed();                                         // the pages have other words, another order or another look
     void repaint();                                         // the tints are others
     void relook();                                          // so are the links or the colours
+    void giveBack(Renderer& renderer, std::span<const TextureHandle> gone); // pictures of pages that are about to go
 
     [[nodiscard]] std::size_t page() const { return m_at.page; }
     [[nodiscard]] std::size_t block() const { return m_at.row; }
@@ -123,7 +131,8 @@ namespace viewer {
     struct At {
       std::size_t page = 0;
       std::size_t row = 0;
-      float down = 0.0F; // of the height of the row; the page's own when it has none
+      float down = 0.0F;  // of the height of the row, or
+      bool whole = false; // of that of the page, which is not read yet
     };
     struct Caret {
       std::size_t page = 0;
@@ -151,6 +160,7 @@ namespace viewer {
     void ask(std::size_t page);
     void askNear();
     void askFigure(std::size_t page, std::size_t row);
+    [[nodiscard]] static PictureNode& figure(const Shown& shown);
     [[nodiscard]] std::unique_ptr<Node> buildRow(Renderer& renderer, std::size_t page, std::size_t row);
     void paint(Renderer& renderer, std::size_t page, std::size_t row, Node& layer);
     void needStops(Renderer& renderer, Row& row);
@@ -195,6 +205,8 @@ namespace viewer {
     bool m_repaint = false;
     At m_at;
     std::optional<Goal> m_goal;
+    std::function<void()> m_read; // what read() was given, until then
+    std::size_t m_reading = 0;    // its page
     std::optional<Caret> m_from; // the selection
     std::optional<Caret> m_to;
     bool m_selecting = false;

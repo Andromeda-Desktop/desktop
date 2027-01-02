@@ -27,6 +27,15 @@ public:
     [[nodiscard]] virtual InputArea* popoverFocus() { return nullptr; }
   };
 
+  // Content that stays while the card goes to another size (Content::Kept): it lays itself out at every size on the way.
+  struct Follower {
+    virtual ~Follower() = default;
+    // The card sets out for another size, from where it is now.
+    virtual void cardLeaves() = 0;
+    // How much of that way is behind it, 0 to 1; told before each layout.
+    virtual void cardAt(float way) = 0;
+  };
+
   struct Request {
     Surface* parent = nullptr;
     std::uint32_t serial = 0;
@@ -49,10 +58,11 @@ public:
   void close() { destroyPopup(); }
   // Builds the content again (the jobs list changed); keeps the popover open.
   void refresh();
-  // What a resize brings: the same content at another size (a list grew), or other content (another page).
-  enum class Content : std::uint8_t { Same, Replaced };
+  // What a resize brings: the same content at another size (a list grew), other content (another page), or what is there
+  // already, as it changed itself (a Follower): its controls keep their own motion, and nothing is built again.
+  enum class Content : std::uint8_t { Same, Replaced, Kept };
   // The anchor moved or the content changed size: the open popover follows, keeping its grab, and builds its content
-  // again once. A new size Morphs the card; Replaced content also crosses the faces (rulebook 7.4).
+  // again once, unless it is Kept. A new size Morphs the card; Replaced content also crosses the faces (rulebook 7.4).
   void resize(std::int32_t anchorX, std::int32_t anchorY, std::int32_t anchorWidth, std::int32_t anchorHeight,
               float width, float height, Content content = Content::Same);
   void setOnClosed(std::function<void()> closed) { m_closed = std::move(closed); }
@@ -94,6 +104,7 @@ private:
   void crossFaces();
   void focusContent();
   void onMorphStep();
+  [[nodiscard]] float morphTravel() const; // the part of the way the card has covered on the axis that moves most
   void settleMorph();
   void startIncoming();
   void dropOutgoing();
@@ -107,6 +118,7 @@ private:
   float m_fromWidth = 0.0F;
   float m_fromHeight = 0.0F;
   bool m_morphing = false;
+  bool m_kept = false; // what the card shows lays itself out at the size it has now
   bool m_incomingStarted = false;
   AnimationManager::Id m_widthAnim = 0;
   AnimationManager::Id m_heightAnim = 0;

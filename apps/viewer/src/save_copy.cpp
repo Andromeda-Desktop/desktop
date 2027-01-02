@@ -5,6 +5,7 @@
 #include "app/file_chooser.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
+#include "copy_sheet.h"
 #include "core/sys/secure_wipe.h"
 #include "i18n/i18n.h"
 #include "new_file.h"
@@ -44,6 +45,7 @@ namespace viewer {
     constexpr Logger kLog("viewer");
     constexpr std::chrono::seconds kPatience{900}; // a book as a Word file takes its time; its message has a button that stops it
     constexpr std::chrono::milliseconds kRest{180}; // the slider rests before the copy is made again
+    constexpr std::chrono::milliseconds kHold{220}; // the popover waits this long for what stands in it, then opens without
     constexpr std::chrono::milliseconds kTell{500}; // between two looks at how far a file is
     constexpr int kKeepFrom = 96;                   // the slider's end: pictures as they are
     constexpr float kDots = 200.0F;                 // per inch, of a page saved as a picture
@@ -136,33 +138,82 @@ namespace viewer {
       m_host.toast(i18n::tr("viewer.copy.busy"), {}, {});
       return;
     }
-    dropHelper();
     forgetPassword();
+    const float scale = host.window->uiScale() * host.window->pixelScale();
+    const bool known = m_helper && m_helper->alive() && m_info && !m_failed && host.version && m_host.path == host.path
+        && m_host.version == host.version && m_cropScale == scale;
+    if (!known) {
+      dropHelper();
+    }
     if (m_host.path != host.path) {
       // What one document was asked to lose is nothing to do to the next.
       m_sharp = 100;
       m_clean = false;
     }
     m_host = std::move(host);
-    m_crops = {};
-    m_info.reset();
-    m_made.reset();
+    m_cropScale = scale;
     m_insides = {};
     m_words = Words::Yes;
-    m_failed = m_making = m_again = false;
-    m_host.window->openPopover(m_host.anchor(), kInner + 2.0F * pad(), height(), [this](float s) { return build(s); }, AppPopover::Side::Below,
-                              [this, alive = std::weak_ptr<bool>(m_alive)](bool open) {
-                                if (alive.expired()) {
-                                  return;
-                                }
-                                m_host.shown(open);
-                                if (!open) {
-                                  m_size = nullptr;
-                                  m_now = m_then = nullptr;
-                                  m_save = nullptr;
-                                }
-                              });
-    load();
+    if (!known) {
+      m_crops = {};
+      m_info.reset();
+      m_made.reset();
+      m_failed = m_making = m_again = false;
+    }
+    // Opened at once it would stand there half empty, then grow and push its button down. The button it hangs under
+    // answers the press meanwhile.
+    m_waiting = true;
+    m_host.shown(true);
+    m_hold.start(kHold, [this] { present(); });
+    if (known) { // the helper has it still
+      ask();
+    } else {
+      load();
+    }
+  }
+
+  void SaveCopy::present() {
+    if (!std::exchange(m_waiting, false)) {
+      return;
+    }
+    m_hold.stop();
+    if (!m_host.window->popoverOpen()) { // one that was opened since stays
+      m_host.window->openPopover(m_host.anchor(), kInner + 2.0F * pad(), height(), [this](float s) { return build(s); }, AppPopover::Side::Below,
+                                [this, alive = std::weak_ptr<bool>(m_alive)](bool open) {
+                                  if (alive.expired()) {
+                                    return;
+                                  }
+                                  m_host.shown(open);
+                                  if (!open) {
+                                    forgetNodes();
+                                  }
+                                });
+    }
+    if (m_sheet == nullptr) {
+      m_host.shown(false);
+    }
+  }
+
+  void SaveCopy::arrived() {
+    if (m_waiting) {
+      present();
+    } else {
+      update();
+    }
+  }
+
+  void SaveCopy::forgetNodes() {
+    m_sheet = nullptr;
+    m_tiles = {};
+    m_ways.clear();
+    m_save = nullptr;
+    forgetRows();
+  }
+
+  void SaveCopy::forgetRows() {
+    m_size = m_note = m_insideNote = nullptr;
+    m_now = m_then = nullptr;
+    m_noteRow = m_pictureRow = m_line = m_fieldRow = m_hiddenRow = m_sealedRow = m_insideRow = m_formatRow = nullptr;
   }
 
   void SaveCopy::openInside(Host host) {
@@ -179,7 +230,7 @@ namespace viewer {
       m_helper = fd ? preview::HelperClient::start(preview::HelperKind::Copy, "-", kPatience) : nullptr;
       if (!m_helper) {
         m_failed = true;
-        rebuild();
+        arrived();
         return;
       }
       m_host.loop->addSource(m_helper.get());
@@ -190,7 +241,7 @@ namespace viewer {
         if (reply.msg.op != preview::op::CopyInfo) {
           kLog.warn("cannot read the document for a copy: {}", reply.msg.op == preview::op::Error ? reply.msg.a : 0);
           m_failed = true;
-          rebuild();
+          arrived();
           return;
         }
         Info info{.bytes = sizeOf(reply.msg), .picture = reply.msg.d != 0, .hidden = reply.msg.e};
@@ -198,12 +249,22 @@ namespace viewer {
           info.author.assign(reply.data->bytes().begin(), reply.data->bytes().end());
         }
         m_info = std::move(info);
-        askInside();
-        remake();
-        askWords();
-        rebuild();
+        ask();
       });
     });
+  }
+
+  void SaveCopy::ask() {
+    // First what the popover waits for, then the copy, which takes longer.
+    if (m_as == As::Pdf && m_info->picture && m_crops[0].pixels.empty()) {
+      requestCrop(false);
+    } else if (office()) {
+      askWords();
+    } else {
+      arrived();
+    }
+    askInside();
+    remake();
   }
 
   void SaveCopy::sendMake(const std::string& password, std::function<void(std::optional<std::uint64_t>)> done) {
@@ -236,10 +297,36 @@ namespace viewer {
       m_made = bytes;
       showSize();
       if (bytes && m_info->picture) {
-        requestCrop(false);
-        requestCrop(true);
+        m_crops[1] = {};
+        showThen();
       }
     });
+  }
+
+  void SaveCopy::showThen() {
+    if (!m_crops[1].pixels.empty()) {
+      return;
+    }
+    if (m_sharp < kKeepFrom) {
+      requestCrop(true);
+    } else if (!m_crops[0].pixels.empty()) {
+      showCrop(true, m_crops[0]); // pictures that stay as they are
+    }
+  }
+
+  void SaveCopy::showCrop(bool then, Crop crop) {
+    PictureNode* node = then ? m_then : m_now;
+    Crop& mine = m_crops[then ? 1 : 0];
+    const bool first = node != nullptr && !std::exchange(m_shown[then ? 1 : 0], true);
+    mine = std::move(crop);
+    if (node == nullptr) {
+      return;
+    }
+    node->show(mine.pixels, mine.width, mine.height);
+    if (first) {
+      fadeIn(node);
+    }
+    m_host.window->invalidatePopover();
   }
 
   void SaveCopy::requestCrop(bool then) {
@@ -248,47 +335,73 @@ namespace viewer {
     const auto h = static_cast<std::uint32_t>(std::lround(kCropHeight * s));
     m_helper->request({.op = preview::op::CopyCrop, .a = then ? 1U : 0U, .b = w, .c = h, .d = static_cast<std::uint32_t>(std::lround(s * 100.0F))},
                       [this, then, generation = m_generation](const preview::HelperReply& reply) {
-                        PictureNode* node = then ? m_then : m_now;
                         const auto& m = reply.msg;
-                        if (generation != m_generation || node == nullptr || m.op != preview::op::Page || reply.data == nullptr || m.b == 0
-                            || m.b > 2048 || m.c > 2048 || m.b > m.d / 4 || static_cast<std::uint64_t>(m.d) * m.c > reply.data->bytes().size()) {
+                        if (generation != m_generation) {
                           return;
                         }
-                        std::vector<std::uint8_t> pixels;
-                        pixels.reserve(static_cast<std::size_t>(m.b) * m.c * 4);
-                        for (std::uint32_t y = 0; y < m.c; ++y) {
-                          const auto row = reply.data->bytes().subspan(static_cast<std::size_t>(y) * m.d, static_cast<std::size_t>(m.b) * 4);
-                          pixels.insert(pixels.end(), row.begin(), row.end());
+                        if (m.op == preview::op::Page && reply.data != nullptr && m.b != 0 && m.b <= 2048 && m.c <= 2048 && m.b <= m.d / 4
+                            && static_cast<std::uint64_t>(m.d) * m.c <= reply.data->bytes().size()) {
+                          std::vector<std::uint8_t> pixels;
+                          pixels.reserve(static_cast<std::size_t>(m.b) * m.c * 4);
+                          for (std::uint32_t y = 0; y < m.c; ++y) {
+                            const auto row = reply.data->bytes().subspan(static_cast<std::size_t>(y) * m.d, static_cast<std::size_t>(m.b) * 4);
+                            pixels.insert(pixels.end(), row.begin(), row.end());
+                          }
+                          showCrop(then, {.pixels = std::move(pixels), .width = m.b, .height = m.c});
+                          if (!then && m_sharp >= kKeepFrom) {
+                            showThen();
+                          }
                         }
-                        m_crops[then ? 1 : 0] = {.pixels = pixels, .width = m.b, .height = m.c};
-                        node->show(std::move(pixels), m.b, m.c);
-                        m_host.window->invalidatePopover();
+                        if (!then) {
+                          arrived();
+                        }
                       });
   }
 
   void SaveCopy::showSize() {
-    if (m_size == nullptr || !m_info) {
+    if (m_size == nullptr) {
       return;
     }
-    const std::string was = formatFileSize(m_info->bytes);
-    const std::string now = m_made ? formatFileSize(*m_made) : was;
-    m_size->setText(now == was ? was : i18n::tr("viewer.copy.size-was", "now", now, "was", was));
+    if (m_failed) {
+      m_size->setText(i18n::tr("viewer.copy.failed"));
+      m_size->setColor(colorSpecFromRole(ColorRole::DangerText));
+    } else if (m_info) {
+      const std::string was = formatFileSize(m_info->bytes);
+      const std::string now = m_made ? formatFileSize(*m_made) : was;
+      m_size->setText(now == was ? was : i18n::tr("viewer.copy.size-was", "now", now, "was", was));
+    }
     m_host.window->invalidatePopover();
   }
 
-  void SaveCopy::rebuild() {
+  void SaveCopy::update() {
     DeferredCall::callLaterIfAlive(m_alive, [this] {
-      if (m_save != nullptr) {
-        m_host.window->resizePopover(m_host.anchor(), kInner + 2.0F * pad(), height());
+      if (m_sheet == nullptr) {
+        return;
       }
+      if (m_rowsAs != m_as) {
+        showTiles();
+        m_sheet->setRows(buildRows());
+      } else {
+        syncRows();
+      }
+      if (m_as == As::Pdf) {
+        showSize();
+      }
+      m_save->setEnabled(canSave());
+      for (Button* way : m_ways) {
+        way->setEnabled(!m_failed);
+      }
+      m_host.window->resizePopover(m_host.anchor(), kInner + 2.0F * pad(), height(), AppPopover::Content::Kept);
     });
   }
+
+  bool SaveCopy::canSave() const { return !m_failed && !(m_as == As::Pdf && m_lock && m_password.empty()); }
 
   float SaveCopy::height() const {
     float h = pad() + line() + gap() + kTile + gap();
     if (office()) {
       h += m_host.widths.size() > 1 ? Tokens::sizeControlM + gap() : 0.0F;
-      h += m_words != Words::Yes || m_failed ? Tokens::typeFootnote.line + gap() : 0.0F;
+      h += noteShown() ? Tokens::typeFootnote.line + gap() : 0.0F;
     } else if (m_as == As::Pdf) {
       h += line() + gap();
       if (m_info && m_info->picture) {
@@ -306,38 +419,51 @@ namespace viewer {
     return h + pad() - Tokens::spaceP4;
   }
 
-  std::unique_ptr<Node> SaveCopy::build(float s) {
-    m_size = nullptr;
-    m_now = m_then = nullptr;
-    auto panel = ui::column({.align = FlexAlign::Start, .gap = gap() * s, .padding = pad() * s, .fillWidth = true, .fillHeight = true});
-    const float width = kInner * s;
-    const auto words = [s](std::string text, ColorRole role, FontWeight weight = FontWeight::Normal) {
-      return ui::label({.text = std::move(text), .fontSize = Tokens::typeBody.size * s, .fontWeight = weight, .color = colorSpecFromRole(role),
-                        .height = line() * s, .maxLines = 1});
-    };
-    panel->addChild(words(i18n::tr("viewer.copy.title"), ColorRole::Label1, FontWeight::SemiBold));
+  std::unique_ptr<Label> SaveCopy::words(std::string text, ColorRole role, FontWeight weight) const {
+    const float s = m_scale;
+    return ui::label({.text = std::move(text), .fontSize = Tokens::typeBody.size * s, .fontWeight = weight, .color = colorSpecFromRole(role),
+                      .height = line() * s, .maxLines = 1});
+  }
 
-    auto tiles = ui::row({.align = FlexAlign::Start, .gap = Tokens::spaceP8 * s, .width = width});
+  std::unique_ptr<Node> SaveCopy::build(float s) {
+    forgetNodes();
+    m_scale = s;
+    auto head = ui::column({.align = FlexAlign::Start, .gap = gap() * s, .width = kInner * s});
+    head->addChild(words(i18n::tr("viewer.copy.title"), ColorRole::Label1, FontWeight::SemiBold));
+    head->addChild(buildTiles());
+    auto sheet = std::make_unique<CopySheet>(std::move(head), buildFoot(), space());
+    m_sheet = sheet.get();
+    m_sheet->setRows(buildRows());
+    if (m_as == As::Pdf) {
+      showSize();
+    }
+    return sheet;
+  }
+
+  CopySheet::Space SaveCopy::space() const {
+    return {.side = pad() * m_scale, .top = pad() * m_scale, .bottom = (pad() - Tokens::spaceP4) * m_scale, .gap = gap() * m_scale};
+  }
+
+  std::unique_ptr<Node> SaveCopy::buildTiles() {
+    const float s = m_scale;
+    auto tiles = ui::row({.align = FlexAlign::Start, .gap = Tokens::spaceP8 * s, .width = kInner * s});
     const auto tile = [&](As as, const char* name, std::uint32_t rgb) {
+      Tile& kept = m_tiles[static_cast<std::size_t>(as)];
       const float w = (kInner - (kTiles - 1.0F) * Tokens::spaceP8) / kTiles * s;
-      const bool on = m_as == as;
       const float radius = Style::scaledRadius(Tokens::radiusR12, s);
       auto both = ui::node({.width = w, .height = kTile * s});
-      auto back = ui::box({.fill = colorSpecFromRole(ColorRole::Fill1), .border = colorSpecFromRole(ColorRole::Accent),
-                           .borderWidth = on ? 2.0F * s : 0.0F, .radius = radius, .width = w, .height = kTile * s});
+      auto back = ui::box({.out = &kept.back, .fill = colorSpecFromRole(ColorRole::Fill1), .radius = radius, .width = w, .height = kTile * s});
       back->setParticipatesInLayout(false);
       both->addChild(std::move(back));
-      auto button = ui::button({.selected = on, .variant = ButtonVariant::Ghost, .customPalette = tilePalette(), .padding = 0.0F, .radius = radius,
+      auto button = ui::button({.out = &kept.button, .variant = ButtonVariant::Ghost, .customPalette = tilePalette(), .padding = 0.0F, .radius = radius,
                                 .width = w, .height = kTile * s, .onClick = [this, as] {
                                   m_as = as;
                                   askWords();
-                                  rebuild();
+                                  update();
                                 }});
       auto inner = ui::column({.align = FlexAlign::Center, .justify = FlexJustify::Center, .gap = Tokens::spaceP8 * s, .width = w, .height = kTile * s});
       inner->addChild(sheet(s, rgb, as == As::Pictures, as == As::Excel));
-      inner->addChild(ui::label({.text = i18n::tr(name), .fontSize = Tokens::typeFootnote.size * s,
-                                 .fontWeight = on ? FontWeight::SemiBold : FontWeight::Normal,
-                                 .color = colorSpecFromRole(on ? ColorRole::Label1 : ColorRole::Label2), .maxLines = 1}));
+      inner->addChild(ui::label({.out = &kept.name, .text = i18n::tr(name), .fontSize = Tokens::typeFootnote.size * s, .maxLines = 1}));
       inner->setHitTestVisible(false);
       button->addChild(std::move(inner));
       button->setParticipatesInLayout(false);
@@ -349,15 +475,34 @@ namespace viewer {
     tile(As::Word, "viewer.copy.word", 0x2b579a);
     tile(As::Excel, "viewer.copy.excel", 0x1e7145);
     tile(As::Pictures, "viewer.copy.pictures", 0x8a4bd0);
-    panel->addChild(std::move(tiles));
+    showTiles();
+    return tiles;
+  }
 
-    const auto pick = [&](std::vector<std::string> names, bool second, std::function<void(std::size_t)> picked) {
+  void SaveCopy::showTiles() {
+    for (std::size_t i = 0; i < m_tiles.size(); ++i) {
+      const bool on = static_cast<As>(i) == m_as;
+      const Tile& tile = m_tiles[i];
+      tile.back->setBorder(colorSpecFromRole(ColorRole::Accent), on ? 2.0F * m_scale : 0.0F);
+      tile.button->setSelected(on);
+      tile.name->setFontWeight(on ? FontWeight::SemiBold : FontWeight::Normal);
+      tile.name->setColor(colorSpecFromRole(on ? ColorRole::Label1 : ColorRole::Label2));
+    }
+  }
+
+  std::unique_ptr<CopySheet::Rows> SaveCopy::buildRows() {
+    forgetRows();
+    m_rowsAs = m_as;
+    const float s = m_scale;
+    const float width = kInner * s;
+    auto rows = std::make_unique<CopySheet::Rows>(space());
+    const auto pick = [&](std::vector<std::string> names, bool second, std::function<void(std::size_t)> picked, bool shown = true) {
       std::vector<ui::SegmentedOption> options;
       for (std::string& name : names) {
         options.push_back({.label = std::move(name)});
       }
-      panel->addChild(ui::segmented({.options = std::move(options), .selectedIndex = second ? 1U : 0U, .scale = s, .equalSegmentWidths = true,
-                                     .width = width, .onChange = std::move(picked)}));
+      return rows->add(ui::segmented({.options = std::move(options), .selectedIndex = second ? 1U : 0U, .scale = s, .equalSegmentWidths = true,
+                                      .width = width, .onChange = std::move(picked)}), shown);
     };
     if (m_as != As::Pdf && m_host.widths.size() > 1) {
       pick({i18n::tr("viewer.copy.all-pages", "count", m_host.widths.size()), i18n::tr("viewer.copy.this-page")}, !m_all, [this](std::size_t i) {
@@ -366,143 +511,190 @@ namespace viewer {
       });
     }
     if (office()) {
-      if (m_words != Words::Yes || m_failed) {
-        const bool one = !m_all || m_host.widths.size() == 1;
-        const char* about = m_failed ? "viewer.copy.failed" : m_words == Words::Some ? "viewer.copy.scans-some" : one ? "viewer.copy.scans-one" : "viewer.copy.scans-all";
-        panel->addChild(ui::label({.text = i18n::tr(about), .fontSize = Tokens::typeFootnote.size * s,
-                                   .color = colorSpecFromRole(m_failed ? ColorRole::DangerText : ColorRole::Label2), .height = Tokens::typeFootnote.line * s,
-                                   .maxWidth = width, .maxLines = 1, .ellipsize = TextEllipsize::End}));
-      }
-    } else if (m_as == As::Pdf) {
-      auto size = ui::row({.align = FlexAlign::Center, .width = width, .height = line() * s});
-      size->addChild(words(i18n::tr("viewer.copy.size"), ColorRole::Label1));
-      size->addChild(ui::row({.flexGrow = 1.0F}));
-      auto now = words(m_failed ? i18n::tr("viewer.copy.failed") : m_info ? formatFileSize(m_info->bytes) : std::string("…"),
-                       m_failed ? ColorRole::DangerText : ColorRole::Label2);
-      m_size = now.get();
-      size->addChild(std::move(now));
-      panel->addChild(std::move(size));
-      if (m_info && m_info->picture) {
-        const float w = (kInner - Tokens::spaceP8) / 2.0F * s;
-        auto crops = ui::row({.align = FlexAlign::Start, .gap = Tokens::spaceP8 * s, .width = width});
-        for (const bool then : {false, true}) {
-          auto holder = ui::node({.width = w, .height = kCropHeight * s});
-          const float radius = Style::scaledRadius(Tokens::radiusR8, s);
-          auto back = ui::box({.fill = colorSpecFromRole(ColorRole::Fill1), .radius = radius, .width = w, .height = kCropHeight * s});
-          back->setParticipatesInLayout(false);
-          holder->addChild(std::move(back));
-          auto picture = std::make_unique<PictureNode>(w, kCropHeight * s, ImageFit::Cover, radius);
-          picture->setParticipatesInLayout(false);
-          if (const Crop& last = m_crops[then ? 1 : 0]; !last.pixels.empty()) {
-            picture->show(last.pixels, last.width, last.height);
-          }
-          (then ? m_then : m_now) = picture.get();
-          holder->addChild(std::move(picture));
-          auto tag = ui::row({.align = FlexAlign::Center, .paddingH = Tokens::spaceP8 * s, .fill = fixedColorSpec(rgbHex(0x26262b)),
-                              .radius = 10.0F * s, .height = 20.0F * s, .opacity = 0.86F, .participatesInLayout = false});
-          tag->addChild(ui::label({.text = i18n::tr(then ? "viewer.copy.then" : "viewer.copy.now"), .fontSize = Tokens::typeCaption.size * s,
-                                   .fontWeight = FontWeight::SemiBold, .color = fixedColorSpec(rgbHex(0xffffff)), .maxLines = 1}));
-          tag->setPosition(Tokens::spaceP8 * s, (kCropHeight - 20.0F - Tokens::spaceP8) * s);
-          holder->addChild(std::move(tag));
-          crops->addChild(std::move(holder));
-        }
-        panel->addChild(std::move(crops));
-        auto slide = ui::row({.align = FlexAlign::Center, .gap = gap() * s, .width = width, .height = Tokens::sizeControlS * s});
-        const auto end = [&](const char* name) {
-          return ui::label({.text = i18n::tr(name), .fontSize = Tokens::typeFootnote.size * s, .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 1});
-        };
-        slide->addChild(end("viewer.copy.smaller"));
-        slide->addChild(ui::slider({.minValue = 0.0, .maxValue = 100.0, .step = 5.0, .value = static_cast<double>(m_sharp),
-                                    .controlHeight = Tokens::sizeControlS * s, .flexGrow = 1.0F, .onValueChanged = [this](double v) {
-                                      m_sharp = static_cast<int>(std::lround(v));
-                                      m_rest.start(kRest, [this] { remake(); });
-                                    }}));
-        slide->addChild(end("viewer.copy.sharper"));
-        panel->addChild(std::move(slide));
-      }
-      panel->addChild(ui::box({.fill = colorSpecFromRole(ColorRole::Separator), .width = width, .height = std::max(1.0F, 0.5F * s)}));
-      const auto choice = [&](const char* glyph, std::string name, std::string about, bool on, std::function<void(bool)> changed) {
-        auto r = ui::row({.align = FlexAlign::Center, .gap = gap() * s, .width = width, .height = kRow * s});
-        r->addChild(ui::glyph({.glyph = std::string(glyph), .glyphSize = Tokens::sizeSymbol * s, .color = colorSpecFromRole(ColorRole::Label2)}));
-        const float room = (kInner - Tokens::sizeSymbol - 2.0F * gap() - 48.0F) * s;
-        r->addChild(ui::column({.align = FlexAlign::Start, .flexGrow = 1.0F}, words(std::move(name), ColorRole::Label1),
-                               ui::label({.text = std::move(about), .fontSize = Tokens::typeFootnote.size * s,
-                                          .color = colorSpecFromRole(ColorRole::Label2), .maxWidth = room, .maxLines = 1,
-                                          .ellipsize = TextEllipsize::End})));
-        r->addChild(ui::toggle({.checkedImmediate = on, .scale = s, .onChange = std::move(changed)}));
-        panel->addChild(std::move(r));
-      };
-      choice("lock", i18n::tr("viewer.copy.password"), i18n::tr("viewer.copy.password-about"), m_lock, [this](bool on) {
-        m_lock = on;
-        rebuild();
-      });
-      if (m_lock) {
-        // Shown as it is typed: nobody can open the copy with a slip in it.
-        auto field = ui::input({.value = m_password, .placeholder = i18n::tr("viewer.copy.password-type"), .fontSize = Tokens::typeBody.size * s,
-                                .controlHeight = Tokens::sizeControlM * s, .passwordMode = true, .width = width,
-                                .onChange = [this](const std::string& text) {
-                                  m_password = text.substr(0, kLongest);
-                                  if (m_save != nullptr) {
-                                    m_save->setEnabled(!m_password.empty());
-                                  }
-                                },
-                                .onSubmit = [this](const std::string&) { save(); }, .submitOnFocusLoss = false});
-        field->setPasswordRevealed(true);
-        if (m_password.empty()) {
-          field->inputArea()->setTabFocusKey(AppPopover::kFocusKey);
-        }
-        panel->addChild(std::move(field));
-      }
-      if (m_info && m_info->hidden != 0) {
-        std::string about;
-        const auto part = [&](std::uint32_t bit, std::string text) {
-          if ((m_info->hidden & bit) != 0) {
-            about += (about.empty() ? "" : ", ") + text;
-          }
-        };
-        part(preview::kHiddenAuthor, i18n::tr("viewer.copy.hidden.author", "name", m_info->author));
-        part(preview::kHiddenPlaces, i18n::tr("viewer.copy.hidden.places"));
-        part(preview::kHiddenVersions, i18n::tr("viewer.copy.hidden.versions"));
-        part(preview::kHiddenFiles, i18n::tr("viewer.copy.hidden.files"));
-        part(preview::kHiddenScripts, i18n::tr("viewer.copy.hidden.scripts"));
-        part(preview::kHiddenDetails, i18n::tr("viewer.copy.hidden.dates"));
-        if (!about.empty()) {
-          about.front() = static_cast<char>(std::toupper(static_cast<unsigned char>(about.front())));
-        }
-        choice("eraser", i18n::tr("viewer.copy.clean"), std::move(about), m_clean, [this](bool on) {
-          m_clean = on;
-          remake();
-        });
-      }
-      if (m_host.sealed) {
-        panel->addChild(ui::label({.text = i18n::tr("viewer.copy.sealed"), .fontSize = Tokens::typeFootnote.size * s,
-                                   .color = colorSpecFromRole(ColorRole::Label2), .height = Tokens::typeFootnote.line * s, .maxLines = 1}));
-      }
-    } else {
+      m_noteRow = rows->add(ui::label({.out = &m_note, .text = noteText(), .fontSize = Tokens::typeFootnote.size * s,
+                                       .color = colorSpecFromRole(m_failed ? ColorRole::DangerText : ColorRole::Label2), .height = Tokens::typeFootnote.line * s,
+                                       .maxWidth = width, .maxLines = 1, .ellipsize = TextEllipsize::End}), noteShown());
+      return rows;
+    }
+    if (m_as == As::Pictures) {
       pick({i18n::tr("viewer.copy.of-pages"), i18n::tr("viewer.copy.inside")}, m_inside, [this](std::size_t i) {
         m_inside = i == 1;
         askInside();
-        rebuild();
+        update();
       });
-      if (m_inside) {
-        panel->addChild(ui::label({.text = insideText(), .fontSize = Tokens::typeBody.size * s, .color = colorSpecFromRole(ColorRole::Label2),
-                                   .height = Tokens::sizeControlM * s, .maxWidth = width, .maxLines = 1, .ellipsize = TextEllipsize::End}));
-      } else {
-        pick({"PNG", "JPEG"}, m_photo, [this](std::size_t i) { m_photo = i == 1; });
-      }
+      // In the same place, one or the other.
+      m_insideRow = rows->add(ui::label({.out = &m_insideNote, .text = insideText(), .fontSize = Tokens::typeBody.size * s, .color = colorSpecFromRole(ColorRole::Label2),
+                                         .height = Tokens::sizeControlM * s, .maxWidth = width, .maxLines = 1, .ellipsize = TextEllipsize::End}), m_inside);
+      m_formatRow = pick({"PNG", "JPEG"}, m_photo, [this](std::size_t i) { m_photo = i == 1; }, !m_inside);
+      return rows;
     }
 
-    panel->addChild(ui::button({.out = &m_save, .text = i18n::tr("viewer.copy.save"),
-                                .enabled = !m_failed && !(m_as == As::Pdf && m_lock && m_password.empty()), .variant = ButtonVariant::Primary,
-                                .radius = Tokens::sizeControlL * s / 2.0F, .width = width, .height = Tokens::sizeControlL * s,
-                                .onClick = [this] { save(); }}));
+    auto size = ui::row({.align = FlexAlign::Center, .width = width, .height = line() * s});
+    size->addChild(words(i18n::tr("viewer.copy.size"), ColorRole::Label1));
+    size->addChild(ui::row({.flexGrow = 1.0F}));
+    auto now = words("…", ColorRole::Label2);
+    m_size = now.get();
+    size->addChild(std::move(now));
+    rows->add(std::move(size));
+    m_line = rows->add(ui::box({.fill = colorSpecFromRole(ColorRole::Separator), .width = width, .height = std::max(1.0F, 0.5F * s)}));
+    rows->add(choice("lock", i18n::tr("viewer.copy.password"), i18n::tr("viewer.copy.password-about"), m_lock, [this](bool on) {
+      m_lock = on;
+      update();
+    }));
+    // Shown as it is typed: nobody can open the copy with a slip in it.
+    auto field = ui::input({.value = m_password, .placeholder = i18n::tr("viewer.copy.password-type"), .fontSize = Tokens::typeBody.size * s,
+                            .controlHeight = Tokens::sizeControlM * s, .passwordMode = true, .width = width,
+                            .onChange = [this](const std::string& text) {
+                              m_password = text.substr(0, kLongest);
+                              if (m_save != nullptr) {
+                                m_save->setEnabled(canSave());
+                              }
+                            },
+                            .onSubmit = [this](const std::string&) { save(); }, .submitOnFocusLoss = false});
+    field->setPasswordRevealed(true);
+    field->inputArea()->setTabFocusKey(AppPopover::kFocusKey);
+    m_fieldRow = rows->add(std::move(field), m_lock);
+    if (m_host.sealed) {
+      m_sealedRow = rows->add(ui::label({.text = i18n::tr("viewer.copy.sealed"), .fontSize = Tokens::typeFootnote.size * s,
+                                         .color = colorSpecFromRole(ColorRole::Label2), .height = Tokens::typeFootnote.line * s, .maxLines = 1}));
+    }
+    addKnown(*rows, true);
+    return rows;
+  }
+
+  void SaveCopy::addKnown(CopySheet::Rows& rows, bool shown) {
+    if (!m_info) {
+      return;
+    }
+    if (m_pictureRow == nullptr && m_info->picture) {
+      m_pictureRow = rows.add(buildPictures(), shown, m_line);
+      rows.show(m_pictureRow, true);
+    }
+    if (m_hiddenRow == nullptr && m_info->hidden != 0) {
+      m_hiddenRow = rows.add(buildHidden(), shown, m_sealedRow);
+      rows.show(m_hiddenRow, true);
+    }
+  }
+
+  void SaveCopy::syncRows() {
+    CopySheet::Rows& rows = *m_sheet->rows();
+    if (office()) {
+      if (noteShown()) { // one that goes keeps its words on the way
+        m_note->setText(noteText());
+        m_note->setColor(colorSpecFromRole(m_failed ? ColorRole::DangerText : ColorRole::Label2));
+      }
+      rows.show(m_noteRow, noteShown());
+    } else if (m_as == As::Pictures) {
+      m_insideNote->setText(insideText());
+      rows.show(m_insideRow, m_inside);
+      rows.show(m_formatRow, !m_inside);
+    } else {
+      rows.show(m_fieldRow, m_lock);
+      addKnown(rows, false);
+    }
+  }
+
+  std::string SaveCopy::noteText() const {
+    const bool one = !m_all || m_host.widths.size() == 1;
+    return i18n::tr(m_failed ? "viewer.copy.failed" : m_words == Words::Some ? "viewer.copy.scans-some" : one ? "viewer.copy.scans-one" : "viewer.copy.scans-all");
+  }
+
+  std::unique_ptr<Node> SaveCopy::buildPictures() {
+    const float s = m_scale;
+    const float width = kInner * s;
+    const float w = (kInner - Tokens::spaceP8) / 2.0F * s;
+    auto both = ui::column({.align = FlexAlign::Start, .gap = gap() * s, .width = width});
+    auto crops = ui::row({.align = FlexAlign::Start, .gap = Tokens::spaceP8 * s, .width = width});
+    for (const bool then : {false, true}) {
+      auto holder = ui::node({.width = w, .height = kCropHeight * s});
+      const float radius = Style::scaledRadius(Tokens::radiusR8, s);
+      auto back = ui::box({.fill = colorSpecFromRole(ColorRole::Fill1), .radius = radius, .width = w, .height = kCropHeight * s});
+      back->setParticipatesInLayout(false);
+      holder->addChild(std::move(back));
+      auto picture = std::make_unique<PictureNode>(w, kCropHeight * s, ImageFit::Cover, radius);
+      picture->setParticipatesInLayout(false);
+      const Crop& last = m_crops[then ? 1 : 0];
+      m_shown[then ? 1 : 0] = !last.pixels.empty();
+      if (!last.pixels.empty()) {
+        picture->show(last.pixels, last.width, last.height);
+      }
+      (then ? m_then : m_now) = picture.get();
+      holder->addChild(std::move(picture));
+      auto tag = ui::row({.align = FlexAlign::Center, .paddingH = Tokens::spaceP8 * s, .fill = fixedColorSpec(rgbHex(0x26262b)),
+                          .radius = 10.0F * s, .height = 20.0F * s, .opacity = 0.86F, .participatesInLayout = false});
+      tag->addChild(ui::label({.text = i18n::tr(then ? "viewer.copy.then" : "viewer.copy.now"), .fontSize = Tokens::typeCaption.size * s,
+                               .fontWeight = FontWeight::SemiBold, .color = fixedColorSpec(rgbHex(0xffffff)), .maxLines = 1}));
+      tag->setPosition(Tokens::spaceP8 * s, (kCropHeight - 20.0F - Tokens::spaceP8) * s);
+      holder->addChild(std::move(tag));
+      crops->addChild(std::move(holder));
+    }
+    both->addChild(std::move(crops));
+    auto slide = ui::row({.align = FlexAlign::Center, .gap = gap() * s, .width = width, .height = Tokens::sizeControlS * s});
+    const auto end = [&](const char* name) {
+      return ui::label({.text = i18n::tr(name), .fontSize = Tokens::typeFootnote.size * s, .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 1});
+    };
+    slide->addChild(end("viewer.copy.smaller"));
+    slide->addChild(ui::slider({.minValue = 0.0, .maxValue = 100.0, .step = 5.0, .value = static_cast<double>(m_sharp),
+                                .controlHeight = Tokens::sizeControlS * s, .flexGrow = 1.0F, .onValueChanged = [this](double v) {
+                                  m_sharp = static_cast<int>(std::lround(v));
+                                  m_rest.start(kRest, [this] { remake(); });
+                                }}));
+    slide->addChild(end("viewer.copy.sharper"));
+    both->addChild(std::move(slide));
+    return both;
+  }
+
+  std::unique_ptr<Node> SaveCopy::choice(const char* glyph, std::string name, std::string about, bool on, std::function<void(bool)> changed) const {
+    const float s = m_scale;
+    auto r = ui::row({.align = FlexAlign::Center, .gap = gap() * s, .width = kInner * s, .height = kRow * s});
+    r->addChild(ui::glyph({.glyph = std::string(glyph), .glyphSize = Tokens::sizeSymbol * s, .color = colorSpecFromRole(ColorRole::Label2)}));
+    const float room = (kInner - Tokens::sizeSymbol - 2.0F * gap() - 48.0F) * s;
+    r->addChild(ui::column({.align = FlexAlign::Start, .flexGrow = 1.0F}, words(std::move(name), ColorRole::Label1),
+                           ui::label({.text = std::move(about), .fontSize = Tokens::typeFootnote.size * s,
+                                      .color = colorSpecFromRole(ColorRole::Label2), .maxWidth = room, .maxLines = 1,
+                                      .ellipsize = TextEllipsize::End})));
+    r->addChild(ui::toggle({.checkedImmediate = on, .scale = s, .onChange = std::move(changed)}));
+    return r;
+  }
+
+  std::unique_ptr<Node> SaveCopy::buildHidden() {
+    std::string about;
+    const auto part = [&](std::uint32_t bit, std::string text) {
+      if ((m_info->hidden & bit) != 0) {
+        about += (about.empty() ? "" : ", ") + text;
+      }
+    };
+    part(preview::kHiddenAuthor, i18n::tr("viewer.copy.hidden.author", "name", m_info->author));
+    part(preview::kHiddenPlaces, i18n::tr("viewer.copy.hidden.places"));
+    part(preview::kHiddenVersions, i18n::tr("viewer.copy.hidden.versions"));
+    part(preview::kHiddenFiles, i18n::tr("viewer.copy.hidden.files"));
+    part(preview::kHiddenScripts, i18n::tr("viewer.copy.hidden.scripts"));
+    part(preview::kHiddenDetails, i18n::tr("viewer.copy.hidden.dates"));
+    if (!about.empty()) {
+      about.front() = static_cast<char>(std::toupper(static_cast<unsigned char>(about.front())));
+    }
+    return choice("eraser", i18n::tr("viewer.copy.clean"), std::move(about), m_clean, [this](bool on) {
+      m_clean = on;
+      remake();
+    });
+  }
+
+  std::unique_ptr<Node> SaveCopy::buildFoot() {
+    const float s = m_scale;
+    const float width = kInner * s;
+    auto foot = ui::column({.align = FlexAlign::Start, .gap = gap() * s, .width = width});
+    foot->addChild(ui::button({.out = &m_save, .text = i18n::tr("viewer.copy.save"), .enabled = canSave(), .variant = ButtonVariant::Primary,
+                               .radius = Tokens::sizeControlL * s / 2.0F, .width = width, .height = Tokens::sizeControlL * s,
+                               .onClick = [this] { save(); }}));
     m_save->inputArea()->setTabFocusKey(AppPopover::kFocusKey); // Return saves, unless a password is still to be typed
     auto ways = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::Center, .wrap = true, .gap = Tokens::spaceP8 * s, .width = width});
     const auto way = [&](const char* glyph, std::string name, std::string device) {
-      ways->addChild(ui::button({.text = std::move(name), .glyph = std::string(glyph), .glyphSize = Tokens::sizeSymbolInline * s,
-                                 .enabled = !m_failed, .variant = ButtonVariant::Ghost, .maxWidth = kInner / 2.0F * s,
-                                 .radius = Style::scaledRadius(Tokens::radiusR8, s), .height = Tokens::sizeControlM * s,
-                                 .onClick = [this, device = std::move(device)] { send(device); }}));
+      auto button = ui::button({.text = std::move(name), .glyph = std::string(glyph), .glyphSize = Tokens::sizeSymbolInline * s,
+                                .enabled = !m_failed, .variant = ButtonVariant::Ghost, .maxWidth = kInner / 2.0F * s,
+                                .radius = Style::scaledRadius(Tokens::radiusR8, s), .height = Tokens::sizeControlM * s,
+                                .onClick = [this, device = std::move(device)] { send(device); }});
+      m_ways.push_back(button.get());
+      ways->addChild(std::move(button));
     };
     way("mail", i18n::tr("viewer.copy.email"), {});
     if (m_host.link != nullptr) {
@@ -512,19 +704,12 @@ namespace viewer {
         }
       }
     }
-    panel->addChild(std::move(ways));
-    if (m_info && m_helper && m_as == As::Pdf) {
-      showSize();
-      if (m_made && m_info->picture) {
-        requestCrop(false);
-        requestCrop(true);
-      }
-    }
-    return panel;
+    foot->addChild(std::move(ways));
+    return foot;
   }
 
   void SaveCopy::save() {
-    if (m_failed || m_host.chooser == nullptr || (m_as == As::Pdf && m_lock && m_password.empty())) {
+    if (!canSave() || m_host.chooser == nullptr) {
       return;
     }
     const std::string stem = m_host.path.stem().string();
@@ -641,8 +826,8 @@ namespace viewer {
                           return;
                         }
                         const Words was = std::exchange(m_words, reply.msg.b == 0 ? Words::Yes : reply.msg.b < reply.msg.a ? Words::Some : Words::None);
-                        if (was != m_words) {
-                          rebuild();
+                        if (m_waiting || was != m_words) {
+                          arrived();
                         }
                       });
   }
@@ -789,7 +974,7 @@ namespace viewer {
                           m_insides[here ? 1 : 0] = std::move(found);
                           if (here) {
                             kLog.debug("{} pictures inside, {} on this page", m_insides[0]->size(), m_insides[1]->size());
-                            rebuild();
+                            update();
                           }
                         });
     }

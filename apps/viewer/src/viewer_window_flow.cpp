@@ -12,6 +12,7 @@ namespace viewer {
 
   namespace {
     constexpr Logger kLog("viewer");
+    constexpr std::chrono::milliseconds kReads{1500}; // most pages take a tenth of it; past it the empty paper shows that it goes on
     constexpr const char* kSizeKey = "/viewer/text-size";
   } // namespace
 
@@ -25,6 +26,7 @@ namespace viewer {
         .size = [this](std::size_t page) { return m_model.pageSize(page); },
         .shown = [this](std::size_t page, const RectF& area) { return fromFile(page, area); },
         .turned = [this](std::size_t page) { return renderPage(page); },
+        .picture = [this](std::size_t page) { return pictureOf(page); },
         .paper = [this] { return paperSpec(m_paper); },
         .ink = [this] { return inkSpec(m_paper); },
         .link =
@@ -106,6 +108,27 @@ namespace viewer {
     }
     const bool flowed = flows();
     const auto [page, down] = flowed ? flowPlace() : readingAt();
+    m_flowWait.stop();
+    if (flowing && !std::exchange(m_flowRead, false) && wordOf(m_tool) == Word::Read && m_comparison == nullptr) {
+      // The pages stay until there is text to show in their place.
+      if (!m_flow) {
+        enterFlow();
+      }
+      if (!m_flow->known(page)) {
+        const auto go = [this] {
+          m_flowRead = true;
+          setFlowing(true);
+        };
+        m_flowWait.start(kReads, go);
+        m_flow->read(page, [this, go] {
+          if (m_flowWait.active()) {
+            go();
+          }
+        });
+        return;
+      }
+    }
+    m_flowRead = false;
     m_flowing = flowing;
     kLog.info("{}", flowing ? "the text fits the window" : "the pages as they are");
     if (flowing && wordOf(m_tool) != Word::Read) {

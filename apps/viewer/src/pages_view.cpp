@@ -67,7 +67,7 @@ namespace viewer {
 
   PagesView::PagesView(Host host)
       : m_host(std::move(host)),
-        m_grid({.loop = m_host.loop, .window = m_host.window, .size = m_host.size, .chosen = [this] { m_host.bars(); },
+        m_grid({.loop = m_host.loop, .window = m_host.window, .size = m_host.size, .paper = m_host.paper, .chosen = [this] { m_host.bars(); },
                 .open = [this](std::size_t page) { m_host.read(page); }, .menu = [this](float x, float y) { menu(x, y); },
                 .drag = [this](PageGrid::Drag phase, float x, float y) { drag(phase, x, y, true); }}),
         m_other({.loop = m_host.loop, .window = m_host.window,

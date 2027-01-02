@@ -74,6 +74,9 @@ namespace viewer {
 
   namespace {
     constexpr Logger kLog("viewer");
+    constexpr std::chrono::milliseconds kAhead{120}; // a long way waits this long for the pages it leads to
+    constexpr std::chrono::milliseconds kSlow{80};   // a page that took longer to draw is kept small
+    constexpr std::chrono::milliseconds kSharpen{160}; // the zoom rests before its pages are drawn to the pixel
     constexpr std::size_t kMaxResultRows = 200;
     constexpr float kThumbWidth = 104.0F;
     constexpr float kAllWords = 640.0F;  // logical px: narrower, the title has no room beside the five words
@@ -258,6 +261,7 @@ namespace viewer {
 
   void ViewerWindow::releaseJobs() {
     m_budget.inFlight -= std::exchange(m_inFlight, 0);
+    m_coming.clear();
     if (m_budget.released) {
       m_budget.released(this);
     }
@@ -349,10 +353,14 @@ namespace viewer {
     }
     for (const auto* pages : {&m_pages, &m_thumbs}) {
       std::ranges::transform(*pages, std::back_inserter(textures), &Page::texture);
+      std::ranges::transform(*pages, std::back_inserter(textures), &Page::next);
+      std::ranges::transform(*pages, std::back_inserter(textures), [](const Page& page) { return page.small.texture; });
     }
     for (const auto& [key, tile] : m_tiles) {
       textures.push_back(tile.px.texture);
+      textures.push_back(tile.px.next);
     }
+    std::ranges::transform(m_oldTiles, std::back_inserter(textures), [](const Tile& tile) { return tile.px.texture; });
     std::erase_if(textures, [](const TextureHandle& texture) { return !texture.valid(); });
     // The textures are gone with their GL context: the session ended with the document open.
     if (textures.empty() || !m_loop.renderContext().glReady()) {
@@ -414,6 +422,8 @@ namespace viewer {
     m_cleanNew = false;
     m_pagesView.reset();
     m_flow.reset();
+    m_flowWait.stop();
+    m_flowRead = false;
     m_flowing = false;
     m_restoreBlock = 0;
     m_restoreDown = 0.0F;
@@ -440,6 +450,14 @@ namespace viewer {
       dropTile(tile);
     }
     m_tiles.clear();
+    dropOldTiles();
+    m_swaps.clear();
+    m_drawnAt.clear();
+    m_sharpen.stop();
+    m_ahead.reset();
+    m_aheadWait.stop();
+    m_uploads.clear();
+    m_uploadAgain.stop();
     m_jobs.clear();
     releaseJobs();
     m_pendingInk.clear();
@@ -627,7 +645,7 @@ namespace viewer {
     }
   }
 
-  void ViewerWindow::layOutPages(const preview::HelperMsg& info) {
+  void ViewerWindow::layOutPages(const preview::HelperMsg& info, const std::vector<PageSize>& sizes) {
     m_model.reset(std::min<std::uint32_t>(info.b, 100000), static_cast<float>(info.c) / 100.0F, static_cast<float>(info.d) / 100.0F);
     m_pages.assign(m_model.pageCount(), {});
     m_thumbs.assign(m_model.pageCount(), {});
@@ -635,11 +653,29 @@ namespace viewer {
     m_cameFrom.clear();
     m_marks.assign(m_model.pageCount(), {});
     m_pageText.assign(m_model.pageCount(), PageText::Unasked);
-    if (m_model.pageCount() > 1) {
+    for (std::size_t i = 0; i < sizes.size(); ++i) {
+      m_model.setPageSize(i, sizes[i].width, sizes[i].height);
+    }
+    wearBefore();
+    if (m_model.pageCount() > 1 && sizes.empty()) {
       requestSizes(0);
     } else {
       showPdf();
     }
+  }
+
+  std::vector<PageSize> ViewerWindow::sizesIn(const preview::HelperReply& reply) {
+    std::vector<PageSize> sizes;
+    if (reply.msg.op == preview::op::SizesReply && reply.data != nullptr) {
+      const auto bytes = reply.data->bytes();
+      sizes.resize(std::min<std::size_t>(reply.msg.b, bytes.size() / (2 * sizeof(float))));
+      for (std::size_t i = 0; i < sizes.size(); ++i) {
+        float size[2];
+        std::memcpy(size, bytes.data() + i * sizeof(size), sizeof(size));
+        sizes[i] = {size[0], size[1]};
+      }
+    }
+    return sizes;
   }
 
   void ViewerWindow::requestSizes(std::size_t first) {
@@ -653,14 +689,11 @@ namespace viewer {
                         std::size_t next = m_model.pageCount();
                         bool changed = false;
                         if (reply.msg.op == preview::op::SizesReply && reply.data != nullptr) {
-                          const auto bytes = reply.data->bytes();
-                          const std::size_t count = std::min<std::size_t>(reply.msg.b, bytes.size() / (2 * sizeof(float)));
-                          for (std::size_t i = 0; i < count; ++i) {
-                            float size[2];
-                            std::memcpy(size, bytes.data() + i * sizeof(size), sizeof(size));
-                            changed = m_model.setPageSize(first + i, size[0], size[1]) || changed;
+                          const std::vector<PageSize> sizes = sizesIn(reply);
+                          for (std::size_t i = 0; i < sizes.size(); ++i) {
+                            changed = m_model.setPageSize(first + i, sizes[i].width, sizes[i].height) || changed;
                           }
-                          next = count > 0 ? first + count : next;
+                          next = !sizes.empty() ? first + sizes.size() : next;
                         }
                         if (changed) {
                           kLog.info("the pages differ in size");
@@ -799,7 +832,11 @@ namespace viewer {
         });
       }
     }
+    if (m_photo.path == photo.path) {
+      photo.texture = std::exchange(m_photo.texture, {}); // until the new one is on the graphics card
+    }
     dropPhoto();
+    m_uploads.clear(kPhotoKey);
     m_photo = std::move(photo);
     m_photoPlace = place;
     m_mode = Mode::Image;
@@ -845,16 +882,27 @@ namespace viewer {
 
   TextureHandle ViewerWindow::photoTexture(Renderer& renderer) {
     TextureManager& textures = renderer.textureManager();
-    if (!m_photo.pixels.bytes.empty()) {
-      const preview::Pixels& px = m_photo.pixels;
-      m_photo.texture = textures.loadFromRaw(px.bytes.data(), px.bytes.size(), static_cast<int>(px.width),
-                                             static_cast<int>(px.height), static_cast<int>(px.stride),
-                                             PixmapFormat::RGBA, true);
-      m_photo.pixels = {};
-    } else if (m_photo.texture.valid() && m_photo.texture.generation != textures.generation()) {
+    if (m_photo.texture.valid() && m_photo.texture.generation != textures.generation()) {
       // The GL context was lost with the texture.
       m_photo.texture = {};
-      decodePhoto(m_path);
+      if (m_photo.pixels.bytes.empty()) {
+        decodePhoto(m_path);
+      }
+    }
+    if (!m_photo.pixels.bytes.empty() && m_uploads.due(kPhotoKey, std::chrono::steady_clock::now())) {
+      const preview::Pixels& px = m_photo.pixels;
+      const TextureHandle next = textures.loadFromRaw(px.bytes.data(), px.bytes.size(), static_cast<int>(px.width),
+                                                      static_cast<int>(px.height), static_cast<int>(px.stride), PixmapFormat::RGBA, true);
+      if (next.valid()) {
+        if (m_photo.texture.valid()) {
+          m_dropped.push_back(m_photo.texture);
+        }
+        m_photo.texture = next;
+        m_photo.pixels = {};
+        m_uploads.clear(kPhotoKey);
+      } else {
+        uploadFailed(kPhotoKey);
+      }
     }
     return m_photo.texture;
   }
@@ -886,8 +934,7 @@ namespace viewer {
       return;
     }
     if (m_mode == Mode::Pdf && m_scroll != nullptr) {
-      m_scroll->glideTo(m_model.pageBox(m_model.stepRow(targetPage(), direction)).y0);
-      onScroll();
+      goTo(m_model.pageBox(m_model.stepRow(targetPage(), direction)).y0);
     }
   }
 
@@ -1186,12 +1233,6 @@ namespace viewer {
       turn(page, area);
       at = {area.x0, area.y0};
     };
-    const auto forget = [this](Page& page, const std::vector<Image*>& images, std::size_t i) {
-      if (page.texture.valid() && i < images.size() && images[i] != nullptr) {
-        m_window.updateInPlace([&](Renderer& renderer) { images[i]->setExternalTexture(renderer, {}); });
-      }
-      dropPage(page);
-    };
     // What the user is in the middle of ends; what stands on the pages goes round with them.
     m_selecting = false;
     m_drawing = false;
@@ -1216,9 +1257,11 @@ namespace viewer {
           mark.ends = {from.x, from.y, to.x, to.y};
         }
       }
-      forget(m_pages[i], m_pageImages, i);
-      forget(m_thumbs[i], m_thumbImages, i);
+      // The pictures turn with the page, until it is drawn as it stands now.
+      m_pages[i].requestedWidth = 0;
+      m_thumbs[i].requestedWidth = 0;
     }
+    dropOldTiles();
     for (auto it = m_tiles.begin(); it != m_tiles.end();) {
       if (step(it->second.page) != 0) {
         dropTile(it->second);
@@ -1310,10 +1353,12 @@ namespace viewer {
     for (auto* pages : {&m_pages, &m_thumbs}) {
       for (Page& page : *pages) {
         page.requestedWidth = 0;
+        dropSmall(page); // it may come back much later, on the wrong paper
       }
     }
     for (auto& [key, tile] : m_tiles) {
       tile.pageWidth = 0;
+      swapPage(tile.page);
     }
     DeferredCall::callLaterIfAlive(m_alive, [this, generation = m_generation] {
       if (generation == m_generation) {
@@ -1401,8 +1446,50 @@ namespace viewer {
     if (m_mode != Mode::Pdf || m_scroll == nullptr || m_model.pageCount() == 0) {
       return;
     }
-    m_scroll->glideTo(pageTop(std::min(page, m_model.pageCount() - 1)));
-    onScroll();
+    goTo(pageTop(std::min(page, m_model.pageCount() - 1)));
+  }
+
+  void ViewerWindow::goTo(float top) {
+    const float to = std::clamp(top, 0.0F, m_scroll->maxScrollOffset());
+    const bool far = std::abs(to - m_scroll->scrollOffset()) > m_scroll->height();
+    m_ahead = far ? std::optional(to) : std::nullopt;
+    m_aheadFrom = m_scroll->scrollTarget();
+    if (!far) {
+      m_aheadWait.stop();
+      m_scroll->glideTo(to);
+      onScroll();
+      return;
+    }
+    if (!m_aheadWait.active()) { // a second jump does not wait longer than the first
+      m_aheadWait.start(kAhead, [this] { arrive(); });
+    }
+    saveViewState(); // the window may close before it gets there
+    requestVisiblePages();
+  }
+
+  void ViewerWindow::arrive() {
+    m_aheadWait.stop();
+    if (const auto to = std::exchange(m_ahead, std::nullopt); to && m_scroll != nullptr) {
+      m_scroll->glideTo(*to);
+      onScroll();
+    }
+  }
+
+  std::pair<std::size_t, std::size_t> ViewerWindow::wayTo(float goal) const {
+    // A glide over a long way starts a view before its end.
+    const float view = m_scroll->height();
+    const bool down = goal > m_scroll->scrollOffset();
+    return m_model.visiblePages(goal - (down ? view : 0.0F), goal + view * (down ? 1.0F : 2.0F));
+  }
+
+  bool ViewerWindow::drawnAhead() const {
+    const auto [first, last] = wayTo(*m_ahead);
+    for (std::size_t i = first; i <= last && i < m_pages.size(); ++i) {
+      if (!m_pages[i].texture.valid()) { // its pixels alone are nothing to show yet
+        return false;
+      }
+    }
+    return true;
   }
 
   std::size_t ViewerWindow::currentPage() const {
@@ -1413,7 +1500,7 @@ namespace viewer {
   }
 
   std::size_t ViewerWindow::targetPage() const {
-    return m_scroll != nullptr ? m_model.pageAt(m_scroll->scrollTarget() + 1.0F) : currentPage();
+    return m_scroll != nullptr ? m_model.pageAt(m_ahead.value_or(m_scroll->scrollTarget()) + 1.0F) : currentPage();
   }
 
   void ViewerWindow::onScroll() {
@@ -1627,14 +1714,17 @@ namespace viewer {
     const float scale = m_pixels = m_window.pixelScale();
     // Keep a few rendered pages around the view; a long document must not hold every page in memory.
     constexpr std::size_t kKeep = 3;
+    // Where a long way leads to: drawn first, so that the pages are there when the view is.
+    const float goal = m_ahead.value_or(m_scroll->scrollTarget());
+    const auto [wayFirst, wayLast] = wayTo(goal);
+    const bool far = std::abs(goal - top) > view;
     for (std::size_t i = 0; i < m_pages.size(); ++i) {
-      if ((i + kKeep < first || i > last + kKeep) && m_pages[i].requestedWidth != 0) {
-        dropPage(m_pages[i]);
-        if (i < m_pageImages.size() && m_pageImages[i] != nullptr) {
-          m_window.updateInPlace([&](Renderer& renderer) { m_pageImages[i]->setExternalTexture(renderer, {}); });
-        }
+      const bool needed = (i + kKeep >= first && i <= last + kKeep) || (i >= wayFirst && i <= wayLast);
+      if (!needed && (m_pages[i].requestedWidth != 0 || m_pages[i].texture.valid())) {
+        releasePage(m_pages, i);
       }
     }
+    bool soft = false;
     const auto queuePage = [&](std::size_t i, Job::Need need) {
       if (i >= m_pages.size()) {
         return;
@@ -1644,13 +1734,20 @@ namespace viewer {
       const RectF box = m_model.pageBox(i);
       // Past kBaseWidth the whole page stays at that width and tiles carry the detail in view.
       const auto width = std::min(kBaseWidth, static_cast<std::uint32_t>(std::lround((box.x1 - box.x0) * scale)));
-      // Render again only when the zoom changed the width noticeably.
-      if (m_pages[i].requestedWidth != 0 && std::abs(static_cast<float>(m_pages[i].requestedWidth) - static_cast<float>(width))
-                                                < 0.1F * static_cast<float>(width)) {
+      // A small change of the zoom can wait until it came to rest.
+      const std::uint32_t has = m_pages[i].requestedWidth;
+      if (has == width) {
+        return;
+      }
+      if (!m_exact && has != 0 && std::abs(static_cast<float>(has) - static_cast<float>(width)) < 0.1F * static_cast<float>(width)) {
+        soft = true;
         return;
       }
       m_jobs.push_back({.kind = Job::Kind::Page, .page = i, .width = width, .need = need});
     };
+    for (std::size_t n = 0; far && n <= wayLast - wayFirst; ++n) { // in the order they pass
+      queuePage(goal > top ? wayFirst + n : wayLast - n, Job::Need::PageInView);
+    }
     for (std::size_t i = viewFirst; i <= viewLast; ++i) {
       queuePage(i, Job::Need::PageInView);
     }
@@ -1664,7 +1761,17 @@ namespace viewer {
     queueTiles();
     queueThumbs();
     std::ranges::stable_sort(m_jobs, {}, &Job::need);
+    if (soft) {
+      m_sharpen.start(kSharpen, [this] {
+        m_exact = true;
+        requestVisiblePages();
+        m_exact = false;
+      });
+    }
     pump();
+    for (const std::size_t page : std::vector(m_swaps.begin(), m_swaps.end())) {
+      finishSwap(page); // one that left the view waits for nothing
+    }
   }
 
   void ViewerWindow::queueTiles() {
@@ -1738,11 +1845,8 @@ namespace viewer {
       const RectF box = m_model.pageBox(i);
       const float h = kThumbWidth * s * (box.y1 - box.y0) / std::max(1.0F, box.x1 - box.x0);
       if (y + h < top || y > bottom) {
-        if (m_thumbs[i].requestedWidth != 0) {
-          dropPage(m_thumbs[i]);
-          if (i < m_thumbImages.size() && m_thumbImages[i] != nullptr) {
-            m_window.updateInPlace([&](Renderer& renderer) { m_thumbImages[i]->setExternalTexture(renderer, {}); });
-          }
+        if (m_thumbs[i].requestedWidth != 0 || m_thumbs[i].texture.valid()) {
+          releasePage(m_thumbs, i);
         }
       } else if (m_thumbs[i].requestedWidth == 0) {
         m_jobs.push_back({.kind = Job::Kind::Thumb, .page = i, .width = width, .need = Job::Need::Thumb});
@@ -1780,8 +1884,11 @@ namespace viewer {
         requestRender(cache, job.page, job.width);
       }
     }
-    if (m_edit && m_inFlight == 0 && m_jobs.empty()) {
+    if (m_edit && m_inFlight == 0 && m_jobs.empty() && m_swaps.empty()) { // what was typed stays until its page shows it
       m_edit->settled();
+    }
+    if (m_ahead && m_scroll != nullptr && drawnAhead()) {
+      arrive();
     }
   }
 
@@ -1790,9 +1897,7 @@ namespace viewer {
   }
 
   void ViewerWindow::dropTile(Tile& tile) {
-    if (tile.px.texture.valid()) {
-      m_dropped.push_back(tile.px.texture);
-    }
+    dropPage(tile.px);
     if (tile.node != nullptr && tile.node->parent() != nullptr) {
       (void)tile.node->parent()->removeChild(tile.node);
       m_window.invalidate();
@@ -1808,13 +1913,21 @@ namespace viewer {
     tile.x = job.x;
     tile.y = job.y;
     takeJob();
+    const bool inView = job.need == Job::Need::TileInView;
+    if (inView) {
+      ++m_coming[job.page];
+    }
     preview::HelperMsg msg{.op = preview::op::RenderTile, .a = renderPage(job.page), .b = job.width,
                            .c = job.x, .d = job.y, .e = job.w << 16U | job.h};
-    m_helper->request(msg, [this, job, turn = m_model.turns().of(job.page), shape = m_shape, generation = m_generation](const preview::HelperReply& reply) {
+    m_helper->request(msg, [this, job, inView, turn = m_model.turns().of(job.page), shape = m_shape, generation = m_generation](const preview::HelperReply& reply) {
       if (generation != m_generation) {
         return;
       }
+      m_drew = std::chrono::steady_clock::now();
       endJob();
+      if (inView) {
+        arrivedFor(job.page);
+      }
       if (shape != m_shape) {
         return;
       }
@@ -1824,13 +1937,21 @@ namespace viewer {
           && m.b <= m.d / 4 && static_cast<std::uint64_t>(m.d) * m.c <= reply.data->bytes().size();
       if (it != m_tiles.end() && it->second.pageWidth == job.width && turn == m_model.turns().of(job.page) && valid) {
         Tile& tile = it->second;
+        if (tile.px.next.valid()) {
+          m_dropped.push_back(std::exchange(tile.px.next, {}));
+        }
+        m_uploads.clear(job.page);
         tile.px.pixels = reply.data;
         tile.px.width = m.b;
         tile.px.height = m.c;
         tile.px.stride = m.d;
-        showTile(tile);
+        tile.drawn = job.width;
+        if (!m_swaps.contains(job.page)) {
+          showTile(tile);
+        }
         kLog.debug("tile page {} at {},{} of width {}", job.page + 1, job.x, job.y, job.width);
       }
+      finishSwap(job.page);
       pump();
     });
   }
@@ -1839,25 +1960,24 @@ namespace viewer {
     if (tile.page >= m_tileLayers.size() || m_tileLayers[tile.page] == nullptr) {
       return; // the next build places it
     }
+    if (!m_uploads.due(tile.page, std::chrono::steady_clock::now())) {
+      return; // with the others of its page
+    }
+    bool staged = true;
     m_window.updateInPlace([&](Renderer& renderer) {
-      for (TextureHandle& texture : m_dropped) {
-        renderer.textureManager().unload(texture);
-      }
-      m_dropped.clear();
-      const TextureHandle texture = pageTexture(renderer, tile.px);
-      if (tile.node == nullptr) {
-        tile.node = placeTile(tile);
-      }
-      if (tile.node != nullptr) {
-        tile.node->setExternalTexture(renderer, texture);
-      }
+      unloadDropped(renderer);
+      staged = stageTile(renderer, tile);
+      wearTile(renderer, tile);
     });
+    if (!staged) {
+      uploadFailed(tile.page);
+    }
   }
 
   Image* ViewerWindow::placeTile(const Tile& tile) {
     Node* layer = m_tileLayers[tile.page];
     const RectF box = m_model.pageBox(tile.page);
-    const float f = (box.x1 - box.x0) / static_cast<float>(tile.pageWidth); // logical px per tile px
+    const float f = (box.x1 - box.x0) / static_cast<float>(tile.drawn); // logical px per tile px
     auto image = ui::image({.fit = ImageFit::Stretch, .width = static_cast<float>(tile.px.width) * f,
                             .height = static_cast<float>(tile.px.height) * f});
     image->setParticipatesInLayout(false);
@@ -1866,23 +1986,23 @@ namespace viewer {
   }
 
   void ViewerWindow::dropPage(Page& page) {
-    if (page.texture.valid()) {
-      m_dropped.push_back(page.texture);
+    for (const TextureHandle& texture : {page.texture, page.next, page.small.texture}) {
+      if (texture.valid()) {
+        m_dropped.push_back(texture);
+      }
     }
     page = {};
   }
 
   void ViewerWindow::showRender(std::vector<Page>& cache, std::size_t page) {
-    std::vector<Image*>& images = &cache == &m_pages ? m_pageImages : m_thumbImages;
+    const std::vector<Image*>& images = &cache == &m_pages ? m_pageImages : m_thumbImages;
     if (page >= images.size() || images[page] == nullptr) {
       return; // the next build uploads it
     }
     m_window.updateInPlace([&](Renderer& renderer) {
-      for (TextureHandle& texture : m_dropped) {
-        renderer.textureManager().unload(texture);
-      }
-      m_dropped.clear();
-      images[page]->setExternalTexture(renderer, pageTexture(renderer, cache[page]));
+      unloadDropped(renderer);
+      freshenPicture(renderer, cache[page], &cache == &m_pages ? page : thumbKey(page));
+      dressPage(renderer, page);
     });
   }
 
@@ -2042,40 +2162,27 @@ namespace viewer {
     }
   }
 
-  TextureHandle ViewerWindow::pageTexture(Renderer& renderer, Page& page) {
-    if (page.pixels != nullptr) {
-      if (page.texture.valid()) {
-        m_dropped.push_back(page.texture);
-      }
-      const auto bytes = page.pixels->bytes();
-      page.texture = renderer.textureManager().loadFromRaw(bytes.data(), bytes.size(), static_cast<int>(page.width),
-                                                           static_cast<int>(page.height), static_cast<int>(page.stride),
-                                                           PixmapFormat::BGRA);
-      page.pixels.reset();
-    }
-    if (page.texture.valid() && page.texture.generation != renderer.textureManager().generation()) {
-      // The GL context was lost with the texture; render the page again.
-      page = {};
-      DeferredCall::callLaterIfAlive(m_alive, [this, generation = m_generation] {
-        if (generation == m_generation) {
-          requestVisiblePages();
-        }
-      });
-    }
-    return page.texture;
-  }
-
   void ViewerWindow::requestRender(std::vector<Page>& cache, std::size_t page, std::uint32_t width) {
     cache[page].requestedWidth = width;
     takeJob();
+    if (&cache == &m_pages) {
+      ++m_coming[page];
+    }
     const std::uint64_t seq = ++m_renderOrdinal;
     m_helper->request(
         {.op = preview::op::Render, .a = renderPage(page), .b = width, .c = kMaxPageHeight},
-        [this, &cache, page, width, seq, turn = m_model.turns().of(page), shape = m_shape, generation = m_generation](const preview::HelperReply& reply) {
+        [this, &cache, page, width, seq, turn = m_model.turns().of(page), shape = m_shape, generation = m_generation,
+         asked = std::chrono::steady_clock::now()](const preview::HelperReply& reply) {
           if (generation != m_generation) {
             return;
           }
+          // It begins with this one when the one before is done.
+          const auto now = std::chrono::steady_clock::now();
+          const bool slow = now - std::max(asked, std::exchange(m_drew, now)) > kSlow;
           endJob();
+          if (&cache == &m_pages) {
+            arrivedFor(page);
+          }
           // Sent last, so it runs after this reply is stored.
           DeferredCall::callLaterIfAlive(m_alive, [this, generation] {
             if (generation == m_generation) {
@@ -2093,19 +2200,34 @@ namespace viewer {
               && static_cast<std::uint64_t>(m.d) * m.c <= reply.data->bytes().size();
           if (!valid) {
             cache[page].requestedWidth = 0;
+            finishSwap(page);
             return;
           }
-          if (&cache == &m_pages && std::erase_if(m_pendingInk, [&](const PendingInk& ink) {
-                return ink.page == page && ink.shownAfter && *ink.shownAfter < seq;
-              }) > 0) {
-            fillMarks(page);
-          }
           Page& slot = cache[page];
+          if (slot.next.valid()) {
+            m_dropped.push_back(std::exchange(slot.next, {}));
+          }
+          m_uploads.clear(&cache == &m_pages ? page : thumbKey(page));
           slot.pixels = reply.data;
           slot.width = m.b;
           slot.height = m.c;
           slot.stride = m.d;
-          showRender(cache, page);
+          slot.nextTurn = turn;
+          if (&cache == &m_pages) {
+            m_drawnAt[page] = seq;
+            if (slow) {
+              keepSmall(page);
+            } else {
+              dropSmall(slot);
+            }
+            if (!slot.texture.valid()) {
+              showRender(cache, page); // better soft than blank
+            }
+            swapPage(page);
+            finishSwap(page);
+          } else {
+            showRender(cache, page);
+          }
           if (page == 0 && &cache == &m_pages) {
             kLog.info("shown pdf page 1");
           }
@@ -2215,9 +2337,9 @@ namespace viewer {
     const RectF box = m_model.pageBox(hit->page);
     const RectF r = m_model.hits(hit->page)[hit->index];
     const float y = box.y0 + r.y0 * m_model.zoom();
-    const float top = m_scroll->scrollTarget();
+    const float top = m_ahead.value_or(m_scroll->scrollTarget());
     if (y < top || y > top + m_scroll->height() - 40.0F) {
-      m_scroll->glideTo(y - m_scroll->height() / 3.0F);
+      goTo(y - m_scroll->height() / 3.0F);
     }
     kLog.info("shown hit page {}", hit->page + 1);
   }
@@ -2665,7 +2787,8 @@ namespace viewer {
       widths[i] = (m_model.turns().of(i) % 2 == 0 ? box.x1 - box.x0 : box.y1 - box.y0) / m_model.zoom();
     }
     SaveCopy::Host host{
-        .loop = &m_loop, .window = &m_window, .chooser = chooser, .link = link, .path = m_path, .page = currentPage(), .widths = std::move(widths),
+        .loop = &m_loop, .window = &m_window, .chooser = chooser, .link = link, .path = m_path,
+        .version = unsaved() || m_encrypted ? std::optional<FileId>() : FileId::read(m_path), .page = currentPage(), .widths = std::move(widths),
         .sealed = !m_seals.empty(),
         .document = [this](std::function<void(std::shared_ptr<preview::SharedFd>)> ready) { openCopy(std::move(ready)); },
         .anchor = [this]() -> const Node* {
@@ -3026,8 +3149,7 @@ namespace viewer {
         return true;
       }
       if (m_mode == Mode::Pdf && m_scroll != nullptr && m_model.pageCount() > 0) {
-        m_scroll->glideTo(event.sym == XKB_KEY_Home ? 0.0F : m_model.pageBox(m_model.pageCount() - 1).y0);
-        onScroll();
+        goTo(event.sym == XKB_KEY_Home ? 0.0F : m_model.pageBox(m_model.pageCount() - 1).y0);
         return true;
       }
       return false;
@@ -3130,6 +3252,9 @@ namespace viewer {
     m_photoLines.clear();
     m_textButton = nullptr;
     m_pan.reset();
+    for (Tile& tile : m_oldTiles) {
+      tile.node = nullptr;
+    }
     for (auto& [key, tile] : m_tiles) {
       tile.node = nullptr;
     }
@@ -3184,11 +3309,9 @@ namespace viewer {
   }
 
   std::unique_ptr<Node> ViewerWindow::build(Renderer& renderer, float width, float height) {
-    for (TextureHandle& texture : m_dropped) {
-      renderer.textureManager().unload(texture);
-    }
-    m_dropped.clear();
+    unloadDropped(renderer);
     forgetNodes();
+    const float before = m_areaHeight;
     if (m_window.fullscreen()) {
       forgetCaption(); // it is gone, and none is built
     }
@@ -3196,7 +3319,7 @@ namespace viewer {
     m_areaHeight = height;
     // The caption can precede content, so publish the scale after the pane receives its actual size.
     if (m_mode == Mode::Pdf) {
-      m_model.setViewportWidth(pagesWidth(width));
+      keepPlace(before, [&] { m_model.setViewportWidth(pagesWidth(width)); });
       refreshZoom();
     }
     auto root = ui::column({.align = FlexAlign::Stretch, .width = width, .height = height});
@@ -3702,17 +3825,21 @@ namespace viewer {
       });
       InputArea* sheetArea = sheet.get();
       sheet->setClipChildren(true);
-      auto paper = ui::box({.fill = m_paper == Paper::White ? colorSpecFromRole(ColorRole::Fill1) : paperSpec(m_paper),
-                            .width = w, .height = h});
+      auto paper = ui::box({.fill = paperSpec(m_paper), .width = w, .height = h});
       paper->setParticipatesInLayout(false);
       sheet->addChild(std::move(paper));
       auto image = ui::image({.fit = ImageFit::Contain, .width = w, .height = h});
-      if (const TextureHandle texture = pageTexture(renderer, m_pages[i]); texture.valid()) {
-        image->setExternalTexture(renderer, texture);
+      if (lostPicture(renderer, m_pages[i])) {
+        m_pages[i].requestedWidth = 0;
+        requestSoon();
+      }
+      if (!m_swaps.contains(i) || !m_pages[i].texture.valid()) {
+        freshenPicture(renderer, m_pages[i], i);
       }
       image->setParticipatesInLayout(false);
       m_pageImages[i] = image.get();
       sheet->addChild(std::move(image));
+      dressImage(renderer, m_pageImages[i], i, m_pages[i], m_thumbs[i]);
       auto tiles = ui::box({.width = w, .height = h});
       tiles->setParticipatesInLayout(false);
       tiles->setClipChildren(true);
@@ -3794,20 +3921,43 @@ namespace viewer {
     for (std::size_t i = 0; i < m_markLayers.size(); ++i) {
       fillMarks(i);
     }
-    // Tiles of the old zoom go; the stretched whole page shows until the new ones come.
+    // Tiles of the old zoom stay, stretched, until the new ones are all there.
     for (auto it = m_tiles.begin(); it != m_tiles.end();) {
       Tile& tile = it->second;
       const RectF box = m_model.pageBox(tile.page);
-      if (tile.pageWidth != static_cast<std::uint32_t>(std::lround((box.x1 - box.x0) * m_window.pixelScale()))) {
-        dropTile(tile);
+      const auto width = static_cast<std::uint32_t>(std::lround((box.x1 - box.x0) * m_window.pixelScale()));
+      const bool swaps = m_swaps.contains(tile.page);
+      if (lostPicture(renderer, tile.px)) {
+        tile.pageWidth = 0;
+        requestSoon();
+      }
+      if ((tile.drawn != 0 ? tile.drawn : tile.pageWidth) != width) {
+        tile.px.pixels.reset(); // never shown
+        if (tile.px.next.valid()) {
+          m_dropped.push_back(std::exchange(tile.px.next, {}));
+        }
+        if (tile.px.texture.valid()) {
+          swapPage(tile.page);
+          m_oldTiles.push_back(std::exchange(tile, {}));
+        }
         it = m_tiles.erase(it);
         continue;
       }
-      if (const TextureHandle texture = pageTexture(renderer, tile.px); texture.valid()) {
+      if (!swaps) {
+        freshenPicture(renderer, tile.px, tile.page);
+      }
+      if (tile.px.texture.valid()) {
         tile.node = placeTile(tile);
-        tile.node->setExternalTexture(renderer, texture);
+        tile.node->setExternalTexture(renderer, tile.px.texture);
       }
       ++it;
+    }
+    for (Tile& tile : m_oldTiles) {
+      if (!lostPicture(renderer, tile.px) && tile.px.texture.valid()) {
+        tile.node = placeTile(tile);
+        tile.node->setZIndex(-1);
+        tile.node->setExternalTexture(renderer, tile.px.texture);
+      }
     }
     hscroll->setOnScrollChanged([this](float offset) {
       m_hOffset = offset;
@@ -3820,6 +3970,9 @@ namespace viewer {
     // The end of the last page comes out from under the bars.
     scroll->content()->addChild(ui::node({.height = barSpace()}));
     scroll->setOnScrollChanged([this](float) {
+      if (m_scroll->scrollTarget() != m_aheadFrom) {
+        m_ahead.reset(); // another way was taken
+      }
       onScroll();
       m_window.invalidate();
     });
@@ -4177,21 +4330,23 @@ namespace viewer {
         if (flows()) {
           goToPage(i);
         } else if (m_scroll != nullptr) {
-          m_scroll->glideTo(m_model.pageBox(i).y0);
-          onScroll();
+          goTo(m_model.pageBox(i).y0);
         }
         m_window.sidebarChosen();
       }});
-      auto paper = ui::box({.fill = colorSpecFromRole(ColorRole::Fill1), .width = w, .height = h});
+      auto paper = ui::box({.fill = paperSpec(m_paper), .width = w, .height = h});
       paper->setParticipatesInLayout(false);
       thumb->addChild(std::move(paper));
       auto image = ui::image({.fit = ImageFit::Contain, .width = w, .height = h});
-      if (const TextureHandle texture = pageTexture(renderer, m_thumbs[i]); texture.valid()) {
-        image->setExternalTexture(renderer, texture);
+      if (lostPicture(renderer, m_thumbs[i])) {
+        m_thumbs[i].requestedWidth = 0;
+        requestSoon();
       }
+      freshenPicture(renderer, m_thumbs[i], thumbKey(i));
       image->setParticipatesInLayout(false);
       m_thumbImages[i] = image.get();
       thumb->addChild(std::move(image));
+      dressImage(renderer, m_thumbImages[i], i, m_thumbs[i], m_thumbs[i]);
       // Over the picture, which reaches to the edge and would hide it.
       auto frame = ui::box({.border = colorSpecFromRole(shown ? ColorRole::Accent : ColorRole::Separator),
                             .borderWidth = shown ? 2.0F * s : 1.0F, .width = w, .height = h});
@@ -4223,6 +4378,7 @@ namespace viewer {
         enterPages();
       }
       m_pagesView->start(m_model.pageCount(), shown);
+      lendThumbs();
     }
     if (word == Word::Hide && before != word) {
       if (!m_searchText.empty()) { // the results are of reading
@@ -4281,6 +4437,7 @@ namespace viewer {
     }
     if (word != before && (word == Word::Pages || before == Word::Pages)) {
       if (before == Word::Pages) {
+        takeThumbs();
         m_restorePage = shown;
       }
       rebuild(kPages | kSidebar);
@@ -4537,6 +4694,7 @@ namespace viewer {
           tile.pageWidth = 0;
         }
       }
+      swapPage(page);
     }
     requestVisiblePages();
   }

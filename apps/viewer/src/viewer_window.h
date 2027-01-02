@@ -34,6 +34,7 @@
 #include "ui/controls/multi_click.h"
 #include "ui/controls/zoom_area.h"
 #include "ui/palette.h"
+#include "upload_retry.h"
 
 #include <array>
 #include <chrono>
@@ -44,6 +45,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <variant>
 #include <vector>
 
@@ -291,14 +293,23 @@ namespace viewer {
 
   private:
     enum class Mode : std::uint8_t { Empty, Loading, Locked, Pdf, Image, Error };
+    struct Picture {
+      TextureHandle texture;
+      int turn = 0; // of the page when it was drawn
+      std::uint64_t age = 0;
+    };
     struct Page {
       std::shared_ptr<preview::MappedFd> pixels;
       std::uint32_t width = 0;
       std::uint32_t height = 0;
       std::uint32_t stride = 0;
       std::uint32_t requestedWidth = 0;
-      // Uploaded on the next build; the pixels are then dropped.
+      // The pixels go once they are a texture. That one waits in `next` until it can take the place of what is shown.
+      TextureHandle next;
       TextureHandle texture;
+      int nextTurn = 0; // of the page when the pixels, or `next`, were drawn
+      int turn = 0;     // when `texture` was
+      Picture small; // of one that takes long to draw: it stays when the page is let go and stands in for the next
     };
     struct Job {
       enum class Kind : std::uint8_t { Page, Tile, Thumb };
@@ -317,6 +328,7 @@ namespace viewer {
     struct Tile {
       std::size_t page = 0;
       std::uint32_t pageWidth = 0; // 0 after an edit: rendered again on the next pass
+      std::uint32_t drawn = 0;     // the page width its texture is for
       std::uint32_t x = 0;
       std::uint32_t y = 0;
       Page px;
@@ -467,7 +479,19 @@ namespace viewer {
     void dropHelper();
     // All that belongs to the pages on screen goes; the changes and what is saved of them stay.
     void clearDocument();
-    void layOutPages(const preview::HelperMsg& info);
+    void layOutPages(const preview::HelperMsg& info, const std::vector<PageSize>& sizes = {}); // without them it asks
+    [[nodiscard]] static std::vector<PageSize> sizesIn(const preview::HelperReply& reply);
+    // What the pages showed of the version before: each stays until its page of this one is drawn.
+    struct Before {
+      std::vector<Page> pages;
+      std::vector<Page> thumbs;
+      std::vector<float> shapes; // width by height
+    };
+    std::optional<Before> m_before;
+    void lendThumbs(); // to the pages side by side, which draw their own larger
+    void takeThumbs(); // and theirs, back
+    void keepBefore();
+    void wearBefore();
     // The helper ended while the document is open (viewer_window_repair.cpp): another one gets the file as it was
     // opened and every change again. Until it has them m_lost is true, and new changes wait in m_again.
     void watchHelper();
@@ -481,13 +505,30 @@ namespace viewer {
     void queueTiles();
     void queueThumbs();
     void pump();
+    static constexpr UploadRetry::Key kPhotoKey = 2ULL << 32U;
+    [[nodiscard]] static UploadRetry::Key thumbKey(std::size_t page) { return 1ULL << 32U | page; }
     [[nodiscard]] static std::uint64_t tileKey(std::size_t page, std::uint32_t tx, std::uint32_t ty);
     void dropTile(Tile& tile);
     void requestTile(const Job& job);
+    void arrivedFor(std::size_t page); // what was on its way for it
     void showTile(Tile& tile);
     [[nodiscard]] Image* placeTile(const Tile& tile);
     void requestRender(std::vector<Page>& cache, std::size_t page, std::uint32_t width);
     void dropPage(Page& page);
+    // One that is not needed now.
+    void releasePage(std::vector<Page>& cache, std::size_t page);
+    // A page shows its texture, or its small picture until that one comes, turned as the page is now.
+    void dressPage(Renderer& renderer, std::size_t page);
+    void dressImage(Renderer& renderer, Image* image, std::size_t page, const Page& own, const Page& other) const;
+    void keepSmall(std::size_t page);
+    void dropSmall(Page& page);
+    // What there is of a page as it stands now, its own size or smaller.
+    [[nodiscard]] TextureHandle pictureOf(std::size_t page);
+    // After an edit or a zoom a page keeps what it shows until all of the new is there, then it changes in one frame:
+    // its picture, the tiles in view, and the ink that stood for what was not drawn yet.
+    void swapPage(std::size_t page) { m_swaps.insert(page); }
+    void finishSwap(std::size_t page);
+    void dropOldTiles(std::optional<std::size_t> page = std::nullopt); // of every page without one
     void showRender(std::vector<Page>& cache, std::size_t page);
     void fillMarks(std::size_t page);
     void addInkSegment(Node* layer, const annot::Point& a, const annot::Point& b, float pen, std::uint32_t rgb);
@@ -495,7 +536,19 @@ namespace viewer {
     void refreshMarks();
     void refreshLabels();
     void revealThumb(std::size_t page);
-    [[nodiscard]] TextureHandle pageTexture(Renderer& renderer, Page& page);
+    // Forgets textures that went with their GL context; true when the picture has to be drawn again.
+    [[nodiscard]] static bool lostPicture(Renderer& renderer, Page& page);
+    void unloadDropped(Renderer& renderer);
+    // Makes the pixels a texture, next to the one that is shown. False when that failed: nothing changed then.
+    [[nodiscard]] bool stagePicture(Renderer& renderer, Page& page);
+    void wearPicture(Page& page); // the staged one in place of the other
+    // Both, for a picture that changes alone; with `key` it waits its turn after a failure.
+    void freshenPicture(Renderer& renderer, Page& page, UploadRetry::Key key);
+    [[nodiscard]] bool stageTile(Renderer& renderer, Tile& tile);
+    void wearTile(Renderer& renderer, Tile& tile);
+    void uploadFailed(UploadRetry::Key key);
+    void retryUploads();
+    void requestSoon();
     void onScroll();
     void search(const std::string& query);
     void scanNext();
@@ -532,6 +585,11 @@ namespace viewer {
     void onPagePress(std::size_t page, float x, float y, bool pressed, std::uint32_t time);
     void goToPage(std::size_t page);
     [[nodiscard]] float pageTop(std::size_t page) const;
+    // To a place down the column. A long way is taken once the pages there are drawn, so none of them passes as white.
+    void goTo(float top);
+    void arrive();
+    [[nodiscard]] bool drawnAhead() const;
+    [[nodiscard]] std::pair<std::size_t, std::size_t> wayTo(float goal) const; // the pages that pass on it
     void onPageMotion(float x, float y, bool even);
     // Changes to the document (viewer_window_edit.cpp). The helper makes them, in the order they are sent, and holds
     // the undo history; its reply says which pages to draw again.
@@ -571,6 +629,8 @@ namespace viewer {
     void setFlowSize(int step);
     std::unique_ptr<FlowView> m_flow;
     bool m_flowing = false;       // chosen for this document
+    Timer m_flowWait;        // until its first page is read
+    bool m_flowRead = false; // it is, or takes too long
     float m_flowWheel = 0.0F;     // turns that made no whole step yet
     std::size_t m_restoreBlock = 0; // of the page to restore
     float m_restoreDown = 0.0F;   // below the top of that page, in points of the file
@@ -787,7 +847,9 @@ namespace viewer {
       std::unique_ptr<OpenedFile> file;
       std::unique_ptr<preview::HelperClient> helper;
       bool withPassword = false;
+      std::vector<PageSize> sizes; // of its pages, as far as they were read
     };
+    void readSizes(const preview::HelperMsg& info, std::uint64_t look); // of m_next, then shows it
     void follow(); // watches m_path
     void sayChanged();
     void readAgain(std::unique_ptr<OpenedFile> file, bool withPassword = false);
@@ -945,7 +1007,19 @@ namespace viewer {
     [[nodiscard]] const PageLink* linkAt(std::size_t page, float x, float y) const;
     void follow(const PageLink& link);
     std::unordered_map<std::uint64_t, Tile> m_tiles; // by tileKey
+    std::vector<Tile> m_oldTiles; // of the zoom before, under the new ones until all of those are there
+    std::unordered_set<std::size_t> m_swaps;
+    std::unordered_map<std::size_t, int> m_coming;             // renders under way that a swap waits for, by page
+    std::unordered_map<std::size_t, std::uint64_t> m_drawnAt; // the render a page shows, or will with its swap
+    UploadRetry m_uploads; // by page, its tiles with it, and by thumbKey
+    Timer m_uploadAgain;
+    bool m_requestsSoon = false;
     std::vector<Job> m_jobs;
+    Timer m_sharpen; // a zoom that came to rest
+    std::optional<float> m_ahead; // where a long way leads to, while its pages are drawn
+    float m_aheadFrom = 0.0F;     // and where the view was going before
+    Timer m_aheadWait;
+    bool m_exact = false;
     float m_pixels = 1.0F;    // device px per logical px m_jobs was last made for
     float m_queuedTop = 0.0F; // the scroll offset m_jobs was last made for
     bool m_scrollsUp = false;
@@ -960,6 +1034,7 @@ namespace viewer {
     std::vector<Node*> m_tileLayers;
     // Textures of evicted pages; build() unloads them, as only it has the renderer.
     std::vector<TextureHandle> m_dropped;
+    std::chrono::steady_clock::time_point m_drew{}; // when the helper last had a page or a tile ready
     ScrollView* m_thumbScroll = nullptr;
     ScrollView* m_scroll = nullptr;  // vertical; holds m_hscroll, which pans a zoomed page sideways
     ScrollView* m_hscroll = nullptr;
@@ -1004,6 +1079,8 @@ namespace viewer {
     std::array<AnimationManager::Id, 3> m_columnAnims{}; // scale, shift x, shift y
     bool m_columnSettles = false; // the next page column springs to rest
     void holdColumn();
+    // The pages get another width without a column to lead over: what is in the middle of the view stays there.
+    void keepPlace(float viewHeight, const std::function<void()>& apply);
     void settleColumn();
     void showColumn();
     void resetColumn();

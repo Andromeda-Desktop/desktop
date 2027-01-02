@@ -2,6 +2,7 @@
 
 #include "app/app_loop.h"
 #include "app/app_window.h"
+#include "core/log.h"
 #include "render/core/renderer.h"
 #include "render/core/texture_manager.h"
 #include "render/render_context.h"
@@ -11,6 +12,7 @@
 namespace viewer {
 
   namespace {
+    constexpr Logger kLog("viewer");
     constexpr std::uint32_t kMaxHeight = 4096;
     constexpr int kInFlight = 2; // one is drawn while the next waits
   } // namespace
@@ -44,6 +46,8 @@ namespace viewer {
     m_queue.clear();
     std::ranges::for_each(m_slots, [this](Slot& slot) { drop(slot); });
     m_slots.assign(count, {});
+    m_uploads.clear();
+    m_again.stop();
     m_helper = helper;
   }
 
@@ -94,6 +98,7 @@ namespace viewer {
                           if (valid && page < m_slots.size() && m_slots[page].drawn == width) {
                             Slot& slot = m_slots[page];
                             slot.coming = false;
+                            m_uploads.clear(page);
                             slot.pixels = reply.data;
                             slot.width = m.b;
                             slot.height = m.c;
@@ -115,21 +120,59 @@ namespace viewer {
       return {};
     }
     Slot& slot = m_slots[page];
-    if (slot.pixels != nullptr) {
-      TextureHandle old = slot.texture;
-      const auto bytes = slot.pixels->bytes();
-      slot.texture = renderer.textureManager().loadFromRaw(bytes.data(), bytes.size(), static_cast<int>(slot.width),
-                                                           static_cast<int>(slot.height), static_cast<int>(slot.stride),
-                                                           PixmapFormat::BGRA);
-      slot.pixels.reset();
-      if (old.valid()) {
-        m_dropped.push_back(old); // a node may still show it in this frame
+    if (slot.texture.valid() && slot.texture.generation != renderer.textureManager().generation()) {
+      slot.texture = {}; // it went with its GL context
+      if (slot.pixels == nullptr && !slot.coming) {
+        slot = {};
       }
     }
-    if (slot.texture.valid() && slot.texture.generation != renderer.textureManager().generation()) {
-      slot = {}; // it went with its GL context
+    const auto now = std::chrono::steady_clock::now();
+    if (slot.pixels != nullptr && m_uploads.due(page, now)) {
+      const auto bytes = slot.pixels->bytes();
+      const TextureHandle next = renderer.textureManager().loadFromRaw(bytes.data(), bytes.size(), static_cast<int>(slot.width),
+                                                                       static_cast<int>(slot.height), static_cast<int>(slot.stride),
+                                                                       PixmapFormat::BGRA);
+      if (next.valid()) {
+        if (slot.texture.valid()) {
+          m_dropped.push_back(slot.texture); // a node may still show it in this frame
+        }
+        slot.texture = next;
+        slot.pixels.reset();
+        m_uploads.clear(page);
+      } else { // it keeps the one it has
+        kLog.warn("the small picture of page {} could not be put on the graphics card", page + 1);
+        (void)m_uploads.failed(page, now);
+        if (const auto wait = m_uploads.wait(now)) {
+          m_again.start(*wait, [this] { retry(); });
+        }
+      }
     }
     return slot.texture;
+  }
+
+  void PagePictures::retry() {
+    for (std::size_t page = 0; page < m_slots.size(); ++page) {
+      if (m_slots[page].pixels != nullptr && landed && m_uploads.due(page, std::chrono::steady_clock::now())) {
+        landed(page);
+      }
+    }
+    const auto now = std::chrono::steady_clock::now();
+    m_uploads.forgetDue(now);
+    if (const auto wait = m_uploads.wait(now)) {
+      m_again.start(*wait, [this] { retry(); });
+    }
+  }
+
+  void PagePictures::lend(std::size_t page, TextureHandle texture) {
+    if (page < m_slots.size() && !m_slots[page].texture.valid()) {
+      m_slots[page].texture = texture;
+    } else if (texture.valid()) {
+      m_dropped.push_back(texture);
+    }
+  }
+
+  TextureHandle PagePictures::take(std::size_t page) {
+    return page < m_slots.size() ? std::exchange(m_slots[page], {}).texture : TextureHandle{};
   }
 
   void PagePictures::stale(std::size_t page) {
@@ -159,6 +202,7 @@ namespace viewer {
     }
     std::ranges::for_each(m_slots, [this](Slot& slot) { drop(slot); });
     m_slots = std::move(slots);
+    m_uploads.clear(); // they go by the old numbers
   }
 
 } // namespace viewer

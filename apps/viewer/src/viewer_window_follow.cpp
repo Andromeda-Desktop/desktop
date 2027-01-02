@@ -129,13 +129,35 @@ namespace viewer {
       // Not from within the helper's own answer: it is dropped or becomes the document's.
       DeferredCall::callLaterIfAlive(m_alive, [this, look, info = reply.msg] {
         if (look == m_look && m_next) {
-          showAgain(info);
+          readSizes(info, look);
         }
       });
     });
     if (!bytes.empty()) {
       util::secureWipe(bytes.data(), bytes.size());
     }
+  }
+
+  // All there is to lay it out, so that it takes the place of the one before in one step.
+  void ViewerWindow::readSizes(const preview::HelperMsg& info, std::uint64_t look) {
+    const std::size_t first = m_next->sizes.size();
+    if (info.op != preview::op::InfoReply || info.b <= 1 || first >= info.b) {
+      showAgain(info);
+      return;
+    }
+    m_next->helper->request({.op = preview::op::Sizes, .a = static_cast<std::uint32_t>(first)}, [this, info, look](const preview::HelperReply& reply) {
+      DeferredCall::callLaterIfAlive(m_alive, [this, info, look, sizes = sizesIn(reply)] {
+        if (look != m_look || !m_next) {
+          return;
+        }
+        m_next->sizes.insert(m_next->sizes.end(), sizes.begin(), sizes.end());
+        if (sizes.empty()) {
+          showAgain(info); // it is laid out as it goes
+        } else {
+          readSizes(info, look);
+        }
+      });
+    });
   }
 
   void ViewerWindow::dropNext() {
@@ -182,6 +204,9 @@ namespace viewer {
     saveViewState();
     std::unique_ptr<NextVersion> next = std::move(m_next);
     m_loop.removeSource(next->helper.get());
+    if (!refused) {
+      keepBefore();
+    }
     clearDocument();
     m_identity = next->file->version();
     m_file = std::move(next->file);
@@ -219,8 +244,11 @@ namespace viewer {
     m_loop.addSource(m_helper.get());
     m_mode = Mode::Loading;
     updateTitle();
-    rebuild();
-    layOutPages(info);
+    if (next->sizes.size() < info.b && info.b > 1) {
+      next->sizes.clear();
+      rebuild();
+    }
+    layOutPages(info, next->sizes);
   }
 
 } // namespace viewer
