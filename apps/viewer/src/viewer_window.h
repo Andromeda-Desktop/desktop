@@ -907,6 +907,8 @@ namespace viewer {
     [[nodiscard]] bool canUndo() const;
     [[nodiscard]] bool canRedo() const;
     void fileToShare(std::function<void(const std::filesystem::path&)> ready);
+    void writeTo(const std::filesystem::path& path, std::function<void(bool ok)> done); // the document with its changes
+    void saveWordCopy(desk::FileChooser* chooser);
     Button* m_printButton = nullptr; // a PDF's; these two hide with the share button
     Button* m_viewButton = nullptr;
     StateStore& m_state;

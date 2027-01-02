@@ -93,18 +93,18 @@ namespace viewer {
     constexpr std::uint32_t kTextBox = 8000; // a picture for the text reader: at most picture_text::kMaxPixels
     // proto MAX_PAYLOAD: a longer request ends the helper.
     constexpr std::size_t kMaxQuery = 256;
-    std::string pdfFailure(const preview::HelperReply& reply) {
+    std::string pdfFailure(const preview::HelperReply& reply, bool word) {
       if (reply.msg.op != preview::op::Error) {
         return i18n::tr("viewer.errors.helper");
       }
       const auto reason = [&] {
         switch (reply.msg.a) {
-        case preview::kNotPdf: return i18n::tr("viewer.errors.not-pdf");
-        case preview::kDamaged: return i18n::tr("viewer.errors.damaged");
-        case preview::kEncryption: return i18n::tr("viewer.errors.encryption");
+        case preview::kNotPdf: return i18n::tr(word ? "viewer.errors.damaged-word" : "viewer.errors.not-pdf");
+        case preview::kDamaged: return i18n::tr(word ? "viewer.errors.damaged-word" : "viewer.errors.damaged");
+        case preview::kEncryption: return i18n::tr(word ? "viewer.errors.encryption-word" : "viewer.errors.encryption");
         case preview::kPermission: return i18n::tr("viewer.errors.permission");
         case preview::kMissing: return i18n::tr("viewer.errors.missing");
-        default: return i18n::tr("viewer.errors.invalid-pdf");
+        default: return i18n::tr(word ? "viewer.errors.damaged-word" : "viewer.errors.invalid-pdf");
         }
       }();
       const std::string detail(reply.payload.begin(), reply.payload.end());
@@ -630,7 +630,7 @@ namespace viewer {
         } else if (m_lost) {
           tellNotRepaired(false);
         } else {
-          fail(pdfFailure(reply));
+          fail(pdfFailure(reply, m_word));
         }
         return;
       }
@@ -2711,6 +2711,10 @@ namespace viewer {
       return;
     }
     finishTyping();
+    if (m_word) {
+      saveWordCopy(chooser);
+      return;
+    }
     std::vector<float> widths(m_model.pageCount());
     for (std::size_t i = 0; i < widths.size(); ++i) {
       const RectF box = m_model.pageBox(i);

@@ -251,9 +251,7 @@ fn read_opened_in(pkg: &Package, chunks: ChunkState) -> Result<(Document, usize,
     if let Some(p) = part(rt::SETTINGS) {
         r.read_color_mapping(&p);
     }
-    if let Some(p) = part(rt::STYLES) {
-        lenient("styles", r.read_styles(&p));
-    }
+    lenient("styles", r.read_styles(&part(rt::STYLES).unwrap_or_default()));
     if let Some(p) = part(rt::NUMBERING) {
         lenient("numbering", r.read_numbering(&p));
     }

@@ -6,6 +6,7 @@
 #include "app/app_loop.h"
 #include "app/app_window.h"
 #include "app/command_table.h"
+#include "app/file_chooser.h"
 #include "core/log.h"
 #include "i18n/i18n.h"
 #include "protocols/async_file_writer.h"
@@ -141,21 +142,57 @@ namespace viewer {
       }
     };
     const std::filesystem::path path = placeToSend(m_path.filename().string());
-    auto file = NewFile::at(path);
+    writeTo(path, [path, failed, ready = std::move(ready)](bool ok) { ok ? ready(path) : failed(); });
+  }
+
+  void ViewerWindow::writeTo(const std::filesystem::path& path, std::function<void(bool ok)> done) {
+    auto file = m_helper ? NewFile::at(path) : nullptr;
     if (!file) {
-      failed();
+      done(false);
       return;
     }
     // Locked as the file is: a password does not go because something was changed.
     m_helper->request({.op = preview::op::Save}, file->fd(),
-                      [this, file, path, failed, ready = std::move(ready), generation = m_generation](const preview::HelperReply& reply) {
+                      [this, file, done = std::move(done), generation = m_generation](const preview::HelperReply& reply) {
                         NewFile::finish(file, reply.msg.op == preview::op::Saved && generation == m_generation,
-                                        [alive = std::weak_ptr<bool>(m_alive), path, failed, ready](bool ok) {
+                                        [alive = std::weak_ptr<bool>(m_alive), done](bool ok) {
                                           if (!alive.expired()) {
-                                            ok ? ready(path) : failed();
+                                            done(ok);
                                           }
                                         });
                       });
+  }
+
+  // A Word file is copied as what it is.
+  void ViewerWindow::saveWordCopy(desk::FileChooser* chooser) {
+    if (chooser == nullptr) {
+      return;
+    }
+    m_window.exportHandle([this, chooser, alive = std::weak_ptr<bool>(m_alive), generation = m_generation](const std::string& parent) {
+      if (alive.expired()) {
+        return;
+      }
+      const auto chosen = [this, alive, generation](std::optional<std::filesystem::path> path) {
+        if (alive.expired() || !path || generation != m_generation) {
+          return;
+        }
+        if (path->extension().empty()) {
+          *path += m_path.extension();
+        }
+        writeTo(*path, [this, path = *path, depth = m_depth](bool ok) {
+          kLog.info("copy {}", ok ? "saved" : "not saved");
+          if (ok) {
+            m_copiedDepth = depth; // what the person typed is safe in the copy
+          }
+          if (m_toast && ok) {
+            m_toast(i18n::tr("viewer.copy.saved", "name", path.filename().string()), i18n::tr("viewer.copy.show"), [path] { showInFiles(path); });
+          } else if (m_toast) {
+            m_toast(i18n::tr("viewer.copy.not-saved"), {}, {});
+          }
+        });
+      };
+      chooser->saveFile(parent, i18n::tr("viewer.copy.where"), freeName(m_path).filename().string(), chosen);
+    });
   }
 
   void ViewerWindow::showShareMenu(LinkShare* link) {

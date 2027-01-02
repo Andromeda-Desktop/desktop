@@ -185,7 +185,7 @@ impl<'a> Builder<'a> {
             // long run of marks quadratic.
             let twin_for = |face: Option<FaceRef>, ch: char| {
                 face.is_some_and(|f| {
-                    !f.is_east_asian() && (is_maths(ch) || is_times_twin(&primary.family) && (!draws_something(ch) || times_new_roman_covers(ch)))
+                    !f.is_east_asian() && (keeps_line(ch) || is_times_twin(&primary.family) && (!draws_something(ch) || times_new_roman_covers(ch)))
                 })
             };
             let mut with_base = false;
@@ -336,6 +336,10 @@ impl<'a> Builder<'a> {
                         (a * k, d * k)
                     }
                 }
+            }
+            // An Arabic font nobody has: Word takes Arial's letters and line, not the tall one of what stands in here.
+            None if r.substituted && office.is_none() && face.family.contains("Arabic") => {
+                (0.938 * face.upem, 0.212 * face.upem)
             }
             None => wordcraft_fonts::word::line_metrics(&face),
         };
@@ -1001,10 +1005,11 @@ pub(crate) fn is_times_twin(family: &str) -> bool {
     !family.trim().eq_ignore_ascii_case("Times New Roman") && wordcraft_fonts::word::metric_compatible("Times New Roman", family)
 }
 
-/// Mathematical and technical signs: Word draws one the run's font lacks from Cambria Math, whose
-/// own very tall line it doesn't take.
-fn is_maths(c: char) -> bool {
-    matches!(c, '\u{2200}'..='\u{23ff}')
+/// Letters that leave the line as tall as the run's own font makes it when another font draws them. Mathematical and
+/// technical signs: Word takes them from Cambria Math without its very tall line. Hebrew and Arabic: Word's own
+/// fonts hold them, in lines much like those of their Latin letters, and what stands in here is far taller.
+fn keeps_line(c: char) -> bool {
+    matches!(c, '\u{2200}'..='\u{23ff}' | '\u{590}'..='\u{6ff}' | '\u{750}'..='\u{77f}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{fefc}')
 }
 
 /// Characters Times New Roman covers, so a character its metric twin lacks ("₽", "‒",
