@@ -142,6 +142,12 @@ namespace andromeda {
     [[nodiscard]] const LateLatch& lateLatch() const { return m_lateLatch; }
     // Frames held until just before their vblank.
     [[nodiscard]] uint64_t lateLatchFrames() const { return m_lateLatchFrames; }
+#ifdef ANDROMEDA_TEST_IPC
+    // When each frame that changed something was committed, in ns, since the last call; the first call begins it.
+    [[nodiscard]] std::vector<std::int64_t> takeFrameTimes() {
+      return std::exchange(m_frameTimes, std::vector<std::int64_t>{}).value_or(std::vector<std::int64_t>{});
+    }
+#endif
     // Client frames committed ahead of their callbacks.
     [[nodiscard]] uint64_t earlyFrames() const { return m_earlyFrames; }
     [[nodiscard]] bool fullscreenShown() const { return m_fullscreenApp.has_value(); }
@@ -820,6 +826,9 @@ namespace andromeda {
     Listener m_requestState;
     Listener m_present;
     Listener m_committed;
+#ifdef ANDROMEDA_TEST_IPC
+    std::optional<std::vector<std::int64_t>> m_frameTimes;
+#endif
     Listener m_destroy;
   };
 

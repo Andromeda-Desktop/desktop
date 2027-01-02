@@ -4244,6 +4244,13 @@ namespace andromeda {
 
   void Output::onCommitted(Output* self, void* data) {
     const wlr_output_state& state = *static_cast<wlr_output_event_commit*>(data)->state;
+#ifdef ANDROMEDA_TEST_IPC
+    if (self->m_frameTimes && (state.committed & WLR_OUTPUT_STATE_BUFFER) != 0
+        && ((state.committed & WLR_OUTPUT_STATE_DAMAGE) == 0 || !pixman_region32_empty(&state.damage))) {
+      const timespec& when = static_cast<wlr_output_event_commit*>(data)->when;
+      self->m_frameTimes->push_back(static_cast<std::int64_t>(when.tv_sec) * 1000000000 + when.tv_nsec);
+    }
+#endif
     if ((state.committed & WLR_OUTPUT_STATE_ENABLED) != 0 && !state.enabled) {
       self->forgetFrame();
       if (FifoManager* fifo = self->m_model.protocols.fifo.get()) {
