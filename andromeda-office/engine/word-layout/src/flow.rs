@@ -774,7 +774,7 @@ impl<'a> Flow<'a> {
     /// the break wherever this goes, so moving it would only leave its page empty (#6919).
     fn keep_together(&self, ctx: &mut Ctx, pb: &mut PageBuilder, rooms: Rooms, before: f32) -> f32 {
         let rp = &self.pl.rp;
-        if self.float_past_page(ctx, pb) {
+        if self.float_past_page(pb) {
             pb.advance(self.block, self.body_top);
             unjoin(ctx, self.p);
             pb.y += rp.space_before.min(0.0);
@@ -835,7 +835,7 @@ impl<'a> Flow<'a> {
     /// Whether an object that text wraps around and that is placed from the paragraph's top, with the paragraph's text after
     /// it, reaches past the page's bottom though a page would hold it: the paragraph goes to the next page with it
     /// (measured in Word by docxide-pdf's leading-anchor cases).
-    fn float_past_page(&self, ctx: &Ctx, pb: &PageBuilder) -> bool {
+    fn float_past_page(&self, pb: &PageBuilder) -> bool {
         if pb.web || self.fresh(pb) || pb.sect.columns.count > 1 {
             return false;
         }

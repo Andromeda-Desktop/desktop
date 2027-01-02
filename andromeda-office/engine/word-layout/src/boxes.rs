@@ -23,6 +23,8 @@ pub(crate) enum BoxContext<'a> {
         right: f32,
         /// False for a turned text frame: its x axis becomes page y after rotation.
         clamp: bool,
+        /// It reaches over rows (`w:vMerge`).
+        merged: bool,
     },
 }
 
@@ -42,7 +44,7 @@ impl<'a> BoxInput<'a> {
     }
 
     pub(crate) fn cell(story: StoryRef, blocks: &'a Blocks, prefix: &'a [u32], width: f32, cell: Option<&'a para::CellText>, depth: usize) -> Self {
-        Self { story, blocks, prefix, width, context: BoxContext::Cell { text: cell, left: 0.0, right: width, clamp: false }, depth, frame: None }
+        Self { story, blocks, prefix, width, context: BoxContext::Cell { text: cell, left: 0.0, right: width, clamp: false, merged: false }, depth, frame: None }
     }
 }
 
@@ -262,9 +264,10 @@ pub(crate) fn layout_box(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
     // inline (restored for the story around this box when it's done).
     let outer_hide = std::mem::replace(&mut ctx.hide_deleted, ctx.opts.hides_deleted(story));
     let empty_cell = para::CellText::default();
+    let merged = matches!(context, BoxContext::Cell { merged: true, .. });
     let (in_cell, table, cell_edges) = match context {
         BoxContext::Other => (false, None, None),
-        BoxContext::Cell { text, left, right, clamp } => (true, Some(text.unwrap_or(&empty_cell)), clamp.then_some((left, right))),
+        BoxContext::Cell { text, left, right, clamp, .. } => (true, Some(text.unwrap_or(&empty_cell)), clamp.then_some((left, right))),
     };
     // Word 16.113.3: the override applies in modes 11/12/14, but not mode 15.
     let allow_same_style_space =
@@ -509,6 +512,11 @@ pub(crate) fn layout_box(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                 y += edges.top + pl.height + edges.bottom;
                 // One going on from the line of the paragraph before ends below that line (#3986).
                 y = TakenUp::end(taken.as_ref(), ctx, (y, after), outer_joined);
+                // The empty paragraph that has to end a cell after a table in it takes no room (Word), unless the cell reaches over rows.
+                let after_table = || i.checked_sub(1).and_then(|k| blocks.get(k)).and_then(|b| b.as_table()).is_some_and(|t| t.props.float.is_none());
+                if in_cell && !merged && last && p.text.is_empty() && !listed && pl.rp.borders.is_none() && pl.rp.shading.is_none() && after_table() {
+                    y = para_top;
+                }
                 prev_after = after;
                 prev_after_auto = pl.rp.after_auto;
                 prev_listed = listed;
