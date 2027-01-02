@@ -810,6 +810,8 @@ mod tests_warp_lookups {
             got,
             vec![
                 (11, Rect::new(17.0, 2.0, 100.0, 30.0), wave),
+                // Plain WordArt is stretched over its box too, as Word draws it.
+                (10, Rect::new(8.0, 2.0, 100.0, 30.0), TextWarp::new("textPlain").unwrap()),
                 (11, Rect::new(11.0, 2.0, 100.0, 30.0), arch.clone()),
                 (12, Rect::new(11.0, 2.0, 100.0, 30.0), arch)
             ]

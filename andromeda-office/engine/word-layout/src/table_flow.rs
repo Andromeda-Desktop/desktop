@@ -864,6 +864,7 @@ fn place_floating_table(ctx: &mut Ctx, pb: &mut PageBuilder, tl: &table::TableLa
             None => pb.excl.push(wrap),
         }
         pb.float_tables.push(area);
+        pb.table_gaps.push((area, [dl, dr]));
         return;
     }
 }
@@ -1123,9 +1124,19 @@ fn contour_fragment_edges(body: &[WrapArea], (left, right): (f32, f32)) -> (Vec<
     (cuts, resumes)
 }
 
-/// Move `pb.y` below floating objects in the way of the table's ordinary `x0..x1` position.
+/// Move `pb.y` below floating objects in the way of the table's ordinary `x0..x1` position. A
+/// floating table is only where it stands itself: its distance from the text keeps text away, not
+/// another table (measured).
 fn below_floats(ctx: &mut Ctx, pb: &mut PageBuilder, x0: f32, x1: f32) {
-    pb.y = below(&body_wraps(ctx, pb), pb.y, x0, x1);
+    let mut areas = body_wraps(ctx, pb);
+    for (area, .., kind) in &mut areas {
+        if *kind == AreaKind::Table
+            && let Some((_, [left, right])) = pb.table_gaps.iter().find(|(r, _)| r == area)
+        {
+            *area = area.inset(left.max(0.0), 0.0, right.max(0.0), 0.0);
+        }
+    }
+    pb.y = below(&areas, pb.y, x0, x1);
 }
 
 /// `y`, moved below the wrap areas in `excl` in the way of something spanning `x0..x1` that

@@ -26,6 +26,7 @@ mod keep_next_section;
 mod ligature;
 mod line_end_kern;
 pub(crate) mod linear;
+mod measured;
 mod missing_glyphs;
 mod nbsp;
 mod nested_cant_split;
@@ -312,6 +313,8 @@ fn legacy_table_outdent_ignores_the_first_cells_own_margin() {
     let text_x = |mode: u32| {
         let mut d = Document::new();
         d.settings.compat_mode = Some(mode);
+        // A file whose default table style, if any, gives tables an indent moves them all out.
+        d.settings.no_default_table_style = true;
         let mut table = Table::new(1, 2, 400.0);
         table.props.style = None;
         table.props.cell_margins = Some([0.0, 1.0, 0.0, 0.0]);
@@ -342,6 +345,7 @@ fn legacy_table_outdent_depends_on_an_explicit_indent() {
     let text_x = |mode: u32, indent: Option<f32>, table_margin: f32, first_cell_margin: f32| {
         let mut d = Document::new();
         d.settings.compat_mode = Some(mode);
+        d.settings.no_default_table_style = true;
         let mut table = Table::new(1, 2, 400.0);
         table.props.style = None;
         table.props.indent = indent;
@@ -382,14 +386,14 @@ fn legacy_table_outdent_depends_on_an_explicit_indent() {
 }
 
 /// #3407: older-mode files often leave `w:tblInd` off the table and put it (0) in the default
-/// table style, which the model doesn't keep. A table with a style and no indent of its own can't
-/// be told from one whose style gives it an indent, so it moves out by the first cell's margin and
-/// its text sits on the body text; a table with no style is known to have no indent and stays put.
+/// table style: then every table moves out by the first cell's margin and its text sits on the
+/// body text. In a file without a default table style a table stays put (measured in Word).
 #[test]
 fn legacy_table_outdent_stays_for_a_table_with_a_style() {
     let text_x = |mode: u32, style: Option<&str>| {
         let mut d = Document::new();
         d.settings.compat_mode = Some(mode);
+        d.settings.no_default_table_style = style.is_none();
         let mut table = Table::new(1, 2, 400.0);
         table.props.style = style.map(Into::into);
         table.props.indent = None;
@@ -2327,7 +2331,9 @@ fn a_missing_font_is_drawn_in_its_font_table_alternate() {
         assert_eq!(face_of(font, None, Family::Unclassified), fallback, "{font} keeps its substitute without a recorded class");
     }
     assert_eq!(face_of("Liberation Mono", None, Family::Modern), generic, "a recorded class still applies");
-    assert_eq!(face_of("Georgia", Some("Courier New"), Family::Unclassified), courier, "a drawable alternate still wins");
+    assert_eq!(face_of("Liberation Serif", Some("Courier New"), Family::Unclassified), courier, "a drawable alternate still wins");
+    // Georgia is one Word always has, so no alternate takes its place there.
+    assert_eq!(face_of("Georgia", Some("Courier New"), Family::Unclassified), resolve("Georgia"));
     // An alternate that names another missing font with an alternate of its own: the chain isn't
     // followed.
     let mut d = Document::from_text("Lanterns");
@@ -6420,15 +6426,15 @@ fn unbordered_shading_joins_paragraphs_by_the_indents_they_are_laid_out_with() {
         items.iter().filter_map(|i| if let Placed::Fill { rect, color } = i { (*color == shade).then_some(*rect) } else { None }).collect::<Vec<_>>()
     };
     for in_cell in [false, true] {
-        // One character is the paragraph mark's size: different sizes, different indents.
-        let chars = |sizes: [f32; 2]| {
+        // One character is the default style's size, whatever the paragraph's own.
+        let chars = |n: [f32; 2]| {
             fills(in_cell, &|p, i| {
-                p.props.indent_left_chars = Some(1.0);
-                p.mark.size = Some(sizes[i]);
+                p.props.indent_left_chars = Some(n[i]);
+                p.mark.size = Some([12.0, 24.0][i]);
             })
         };
-        assert_eq!(chars([12.0, 12.0]).len(), 1, "cell {in_cell}");
-        let apart = chars([12.0, 24.0]);
+        assert_eq!(chars([1.0, 1.0]).len(), 1, "cell {in_cell}");
+        let apart = chars([1.0, 2.0]);
         assert!(apart.len() == 2 && apart[1].y - apart[0].bottom() > 5.9, "cell {in_cell}: {apart:?}");
         // The same indent given in characters and in points.
         let same = fills(in_cell, &|p, i| {
@@ -6436,7 +6442,7 @@ fn unbordered_shading_joins_paragraphs_by_the_indents_they_are_laid_out_with() {
             if i == 0 {
                 p.props.indent_left_chars = Some(1.0);
             } else {
-                p.props.indent_left = Some(24.0);
+                p.props.indent_left = Some(12.0);
             }
         });
         assert_eq!(same.len(), 1, "cell {in_cell}: {same:?}");
@@ -8644,12 +8650,11 @@ fn exact_rows_move_on_whole() {
     assert!(at_least.get(1).is_some_and(|n| *n > 0), "the at-least row moves: {at_least:?}");
 }
 
-/// A nested table's cell the page bottom cuts through goes on at the top of the next page with
-/// what is left of it, and the paragraph after the nested table below it, while its neighbour's
-/// text runs on too. The cell's shift used to come from that paragraph (below the page bottom),
-/// which squashed the nested cell to 2pt on the next page.
+/// A nested table's row of an exact height that the page bottom would cut through goes on whole at
+/// the top of the next page (measured in Word), the paragraph after the nested table below it. With
+/// nothing of that cell left above, the whole row goes on, its neighbour's text too.
 #[test]
-fn a_nested_cell_cut_by_the_page_bottom_keeps_its_rest() {
+fn a_nested_exact_row_at_the_page_bottom_goes_on_whole() {
     crate::test_fonts();
     let mut d = Document::from_text("Filler");
     if let Some(wordcraft_doc::Block::Para(p)) = d.body.first_mut().map(std::sync::Arc::make_mut) {
@@ -8670,22 +8675,21 @@ fn a_nested_cell_cut_by_the_page_bottom_keeps_its_rest() {
     let nested = |pg: usize| {
         l.pages[pg].items.iter().find_map(|it| if let Placed::Cell { rect, table, .. } = it { (table.0.len() > 1).then_some(*rect) } else { None })
     };
-    let (Some(a), Some(b)) = (nested(0), nested(1)) else { panic!("the nested cell is on both pages") };
-    assert!((a.bottom() - 720.0).abs() < 0.5, "cut at the page bottom: {a:?}");
-    assert!(a.h + b.h >= 300.0 - 0.5 && a.h + b.h <= 300.0 + 2.5, "the nested cell keeps its height: {a:?} + {b:?}");
+    let (None, Some(b)) = (nested(0), nested(1)) else { panic!("the nested cell is on page 2: {:?} {:?}", nested(0), nested(1)) };
+    assert!((b.h - 300.0).abs() < 0.5, "the nested cell keeps its height: {b:?}");
     let after = l.pages[1].items.iter().find_map(|it| match it {
         Placed::Lines { path, y, .. } if path.0 == vec![1, 0, 1, 1] => Some(*y),
         _ => None,
     });
     assert!(after.is_some_and(|y| y >= b.bottom() - 0.01), "the paragraph after it follows it: {after:?} {b:?}");
-    // The neighbour's text goes on at the top too, every line once.
+    // The neighbour's text is there too, every line once.
     let lines: usize = l
         .pages
         .iter()
         .flat_map(|pg| &pg.items)
         .map(|it| if let Placed::Lines { path, l0, l1, .. } = it { if path.0 == vec![1, 0, 0, 0] { l1 - l0 } else { 0 } } else { 0 })
         .sum();
-    let total = l.pages[0].items.iter().find_map(|it| match it {
+    let total = l.pages.iter().flat_map(|pg| &pg.items).find_map(|it| match it {
         Placed::Lines { path, para, .. } if path.0 == vec![1, 0, 0, 0] => Some(para.lines.len()),
         _ => None,
     });
@@ -8732,6 +8736,7 @@ fn split_row_rejects_a_hostile_cut() {
     };
     let line = |y: f32| Placed::Lines { story, path: path.clone(), para: para.clone(), l0: 0, l1: 1, x: 0.0, y, turn: TextDirection::Horizontal };
     let row = |height: f32, bottom: f32| RowLayout {
+        least: 0.0,
         edge: 0.0,
         height,
         items: vec![line(0.0), line(150.0)],
@@ -10180,12 +10185,12 @@ fn picture_auto_spacing_leading() {
     }
 }
 
-/// A text box is no picture: a line of one, alone or beside a picture, keeps the font's descent
-/// below it like a line with text, multiple spacing adding its share of the font's height (#2454;
+/// A line of text boxes, alone or beside a picture, is as tall as they are, multiple spacing
+/// adding its share of the font's height, as measured in Word (#2454;
 /// a legacy check box sizes its line as text of its size, see
 /// `lowered_pictures_and_check_boxes_take_words_line_heights`).
 #[test]
-fn textbox_keeps_line_descent() {
+fn a_line_of_text_boxes_is_as_tall_as_they_are() {
     use wordcraft_doc::props::LineSpacing;
     let mut failures = Vec::new();
     for multiple in [1.0, 1.15, 2.0] {
@@ -10222,7 +10227,7 @@ fn textbox_keeps_line_descent() {
             assert!(tallest > style.ascent, "the fixture must exceed the text ascent");
             assert!(line.height.is_finite());
             let natural = style.ascent + style.descent;
-            let expected = (tallest + style.descent + (multiple - 1.0) * natural).max(natural * multiple);
+            let expected = (tallest + (multiple - 1.0) * natural).max(natural * multiple);
             if (line.height - expected).abs() >= 0.01 {
                 failures.push(format!("picture={with_picture}, spacing={multiple}: {} vs {expected}", line.height));
             }
@@ -13150,22 +13155,23 @@ fn a_paragraph_of_only_a_page_break_moves_when_it_does_not_fit() {
     assert_eq!(pages(&doc(LineSpacing::Multiple(2.0), single - 0.2, &start)), 2, "double, break before text");
 }
 
-/// #534: indents in characters (`w:firstLineChars`) are measured in the paragraph mark's font
-/// size and win over the indent in points.
+/// #534: indents in characters (`w:firstLineChars`) win over those in points. Measured in Word: a
+/// character of the sides is as wide as the default paragraph style's letters are high, one of the
+/// first line as the paragraph's first letters are, whatever the size of the paragraph's mark.
 #[test]
-fn character_indents_use_the_paragraph_mark_size() {
+fn character_indents_use_the_default_and_the_first_letters_size() {
     crate::test_fonts();
-    let mut p = wordcraft_doc::Paragraph::with_text(&"字".repeat(80), Default::default());
+    let mut p = wordcraft_doc::Paragraph::with_text(&"字".repeat(80), CharProps { size: Some(20.0), ..Default::default() });
     p.props.indent_first = Some(5.0);
     p.props.indent_first_chars = Some(2.0);
     p.props.indent_left_chars = Some(1.0);
-    p.mark.size = Some(20.0);
+    p.mark.size = Some(30.0);
     let mut d = Document::from_text("");
     d.body = vec![wordcraft_doc::para_block(p)];
     let l = lay(&d);
     let para = l.pages[0].items.iter().find_map(|it| if let Placed::Lines { para, .. } = it { Some(para.clone()) } else { None }).unwrap();
-    assert!((para.lines[0].left - 60.0).abs() < 0.01, "first line at {}", para.lines[0].left);
-    assert!((para.lines[1].left - 20.0).abs() < 0.01, "second line at {}", para.lines[1].left);
+    assert!((para.lines[0].left - 52.0).abs() < 0.01, "first line at {}", para.lines[0].left);
+    assert!((para.lines[1].left - 12.0).abs() < 0.01, "second line at {}", para.lines[1].left);
 }
 
 #[test]
@@ -14296,7 +14302,7 @@ fn a_cells_end_mark_below_its_floating_table_adds_no_line() {
     use wordcraft_doc::props::{NumRef, TableFloat};
     // A cell holding a floating table as wide as the cell, then the empty end-of-cell paragraph
     // it anchors: Word ends the cell with the table (docxide-pdf nested-final-mark-*). `before`
-    // empty paragraphs come first; `bookmark` puts a bookmark in the mark; `space` is its space
+    // paragraphs come first, empty ones unless `shows` is "text"; `bookmark` puts a bookmark in the mark; `space` is its space
     // before; `top` the table's distance from the text above it; `shows` gives the mark a
     // number, shading or a border.
     // Returns the gap from the inner table's text to the text below the outer table, a line's
@@ -14324,7 +14330,8 @@ fn a_cells_end_mark_below_its_floating_table_adds_no_line() {
         }
         let mut outer = Table::new(1, 1, 468.0);
         let cell = &mut outer.rows[0].cells[0].blocks;
-        *cell = (0..before).map(|_| wordcraft_doc::para_block(Default::default())).collect();
+        let above = if shows == "text" { "Above" } else { "" };
+        *cell = (0..before).map(|_| wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(above, Default::default()))).collect();
         cell.push(std::sync::Arc::new(wordcraft_doc::Block::Table(inner)));
         cell.push(wordcraft_doc::para_block(mark));
         d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(outer)).unwrap();
@@ -14370,9 +14377,12 @@ fn a_cells_end_mark_below_its_floating_table_adds_no_line() {
     // A table first in its cell isn't raised above the cell's top: no line for the mark.
     let (g, line, _, _) = gap(-2.0, 0, false, 0.0, 0.0, "");
     assert!(g < line * 1.5, "no line below a table first in its cell: gap {g}, line {line}");
-    // Raised above text before it in the cell, the table leaves the mark its line, as in Word.
-    let (g, line, _, _) = gap(-2.0, 1, false, 0.0, 0.0, "");
+    // Raised above text before it in the cell, the table leaves the mark its line, as in Word; over
+    // an empty paragraph it doesn't.
+    let (g, line, _, _) = gap(-2.0, 1, false, 0.0, 0.0, "text");
     assert!(g > line * 1.5, "the mark keeps its line below a raised table: gap {g}, line {line}");
+    let (g, line, _, _) = gap(-2.0, 1, false, 0.0, 0.0, "");
+    assert!(g < line * 1.5, "no line below a table raised over an empty paragraph: gap {g}, line {line}");
     // A mark whose own space before already takes it below the table wasn't pushed: it keeps its line.
     let (g, line, _, _) = gap(0.0, 0, false, 60.0, 0.0, "");
     assert!(g > 60.0 + line * 0.5, "the mark below the table by its space before keeps its line: gap {g}, line {line}");
@@ -15169,6 +15179,7 @@ fn a_split_row_moves_shading_below_the_cut_with_it() {
     let fill = |y: f32, h: f32| Placed::Fill { rect: wordcraft_geom::Rect::new(0.0, y, 100.0, h), color: wordcraft_doc::props::Rgb(200, 0, 0) };
     // The row's own shading (from its top) and a nested cell's shading starting below the cut.
     let row = RowLayout {
+        least: 0.0,
         edge: 0.0,
         height: 200.0,
         items: vec![line_row(0.0), line_row(150.0), fill(0.0, 200.0), fill(150.0, 50.0)],
@@ -15180,7 +15191,9 @@ fn a_split_row_moves_shading_below_the_cut_with_it() {
     let fills = |r: &RowLayout| {
         r.items.iter().filter_map(|i| if let Placed::Fill { rect, .. } = i { Some((rect.y, rect.h)) } else { None }).collect::<Vec<_>>()
     };
-    assert_eq!(fills(&a), vec![(0.0, 100.0)], "only the row's shading above the cut stays");
+    // The part of a row left on a page ends with its text, not with the page (measured in Word).
+    let [(0.0, h)] = fills(&a)[..] else { panic!("only the row's shading above the cut stays: {:?}", fills(&a)) };
+    assert!((h - a.height).abs() < 0.01 && h > 5.0 && h < 40.0, "the shading ends with the row's part: {h}");
     let moved = fills(&b);
     assert_eq!(moved.first().map(|f| f.0), Some(0.0), "the row's shading starts the continuation: {moved:?}");
     let nested = moved.get(1).copied().unwrap_or_default();
@@ -15865,7 +15878,8 @@ fn tight_wrap_follows_an_ellipse() {
         (80.0 - half - 9.0, 80.0 + half + 9.0)
     };
     for &(top, bottom, left, right) in tight.iter().filter(|l| l.0 < 160.0) {
-        let (a, b) = contour(top, bottom);
+        // What clears the shape is the line's letters, not the room below them (measured in Word).
+        let (a, b) = contour(top, if bottom < 80.0 { bottom - 4.0 } else { bottom });
         assert!(right <= a + 1.5 || left >= b - 1.5, "line {top}..{bottom} at {left}..{right} runs into {a}..{b}: {tight:?}");
     }
     // Lines near the ellipse's top and bottom start at the curve, well inside its frame; beside
@@ -19414,7 +19428,9 @@ fn shape_fills_paint_their_frame() {
     let grad = |kind| Fill::Gradient(Arc::new(Gradient { stops: stops.clone(), kind, tile: None, rot_with_shape: true, flip: GradientFlip::None }));
     let ends = |p: Option<Paint>| match p {
         Some(Paint::Linear { p0, p1, stops }) => {
-            assert_eq!(stops, [(0.0, Rgb::BLACK, 1.0), (1.0, Rgb::WHITE, 0.6)]);
+            // Word's colours run on a curve between two stops, drawn with stops in between.
+            assert!(stops.len() > 2 && stops.windows(2).all(|w| w[0].0 < w[1].0 && w[0].1.0 <= w[1].1.0), "{stops:?}");
+            assert_eq!((stops.first(), stops.last()), (Some(&(0.0, Rgb::BLACK, 1.0)), Some(&(1.0, Rgb::WHITE, 0.6))));
             [p0.0, p0.1, p1.0, p1.1].map(|v| (v * 100.0).round() / 100.0)
         }
         o => panic!("{o:?}"),
@@ -19430,9 +19446,9 @@ fn shape_fills_paint_their_frame() {
         Some(Paint::Radial { c, r, .. }) => assert_eq!((c, (r * 100.0).round()), ((60.0, 45.0), (50f32.hypot(25.0) * 100.0).round())),
         o => panic!("{o:?}"),
     }
-    // From the top-left corner (a rectangular path, drawn circular).
+    // From the top-left corner (a rectangular path), in rectangles out to the frame as in Word.
     match paint_for(&grad(GradientKind::Path { shape: PathShape::Rect, focus: [0.0, 0.0, 100.0, 100.0] }), frame) {
-        Some(Paint::Radial { c, .. }) => assert_eq!(c, (10.0, 20.0)),
+        Some(Paint::Box { from, to, .. }) => assert_eq!((from, to), (Rect::new(10.0, 20.0, 0.0, 0.0), frame)),
         o => panic!("{o:?}"),
     }
     assert_eq!(paint_for(&Fill::Solid { color: Rgb::WHITE, transparency: 70.0 }, frame), Some(Paint::Solid(Rgb::WHITE, 1.0 - 0.7)));
@@ -19441,7 +19457,8 @@ fn shape_fills_paint_their_frame() {
     assert_eq!(down.at(60.0, 0.0), (Rgb::BLACK, 1.0));
     assert_eq!(down.at(60.0, 999.0), (Rgb::WHITE, 0.6));
     let (c, a) = down.at(60.0, 45.0);
-    assert!((c.0 as i32 - 128).abs() <= 1 && (a - 0.8).abs() < 1e-3, "{c:?} {a}");
+    // Halfway in light, as Word mixes colours, not in the numbers that stand for them.
+    assert!((c.0 as i32 - 188).abs() <= 1 && (a - 0.8).abs() < 1e-3, "{c:?} {a}");
 }
 
 #[test]
@@ -19531,7 +19548,9 @@ fn percentage_cell_widths_that_disagree_or_span_columns() {
     let near = |got: Vec<f32>, want: [f32; 4], what: &str| {
         assert!(got.iter().zip(want).all(|(g, w)| (g - w).abs() < 0.01), "{what}: columns start at {got:?}, not {want:?}");
     };
-    let at = |shares: [f32; 3]| [0.0, shares[0] * 468.0, shares[1] * 468.0, shares[2] * 468.0];
+    // The table's outer borders stand inside the text width (measured in Word 2013 layout).
+    let full = 468.0 - 0.5;
+    let at = |shares: [f32; 3]| [0.0, shares[0] * full, shares[1] * full, shares[2] * full];
     let p = |v: f32| (Some(v), 1);
     let auto = (None, 1);
     let open = [auto, auto, auto, auto];
@@ -19546,7 +19565,7 @@ fn percentage_cell_widths_that_disagree_or_span_columns() {
         "the other order",
     );
     let merged = starts_at(table(&[&[(Some(50.0), 2), p(10.0), p(40.0)], &open]), &[0], 1);
-    near(vec![merged[0], merged[2], merged[3]].into_iter().chain([0.0]).collect(), [0.0, 0.5 * 468.0, 0.6 * 468.0, 0.0], "merged 50%");
+    near(vec![merged[0], merged[2], merged[3]].into_iter().chain([0.0]).collect(), [0.0, 0.5 * full, 0.6 * full, 0.0], "merged 50%");
     near(
         starts_at(table(&[&[p(40.0), p(10.0), p(10.0), p(40.0)], &[(Some(20.0), 2), auto, auto], &open]), &[0], 2),
         at([0.4, 0.5, 0.6]),
@@ -19607,10 +19626,11 @@ fn percentage_cell_widths_size_the_columns_whichever_rows_ask() {
     fixed.props.fixed = true;
     near(starts(fixed.clone()), of(460.3));
     fixed.props.width_pct = Some(100.0);
-    near(starts(fixed), of(468.0));
+    // The table's outer borders stand inside the text width.
+    near(starts(fixed), of(467.5));
     let mut full = table(0, [40.0, 10.0, 10.0, 40.0]);
     full.props.width_pct = Some(100.0);
-    near(starts(full), of(468.0));
+    near(starts(full), of(467.5));
     let mut narrow = table(0, [20.0, 5.0, 5.0, 20.0]);
     narrow.props.width = Some(360.0);
     near(starts(narrow), of(360.0));
@@ -19727,13 +19747,15 @@ fn ambiguous_widths_keep_grid() {
     let mut spanned = t;
     spanned.rows[0].cells.remove(1);
     spanned.rows[0].cells[0].props.span = 2;
-    for table in [conflicting, percentage, invalid, different_total, spanned] {
+    // Cells that all ask in points make each column as wide as its widest one, whatever the grid
+    // (measured in Word); a percentage or a width that is no number beside them keeps the grid.
+    for (table, want) in [(conflicting, 60.0), (percentage, 40.0), (invalid, 40.0), (different_total, 60.0), (spanned, 50.0)] {
         let mut d = Document::from_text("After");
         d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(table)).unwrap();
         let l = lay(&d);
         let [(x0, _, _)] = para_at(&l, &[0, 1, 0, 0])[..] else { panic!("cell missing") };
         let [(x1, _, _)] = para_at(&l, &[0, 1, 1, 0])[..] else { panic!("cell missing") };
-        assert!((x1 - x0 - 40.0).abs() < 0.01);
+        assert!((x1 - x0 - want).abs() < 0.01, "{} for {want}", x1 - x0);
     }
 }
 
@@ -20315,7 +20337,8 @@ fn triple_table_borders_draw_triple_lines() {
     let items = display::page_display(&d, &l.pages[0], &display::DisplayOptions::default());
     let mut strokes: Vec<_> = items.iter().filter_map(|i| if let display::Draw::Line { stroke, .. } = i { Some(*stroke) } else { None }).collect();
     strokes.sort_by_key(|s| format!("{s:?}"));
-    assert_eq!(strokes, vec![display::Stroke::Double, display::Stroke::Solid, display::Stroke::Triple, display::Stroke::Triple]);
+    // The double one is two lines of its own, a line's width apart (measured in Word).
+    assert_eq!(strokes, [[display::Stroke::Solid; 3].as_slice(), &[display::Stroke::Triple; 2]].concat());
 }
 
 #[test]
@@ -20416,6 +20439,7 @@ fn split_cell_moves_image_frame() {
         let mut kept = image.clone();
         kept.translate(0.0, top - 150.0);
         let row = RowLayout {
+        least: 0.0,
             height: 200.0,
             bottom: 4.0,
             edge: 0.0,
@@ -21856,14 +21880,16 @@ fn spanning_banner_uses_weights() {
             _ => None,
         })
         .unwrap();
-    let widths = [150.0 - minimum, 100.0 - minimum / 3.0, 25.0 + 2.0 * minimum / 3.0, 25.0 + 2.0 * minimum / 3.0];
     let l = banner_layout(SpanWidth::Preferred);
     let actual: Vec<_> =
         l.pages[0].items.iter().filter_map(|it| if let Placed::Cell { rect, row: 1, .. } = it { Some(rect.w) } else { None }).collect();
-    assert_eq!(actual.len(), widths.len());
-    for (got, want) in actual.iter().zip(widths) {
-        assert!((got - want).abs() < 0.01, "spanning banner changed columns: {actual:?}");
-    }
+    // A merged cell's longest word, here the picture, is shared by its columns in proportion to
+    // what they ask and their own longest words (measured in Word), so the narrow ones gain.
+    let [a, b, c, d] = actual[..] else { panic!("{actual:?}") };
+    assert!((c - d).abs() < 0.01 && c > 25.0 && c < 25.0 + minimum, "{actual:?}, longest word {minimum}");
+    let lost = (150.0 - a) / (100.0 - b);
+    assert!(a < 150.0 && b < 100.0 && lost > 1.0, "{actual:?}");
+    assert!((a + b + c + d - 300.0).abs() < 1.0, "{actual:?}");
 }
 
 #[test]
@@ -21872,7 +21898,8 @@ fn automatic_banner_shares_width() {
     let widths: Vec<_> =
         l.pages[0].items.iter().filter_map(|it| if let Placed::Cell { rect, row: 1, .. } = it { Some(rect.w) } else { None }).collect();
     assert_eq!(widths.len(), 4);
-    assert!(widths.iter().all(|w| (w - 75.0).abs() < 0.01), "automatic widths: {widths:?}");
+    // The picture over them and the cell's border, shared evenly.
+    assert!(widths.iter().all(|w| (w - 75.0).abs() < 0.2 && (w - widths[0]).abs() < 0.01), "automatic widths: {widths:?}");
 }
 
 #[test]
@@ -23931,10 +23958,10 @@ fn header_margin_wrap_retry_counts_labels_once() {
     assert_eq!(retried, labels(Wrap::BehindText), "the retried header counts like the one laid out once");
 }
 
-/// #9226: a distinct even-page header is not measured for `page.body.y`, so it keeps its
-/// rendered margin-area layout.
+/// An even page makes room for its own header, as an odd one does (measured in Word): an object of
+/// it stands as it would in a header of every page.
 #[test]
-fn even_page_header_does_not_retry_with_declared_margins() {
+fn an_even_pages_own_header_stands_as_one_of_every_page() {
     use wordcraft_doc::para::{Anchor, Float, FloatAlign, Wrap};
     let even_shape_y = |wrap: Wrap| {
         let mut doc = Document::from_text(&"Body\n".repeat(120));
@@ -23965,11 +23992,12 @@ fn even_page_header_does_not_retry_with_declared_margins() {
         assert_eq!(page.header_story, Some(even_h));
         assert_eq!(page.hf_slot, crate::placed::HfSlot::Even);
         let rect = shapes(&page.header)[0];
-        let expected = page.body.bottom() - (ph - 136.0);
+        // Wrapped objects stand in the declared margins, as in a page's only header.
+        let expected = if wrap == Wrap::Square { ph - 20.0 } else { page.body.bottom() } - (ph - 136.0);
         assert!((rect.y - expected).abs() < 0.01, "{wrap:?}: {rect:?}, expected {expected}");
         rect.y
     };
-    assert!((even_shape_y(Wrap::Square) - even_shape_y(Wrap::BehindText)).abs() < 0.01);
+    assert!(even_shape_y(Wrap::Square) > even_shape_y(Wrap::BehindText));
 }
 
 #[test]

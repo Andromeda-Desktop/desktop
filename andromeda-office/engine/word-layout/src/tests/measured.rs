@@ -1,0 +1,127 @@
+//! Rules measured in Word's own pages, each in the smallest document that shows it.
+
+use crate::{Arc, Block, Document, LayoutCache, LayoutOptions, ParaLayout, Placed, layout};
+use wordcraft_doc::props::{CharProps, FitText, HeightRule, LineSpacing, TextAlignment};
+use wordcraft_doc::{Paragraph, Table, para_block};
+
+fn lay(d: &Document) -> crate::DocLayout {
+    layout(d, &mut LayoutCache::new(), &LayoutOptions::default())
+}
+
+/// The body's paragraphs on a page with their tops, in the order they are placed.
+fn paras(l: &crate::DocLayout, page: usize) -> Vec<(f32, Arc<ParaLayout>)> {
+    l.pages[page].items.iter().filter_map(|i| if let Placed::Lines { y, para, .. } = i { Some((*y, para.clone())) } else { None }).collect()
+}
+
+fn with(text: &str, set: impl Fn(&mut Paragraph)) -> Arc<Block> {
+    let mut p = Paragraph::with_text(text, Default::default());
+    (p.props.space_before, p.props.space_after) = (Some(0.0), Some(0.0));
+    set(&mut p);
+    para_block(p)
+}
+
+fn body(blocks: Vec<Arc<Block>>) -> Document {
+    let mut d = Document::from_text("");
+    d.body = blocks;
+    d
+}
+
+/// Where the glyphs of a line's text end, its last letter's own room included.
+fn wide(p: &ParaLayout) -> f32 {
+    p.clusters.iter().map(|c| c.adv).sum()
+}
+
+#[test]
+fn text_fitted_to_a_width_fills_it_exactly() {
+    crate::test_fonts();
+    for width in [30.0, 90.0, 240.0] {
+        let chr = CharProps { fit_text: Some(FitText { id: 1, width }), spacing: Some(3.0), ..Default::default() };
+        let l = lay(&body(vec![para_block(Paragraph::with_text("Fitted words", chr))]));
+        let (_, p) = &paras(&l, 0)[0];
+        assert!((wide(p) - width).abs() < 0.05, "{} for {width}", wide(p));
+    }
+    // A width of nothing or no number leaves no crash and no endless text.
+    for width in [0.0, f32::NAN, f32::INFINITY, -5.0] {
+        let chr = CharProps { fit_text: Some(FitText { id: 1, width }), ..Default::default() };
+        lay(&body(vec![para_block(Paragraph::with_text("Fitted words", chr))]));
+    }
+}
+
+#[test]
+fn a_rows_part_ends_with_its_text_and_the_rest_keeps_the_height_it_asks() {
+    crate::test_fonts();
+    let mut t = Table::new(1, 1, 300.0);
+    t.rows[0].props.height = Some(150.0);
+    t.rows[0].props.height_rule = HeightRule::AtLeast;
+    let line = |s: &str| with(s, |p| p.props.line_spacing = Some(LineSpacing::Exactly(50.0)));
+    t.rows[0].cells[0].blocks = (0..8).map(|i| line(&format!("Line {i}"))).collect();
+    let filler = with("Above", |p| p.props.line_spacing = Some(LineSpacing::Exactly(420.0)));
+    let l = lay(&body(vec![filler, Arc::new(Block::Table(t)), with("Below", |_| {})]));
+    let cell = |page: usize| l.pages[page].items.iter().find_map(|i| if let Placed::Cell { rect, .. } = i { Some(*rect) } else { None });
+    let (Some(a), Some(b)) = (cell(0), cell(1)) else { panic!("the row stands on both pages") };
+    // 228 pt are left: four lines and not the 28 pt under them.
+    assert!((a.h - 200.0).abs() < 2.0, "{a:?}");
+    assert!((b.h - 200.0).abs() < 2.0, "{b:?}");
+    let mut short = Table::new(1, 1, 300.0);
+    short.rows[0].props.height = Some(150.0);
+    short.rows[0].props.height_rule = HeightRule::AtLeast;
+    short.rows[0].cells[0].blocks = (0..5).map(|i| line(&format!("Line {i}"))).collect();
+    let filler = with("Above", |p| p.props.line_spacing = Some(LineSpacing::Exactly(420.0)));
+    let l = lay(&body(vec![filler, Arc::new(Block::Table(short)), with("Below", |_| {})]));
+    let cell = |page: usize| l.pages[page].items.iter().find_map(|i| if let Placed::Cell { rect, .. } = i { Some(*rect) } else { None });
+    let b = cell(1).map(|r| r.h);
+    assert!(b.is_none_or(|h| h >= 149.0), "what goes on is as tall as the row asks again: {b:?}");
+}
+
+#[test]
+fn a_lines_pictures_and_letters_stand_as_its_text_alignment_says() {
+    crate::test_fonts();
+    let chr = |size: f32| CharProps { size: Some(size), ..Default::default() };
+    let baseline = |align: TextAlignment| {
+        let mut p = Paragraph::with_text("Large", chr(40.0));
+        p.insert_text(5, "small", &chr(10.0)).unwrap();
+        p.props.text_alignment = Some(align);
+        let l = lay(&body(vec![para_block(p)]));
+        let (_, p) = paras(&l, 0).remove(0);
+        // How far the small letters are raised from the line's baseline.
+        let small = p.clusters.iter().find(|c| p.styles[c.style as usize].size < 20.0).unwrap();
+        p.glyphs[small.g0 as usize].dy
+    };
+    let (top, centre, bottom) = (baseline(TextAlignment::Top), baseline(TextAlignment::Center), baseline(TextAlignment::Baseline));
+    assert!(top.abs() > centre.abs() && centre.abs() > bottom.abs() + 1.0, "{top} {centre} {bottom}");
+}
+
+#[test]
+fn a_page_ends_above_a_bottom_border_but_not_above_one_no_line_draws() {
+    crate::test_fonts();
+    use wordcraft_doc::props::{Border, Borders};
+    let bordered = |text: &str| {
+        with(text, |p| {
+            p.props.line_spacing = Some(LineSpacing::Exactly(20.0));
+            p.props.borders = Some(Borders { bottom: Some(Border { space: 10.0, ..Border::single(1.0) }), ..Default::default() });
+        })
+    };
+    let room = 41.0;
+    let page_of = |text: &str| {
+        let filler = with("Above", |p| p.props.line_spacing = Some(LineSpacing::Exactly(648.0 - room)));
+        let l = lay(&body(vec![filler, bordered(text), with("After", |_| {})]));
+        l.caret(&wordcraft_doc::Pos::body(1, 0)).unwrap().page
+    };
+    assert_eq!(page_of("One\nTwo"), 1, "the border under the second line needs 11 pt more");
+    assert_eq!(page_of(&format!("One{}", wordcraft_doc::para::PAGE_BREAK)), 0, "a page break draws no border under it");
+}
+
+#[test]
+fn the_caret_after_an_equation_in_pieces_stands_past_all_of_them() {
+    crate::test_fonts();
+    let mut d = Document::from_text("A  b");
+    let math = wordcraft_doc::math::Math { nodes: wordcraft_doc::math::parse_linear("x+y=z+w"), ..Default::default() };
+    let p = d.para_mut(crate::StoryRef::Body, &crate::Path::top(0)).unwrap();
+    p.insert_object(2, crate::InlineObject::Equation { linear: "x+y=z+w".into(), display: false, math }, &Default::default()).unwrap();
+    let l = lay(&d);
+    let (_, para) = paras(&l, 0).remove(0);
+    assert!(para.math_parts.len() > 1, "the equation may break at its signs");
+    let (before, after) = (para.x_of(0, 2).unwrap(), para.x_of(0, 5).unwrap());
+    let math = para.maths[0].1.width;
+    assert!(after - before >= math - 0.5, "{before} to {after} for {math}");
+}

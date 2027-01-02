@@ -65,6 +65,9 @@ pub(crate) struct PageBuilder<'a> {
     pub(crate) excl: Vec<WrapArea>,
     /// Wrap areas of the floating tables on this page, which others may not overlap.
     pub(crate) float_tables: Vec<Rect>,
+    /// The sides of their areas that are only their distance from the text: a table in the text may
+    /// stand in them.
+    pub(crate) table_gaps: Vec<(Rect, [f32; 2])>,
     /// Line numbering counter.
     pub(crate) line_no: u32,
     /// Index of the first body item of the current page (vertical alignment shifts from here).
@@ -423,6 +426,7 @@ impl PageBuilder<'_> {
         self.seeded = self.excl.len();
         self.framed.clear();
         self.float_tables.clear();
+        self.table_gaps.clear();
         if self.sect.line_numbers.as_ref().is_some_and(|l| l.restart == wordcraft_doc::section::LineNumberRestart::Page) {
             self.line_no = 0;
         }

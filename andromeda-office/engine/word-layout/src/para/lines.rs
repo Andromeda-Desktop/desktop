@@ -667,7 +667,9 @@ impl<'e> Breaker<'e> {
             // Word for Windows with 9 pt text and 11–20 pt tabs, spaces and ideographic spaces.
             // Floating and hidden drawings have no inline extent; their anchor font takes no height.
             let anchor = matches!(c.kind, ClKind::Object(_)) && c.adv == 0.0 && c.obj_h == 0.0;
-            if matches!(c.kind, ClKind::Marker | ClKind::Space | ClKind::Tab) || anchor || c0 + k < dropped {
+            // Nor does a line break after them (measured: 14 pt letters with a 26 pt break keep their line).
+            let ending = c.kind == ClKind::LineBreak && any;
+            if matches!(c.kind, ClKind::Marker | ClKind::Space | ClKind::Tab) || anchor || ending || c0 + k < dropped {
                 continue;
             }
             let Some(st) = pl.styles.get(c.style as usize) else { continue };

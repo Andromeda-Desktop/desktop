@@ -263,7 +263,11 @@ fn place_text_frame(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, fr: &Tex
         Some(o) => Rect::new(o.rect.x, o.rect.y, width, o.rect.h.max(tall)),
         None => {
             let rect = place(pb, ctx.mirror);
-            if fr.v_anchor == "text" && rect.bottom() > pb.bottom && !pb.at_top() {
+            let exact = fr.h_exact && fr.h.is_some();
+            let shared = if fr.v_anchor == "text" && !pb.at_top() && !exact { shared_frame_height(ctx, block, fr, width, (text, after)) } else { 0.0 };
+            // The paragraphs that share a frame go to the next page together, also where no page
+            // holds them all (measured in Word).
+            if fr.v_anchor == "text" && rect.bottom().max(rect.y + shared) > pb.bottom && !pb.at_top() {
                 pb.advance(block, body_top);
                 place(pb, ctx.mirror)
             } else {
@@ -315,6 +319,24 @@ fn place_text_frame(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, fr: &Tex
     }
     pb.open_frame = Some(crate::page::OpenFrame { frame: fr.clone(), block, at: (pb.pages.len(), pb.col), rect, text, after, area });
     true
+}
+
+/// How tall the text of a frame gets with the paragraphs after body block `block` that share it,
+/// whose own text is `text` tall with `after` below it.
+fn shared_frame_height(ctx: &mut Ctx, block: usize, fr: &TextFrame, width: f32, (mut text, mut after): (f32, f32)) -> f32 {
+    let doc = ctx.doc;
+    let eq_count = ctx.eq_count;
+    for next in doc.body.iter().skip(block + 1).take(200).map_while(|b| b.as_para()) {
+        if doc.styles.resolve_para_in(&next.props, None).frame.as_ref() != Some(fr) {
+            break;
+        }
+        let pl = ctx.para_labelled(next, width, None, &[], 0.0, None);
+        let edges = Edges::own(&pl, 0, pl.lines.len());
+        text += after.max(pl.rp.space_before.max(0.0)) + edges.top + pl.height + edges.bottom;
+        after = pl.rp.space_after.max(0.0);
+    }
+    ctx.eq_count = eq_count;
+    text
 }
 
 /// Whether the view lays the body out as one page as wide as the window (`PageBuilder::web`).
@@ -937,13 +959,15 @@ impl<'a> Flow<'a> {
         let mut fit = Fit { l1: l0, forced: None, mark_with_break: false, mark_over: false, notes: Vec::new() };
         // A page ends above the room of the paragraph's bottom border, also where the paragraph goes on (measured in Word).
         let border = if pb.web { 0.0 } else { border_room(pl.rp.borders.and_then(|b| b.bottom)) };
+        // Nor does one that a page break ends draw that border there.
+        let last_shown = if ends_in_break_mark(self.p, pl) { n.saturating_sub(2) } else { n };
         // Worked out only for a last line on a page with notes.
         let mut after_on_page: Option<f32> = None;
         while let Some(l) = pl.lines.get(fit.l1) {
             let line_notes = notes_on_line(ctx, pb, l, notes, &fit.notes);
             let limit = notes_limit(pb, &fit.notes, &line_notes);
             let free = pb.notes.is_empty() && fit.notes.is_empty() && line_notes.is_empty();
-            let bottom = pb.y + lead + (l.top + fit_height(pb, l, &pl.rp, free) - first_top) + border;
+            let bottom = pb.y + lead + (l.top + fit_height(pb, l, &pl.rp, free) - first_top) + if fit.l1 < last_shown { border } else { 0.0 };
             // On a page with footnotes the paragraph's last line keeps its space after clear of
             // the separator (Word): if the space doesn't fit, the line goes to the next page (and,
             // with widow control, one more with it). Without notes the space after may run past

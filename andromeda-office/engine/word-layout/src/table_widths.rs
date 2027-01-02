@@ -35,7 +35,7 @@ fn ask(cell: &Cell) -> Ask {
     let sane = |w: &f32| w.is_finite() && *w > 0.0;
     match (cell.props.width_pct.filter(sane), cell.props.width.filter(sane)) {
         (Some(p), _) => Ask::Share((p / 100.0).min(10.0)),
-        (_, Some(w)) => Ask::Points(w.min(UNBOUNDED)),
+        (_, Some(w)) if w < UNBOUNDED => Ask::Points(w),
         _ => Ask::Nothing,
     }
 }
@@ -184,6 +184,11 @@ pub(crate) fn within(t: &Table, needs: &Needs, target: f32) -> Option<Vec<f32>> 
     let unsized_col: Vec<bool> = shares.iter().zip(&points).map(|(p, w)| p.is_none() && w.is_none()).collect();
     if !unsized_cells(t) && unsized_col.iter().zip(&needs.own).any(|(u, own)| *u && !own) {
         return None;
+    }
+    // Percentages of every column that come short of 100% are scaled up to it.
+    let all: f32 = shares.iter().flatten().sum();
+    if all > 0.0 && all < 1.0 && shares.iter().all(Option::is_some) {
+        shares.iter_mut().flatten().for_each(|p| *p /= all);
     }
     let mut left = 1.0f32;
     for p in shares.iter_mut().flatten() {
@@ -346,7 +351,8 @@ pub(crate) fn fixed(t: &Table, grid: &[f32], target: Option<f32>, pad: f32) -> O
             Ask::Share(p) => shares.iter_mut().skip(cols.start).take(1).for_each(|c| *c = Some(f32::max(c.unwrap_or(0.0), p))),
         }
     }
-    if !any {
+    // Percentages alone are settled with the grid's width.
+    if !any || shares.iter().all(Option::is_some) {
         return None;
     }
     for ((w, p), g) in points.iter_mut().zip(&shares).zip(grid) {

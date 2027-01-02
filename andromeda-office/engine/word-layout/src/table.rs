@@ -1923,7 +1923,9 @@ fn split_row_with(row: &RowLayout, cut: f32, whole_cells: bool) -> Option<(RowLa
             need = need.max(end.map_or(row.height, |e| e + row.bottom) - s);
         }
     }
-    let height = need.clamp(4.0, full).max(row.least.min(row.height));
+    // A row that asks for more than this page holds goes on with what is missing of it.
+    let least = if row.least <= cut { row.least.min(row.height) } else { row.least - cut };
+    let height = need.clamp(4.0, full).max(least);
     // The part left on the page ends with what it holds, not with the page (measured).
     let mut ends_at = 0.0f32;
     for (items, splits) in cells.iter().zip(&splits) {
@@ -2085,7 +2087,7 @@ fn split_row_with(row: &RowLayout, cut: f32, whole_cells: bool) -> Option<(RowLa
             items: b,
             bottom: row.bottom,
             edge: row.edge,
-            least: row.least,
+            least,
             cells: parts,
             merge: MergeEdges {
                 top: shorter(&row.merge.top, row.height - height),

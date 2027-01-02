@@ -421,7 +421,8 @@ fn floating_box_that_resizes_to_fit_takes_its_texts_height() {
     let fixed = rect(false, 1.0);
     assert!(fixed.h < 2.0, "a box that keeps its height: {fixed:?}");
     let grown = rect(true, 1.0);
-    assert!(grown.h > 15.0 && grown.h < 30.0, "one line and the margins: {grown:?}");
+    // Word keeps the space after the last paragraph in such a box.
+    assert!(grown.h > 23.0 && grown.h < 38.0, "one line, its space after and the margins: {grown:?}");
     let shrunk = rect(true, 300.0);
     assert!((shrunk.h - grown.h).abs() < 0.5, "{shrunk:?} {grown:?}");
 }
@@ -437,7 +438,7 @@ fn a_floating_box_on_a_later_page_of_its_paragraph_fits_its_text() {
     assert!(l.pages.len() >= 3, "pages {}", l.pages.len());
     let hit = l.find_object(0, |o| o.text_box == Some(id)).unwrap();
     assert!(hit.page > 0, "drawn on the page of its anchor");
-    assert!(hit.rect.h > 15.0 && hit.rect.h < 30.0, "one line and the margins: {:?}", hit.rect);
+    assert!(hit.rect.h > 23.0 && hit.rect.h < 38.0, "one line, its space after and the margins: {:?}", hit.rect);
 }
 
 #[test]

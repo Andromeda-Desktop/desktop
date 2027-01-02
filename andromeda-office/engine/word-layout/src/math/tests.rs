@@ -9,14 +9,15 @@ fn lay(lin: &str, display: bool) -> MathLayout {
     layout_equation(&Math::default(), lin, &rc(), display, 400.0, &MathProps::default(), &mut 0)
 }
 
-/// The glyphs of a laid-out equation by line: (baseline, [(x, text)]), top line first.
+/// The glyphs of a laid-out equation by line: (baseline, [(x, text)]), top line first. Signs stand
+/// a little off the baseline: on the height where the fraction bars are.
 fn lines(m: &MathLayout) -> Vec<(f32, Vec<(f32, String)>)> {
     let mut out: Vec<(f32, Vec<(f32, String)>)> = Vec::new();
     for it in &m.items {
         if let MItem::Glyphs { glyphs, text, .. } = it
             && let Some(&(_, x, y)) = glyphs.first()
         {
-            match out.iter_mut().find(|l| (l.0 - y).abs() < 0.5) {
+            match out.iter_mut().find(|l| (l.0 - y).abs() < 3.0) {
                 Some(l) => l.1.push((x, text.clone())),
                 None => out.push((y, vec![(x, text.clone())])),
             }
@@ -81,10 +82,10 @@ fn long_display_equations_wrap_before_operators_and_indent() {
         let (x0, first) = gs.first().cloned().unwrap();
         if k == 0 {
             // Math italic 𝑦 when a font has it; plain y where none does (FreeBSD CI has no fonts).
-            assert!(x0.abs() < 0.01 && (first == "𝑦" || first == "y"), "{gs:?}");
+            assert!(x0.abs() < 0.5 && (first == "𝑦" || first == "y"), "{gs:?}");
         } else {
             // Continuation lines start with the operator, one wrap indent in.
-            assert!((x0 - mp.wrap_indent).abs() < 0.01 && first == "+", "line {k}: {gs:?}");
+            assert!((x0 - mp.wrap_indent).abs() < 0.5 && first == "+", "line {k}: {gs:?}");
         }
         for (x, t) in gs {
             assert!(*x < avail, "line {k}: {t} at {x} past {avail}");

@@ -149,13 +149,19 @@ impl ParaLayout {
         (line.right + first - line.cl_left(k).unwrap_or(0.0)).max(0.0)
     }
 
-    /// Returns whether `off` is a legal caret and edit boundary, that is, not the interior start of a
-    /// joined grapheme cluster.
     /// The piece of an equation cluster `k` holds, when it holds no whole one.
     pub fn math_part(&self, k: usize) -> Option<(f32, f32)> {
         self.math_parts.binary_search_by_key(&k, |p| p.0).ok().and_then(|i| self.math_parts.get(i)).map(|p| (p.1, p.2))
     }
 
+    /// Whether cluster `k` only goes on with the equation before it: the caret after the equation
+    /// stands past it.
+    fn goes_on(&self, k: usize) -> bool {
+        !self.math_parts.is_empty() && self.clusters.get(k).is_some_and(|c| c.start == c.end) && self.math_part(k).is_some()
+    }
+
+    /// Returns whether `off` is a legal caret and edit boundary, that is, not the interior start of a
+    /// joined grapheme cluster.
     fn is_edit_boundary(&self, off: usize) -> bool {
         self.joined_cluster_starts.binary_search(&off).is_err()
     }
@@ -215,7 +221,7 @@ impl ParaLayout {
         for k in *from..l.c1 {
             crate::work::steps(1);
             let c = self.clusters.get(k)?;
-            if off <= c.start || off < c.end {
+            if (off <= c.start || off < c.end) && !self.goes_on(k) {
                 *from = k;
                 return l.xs.get(k - l.c0).copied();
             }
@@ -277,7 +283,7 @@ impl ParaLayout {
     fn x_of_bidi(&self, l: &Line, off: usize, from: &mut usize) -> Option<f32> {
         let k = (*from..l.c1).find(|&k| {
             crate::work::steps(1);
-            self.clusters.get(k).is_some_and(|c| off < c.end || off <= c.start)
+            self.clusters.get(k).is_some_and(|c| off < c.end || off <= c.start) && !self.goes_on(k)
         });
         *from = k.unwrap_or(l.c1);
         let Some(k) = k else { return Some(l.end_x()) };
@@ -541,6 +547,29 @@ mod tests {
         assert_eq!(lookup_family(&d, installed), installed);
         for kept in ["Wingdings", "Angsana New", "Times New Roman", "Liberation Sans;Arial"] {
             assert_eq!(lookup_family(&d, kept), kept, "{kept}");
+        }
+    }
+
+    #[test]
+    fn a_font_the_files_table_does_not_name_is_drawn_as_a_roman_one() {
+        // Measured in Word: a missing font is drawn in Cambria when the file's font table has no
+        // entry of its name, a list (`;`) too when nothing in it is there; an entry that isn't
+        // roman makes it Calibri, one with an alternate Word has that font.
+        crate::test_fonts();
+        let mut d = Document::new();
+        d.settings.listed_fonts = Some(vec!["Known Swiss".into(), "Known Other".into()]);
+        d.settings.font_alt_names = vec![("Known Other".into(), "Arial".into()), ("Times New Roman".into(), "Courier New".into())];
+        for (font, drawn) in [
+            ("Known Swiss", MISSING_SANS_FONT),
+            ("Known Other", "Arial"),
+            ("No Such Font", MISSING_ROMAN_FONT),
+            ("No Such Font;sans-serif", MISSING_ROMAN_FONT),
+            ("Known Other;sans-serif", "Known Other;sans-serif"),
+            ("Liberation Serif;Times New Roman", "Liberation Serif;Times New Roman"),
+            // Word has it: no alternate takes its place, though it isn't on this computer.
+            ("Times New Roman", "Times New Roman"),
+        ] {
+            assert_eq!(lookup_family(&d, font), drawn, "{font}");
         }
     }
 
