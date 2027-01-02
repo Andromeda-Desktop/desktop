@@ -2981,6 +2981,13 @@ void Input::animatePasswordGlyphIn(GlyphNode& glyph) {
   );
 }
 
+void Input::prepareText(Renderer& renderer, std::string_view text) const {
+  // Spans are part of how a paragraph is shaped, and these know the present text only.
+  if (!m_label->font().spans) {
+    renderer.prepareText(text, m_fontSize, wrapWidth(), m_label->font());
+  }
+}
+
 float Input::wrapWidth() const noexcept {
   if (m_lines == Lines::NoWrap) {
     return 0.0F;

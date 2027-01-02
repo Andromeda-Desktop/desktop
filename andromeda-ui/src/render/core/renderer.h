@@ -196,6 +196,10 @@ public:
       std::string_view text, float fontSize, const std::vector<std::size_t>& byteOffsets, float maxWidth,
       std::vector<TextCursorStop>& outStops, const TextFont& font = {}
   ) = 0;
+  // Shapes the paragraphs of text that is about to join a wrapped one, so that its measure finds them ready.
+  virtual void prepareText(
+      std::string_view /*text*/, float /*fontSize*/, float /*maxWidth*/, const TextFont& /*font*/
+  ) {}
   // Horizontal extent of each character on screen: span i covers the bytes from byteOffsets[i] to
   // byteOffsets[i + 1], laid out on one line like measureTextCursorStops. Right-to-left runs put the
   // spans out of byte order. Leaves outSpans empty when the renderer cannot shape text.

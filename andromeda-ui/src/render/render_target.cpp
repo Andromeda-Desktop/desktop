@@ -65,6 +65,11 @@ void ScaledRenderer::measureTextCursorStopsWrapped(
   m_context->measureTextCursorStopsWrappedScaled(currentScale(), text, fontSize, byteOffsets, maxWidth, outStops, font);
 }
 
+void ScaledRenderer::prepareText(std::string_view text, float fontSize, float maxWidth, const TextFont& font) {
+  assert(m_context != nullptr && "ScaledRenderer text preparation without a bound RenderContext");
+  m_context->prepareTextScaled(currentScale(), text, fontSize, maxWidth, font);
+}
+
 void ScaledRenderer::measureTextCharSpans(
     std::string_view text, float fontSize, const std::vector<std::size_t>& byteOffsets,
     std::vector<TextCharSpan>& outSpans, const TextFont& font

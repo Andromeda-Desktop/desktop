@@ -198,6 +198,9 @@ protected:
     float y = 0.0F;
   };
   [[nodiscard]] std::optional<VisibleRows> visibleRows() const;
+  void doLayout(Renderer& renderer) override;
+  // Text that will join this field's own, shaped ahead.
+  void prepareText(Renderer& renderer, std::string_view text) const;
   // The next layout puts the row with `byte` at `y` of the scroll space.
   void keepRow(std::size_t byte, float y);
   // The byte and y that wait for that layout.
@@ -290,7 +293,6 @@ private:
     bool operator==(const EditSnapshot&) const = default;
   };
 
-  void doLayout(Renderer& renderer) override;
   LayoutSize doMeasure(Renderer& renderer, const LayoutConstraints& constraints) override;
   void handleKey(std::uint32_t sym, std::uint32_t utf32, std::uint32_t modifiers, bool preedit = false);
   void notifyTextInputStateChanged(TextInputChangeCause cause);

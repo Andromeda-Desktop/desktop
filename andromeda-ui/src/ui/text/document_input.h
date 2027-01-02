@@ -98,6 +98,9 @@ namespace desk::text {
     std::vector<Selection> m_matches;
     void viewportChanged() override { if (m_viewport) m_viewport(); }
     void scrolled() override;
+    void doLayout(Renderer& renderer) override;
+    // Has the next layout shape the next few lines that loadAround() will add on the side the view moves to.
+    void prepareAhead(bool down);
     [[nodiscard]] bool missingText() const override;
     [[nodiscard]] ScrollExtent scrollExtent() const override;
     void scrollTo(float offset) override;
@@ -136,6 +139,10 @@ namespace desk::text {
     std::uint64_t m_loaded = 0;
     std::size_t m_start = 0;
     std::string m_page;
+    std::size_t m_top = 0; // the first byte on screen at the last scroll
+    // Document bytes shaped past the page's ends, and the range the next layout shapes.
+    std::size_t m_shapedFrom = 0, m_shapedTo = 0;
+    std::optional<std::pair<std::size_t, std::size_t>> m_ahead;
     Selection m_before;
     bool m_readOnly;
     std::function<void()> m_changed;

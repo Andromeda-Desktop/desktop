@@ -864,7 +864,7 @@ void Node::propagatePaintDirty() {
 
 void Node::propagateLayoutDirty() {
   // A node outside its parent's layout cannot move its siblings: it lays out alone, not the whole tree.
-  if (m_parent != nullptr && !m_participatesInLayout) {
+  if (m_parent != nullptr && (!m_participatesInLayout || m_laysOutAlone)) {
     // Raised by its own arrange(), whose size stands.
     if (!m_arranging) {
       markLocalLayoutDirty();
