@@ -5,10 +5,11 @@
 
 #include <cairo.h>
 #include <cstdint>
+#include <pango/pango.h>
 #include <unordered_map>
 #include <vector>
 
-// Glyphs of UI text: each (scaled font, glyph, x subpixel phase) is rasterized once by Cairo into one texture page,
+// Glyphs of UI text: each (scaled font, glyph, x subpixel phase) is rasterized once into one texture page,
 // and labels draw quads from it. An Alpha page holds coverage tinted in the shader; an Rgba page holds premultiplied
 // colour glyphs (emoji). A full page is cleared (generation() changes).
 class TextGlyphAtlas {
@@ -37,8 +38,9 @@ public:
   TextGlyphAtlas(const TextGlyphAtlas&) = delete;
   TextGlyphAtlas& operator=(const TextGlyphAtlas&) = delete;
 
-  // Rasterizes and uploads on first use. Null for a glyph without ink, or when the page cannot be made.
-  const Glyph* glyph(TextureManager& textures, cairo_scaled_font_t* font, std::uint32_t glyphIndex, int phase);
+  // Rasterizes and uploads on first use; `source` is the font that `font` belongs to. Null for a glyph without ink, or when the page cannot be made.
+  const Glyph* 
+  glyph(TextureManager& textures, PangoFont* source, cairo_scaled_font_t* font, std::uint32_t glyphIndex, int phase);
   // Whether `b`, placed (dx, dy) device pixels from `a`, puts ink on ink of `a`. Alpha pages only.
   [[nodiscard]] bool overlap(const Glyph& a, const Glyph& b, int dx, int dy) const noexcept {
     // Most letters stand clear of the one before.
@@ -77,6 +79,8 @@ private:
   // False when the page is full.
   bool place(int width, int height, int& x, int& y);
   void forgetGlyphs();
+  // Into m_scratch, with the glyph's pen position at (x, y).
+  void drawWithCairo(cairo_scaled_font_t* font, cairo_glyph_t glyph, double x, double y, int width, int height);
   // The page's texture; the ink bits and the slots beside it are small.
   void reportSize() noexcept {
     m_report.report(m_glyphs.size(), m_texture.id == 0 ? 0 : static_cast<std::size_t>(m_size)

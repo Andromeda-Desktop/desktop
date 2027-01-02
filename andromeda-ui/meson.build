@@ -359,6 +359,7 @@ _desk_ui_sources = _loop_sources + files(
   'src/render/scene/accessible.cpp',
   'src/render/scene/cut_content.cpp',
   'src/render/text/cairo_glyph_renderer.cpp',
+  'src/render/text/hinted_faces.cpp',
   'src/render/text/text_glyph_atlas.cpp',
   'src/render/text/cairo_text_renderer.cpp',
   'src/render/text/pango_caret.cpp',
@@ -577,7 +578,7 @@ if is_wayland and not meson.is_subproject()
 
   _test_groups = {
     'test-photos': ['photo_edit', 'photo_fill', 'photo_marks', 'photo_parts', 'photo_rows', 'raw_preview'],
-    'test-ui': ['draw_batches', 'file_name_wrap', 'freedesktop_thumbnails', 'media_info', 'menu_aim', 'path_fold',
+    'test-ui': ['draw_batches', 'file_name_wrap', 'freedesktop_thumbnails', 'hinted_faces', 'media_info', 'menu_aim', 'path_fold',
       'popup_place', 'slider_segmented', 'text_document', 'tooltip_rebuild', 'virtual_grid_reflow'],
   }
   _group_test_exes = []

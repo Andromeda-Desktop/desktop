@@ -1,7 +1,8 @@
 #include "render/text/text_glyph_atlas.h"
 
+#include "render/text/hinted_faces.h"
+
 #include <algorithm>
-#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <functional>
@@ -11,21 +12,6 @@ namespace {
   // Two glyphs that both cover this much of a pixel show as a mark when drawn one over the other in a see-through colour;
   // the softer edges of letters that only touch do not.
   constexpr std::uint8_t kInkCoverage = 64;
-
-  // Monotonic identity tag attached to each cairo_scaled_font_t without holding a reference on it, so Cairo/FreeType
-  // can release unused scaled fonts (e.g. color emoji) while preventing pointer-reuse collisions.
-  std::uint64_t scaledFontId(cairo_scaled_font_t* font) noexcept {
-    static cairo_user_data_key_t kFontIdKey;
-    static std::atomic<std::uint64_t> nextId{1};
-    if (void* existing = cairo_scaled_font_get_user_data(font, &kFontIdKey); existing != nullptr) {
-      return static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(existing));
-    }
-    const std::uint64_t id = nextId.fetch_add(1, std::memory_order_relaxed);
-    cairo_scaled_font_set_user_data(
-        font, &kFontIdKey, reinterpret_cast<void*>(static_cast<std::uintptr_t>(id)), nullptr
-    );
-    return id;
-  }
 } // namespace
 
 std::size_t TextGlyphAtlas::KeyHash::operator()(const Key& k) const noexcept {
@@ -104,8 +90,40 @@ bool TextGlyphAtlas::inkMeets(const Glyph& a, const Glyph& b, int dx, int dy) co
   return false;
 }
 
+void TextGlyphAtlas::drawWithCairo(
+    cairo_scaled_font_t* font, cairo_glyph_t glyph, double x, double y, int width, int height
+) {
+  glyph.x = x;
+  glyph.y = y;
+  const bool rgba = m_format == TextureDataFormat::Rgba;
+  cairo_surface_t* surface = cairo_image_surface_create(rgba ? CAIRO_FORMAT_ARGB32 : CAIRO_FORMAT_A8, width, height);
+  cairo_t* cr = cairo_create(surface);
+  cairo_set_scaled_font(cr, font);
+  cairo_set_source_rgba(cr, 0.0, 0.0, 0.0, 1.0);
+  cairo_show_glyphs(cr, &glyph, 1);
+  cairo_destroy(cr);
+  cairo_surface_flush(surface);
+  const int stride = cairo_image_surface_get_stride(surface);
+  const unsigned char* data = cairo_image_surface_get_data(surface);
+  const int rowBytes = width * bytesPerTexel();
+  m_scratch.resize(static_cast<std::size_t>(rowBytes) * static_cast<std::size_t>(height));
+  for (int row = 0; row < height; ++row) {
+    std::uint8_t* out = m_scratch.data() + static_cast<std::ptrdiff_t>(row) * rowBytes;
+    std::copy_n(data + static_cast<std::ptrdiff_t>(row) * stride, rowBytes, out);
+    if (rgba) {
+      // Cairo ARGB32 is premultiplied BGRA in memory on little-endian.
+      for (int i = 0; i < rowBytes; i += 4) {
+        std::swap(out[i], out[i + 2]);
+      }
+    }
+  }
+  cairo_surface_destroy(surface);
+}
+
 const TextGlyphAtlas::Glyph*
-TextGlyphAtlas::glyph(TextureManager& textures, cairo_scaled_font_t* font, std::uint32_t glyphIndex, int phase) {
+TextGlyphAtlas::glyph(
+    TextureManager& textures, PangoFont* source, cairo_scaled_font_t* font, std::uint32_t glyphIndex, int phase
+) {
   const std::uint64_t fontId = scaledFontId(font);
   const Key key{.fontId = fontId, .glyph = glyphIndex, .phase = phase};
   if (auto it = m_glyphs.find(key); it != m_glyphs.end()) {
@@ -143,33 +161,23 @@ TextGlyphAtlas::glyph(TextureManager& textures, cairo_scaled_font_t* font, std::
       const int nextSize = std::min(m_size * 2, m_maxSize);
       clear(&textures);
       m_size = nextSize;
-      return glyph(textures, font, glyphIndex, phase);
+      return glyph(textures, source, font, glyphIndex, phase);
     }
     const bool rgba = m_format == TextureDataFormat::Rgba;
-    cairo_surface_t* surface = cairo_image_surface_create(rgba ? CAIRO_FORMAT_ARGB32 : CAIRO_FORMAT_A8, width, height);
-    cairo_t* cr = cairo_create(surface);
-    cairo_set_scaled_font(cr, font);
-    cairo_set_source_rgba(cr, 0.0, 0.0, 0.0, 1.0);
-    g.x = shift - left;
-    g.y = -top;
-    cairo_show_glyphs(cr, &g, 1);
-    cairo_destroy(cr);
-    cairo_surface_flush(surface);
-    const int stride = cairo_image_surface_get_stride(surface);
-    const unsigned char* data = cairo_image_surface_get_data(surface);
-    const int rowBytes = width * bytesPerTexel();
-    m_scratch.resize(static_cast<std::size_t>(rowBytes) * static_cast<std::size_t>(height));
-    for (int row = 0; row < height; ++row) {
-      std::uint8_t* out = m_scratch.data() + static_cast<std::ptrdiff_t>(row) * rowBytes;
-      std::copy_n(data + static_cast<std::ptrdiff_t>(row) * stride, rowBytes, out);
-      if (rgba) {
-        // Cairo ARGB32 is premultiplied BGRA in memory on little-endian.
-        for (int i = 0; i < rowBytes; i += 4) {
-          std::swap(out[i], out[i + 2]);
+    if (const auto own = rgba ? std::nullopt : HintedFaces::shared().draw(source, font, glyphIndex, shift)) {
+      m_scratch.assign(static_cast<std::size_t>(width) * static_cast<std::size_t>(height), 0);
+      const int firstColumn = std::max(0, left - own->left);
+      const int endColumn = std::min(own->width, left + width - own->left);
+      for (int row = std::max(0, top - own->top); row < std::min(own->height, top + height - own->top); ++row) {
+        const std::uint8_t* in = own->pixels + static_cast<std::ptrdiff_t>(row) * own->pitch;
+        std::uint8_t* out = m_scratch.data() + static_cast<std::ptrdiff_t>(own->top + row - top) * width;
+        for (int column = firstColumn; column < endColumn; ++column) {
+          out[own->left + column - left] = in[column];
         }
       }
+    } else {
+      drawWithCairo(font, g, shift - left, -top, width, height);
     }
-    cairo_surface_destroy(surface);
     textures.updateSubImage(m_texture, m_scratch.data(), x, y, width, height, m_format);
     const auto inkStart = static_cast<std::uint32_t>(m_ink.size());
     if (!rgba) {
