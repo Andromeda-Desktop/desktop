@@ -6,6 +6,7 @@
 #include <fontconfig/fontconfig.h>
 #include <ft2build.h>
 #include <pango/pangofc-font.h>
+#include <sys/stat.h>
 
 #include FT_FREETYPE_H
 #include FT_MULTIPLE_MASTERS_H
@@ -16,6 +17,38 @@ namespace {
   constexpr std::size_t kMaxOwnFaces = 12; // about 250 KiB each
   constexpr std::size_t kMaxWarmFaces = 24;
   constexpr std::size_t kMaxUses = 256;
+  constexpr std::size_t kMaxFaceSizes = 8;
+
+  // Tells a font file from another one put in its place; all zero for a file that is gone.
+  struct FileStamp {
+    dev_t device = 0;
+    ino_t inode = 0;
+    off_t size = 0;
+    timespec modified{};
+    timespec changed{};
+
+    static FileStamp of(const std::string& path) {
+      struct stat info{};
+      if (::stat(path.c_str(), &info) != 0) {
+        return {};
+      }
+#ifdef __APPLE__
+      return {info.st_dev, info.st_ino, info.st_size, info.st_mtimespec, info.st_ctimespec};
+#else
+      return {info.st_dev, info.st_ino, info.st_size, info.st_mtim, info.st_ctim};
+#endif
+    }
+    bool operator==(const FileStamp& other) const noexcept {
+      const auto same = [](const timespec& a, const timespec& b) {
+        return a.tv_sec == b.tv_sec && a.tv_nsec == b.tv_nsec;
+      };
+      return device == other.device
+          && inode == other.inode
+          && size == other.size
+          && same(modified, other.modified)
+          && same(changed, other.changed);
+    }
+  };
 
   // Whether Cairo hints this font with FreeType's light autohinter and changes nothing else of its shape.
   bool lightlyHinted(FcPattern* pattern) {
@@ -61,7 +94,13 @@ struct HintedFaces::Library {
 
 struct HintedFaces::Face {
   FT_Face ft = nullptr;
-  std::map<std::pair<long, long>, FT_Size> sizes; // the face owns them
+  struct Size {
+    long width = 0;
+    long height = 0;
+    FT_Size ft = nullptr; // the face owns it
+  };
+  std::vector<Size> sizes; // the last used at the back
+  FileStamp file;
   bool warm = false;
   std::chrono::steady_clock::time_point used;
   Face() = default;
@@ -74,13 +113,27 @@ struct HintedFaces::Face {
   Face& operator=(const Face&) = delete;
 
   bool resize(long width, long height) {
-    FT_Size& size = sizes[{width, height}];
-    if (size != nullptr) {
-      return FT_Activate_Size(size) == 0;
+    const auto open = std::ranges::find_if(sizes, [&](const Size& size) {
+      return size.width == width && size.height == height;
+    });
+    if (open != sizes.end()) {
+      std::rotate(open, open + 1, sizes.end());
+      return FT_Activate_Size(sizes.back().ft) == 0;
     }
-    return FT_New_Size(ft, &size) == 0
-        && FT_Activate_Size(size) == 0
-        && FT_Set_Char_Size(ft, width, height, 0, 0) == 0;
+    if (sizes.size() >= kMaxFaceSizes) {
+      FT_Done_Size(sizes.front().ft);
+      sizes.erase(sizes.begin());
+    }
+    FT_Size size = nullptr;
+    if (FT_New_Size(ft, &size) != 0) {
+      return false;
+    }
+    if (FT_Activate_Size(size) != 0 || FT_Set_Char_Size(ft, width, height, 0, 0) != 0) {
+      FT_Done_Size(size);
+      return false;
+    }
+    sizes.push_back({.width = width, .height = height, .ft = size});
+    return true;
   }
 };
 
@@ -107,6 +160,21 @@ void HintedFaces::closeUnusedBefore(std::chrono::steady_clock::time_point cutoff
   for (Face* face : unused) {
     close(face);
   }
+}
+
+void HintedFaces::fontsChanged() {
+  m_uses.clear();
+  std::erase_if(m_faces, [](const auto& entry) {
+    return entry.second->file != FileStamp::of(std::get<0>(entry.first));
+  });
+}
+
+std::size_t HintedFaces::openSizes() const noexcept {
+  std::size_t count = 0;
+  for (const auto& [shape, face] : m_faces) {
+    count += face->sizes.size();
+  }
+  return count;
 }
 
 void HintedFaces::makeRoom() {
@@ -172,6 +240,7 @@ HintedFaces::Use HintedFaces::find(PangoFont* font, cairo_scaled_font_t* scaled)
   if (it == m_faces.end()) {
     makeRoom();
     auto face = std::make_unique<Face>();
+    face->file = FileStamp::of(std::get<0>(shape)); // before the open: a file replaced between them counts as changed
     if (FT_New_Face(m_library->ft, std::get<0>(shape).c_str(), index, &face->ft) != 0
         || FT_Set_Var_Design_Coordinates(face->ft, static_cast<FT_UInt>(axes.size()), axes.data()) != 0) {
       return {};
