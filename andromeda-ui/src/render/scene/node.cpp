@@ -832,6 +832,7 @@ void Node::layoutLocalPending(Renderer& renderer) {
     return;
   }
   if (m_localLayoutDirty) {
+    m_layoutDirty = true; // what this layout changes below ends here, as in a root layout
     layout(renderer);
     clearLayoutDirty();
   }

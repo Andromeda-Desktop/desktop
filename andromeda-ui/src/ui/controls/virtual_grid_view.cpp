@@ -235,7 +235,7 @@ void VirtualGridView::notifyItemChanged(std::size_t index) {
     if (m_slotBoundIndex[slot] == index) {
       m_slotBoundIndex[slot].reset();
       m_items[slot]->drawn = false;
-      markLayoutDirty();
+      markLocalLayoutDirty(); // the view's own size comes from its parent alone
       return;
     }
   }
@@ -243,7 +243,7 @@ void VirtualGridView::notifyItemChanged(std::size_t index) {
 
 void VirtualGridView::notifyStateChanged() {
   m_stateChanged = true;
-  markLayoutDirty();
+  markLocalLayoutDirty();
 }
 
 void VirtualGridView::notifyItemsChanged() {
@@ -1646,7 +1646,7 @@ void VirtualGridView::onPointerMotion(float localX, float localY) {
 
   m_hoveredIndex = idx;
   m_hoveredOverlayIndex = overlayIdx;
-  markLayoutDirty();
+  markLocalLayoutDirty();
   if (m_selectionFollowsHover && idx.has_value()) {
     setSelectedIndex(idx, false);
   }
@@ -1662,7 +1662,7 @@ void VirtualGridView::onPointerLeave() {
   }
   m_hoveredIndex.reset();
   m_hoveredOverlayIndex.reset();
-  markLayoutDirty();
+  markLocalLayoutDirty();
 }
 
 void VirtualGridView::onPoolTooltipMotion(std::size_t slot, float localX, float localY) {
