@@ -481,16 +481,29 @@ impl Reader<'_> {
         let numbering = Arc::make_mut(&mut self.doc.numbering);
         numbering.abstracts = abstracts;
         numbering.nums = nums;
-        // A style takes the level of its list that names it, whatever level it gives itself.
+        self.unnumbered_styles();
+        Ok(())
+    }
+
+    /// A level that names a style (`w:pStyle`) numbers that style and those based on it. Another
+    /// style set to the level stands at its indents without a number, as in Word.
+    fn unnumbered_styles(&mut self) {
         let numbering = self.doc.numbering.clone();
+        let styles = self.doc.styles.clone();
+        let owns = |owner: &str, style: &str| {
+            let chain = std::iter::successors(Some(style), |s| styles.get(s).and_then(|s| s.based_on.as_deref()));
+            chain.take(32).any(|s| s == owner)
+        };
         for st in Arc::make_mut(&mut self.doc.styles).styles.iter_mut().filter(|s| s.kind == StyleKind::Paragraph) {
-            let Some(n) = st.para.numbering.as_mut() else { continue };
-            let named = |l: &u8| numbering.level(n.num, *l).is_some_and(|v| v.style.as_deref() == Some(st.id.as_str()));
-            if let Some(level) = (0..9u8).find(named) {
-                n.level = level;
+            let Some(n) = st.para.numbering.filter(|n| n.num != 0) else { continue };
+            let Some(level) = numbering.level(n.num, n.level) else { continue };
+            let Some(owner) = level.style.as_deref().filter(|o| styles.get(o).is_some()) else { continue };
+            if !owns(owner, &st.id) {
+                st.para.numbering = Some(craft_wordmodel::props::NumRef { num: 0, level: 0 });
+                st.para.indent_left = st.para.indent_left.or(Some(level.indent));
+                st.para.indent_first = st.para.indent_first.or(Some(-level.hanging));
             }
         }
-        Ok(())
     }
 
     /// The pictures that stand for bullets (`w:numPicBullet`), by number.
