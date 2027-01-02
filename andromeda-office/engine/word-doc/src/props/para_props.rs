@@ -203,8 +203,8 @@ pub enum BorderStyle {
     DotDash,
     Wave,
     /// The compound lines of thin and thick strokes (`thinThickSmallGap` to
-    /// `thinThickThinLargeGap`), kept so a file writes back the line it read; drawn as a single
-    /// line of the border's width.
+    /// `thinThickThinLargeGap`), kept so a file writes back the line it read
+    /// ([`Border::stripes`]).
     ThinThickSmallGap,
     ThickThinSmallGap,
     ThinThickThinSmallGap,
@@ -281,6 +281,35 @@ impl Border {
     }
     pub fn is_visible(&self) -> bool {
         self.style != BorderStyle::None && self.width > 0.0
+    }
+    /// The lines and the gaps between them that the border is drawn as, from the top or the left
+    /// on, in points (measured in Word). A double border's two lines and its gap are each as wide
+    /// as it says. Of the thin and thick ones that width is a line beside a fixed gap and line
+    /// (small gap), a line beside a gap and a line of half of it (medium), or the gap (large).
+    pub fn stripes(&self) -> [f32; 5] {
+        const THIN: f32 = 0.75;
+        const THICK: f32 = 1.5;
+        let w = if self.width.is_finite() { self.width.clamp(0.0, 12.0) } else { 0.0 };
+        let half = (w * 2.0).floor().max(1.0) / 4.0;
+        use BorderStyle as B;
+        match self.style {
+            B::None => [0.0; 5],
+            B::Double => [w.max(0.25), w.max(0.25), w.max(0.25), 0.0, 0.0],
+            B::ThinThickSmallGap => [w, THIN, THIN, 0.0, 0.0],
+            B::ThinThickMediumGap => [w, half, half, 0.0, 0.0],
+            B::ThinThickLargeGap => [THICK, w, THIN, 0.0, 0.0],
+            B::ThickThinSmallGap => [THIN, THIN, w, 0.0, 0.0],
+            B::ThickThinMediumGap => [half, half, w, 0.0, 0.0],
+            B::ThickThinLargeGap => [THIN, w, THICK, 0.0, 0.0],
+            B::ThinThickThinSmallGap => [THIN, THIN, w, THIN, THIN],
+            B::ThinThickThinMediumGap => [half, half, w, half, half],
+            B::ThinThickThinLargeGap => [THIN, w, THICK, w, THIN],
+            _ => [w, 0.0, 0.0, 0.0, 0.0],
+        }
+    }
+    /// How wide the border is with all its lines and the gaps between them.
+    pub fn band(&self) -> f32 {
+        self.stripes().iter().sum()
     }
 }
 

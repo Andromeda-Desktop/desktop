@@ -261,6 +261,7 @@ fn read_opened_in(pkg: &Package, chunks: ChunkState) -> Result<(Document, usize,
     if let Some(p) = part(rt::SETTINGS) {
         lenient("settings", r.read_settings(&p));
     }
+    r.doc.settings.no_default_table_style = r.no_default_table_style;
     // Comments before notes: a comment range inside a footnote or endnote resolves its id against
     // the comments already read, and was dropped when the notes came first.
     if let Some(p) = part(rt::COMMENTS) {

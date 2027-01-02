@@ -7753,7 +7753,7 @@ fn freeform_arrow_end_draws_at_the_last_point() {
         freeform: Some(Arc::new(Freeform {
             w: 60.0,
             h: 40.0,
-            paths: vec![FreePath { pts: vec![[0.0, 40.0], [60.0, 0.0]], closed: false }],
+            paths: vec![FreePath { pts: vec![[0.0, 40.0], [60.0, 0.0]], closed: false, bare: false, hole: false, shade: Default::default() }],
             ..Default::default()
         })),
         effects: Default::default(),

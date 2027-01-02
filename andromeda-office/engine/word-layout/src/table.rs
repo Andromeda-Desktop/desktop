@@ -11,6 +11,7 @@ use wordcraft_doc::{Block, Blocks, Paragraph, Row, StoryRef, Table};
 use wordcraft_geom::Rect;
 
 use crate::boxes::BoxContext;
+use crate::table_widths::{self, Needs};
 use crate::para::{CellText, ClKind, ParaLayout};
 use crate::{BoxInput, BoxLayout, Ctx, Placed, ViewMode, layout_box};
 
@@ -206,7 +207,7 @@ fn merged_min_height(t: &Table, ri: usize, g: usize) -> Option<f32> {
 
 /// The number of grid columns of `t` ([`Table::cols`]), which walks every row (each row counted
 /// as a step of [`crate::work`]).
-fn grid_cols(t: &Table) -> usize {
+pub(crate) fn grid_cols(t: &Table) -> usize {
     crate::work::steps(t.rows.len());
     t.cols()
 }
@@ -247,6 +248,15 @@ fn table_style(ctx: &Ctx, t: &Table) -> Option<TableStyleProps> {
 /// The table's default cell margins: its own, else its style's, else Word's.
 fn default_margins(t: &Table, style: Option<&TableStyleProps>) -> [f32; 4] {
     t.props.cell_margins.or(style.and_then(|s| s.parts.cell_margins)).unwrap_or(DEFAULT_MARGINS)
+}
+
+/// A cell's margins with room for its side borders: a side margin narrower than half the border
+/// there grows to it (measured in Word, margins of 0 to 5.4 pt under borders of 0.5 to 6 pt).
+fn clear_of_borders(mut margins: [f32; 4], borders: &Borders) -> [f32; 4] {
+    let half = |b: Option<Border>| b.filter(Border::is_visible).map_or(0.0, |b| b.band() / 2.0);
+    margins[1] = margins[1].max(half(borders.left));
+    margins[3] = margins[3].max(half(borders.right));
+    margins
 }
 
 /// The margins (top, left, bottom, right; points) of cell `cell` of row `row`: its own, else the
@@ -478,7 +488,7 @@ fn first_row_left_border(t: &Table, borders: &Borders, cell: usize) -> f32 {
     let table_side = |b: Borders| if cell == 0 { b.left } else { b.inside_v };
     let own = row.and_then(|r| r.cells.get(cell)).and_then(|c| c.props.borders.and_then(|b| b.left));
     let exception = row.and_then(|r| r.props.exceptions.as_ref()).and_then(|e| e.borders).and_then(table_side);
-    own.or(exception).or(table_side(*borders)).filter(Border::is_visible).map_or(0.0, |b| b.width.clamp(0.0, 12.0))
+    own.or(exception).or(table_side(*borders)).filter(Border::is_visible).map_or(0.0, |b| b.band())
 }
 
 fn first_cell_left_margin_in(t: &Table, def: [f32; 4]) -> f32 {
@@ -495,12 +505,11 @@ fn last_cell_right_margin_in(t: &Table, def: [f32; 4]) -> f32 {
 /// up with the text around the table, so the distance is the first cell's own left margin
 /// (`w:tcMar`, else the table's default). Without one Word doesn't move the table out at all: its
 /// edge stays on the margin and the text is in by the cell's margin (#3407). The indent can also
-/// come from the table's style (older-mode files often leave it to the default table style), and
-/// the model doesn't keep a style's indent, so a table with a style can't be told from one with
-/// an indent: it moves out as before. Only a table with no style, and no indent of its own, is
-/// known to have none.
-fn legacy_outdent(t: &Table, style: Option<&TableStyleProps>, def: [f32; 4]) -> f32 {
-    if t.props.indent.is_some() || style.is_some() { first_cell_left_margin_in(t, def) } else { 0.0 }
+/// come from the file's default table style, which Word's own files all have and which then moves
+/// every table, a style of its own or not; in a file without one a table's style alone moves it
+/// nowhere (measured in Word).
+fn legacy_outdent(doc: &wordcraft_doc::Document, t: &Table, def: [f32; 4]) -> f32 {
+    if t.props.indent.is_some() || !doc.settings.no_default_table_style { first_cell_left_margin_in(t, def) } else { 0.0 }
 }
 
 /// What a table style gives the cells in one set of parts: shading, vertical alignment and each
@@ -756,8 +765,16 @@ fn wider_cells(t: &Table, ncols: usize, tw: f32) -> Option<Vec<f32>> {
 /// then the cells' absolute and percentage widths. Nested measurement needs the same preferred
 /// weights as layout before sharing span minima.
 fn preferred_grid(t: &Table, avail: f32) -> Vec<f32> {
+    let mut grid = grid_or_even(t, avail);
+    apply_cell_widths(t, &mut grid);
+    apply_pct_widths(t, &mut grid, avail);
+    grid
+}
+
+/// The table's saved grid, or equal shares of `avail` without one.
+fn grid_or_even(t: &Table, avail: f32) -> Vec<f32> {
     let ncols = grid_cols(t).max(1);
-    let mut grid: Vec<f32> = if t.grid.len() == ncols {
+    if t.grid.len() == ncols {
         // Grid units can be narrower than a text box, including omitted row-end columns.
         t.grid
             .iter()
@@ -769,10 +786,16 @@ fn preferred_grid(t: &Table, avail: f32) -> Vec<f32> {
             .collect()
     } else {
         vec![avail / ncols as f32; ncols]
-    };
-    apply_cell_widths(t, &mut grid);
-    apply_pct_widths(t, &mut grid, avail);
-    grid
+    }
+}
+
+/// Half the widths of the table's outer side borders together: from Word 2013 layout on Word
+/// keeps them inside the room the table has.
+fn outer_bands(t: &Table, style: Option<&TableStyleProps>) -> f32 {
+    let borders = table_borders(t, style);
+    let last = t.rows.first().and_then(|r| r.cells.last());
+    let right = last.and_then(|c| c.props.borders.and_then(|b| b.right)).or(borders.right);
+    (first_row_left_border(t, &borders, 0) + right.filter(Border::is_visible).map_or(0.0, |b| b.band())) / 2.0
 }
 
 fn table_frame(ctx: &mut Ctx, t: &Table, avail: f32, depth: usize, in_cell: bool, style: Option<&TableStyleProps>, at: Option<&[u32]>) -> TableFrame {
@@ -789,7 +812,7 @@ fn table_frame(ctx: &mut Ctx, t: &Table, avail: f32, depth: usize, in_cell: bool
     // Windows). From mode 15 it is a share of the text width alone, as it is in a cell in every
     // mode, where the table's edges don't stand out.
     let pct_base = if ctx.doc.settings.effective_compat_mode() >= 15 || in_cell {
-        pct_base
+        if in_cell { pct_base } else { pct_base - outer_bands(t, style) }
     } else {
         pct_base + (first_cell_left_margin_in(t, margins_def) + last_cell_right_margin_in(t, margins_def)).max(0.0)
     };
@@ -799,43 +822,70 @@ fn table_frame(ctx: &mut Ctx, t: &Table, avail: f32, depth: usize, in_cell: bool
         (_, Some(w)) if w > 0.0 => Some(w),
         _ => None,
     };
-    let asked = target.filter(|_| !t.props.fixed).and_then(|tw| wider_cells(t, ncols, tw));
-    if let Some(tw) = target {
-        if total > 0.0 && total < 1.0 {
-            // Divide first: a tiny positive total can overflow the scale factor.
-            grid.iter_mut().for_each(|w| *w = (*w / total) * tw);
-        } else {
-            let k = tw / total.max(1.0);
-            grid.iter_mut().for_each(|w| *w *= k);
+    // Measuring lays paragraphs out once more; it mustn't count their equations twice.
+    let eq_count = ctx.eq_count;
+    let (needs, any) = if t.props.fixed { Default::default() } else { cell_needs(ctx, t, style, depth, at) };
+    ctx.eq_count = eq_count;
+    // The room an autofit table has: beside its indent, out to where its edges may stand, or with
+    // its outer borders inside from Word 2013 layout on and in a cell.
+    let over = if ctx.doc.settings.effective_compat_mode() >= 15 || in_cell {
+        -outer_bands(t, style)
+    } else {
+        legacy_outdent(ctx.doc, t, margins_def) + last_cell_right_margin_in(t, margins_def)
+    };
+    let room = avail - t.props.indent.unwrap_or(0.0) + over;
+    let asked_for = if ctx.opts.view == ViewMode::Read {
+        None
+    } else if t.props.fixed {
+        let stale = target.is_none_or(|tw| !table_widths::grid_fits(t, tw));
+        stale.then(|| table_widths::fixed(t, &grid_or_even(t, avail), target, margins_def[1] + margins_def[3])).flatten()
+    } else {
+        match target {
+            Some(tw) if !table_widths::grid_fits(t, tw) || (t.props.width_pct.is_some() && table_widths::unsized_cells(t)) => table_widths::within(t, &needs, tw),
+            Some(_) => None,
+            None => table_widths::automatic(t, &needs, room, in_cell),
         }
-        total = tw;
-    }
-    // A table with its own width keeps it, however far it runs past the margins (as in Word).
-    if target.is_none() && total > avail * 1.5 && !t.props.fixed {
-        let k = avail / total.max(1.0);
-        grid.iter_mut().for_each(|w| *w *= k);
-        total = avail;
-    }
-    // The reading view reflows to its column, so even a table with its own width fits it (#7988).
-    if ctx.opts.view == ViewMode::Read && total > avail && avail > 0.0 {
-        let k = avail / total;
-        grid.iter_mut().for_each(|w| *w *= k);
-        total = avail;
-    }
-    if !t.props.fixed {
-        // Measuring lays paragraphs out once more; it mustn't count their equations twice.
-        let eq_count = ctx.eq_count;
-        let (content, any) = column_content(ctx, t, style, depth, (&grid, at));
-        ctx.eq_count = eq_count;
-        if any || asked.is_some() {
-            autofit(&mut grid, &content, t, avail, asked.as_deref());
-            // Never wider than the room it had, however long an unbreakable word.
-            let fitted: f32 = grid.iter().sum();
-            let cap = avail.max(total);
-            if fitted > cap {
-                grid.iter_mut().for_each(|w| *w *= cap / fitted);
+    };
+    if let Some(widths) = asked_for {
+        grid = widths;
+        total = grid.iter().sum();
+    } else {
+        let asked = target.filter(|_| !t.props.fixed).and_then(|tw| wider_cells(t, ncols, tw));
+        if let Some(tw) = target {
+            if total > 0.0 && total < 1.0 {
+                // Divide first: a tiny positive total can overflow the scale factor.
+                grid.iter_mut().for_each(|w| *w = (*w / total) * tw);
+            } else {
+                let k = tw / total.max(1.0);
+                grid.iter_mut().for_each(|w| *w *= k);
             }
-            total = grid.iter().sum();
+            total = tw;
+        }
+        // A table with its own width keeps it, however far it runs past the margins (as in Word).
+        if target.is_none() && total > avail * 1.5 && !t.props.fixed {
+            let k = avail / total.max(1.0);
+            grid.iter_mut().for_each(|w| *w *= k);
+            total = avail;
+        }
+        // The reading view reflows to its column, so even a table with its own width fits it (#7988).
+        if ctx.opts.view == ViewMode::Read && total > avail && avail > 0.0 {
+            let k = avail / total;
+            grid.iter_mut().for_each(|w| *w *= k);
+            total = avail;
+        }
+        if !t.props.fixed {
+            let content = column_content(t, &grid, &needs);
+            if any || asked.is_some() {
+                let avail = if is_automatic(t) && ctx.opts.view != ViewMode::Read { room } else { avail };
+                autofit(&mut grid, &content, t, avail, asked.as_deref());
+                // Never wider than the room it had, however long an unbreakable word.
+                let fitted: f32 = grid.iter().sum();
+                let cap = avail.max(total);
+                if fitted > cap {
+                    grid.iter_mut().for_each(|w| *w *= cap / fitted);
+                }
+                total = grid.iter().sum();
+            }
         }
     }
     let mut colx = Vec::with_capacity(ncols + 1);
@@ -873,7 +923,7 @@ fn table_frame(ctx: &mut Ctx, t: &Table, avail: f32, depth: usize, in_cell: bool
         // side: with a left margin of 10 pt and a right one of 2 pt its text ends 8 pt past the
         // right margin, as in Word (#8517, measured in Word for Windows). A floating one isn't
         // moved ([`float_offset_shift`]).
-        indent - legacy_outdent(t, style, margins_def)
+        indent - legacy_outdent(ctx.doc, t, margins_def)
     };
     // The reading view fits the table into what the start offset leaves of the column, mirrored or not (#7988).
     // Keep at least half the fitted width so the position clamp can reduce an excessive indent (#8063).
@@ -1128,9 +1178,6 @@ fn layout_table_rows(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], av
             // left in a right-to-left table, the cell's and the table's alike, though it draws the
             // cell's `w:left` border on its right.
             let (x0, x1) = if rtl { ((acc - x1).max(0.0), (acc - x0).max(0.0)) } else { (x0, x1) };
-            let m = cell.props.resolved_margins(margins_def);
-            let margins = [row_top, m[1], row_bottom, m[3]];
-            let cw = (x1 - x0 - margins[1] - margins[3]).max(4.0);
             let region = region_of(t, style.as_ref(), ri, g, span, ncols);
             // Conditional formatting, later parts winning (ECMA-376 §17.7.6): whole table, column
             // bands, row bands, first/last column, header/total row, corner cells.
@@ -1141,20 +1188,23 @@ fn layout_table_rows(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], av
                 looks.push((region, region_look(st, region)));
             }
             let look = looks.iter().find(|(r, _)| *r == region).map(|(_, l)| l);
-            let fill = cell.props.shading.or(look.and_then(|l| l.fill));
-            let text = cell_text.iter().find(|(r, _)| *r == region).map(|(_, c)| c);
-            let mut cpath = path.to_vec();
-            cpath.push(ri as u32);
-            cpath.push(ci as u32);
             let parts = look.map(|l| l.borders.as_slice());
             let mut borders = resolved_cell_borders(t, ri, ci, (g, span, ncols), parts, tborders);
             // The logical start (left) and end (right) borders, drawn mirrored in an RTL table.
             if rtl {
                 std::mem::swap(&mut borders.left, &mut borders.right);
             }
+            let m = clear_of_borders(cell.props.resolved_margins(margins_def), &borders);
+            let margins = [row_top, m[1], row_bottom, m[3]];
+            let cw = (x1 - x0 - margins[1] - margins[3]).max(4.0);
+            let fill = cell.props.shading.or(look.and_then(|l| l.fill));
+            let text = cell_text.iter().find(|(r, _)| *r == region).map(|(_, c)| c);
+            let mut cpath = path.to_vec();
+            cpath.push(ri as u32);
+            cpath.push(ci as u32);
             // Word keeps the cell's text clear of its top border (and the last row's of its bottom
             // border): the border's width sits on top of the cell margin.
-            let band = |b: Option<Border>| b.filter(Border::is_visible).map_or(0.0, |b| b.width.clamp(0.0, 12.0));
+            let band = |b: Option<Border>| b.filter(Border::is_visible).map_or(0.0, |b| b.band());
             let (band_t, band_b) = (band(borders.top), if ri + 1 == nrows { band(borders.bottom) } else { 0.0 });
             // A shared edge painted by the row above still clears this cell's text and minimum.
             let band_t = if band_t > 0.0 || cell.props.vmerge == VMerge::Continue {
@@ -1419,10 +1469,9 @@ pub(crate) fn border_outset(border: Option<Border>) -> f32 {
 pub(crate) fn border_axis_outset(border: &Border, perpendicular: f32) -> f32 {
     let width = crate::display::rule_width(border);
     let envelope = match border.style {
-        BorderStyle::Double => 1.2 * width,
         BorderStyle::Triple => 2.1 * width,
         BorderStyle::Wave => (width * 1.2).max(0.8) / 2.0,
-        _ => width / 2.0,
+        _ => border.band().max(width) / 2.0,
     };
     envelope * perpendicular + border_cap_radius(border)
 }
@@ -1567,7 +1616,7 @@ fn finish_table_rows(ctx: &mut Ctx, input: TableRows<'_>) -> TableLayout {
             let (x0, x1, y0, y1) = (c.x, c.x + c.w, 0.0, rh);
             // Horizontal edges run on over half of each visible vertical edge, so the corners
             // close the way Word draws them instead of leaving a notch at thick borders.
-            let half = |o: Option<Border>| o.filter(Border::is_visible).map_or(0.0, |e| crate::display::rule_width(&e) / 2.0);
+            let half = |o: Option<Border>| o.filter(Border::is_visible).map_or(0.0, |e| e.band().max(crate::display::rule_width(&e)) / 2.0);
             let (hx0, hx1) = (x0 - half(b.left), x1 + half(b.right));
             let top = b.top.filter(Border::is_visible);
             let bottom = b.bottom.filter(Border::is_visible);
@@ -1631,7 +1680,7 @@ fn finish_table_rows(ctx: &mut Ctx, input: TableRows<'_>) -> TableLayout {
                 // clips them, as Word does, rather than letting them run past its edges.
                 clip: (exact && c.h > span_h + 0.01) || (t.props.fixed && c.w - c.margins[1] - c.margins[3] < 4.0),
             });
-            let top = c.margins[0] + top.map_or(0.0, |b| b.width.clamp(0.0, 12.0));
+            let top = c.margins[0] + top.map_or(0.0, |b| b.band());
             parts.push(CellPart { top, items: first..items.len(), content, end, align });
         }
         if row_has_merge && !row_merges.is_empty() {
@@ -2282,23 +2331,25 @@ fn region_text(st: &TableStyleProps, region: Region) -> CellText {
 }
 
 /// Each column's narrowest and widest content, cell margins included: its longest word and its
-/// longest line. A cell spanning columns shares what they lack between them; nested tables count
+/// longest line, and the same of every merged cell; nested tables count
 /// with their own. Also returns whether any cell holds something. `at` is the body path of the
 /// table, for the page numbers its cells' fields show ([`super::table_flow::with_cell_pages`]).
-fn column_content(
+fn cell_needs(
     ctx: &mut Ctx,
     t: &Table,
     style: Option<&TableStyleProps>,
     depth: usize,
-    (grid, at): (&[f32], Option<&[u32]>),
-) -> (Vec<(f32, f32)>, bool) {
+    at: Option<&[u32]>,
+) -> (Needs, bool) {
     let at = at.filter(|_| !ctx.cell_pages.is_empty());
     let margins_def = default_margins(t, style);
+    let tborders = table_borders(t, style);
     // The grid's width once: counting it walks every row.
     let ncols = grid_cols(t);
     let mut cols = vec![(0.0f32, 0.0f32); ncols.max(1)];
     let mut spanning = Vec::new();
     let mut any = false;
+    let mut own = vec![false; cols.len()];
     for (ri, row) in t.rows.iter().enumerate() {
         let mut g = row.first_grid();
         for (ci, cell) in row.cells.iter().enumerate() {
@@ -2308,10 +2359,19 @@ fn column_content(
                 let cell_at = at.map(|a| [a, &[ri as u32, ci as u32]].concat());
                 let (lo, hi) = blocks_content(ctx, &cell.blocks, text.as_ref(), depth, cell_at.as_deref());
                 any |= hi > 0.0;
-                let m = cell.props.resolved_margins(margins_def);
+                let mut m = cell.props.resolved_margins(margins_def);
+                // Only margins narrower than half the widest border can grow.
+                if m[1].min(m[3]) < 6.0 {
+                    let region = region_of(t, style, ri, g, span, cols.len());
+                    let parts = style.map(|st| region_look(st, region).borders);
+                    m = clear_of_borders(m, &resolved_cell_borders(t, ri, ci, (g, span, cols.len()), parts.as_deref(), tborders));
+                }
                 let need = (lo + m[1] + m[3], hi + m[1] + m[3]);
                 match cols.get_mut(g) {
-                    Some(col) if span == 1 => *col = (col.0.max(need.0), col.1.max(need.1)),
+                    Some(col) if span == 1 => {
+                        *col = (col.0.max(need.0), col.1.max(need.1));
+                        own.iter_mut().skip(g).take(1).for_each(|o| *o = true);
+                    }
                     _ => spanning.push((g, span, need)),
                 }
             }
@@ -2319,7 +2379,14 @@ fn column_content(
         }
         spanning.extend(row_gaps(row, g).map(|(g, span, w)| (g, span, (w, w))));
     }
-    for (g, span, need) in spanning {
+    (Needs { cols, merged: spanning, own }, any)
+}
+
+/// Each column's narrowest and widest content with the merged cells' shared between their columns:
+/// a cell spanning columns shares what they lack between them.
+fn column_content(t: &Table, grid: &[f32], needs: &Needs) -> Vec<(f32, f32)> {
+    let (mut cols, ncols) = (needs.cols.clone(), needs.cols.len());
+    for (g, span, need) in needs.merged.iter().copied() {
         let Some(cs) = cols.get_mut(g..g.saturating_add(span).min(ncols)) else { continue };
         let n = cs.len().max(1) as f32;
         let have_hi: f32 = cs.iter().map(|c| c.1).sum();
@@ -2329,7 +2396,10 @@ fn column_content(
             c.1 += (need.1 - have_hi).max(0.0) / n;
         }
     }
-    (cols, any)
+    if is_automatic(t) {
+        cols.iter_mut().zip(table_widths::natural(needs, grid)).for_each(|(c, hi)| c.1 = hi);
+    }
+    cols
 }
 
 // Share a span's extra minimum in preferred-column proportions. Each column keeps
@@ -2387,8 +2457,11 @@ fn blocks_content(ctx: &mut Ctx, blocks: &Blocks, text: Option<&CellText>, depth
                 } else {
                     let style = table_style(ctx, nt);
                     let weights = preferred_grid(nt, width);
-                    let (cols, any) = column_content(ctx, nt, style.as_ref(), depth + 1, (&weights, here.as_deref()));
-                    let (l, h) = cols.iter().filter(|_| any).fold((0.0, 0.0), |(l, h), c| (l + c.0, h + c.1));
+                    let (needs, any) = cell_needs(ctx, nt, style.as_ref(), depth + 1, here.as_deref());
+                    let cols = column_content(nt, &weights, &needs);
+                    // Its outer borders stand in the cell too.
+                    let bands = outer_bands(nt, style.as_ref());
+                    let (l, h) = cols.iter().filter(|_| any).fold((bands, bands), |(l, h), c| (l + c.0, h + c.1));
                     (width.max(l), width.max(h))
                 }
             }
@@ -2407,7 +2480,7 @@ fn list_level(ctx: &Ctx, p: &Paragraph) -> Option<wordcraft_doc::numbering::Leve
 }
 
 /// A width to lay a paragraph out in so that only its own line breaks end lines.
-const UNBOUNDED: f32 = 100_000.0;
+pub(crate) const UNBOUNDED: f32 = 100_000.0;
 
 /// A paragraph's longest word and longest line (between line breaks), indents included.
 fn para_content(pl: &ParaLayout) -> (f32, f32) {

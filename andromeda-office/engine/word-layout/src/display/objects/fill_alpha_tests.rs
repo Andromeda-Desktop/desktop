@@ -10,7 +10,7 @@ fn freeform_fill_has_own_alpha() {
             let freeform = Freeform {
                 w: 24.0,
                 h: 24.0,
-                paths: vec![FreePath { pts: vec![[0.0, 0.0], [24.0, 0.0], [24.0, 24.0]], closed }],
+                paths: vec![FreePath { pts: vec![[0.0, 0.0], [24.0, 0.0], [24.0, 24.0]], closed, bare: false, hole: false, shade: Default::default() }],
                 alpha: 0.25,
                 ..Default::default()
             };

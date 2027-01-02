@@ -1282,7 +1282,7 @@ pub(crate) fn join_shading(items: &mut Vec<Placed>, reading: &mut Vec<usize>) {
 /// bottom).
 pub(crate) fn box_rules(items: &mut Vec<Placed>, (x0, y0, x1, y1): (f32, f32, f32, f32), sides: [Option<Border>; 4], joined: [bool; 2]) {
     let [top, bottom, left, right] = sides.map(|b| b.filter(Border::is_visible));
-    let half = |t: &Border| display::rule_width(t) / 2.0;
+    let half = |t: &Border| t.band().max(display::rule_width(t)) / 2.0;
     for (t, y) in [(top, y0), (bottom, y1)] {
         if let Some(t) = t {
             let over = |side: Option<Border>| half(&side.unwrap_or(t));

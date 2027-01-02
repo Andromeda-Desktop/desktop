@@ -7,7 +7,7 @@ use std::sync::Arc;
 use wordcraft_doc::math::MathJc;
 use wordcraft_doc::numbering::{Level, LevelSuffix};
 use wordcraft_doc::para::{COLUMN_BREAK, InlineObject, LINE_BREAK, NoteKind, OBJ, PAGE_BREAK, PTabAlign, PTabBase, RubyAlign, SOFT_HYPHEN, WrapText};
-use wordcraft_doc::props::{Align, CharProps, LineSpacing, ParaProps, TabAlign, TabLeader, TabStop};
+use wordcraft_doc::props::{Align, BreakClear, CharProps, LineSpacing, ParaProps, TabAlign, TabLeader, TabStop};
 use wordcraft_doc::resolve::{ResolvedChar, ResolvedPara};
 use wordcraft_doc::section::NumFormat;
 use wordcraft_doc::{Document, Paragraph};
@@ -94,6 +94,8 @@ pub struct ParaLayout {
     pub bidi_levels: Vec<u8>,
     /// Width of the drop cap letter itself (without the gap to the text).
     pub drop_cap_w: f32,
+    /// Line breaks that clear floating objects, by cluster index: the line after one starts below them.
+    pub clears: Vec<(usize, BreakClear)>,
     /// Laid-out equations by object index.
     pub maths: Vec<(usize, Arc<crate::math::MathLayout>)>,
     /// The legacy check boxes among its objects (inline objects' indexes).

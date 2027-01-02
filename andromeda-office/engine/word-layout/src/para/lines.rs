@@ -4,7 +4,7 @@ use super::justify::{HYPHENATION_ZONE, hyphen_glyph, shrink_line_spaces, space_r
 use super::model::{ClKind, Cluster, Line, LineEnd, ParaEnv};
 use super::paragraph::word_widths;
 use super::tabs::{next_tab, pl_text_at, ptab_stop, resolve_tab};
-use super::{Align, Arc, Level, LevelSuffix, LineSpacing, MathJc, ParaLayout, TabAlign, TabLeader, TabStop, VecDeque, WrapText};
+use super::{Align, Arc, BreakClear, Level, LevelSuffix, LineSpacing, MathJc, ParaLayout, TabAlign, TabLeader, TabStop, VecDeque, WrapText};
 
 /// Narrow cells and float spans must retain their usable width.
 const MIN_LINE_WIDTH: f32 = 1.0;
@@ -351,8 +351,26 @@ impl<'e> Breaker<'e> {
             let column_left = if lo != indent || (self.joined && self.first && self.top == 0.0) { lo } else { 0.0 };
             // A first line's own indent is counted from where the text begins beside an object, as the other lines'.
             let own = if self.first && lo == self.first_left && !self.joined { (self.first_left - self.rp.indent_left).max(0.0) } else { 0.0 };
-            let lo = lo - own;
-            match row_spans(self.exclusions, row, (lo, self.base_right), (column_left, self.width), self.tight_indent, self.layout_2013)
+            let mut lo = lo - own;
+            let mut hi = self.base_right;
+            // Before Word 2013 layout an empty paragraph's line stands beside an object by the
+            // column alone; from it on its indents count, and a line they leave no room goes below
+            // (measured in Word).
+            if self.n == 0 && self.first && !self.joined && pl.label.is_none() && !self.exclusions.is_empty() {
+                if !self.layout_2013 {
+                    (lo, hi) = (0.0, self.width);
+                } else if lo >= hi
+                    && guard < 50
+                    && let Some(below) = self.exclusions.iter().filter(|e| e.table && e.intersects_row(row.0, row.1, row.2, 0.0, self.width)).map(|e| e.bottom).reduce(f32::max)
+                    && below > self.top
+                {
+                    self.top = below + self.space_before.max(0.0);
+                    guard += 1;
+                    self.space_band = false;
+                    continue;
+                }
+            }
+            match row_spans(self.exclusions, row, (lo, hi), (column_left, self.width), self.tight_indent, self.layout_2013)
                 .map(|mut spans| (spans.pop_front(), spans))
             {
                 Ok((Some((a, b)), rest)) => {
@@ -372,7 +390,14 @@ impl<'e> Breaker<'e> {
                         slots += 1;
                         guard += usize::from(snapped);
                     } else {
-                        self.top = below;
+                        // A paragraph a floating table pushes down whole keeps its space before
+                        // below the table, unless that starts above it (measured in Word).
+                        let start = self.top - self.space_before.max(0.0);
+                        let table = self
+                            .exclusions
+                            .iter()
+                            .any(|e| e.table && e.bottom == below && e.top >= start && e.intersects_row(row.0, row.1, row.2, lo, self.base_right));
+                        self.top = if table && self.first && self.lines.is_empty() { below + self.space_before.max(0.0) } else { below };
                         guard += 1;
                     }
                     self.space_band = false;
@@ -862,6 +887,9 @@ impl<'e> Breaker<'e> {
         if self.row_rest.is_empty() {
             self.top += even_row(self.lines.get_mut(self.row_first..).unwrap_or_default());
         }
+        if end == LineEnd::LineBreak && !pl.clears.is_empty() {
+            self.clear_floats(pl);
+        }
         if self.i >= self.n {
             // A paragraph ending with a line break gets an empty last line.
             if matches!(end, LineEnd::LineBreak | LineEnd::PageBreak | LineEnd::ColumnBreak) {
@@ -870,6 +898,31 @@ impl<'e> Breaker<'e> {
             return true;
         }
         self.lines.len() > 200_000
+    }
+
+    /// After a line break that clears floating objects (`w:br w:clear`), the next line, be it the
+    /// paragraph's empty last one, starts below those on its side.
+    fn clear_floats(&mut self, pl: &ParaLayout) {
+        let Some(&(_, clear)) = self.i.checked_sub(1).and_then(|k| pl.clears.iter().find(|(c, _)| *c == k)) else { return };
+        let middle = self.width / 2.0;
+        for _ in 0..50 {
+            let below = self
+                .exclusions
+                .iter()
+                .filter(|e| match clear {
+                    BreakClear::Left => (e.left + e.right) / 2.0 <= middle,
+                    BreakClear::Right => (e.left + e.right) / 2.0 > middle,
+                    BreakClear::All => true,
+                    BreakClear::None => false,
+                })
+                .filter(|e| e.intersects_row(self.top, self.bare_h, self.table_h, 0.0, self.width))
+                .map(|e| e.bottom)
+                .reduce(f32::max);
+            match below {
+                Some(b) if b > self.top && b.is_finite() => self.top = b,
+                _ => return,
+            }
+        }
     }
 
     fn empty_last_line(&mut self, pl: &ParaLayout) {

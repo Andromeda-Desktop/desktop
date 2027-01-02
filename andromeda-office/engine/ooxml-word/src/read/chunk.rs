@@ -64,6 +64,10 @@ impl Reader<'_> {
         // A WordprocessingML chunk is a package; one that isn't Word's fails to read (logged).
         let is_docx = bytes.starts_with(b"PK\x03\x04");
         let doc = if is_docx { self.read_nested(bytes, depth, &part) } else { self.chunks.import.and_then(|f| f(&chunk)) };
+        if !is_docx && doc.is_some() {
+            // Word brings its default table style along with a web page or plain text.
+            self.doc.settings.no_default_table_style = false;
+        }
         let Some(mut doc) = doc else {
             log::warn!("docx: alternative format chunk {part} ({ct}) is in a format WordCraft can't bring in");
             return;

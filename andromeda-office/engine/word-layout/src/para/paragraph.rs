@@ -10,7 +10,7 @@ use super::proof::{ProofRun, is_list_item, proof_issues};
 use wordcraft_fonts::ShapeContext;
 
 use super::{
-    Arc, COLUMN_BREAK, CharProps, Document, FIELD_SHADING, InlineObject, LINE_BREAK, NoteKind, OBJ, PAGE_BREAK, PTabAlign, PTabBase, ParaLayout,
+    Arc, BreakClear, COLUMN_BREAK, CharProps, Document, FIELD_SHADING, InlineObject, LINE_BREAK, NoteKind, OBJ, PAGE_BREAK, PTabAlign, PTabBase, ParaLayout,
     Paragraph, ResolvedChar, ResolvedPara, TabLeader, field_code_text, field_text_on, reference_link,
 };
 
@@ -78,6 +78,7 @@ struct Shaped<'a> {
     obj_index: usize,
     drop_cap: Option<(usize, u8, f32)>,
     drop_cap_w: f32,
+    clears: Vec<(usize, BreakClear)>,
     maths: Vec<(usize, Arc<crate::math::MathLayout>)>,
     check_boxes: Vec<usize>,
     enclosures: Vec<(usize, Enclosed)>,
@@ -204,6 +205,7 @@ impl<'a> Shaped<'a> {
             obj_index: 0,
             drop_cap: None,
             drop_cap_w: 0.0,
+            clears: Vec::new(),
             maths: Vec::new(),
             check_boxes: Vec::new(),
             enclosures: Vec::new(),
@@ -345,7 +347,12 @@ impl<'a> Shaped<'a> {
     fn special(&mut self, cx: &Cx, c: char, slot: Slot, (rc, props): (&Arc<ResolvedChar>, &CharProps)) {
         match c {
             '\t' => self.push(slot, ClKind::Tab, 0.0, 0.0),
-            LINE_BREAK | '\r' => self.push(slot, ClKind::LineBreak, 0.0, 0.0),
+            LINE_BREAK | '\r' => {
+                if let Some(clear) = props.break_clear.filter(|c| *c != BreakClear::None) {
+                    self.clears.push((self.b.clusters.len(), clear));
+                }
+                self.push(slot, ClKind::LineBreak, 0.0, 0.0);
+            }
             // Word ignores explicit page breaks in cells, preserving their source offsets.
             PAGE_BREAK if cx.env.table.is_some() => self.push(slot, ClKind::Marker, 0.0, 0.0),
             PAGE_BREAK => self.push(slot, ClKind::PageBreak, 0.0, 0.0),
@@ -805,6 +812,7 @@ pub(crate) fn layout_para_in(p: &Paragraph, env: &ParaEnv, db: &wordcraft_fonts:
         notes,
         drop_cap,
         drop_cap_w,
+        clears,
         maths,
         check_boxes,
         enclosures,
@@ -835,6 +843,7 @@ pub(crate) fn layout_para_in(p: &Paragraph, env: &ParaEnv, db: &wordcraft_fonts:
         hyph_after: Vec::new(),
         bidi_levels: b.levels,
         drop_cap_w,
+        clears,
         maths,
         check_boxes,
         rubies,

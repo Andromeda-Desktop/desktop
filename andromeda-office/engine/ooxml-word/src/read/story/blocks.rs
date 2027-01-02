@@ -321,8 +321,8 @@ impl Reader<'_> {
     // ---- tables ----
 
     /// Word gives a table no cell margins when the file has no default table style and neither the
-    /// table nor its style sets them; saving may write a default Normal Table, so the zeros are
-    /// kept as the table's own. shortcut: they stay direct formatting (a table style applied later
+    /// table nor its style sets them, half a point at the sides when it has no style at all (measured
+    /// in Word); saving may write a default Normal Table, so they are kept as the table's own. shortcut: they stay direct formatting (a table style applied later
     /// keeps them), until the model knows the file's default table style. A `w:tblCellMar` that sets
     /// only some sides keeps them: only the sides it omits become 0.
     fn no_default_margins(&self, props: &mut craft_wordmodel::props::TableProps) {
@@ -330,7 +330,8 @@ impl Reader<'_> {
             && props.cell_margins.is_none()
             && props.style.as_deref().and_then(|id| self.doc.styles.table_style(id)).is_none_or(|s| s.parts.cell_margins.is_none())
         {
-            props.cell_margins = Some([0.0; 4]);
+            let side = if props.style.is_none() { 0.5 } else { 0.0 };
+            props.cell_margins = Some([0.0, side, 0.0, side]);
         }
     }
 
