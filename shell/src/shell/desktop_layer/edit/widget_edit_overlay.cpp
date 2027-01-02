@@ -2002,6 +2002,8 @@ void WidgetEditOverlay::click(const ViewItem& item, const std::string& screen) {
     }
     break;
   case Part::Tile:
+    addOffer(item.index, screen);
+    break;
   case Part::Search:
   case Part::Gallery:
   case Part::Popover:
