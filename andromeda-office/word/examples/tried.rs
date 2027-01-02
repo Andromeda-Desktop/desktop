@@ -24,6 +24,10 @@ fn differs(a: &[std::sync::Arc<Block>], b: &[std::sync::Arc<Block>]) -> Option<S
         if same(x) == same(y) { continue }
         match (&**x, &**y) {
             (Block::Para(x), Block::Para(y)) => {
+                // Neighbours that look the same are one run or two: the same text on the page.
+                let (mut x, mut y) = (x.clone(), y.clone());
+                (x.normalize(), y.normalize());
+                if x == y { continue }
                 let what = if x.text != y.text { format!("text {:?} {:?}", x.text, y.text) }
                     else if x.runs != y.runs { format!("runs {} {}", serde_json::to_string(&x.runs).unwrap(), serde_json::to_string(&y.runs).unwrap()) }
                     else if x.props != y.props { format!("props {} {}", serde_json::to_string(&x.props).unwrap(), serde_json::to_string(&y.props).unwrap()) }

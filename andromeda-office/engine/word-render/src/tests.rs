@@ -19,7 +19,7 @@ fn ink_rows(img: &Rendered) -> Option<(usize, usize)> {
 #[test]
 fn a_tall_ascent_font_list_entry_sits_where_the_others_do() {
     // Source Sans 3 renamed (same length) with its ascent set to Amiri Quran's 1815/1000 em.
-    let mut data = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/fonts/SourceSans3-Regular.ttf")).unwrap();
+    let mut data = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../word-fonts/fonts/SourceSans3-Regular.ttf")).unwrap();
     let utf16 = |s: &str| s.encode_utf16().flat_map(u16::to_be_bytes).collect::<Vec<u8>>();
     for (from, to) in [(utf16("Source Sans 3"), utf16("Talled Sans 3")), (b"Source Sans 3".to_vec(), b"Talled Sans 3".to_vec())] {
         let mut i = 0;
