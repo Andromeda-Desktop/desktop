@@ -1,3 +1,4 @@
+use wordcraft_doc::para::Wrap;
 use super::bidi::{Dir, bidi_levels, visual_order};
 use super::builder::{Builder, left_out, overstrike};
 use super::chars::caps_char;
@@ -400,7 +401,7 @@ impl<'a> Shaped<'a> {
         let env = cx.env;
         // A hidden one takes no room, and with no height its line doesn't draw it.
         if let Some((w, saved_h, float)) = o.frame()
-            && float.wrap == wordcraft_doc::para::Wrap::Inline
+            && float.wrap == Wrap::Inline
             && !float.hidden
         {
             // In Print Layout a picture wider than the line keeps its size. Reading columns
@@ -441,6 +442,13 @@ impl<'a> Shaped<'a> {
             }
         } else {
             self.push(slot, ClKind::Object(k), 0.0, 0.0);
+            // One the text goes around gives a line of nothing else its run's height too (see `extents`).
+            let around = |f: &wordcraft_doc::para::Float| !f.hidden && !matches!(f.wrap, Wrap::Inline | Wrap::BehindText | Wrap::InFrontOfText);
+            if o.frame().is_some_and(|(_, _, f)| around(f))
+                && let Some(c) = self.b.clusters.last_mut()
+            {
+                c.run_h = 0.001;
+            }
         }
     }
 

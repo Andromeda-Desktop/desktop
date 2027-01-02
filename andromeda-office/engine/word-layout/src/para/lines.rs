@@ -667,6 +667,17 @@ impl<'e> Breaker<'e> {
                 math || check_box || holds_text || !matches!(c.kind, ClKind::Object(_) | ClKind::LineBreak | ClKind::PageBreak | ClKind::ColumnBreak);
             ex.underlined |= underlined;
         }
+        if !any {
+            for c in pl.clusters.get(c0..c1).into_iter().flatten().filter(|c| matches!(c.kind, ClKind::Object(_)) && c.run_h > 0.0) {
+                let Some(st) = pl.styles.get(c.style as usize) else { continue };
+                (ex.asc, ex.desc) = (ex.asc.max(st.ascent), ex.desc.max(st.descent));
+            }
+            if let Some(st) = pl.styles.get(self.mark_style as usize).filter(|_| ex.asc > 0.0) {
+                let (a, d) = st.shifted(st.ascent, st.descent);
+                (ex.asc, ex.desc) = (ex.asc.max(a), ex.desc.max(d));
+                any = true;
+            }
+        }
         if (!any || (ex.asc == 0.0 && ex.desc == 0.0))
             && let Some(st) = pl.styles.get(self.mark_style as usize)
         {

@@ -677,16 +677,23 @@ impl<'a> Builder<'a> {
                     adv += g.x_advance as f32 * k * hscale;
                     gi += 1;
                 }
-                let g1 = self.glyphs.len() as u32;
                 let s = shape_text.get(gs..ge).unwrap_or("");
                 // The width of the font the text asks for, with the letter in the middle of its place.
                 if let Some(wanted) = st.office.filter(|_| gi > gi0 && adv > 0.0).and_then(|o| o.width(s)) {
                     let wanted = wanted * st.size * rc.scale / 100.0;
-                    for g in self.glyphs.get_mut(g0 as usize..).unwrap_or_default() {
-                        g.dx += (wanted - adv) / 2.0;
+                    if s == "_" && wanted > adv {
+                        // A row of these is a line to write on: no gaps in it.
+                        if let Some(g) = self.glyphs.last().cloned() {
+                            self.glyphs.push(Glyph { dx: g.dx + wanted - adv, ..g });
+                        }
+                    } else {
+                        for g in self.glyphs.get_mut(g0 as usize..).unwrap_or_default() {
+                            g.dx += (wanted - adv) / 2.0;
+                        }
                     }
                     adv = wanted;
                 }
+                let g1 = self.glyphs.len() as u32;
                 let ch = s.chars().next().unwrap_or(' ');
                 let kind = kind_override.unwrap_or(if ch == ' ' || ch == '\u{3000}' {
                     ClKind::Space
