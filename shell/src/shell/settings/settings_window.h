@@ -25,7 +25,7 @@
 #include "shell/settings/biometric_enroll_sheet.h"
 #include "shell/settings/config_export_dialog_modal.h"
 #include "shell/settings/display_undo.h"
-#include "shell/settings/settings_bar_picture.h"
+#include "shell/settings/settings_bar_items.h"
 #include "shell/settings/settings_color_profiles.h"
 #include "shell/settings/settings_content_about.h"
 #include "shell/settings/settings_content_agents.h"

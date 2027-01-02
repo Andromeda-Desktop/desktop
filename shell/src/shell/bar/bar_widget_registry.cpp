@@ -289,7 +289,7 @@ namespace settings {
         {.type = "live_places", .labelKey = "settings.widgets.types.live-places", .glyph = "activity"},
         {.type = "lock_keys", .labelKey = "settings.widgets.types.lock-keys", .glyph = "lock"},
         {.type = "media", .labelKey = "settings.widgets.types.media", .glyph = "disc"},
-        {.type = "network", .labelKey = "settings.widgets.types.network", .glyph = "wifi-off"},
+        {.type = "network", .labelKey = "settings.widgets.types.network", .glyph = "wifi"},
         {.type = "nightlight", .labelKey = "settings.widgets.types.nightlight", .glyph = "nightlight-off"},
         {.type = "notifications", .labelKey = "settings.widgets.types.notifications", .glyph = "bell"},
         {.type = "on_screen_keyboard", .labelKey = "settings.widgets.types.on-screen-keyboard", .glyph = "keyboard"},
@@ -503,7 +503,30 @@ namespace settings {
       if (name == "network_rx") {
         return tr("settings.widgets.instances.network-rx");
       }
+      if (name == "search_pill") {
+        return tr("settings.widgets.instances.search");
+      }
+      if (name == "task_view") {
+        return tr("settings.widgets.instances.task-view");
+      }
       return std::string(name);
+    }
+
+    // A widget that comes with a desktop layout goes by what it is ("macos_clock": Clock); one the user made or gave
+    // another type keeps the name it has.
+    std::string widgetConfigDisplayLabel(std::string_view name, const WidgetConfig& widget) {
+      if (std::string label = widgetInstanceDisplayLabel(name); label != name) {
+        return label;
+      }
+      static const BarWidgets shipped = [] {
+        BarWidgets out;
+        andromeda::config::seedBuiltinWidgets(out);
+        return out;
+      }();
+      const auto it = shipped.byName.find(std::string(name));
+      const bool same = it != shipped.byName.end() && it->second.type == widget.type;
+      const auto* spec = same ? findWidgetTypeSpec(widget.type) : nullptr;
+      return spec != nullptr ? tr(spec->labelKey) : std::string(name);
     }
 
     void addPickerEntry(
@@ -630,7 +653,7 @@ namespace settings {
 
     if (const auto it = cfg.features.get<BarWidgets>().byName.find(std::string(name));
         it != cfg.features.get<BarWidgets>().byName.end()) {
-      std::string title = widgetInstanceDisplayLabel(name);
+      std::string title = widgetConfigDisplayLabel(name, it->second);
       std::string detail = it->second.type.empty() ? tr("settings.entities.widget.detail.custom") : it->second.type;
       if (auto pw = resolvePluginWidget(it->second.type)) {
         if (!pw->manifest->name.empty()) {

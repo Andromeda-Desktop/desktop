@@ -21,16 +21,15 @@ namespace settings {
     std::string name;
   };
 
-  struct BarPictureContext {
+  struct BarItemsContext {
     const BarWidgetEditorContext* editor = nullptr;
     Renderer* renderer = nullptr;
-    std::string wallpaper;
     std::optional<BarRemoval>* removed = nullptr;
-    std::function<void()> rebuild;
   };
 
-  // The bar drawn large over the wallpaper, a chip for each item in its three parts: drag to move, "×" to take off,
-  // press for the item's own settings, "+" to add. `lanes` is the row of the first lane. Returns the drawing.
-  Flex* addBarPicture(Flex& content, const SettingEntry& lanes, const BarPictureContext& ctx);
+  // What the bar shows, a row for each of its three parts with its items in columns: drag to move, press for the item's
+  // own settings, "×" under the pointer to take off, "+" at the end to add. The line under them says so, or brings back
+  // what "×" took off. `lanes` is the row of the first lane. Returns the card.
+  Flex* addBarItems(Flex& content, const SettingEntry& lanes, const BarItemsContext& ctx);
 
 } // namespace settings

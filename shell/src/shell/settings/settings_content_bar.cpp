@@ -3,7 +3,7 @@
 #include "config/config_types.h"
 #include "i18n/i18n.h"
 #include "shell/settings/bar_widget_editor.h"
-#include "shell/settings/settings_bar_picture.h"
+#include "shell/settings/settings_bar_items.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_group.h"
 #include "shell/settings/settings_pages.h"
@@ -31,14 +31,8 @@ namespace settings {
       const auto& calls = ctx.factory->context();
       content.addChild(pieces::heading(text("in-bar"), scale));
       const BarWidgetEditorContext editor = makeBarWidgetEditorContext(*ctx.factory);
-      Flex* section = addBarPicture(
-          content, *lanes,
-          {.editor = &editor,
-           .renderer = ctx.renderer,
-           .wallpaper = ctx.wallpaper,
-           .removed = ctx.removed}
-      );
-      content.addChild(pieces::note(text("drag-note"), scale));
+      Flex* section =
+          addBarItems(content, *lanes, {.editor = &editor, .renderer = ctx.renderer, .removed = ctx.removed});
       for (const auto* key : {"bar.start", "bar.center", "bar.end"}) {
         const auto* lane = page.row(key);
         if (lane != nullptr && calls.setScrollTarget && calls.highlightKey == settingEntryKey(*lane)) {
