@@ -7,6 +7,7 @@
 #   - the words on the screen go for a frame: while a page is turned, the pages are shown side by side, the view goes to
 #     full screen, the file is written anew on the disk, the text view opens, or it is zoomed and turned fast,
 #   - going to full screen and back leaves the view at another place,
+#   - a page that is one large photo is empty in the text view, or when the view comes back to it, while it is drawn,
 #   - a highlight on an enlarged page goes again before it stays,
 #   - the letters stay soft after one step of the wheel made the page a little larger.
 # Writes viewer.log and, for what failed, the frames as pictures NAME-*.png to $OUT (default ./artifacts/viewer-smooth).
@@ -141,6 +142,15 @@ elif how in ("opens", "changes"):
                 fault("the button goes back and forth", i)
         if sum(1 for a in at if abs(a - at[0]) > 8 and abs(a - at[-1]) > 8) == 0 and abs(at[0] - at[-1]) > 40:
             fault("the button jumped", len(at) - 1)
+elif how == "photo":  # the middle of the window is never empty paper
+    middle = (w // 3, h // 4, 5 * w // 6, 3 * h // 4)
+    empty = [sum(f.crop(middle).convert("L").reduce(4).histogram()[244:]) for f in frames]
+    of = frames[0].crop(middle).reduce(4)
+    empty = [100 * n // (of.width * of.height) for n in empty]
+    print("  empty", *empty)
+    for i, now in enumerate(empty):
+        if now > 97:
+            fault("the page is empty", i)
 elif how == "mark":
     some = [yellow(f) for f in frames]
     print("  yellow", *some)
@@ -283,12 +293,63 @@ stalled() {
   pkill -CONT -f -- "--record $RUNTIME/record"
 }
 SO_FAR=$FAILED
-cp "$RUNTIME/faults" "$RUNTIME/faults-so-far" 2> /dev/null || true
+touch "$RUNTIME/faults"
+cp "$RUNTIME/faults" "$RUNTIME/faults-so-far"
 film stalled blank 0.5 stalled > "$OUT/stalled.txt"
 sed -n "s/^FAIL: stalled: /stalled, as it has to be: /p" "$OUT/stalled.txt" | cut -c1-120
 grep -q "^FAIL: stalled: not recorded" "$OUT/stalled.txt" || { echo "FAIL: frames that were not recorded went unnoticed"; SO_FAR=1; }
 FAILED=$SO_FAR
+mv "$RUNTIME/faults-so-far" "$RUNTIME/faults"
+
+# A page that is one large photo takes long to draw. The text view shows it from the start, and so does the way back to it.
+python3 -I - "$RUNTIME/home/Photo.pdf" <<'PY'
+import io, sys
+from PIL import Image, ImageDraw
+side = (3825, 4950)
+photo = Image.effect_noise(side, 40)
+draw = ImageDraw.Draw(photo)
+for i in range(0, 4950, 300):
+    for j in range(0, 3825, 300):
+        draw.ellipse((j + 40, i + 40, j + 240, i + 240), fill=(i + j) * 255 // 8800)
+data = io.BytesIO()
+Image.merge("CMYK", (photo, photo.transpose(Image.Transpose.ROTATE_180), photo, Image.new("L", side, 20))).save(data, "JPEG", quality=92)
+pages = 20
+objects = [b"<< /Type /Catalog /Pages 2 0 R >>",
+           f"<< /Type /Pages /Count {pages} /Kids [{' '.join(f'{5 + 2 * i} 0 R' for i in range(pages))}] >>".encode(),
+           b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+           f"<< /Type /XObject /Subtype /Image /Width {side[0]} /Height {side[1]} /ColorSpace /DeviceCMYK /BitsPerComponent 8 /Filter /DCTDecode /Length {len(data.getvalue())} >>\nstream\n".encode()
+           + data.getvalue() + b"\nendstream"]
+for i in range(pages):
+    lines = "\n".join(f"BT /F 11 Tf 72 {712 - 16 * line} Td (Line {line} of page {i + 1} tells where the trail leaves the road and drops to the river) Tj ET" for line in range(40))
+    body = (lines if i else "q 612 0 0 792 0 0 cm /P Do Q").encode()
+    objects.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents {6 + 2 * i} 0 R /Resources << /Font << /F 3 0 R >> /XObject << /P 4 0 R >> >> >>".encode())
+    objects.append(f"<< /Length {len(body)} >>\nstream\n".encode() + body + b"\nendstream")
+out, at = bytearray(b"%PDF-1.6\n"), []
+for i, body in enumerate(objects):
+    at.append(len(out))
+    out += f"{i + 1} 0 obj\n".encode() + body + b"\nendobj\n"
+table = len(out)
+out += f"xref\n0 {len(at) + 1}\n0000000000 65535 f \n".encode() + b"".join(b"%010d 00000 n \n" % a for a in at)
+out += f"trailer\n<< /Size {len(at) + 1} /Root 1 0 R >>\nstartxref\n{table}\n%%EOF\n".encode()
+open(sys.argv[1], "wb").write(out)
+PY
+pkill -f -- "$FILE" || true # the Viewer with the book
+wait_gone() { ! pgrep -f -- "$FILE" > /dev/null; }
+poll_for 10 wait_gone || fail "the first Viewer is still there"
+spawn env DBUS_SESSION_BUS_ADDRESS="$BUS" ANDROMEDA_PREVIEW_HELPER="$PREVIEW_HELPER" ANDROMEDA_LOG_LEVEL=debug \
+  "$VIEWER" "$RUNTIME/home/Photo.pdf" > "$OUT/viewer-photo.log" 2>&1
+photo_shown() { grep -q "shown pdf page 1" "$OUT/viewer-photo.log"; }
+wait_for "the photo was not drawn" photo_shown
+sleep 2
+read -r X Y W H < <(run "$ANDROMEDA" windows --json | jq -r "[.. | objects | select(.app_id? == \"$APP\")][0] | \"\(.x) \(.y) \(.w) \(.h)\"")
+run grim "$OUT/5-photo.png"
+film photo-text photo 2 action view.text
+run grim "$OUT/6-photo-text.png"
+film photo-pages photo 2 action view.text
+film photo-end blank 1 keys -k End
+film photo-home photo 2 keys -k Home
+run grim "$OUT/7-photo-again.png"
 
 # Said once more at the end: the run on GitHub shows the last lines alone.
-[[ $FAILED == 0 ]] || { cat "$RUNTIME/faults-so-far" 2> /dev/null || true; exit 1; }
+[[ $FAILED == 0 ]] || { cat "$RUNTIME/faults"; exit 1; }
 echo "PASS"
