@@ -1,0 +1,17 @@
+---
+const { front } = Astro.locals.starlightRoute.entry.data;
+---
+<div class:list={['frame', { front }]}>
+  <header class="top"><slot name="header" /></header>
+  <menu-pane id="menu" popover><nav aria-label="Pages"><slot name="sidebar" /></nav></menu-pane>
+  <div class="body"><slot /></div>
+</div>
+<script>
+  // Beside the page on a wide screen, a sheet under the bar on a phone.
+  const wide = matchMedia('(min-width: 60rem)');
+  const pane = document.getElementById('menu')!;
+  const fit = () => { pane.popover = wide.matches && !pane.closest('.front') ? null : 'auto'; };
+  fit();
+  wide.addEventListener('change', fit);
+  pane.addEventListener('toggle', (event) => document.querySelector('.body')?.toggleAttribute('inert', (event as ToggleEvent).newState === 'open'));
+</script>

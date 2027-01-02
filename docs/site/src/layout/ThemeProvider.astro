@@ -1,0 +1,4 @@
+{/* Dark, like the desktop in the pictures, until the reader picks light. Inline, so that nothing flashes. */}
+<script is:inline>
+  document.documentElement.dataset.theme = (typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme')) === 'light' ? 'light' : 'dark';
+</script>

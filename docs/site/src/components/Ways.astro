@@ -1,0 +1,12 @@
+---
+// Groups of links with a line under each: <Ways groups={[['Start', [['Install', '/install/', 'Beside the desktop you have.']]]]} />
+const { groups } = Astro.props;
+---
+<div class="ways">
+  {groups.map(([name, links]) => (
+    <section>
+      <h2>{name}</h2>
+      <ul>{links.map(([title, href, line]) => <li><a {href}><strong>{title}</strong><span>{line}</span></a></li>)}</ul>
+    </section>
+  ))}
+</div>

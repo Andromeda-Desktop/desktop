@@ -1,0 +1,47 @@
+---
+title: Andromeda Desktop
+description: The guide to Andromeda Desktop, a complete desktop for Linux.
+front: true
+head: [{ tag: title, content: Andromeda Desktop guide }]
+---
+import Apps from '../../components/Apps.astro';
+import FrontPicture from '../../components/FrontPicture.astro';
+import Ways from '../../components/Ways.astro';
+
+<div class="opening">
+  <div>
+    <h1 id="_top">Andromeda Desktop</h1>
+    <p>A complete desktop for Linux, with its own apps, settings and login screen.</p>
+  </div>
+  <div class="buttons"><a class="button main" href="/install/">Install</a><a class="button" href="/first-steps/">First steps</a></div>
+</div>
+
+<FrontPicture />
+
+<Apps />
+
+<Ways groups={[
+  ['Start', [
+    ['Install', '/install/', 'One command, beside the desktop you have.'],
+    ['First steps', '/first-steps/', 'The bar, the dock, windows and workspaces.'],
+    ['Keys and gestures', '/keys/', 'All of them on one page.'],
+  ]],
+  ['Every day', [
+    ['Search', '/search/', 'Apps, files, settings and sums.'],
+    ['Make it yours', '/make-it-yours/', 'The layout, the colors and the lock screen.'],
+    ['Connect your phone', '/phone/', 'Notifications, files and the clipboard.'],
+  ]],
+  ['Help', [
+    ['When something goes wrong', '/problems/', 'Fix it, or report it.'],
+    ['Questions', '/questions/', 'What people ask first.'],
+    ['For developers', '/developers/', 'Build it and change it.'],
+  ]],
+]} />
+
+<div class="why">
+  <h2 id="why-andromeda-desktop">Why Andromeda Desktop?</h2>
+  <p>Wasn't satisfied with any, so made one.</p>
+  <p class="signed">Pankaj</p>
+</div>
+
+<p class="early">Andromeda is an early preview. It has bugs, and it changes from week to week.</p>

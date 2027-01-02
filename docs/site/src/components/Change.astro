@@ -1,0 +1,8 @@
+---
+// A change to one line of our own code. The line has to be in the file as it is written here, or the build stops.
+import { Code } from '@astrojs/starlight/components';
+import { said } from '../facts.mjs';
+const { file, from, to } = Astro.props;
+said(file, from);
+---
+<Code lang="diff" title={file} code={`-${from}\n+${to}`} />

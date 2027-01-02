@@ -1,0 +1,25 @@
+---
+title: Player
+description: Play the music and videos on your computer in Andromeda Desktop.
+---
+import Shot from '../../../components/Shot.astro';
+import Keys from '../../../components/Keys.astro';
+import UI from '../../../components/UI.astro';
+import videos from '../../../assets/shots/player-videos.jpg';
+import video from '../../../assets/shots/player-video.jpg';
+
+The Player plays the songs and videos you have on your computer. You don't have to add folders, because it finds them by itself.
+
+<Shot src={videos} alt="The Player with three videos, and a song in the bar at the bottom." />
+
+A video you leave before the end waits for you on <UI k="home.title" from="player" />, under <UI k="home.watching" from="player" />.
+
+## While a video plays
+
+<Shot src={video} alt="A video in the Player with its controls at the bottom: back and forward by 10 seconds, volume, tracks, cut and full screen." />
+
+<UI k="transport.tracks" from="player" /> holds the languages and the subtitles. If the subtitles come too early or too late, set that right under <UI k="timing.title" from="player" />. The scissors open <UI k="cut.title" from="player" />, where you can take out a piece, add another video and save the result as a copy.
+
+## Lyrics
+
+The Player shows the words of a song if they're in its file, or in an `.lrc` file beside it. If they aren't, <UI k="lyrics.look-up" from="player" /> asks LRCLIB, a free public site, and sends it the title, artist, album and length.

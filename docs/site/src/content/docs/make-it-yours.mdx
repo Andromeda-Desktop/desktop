@@ -1,0 +1,54 @@
+---
+title: Make it yours
+description: Change the layout, colors, wallpaper, bar and dock of Andromeda Desktop, and take your setup to another computer.
+---
+import Shot from '../../components/Shot.astro';
+import Keys from '../../components/Keys.astro';
+import UI from '../../components/UI.astro';
+import layout from '../../assets/shots/layout-settings.jpg';
+import appearance from '../../assets/shots/appearance-settings.jpg';
+import lock from '../../assets/shots/lock-settings.jpg';
+
+Everything here is in Settings, <Keys a="shell:settings-open" />, and changes as you click.
+
+## The layout
+
+<Shot src={layout} alt="Desktop layout in Settings: pictures of the four layouts, with Andromeda chosen, and settings for the system bar and the dock." />
+
+<UI k="settings.pages.desktop-layout" /> starts with the whole arrangement: Andromeda's own, or one like macOS, Windows or a tiling desktop. Under it you move the bar and the dock to another edge, hide them, and choose what the bar shows.
+
+How windows stand is a page of its own, <UI k="settings.pages.windows" />: <UI k="settings.schema.andromeda.layout-mode.options.scrolling" />, <UI k="settings.schema.andromeda.layout-mode.options.floating" />, <UI k="settings.schema.andromeda.layout-mode.options.dwindle" /> or <UI k="settings.schema.andromeda.layout-mode.options.master" />.
+
+## Colors, text and wallpaper
+
+<Shot src={appearance} alt="Appearance in Settings: light, dark or by the sun, a row of colors, the font and the text size." />
+
+<UI k="settings.appearance-page.by-the-sun" /> is light in the day and dark at night. The last color in the row comes from your wallpaper, which you change under <UI k="settings.pages.wallpaper" />.
+
+## The lock screen
+
+<Shot src={lock} alt="Lock screen in Settings: a picture of the lock screen and five arrangements for it." />
+
+Pick an arrangement, or press <UI k="settings.schema.lockscreen.widgets-editor.button" /> and move the parts yourself.
+
+## Go back
+
+<UI k="settings.pages.changes" />, at the top of Settings, lists everything you changed, with <UI k="settings.changes.undo" /> beside each.
+
+## Take your setup along
+
+This puts your look, layout, shortcuts and app settings in one file:
+
+```sh
+andromeda setup export my.setup
+```
+
+On the other computer:
+
+```sh
+andromeda setup apply my.setup
+```
+
+The desktop changes at once and asks whether to keep it. <UI k="settings.setup.keep.undo" /> puts everything back.
+
+Passwords and other private settings stay out of the file, and so does every shortcut that runs a command. The first command lists what it left out.

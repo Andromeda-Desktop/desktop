@@ -1,0 +1,6 @@
+---
+// The words on a button, a page or a menu, from the desktop's own texts: <UI k="settings.pages.wifi" />
+import { label } from '../facts.mjs';
+const { k, from } = Astro.props;
+---
+<strong class="ui">{label(k, from).replace(/…$/, '')}</strong>

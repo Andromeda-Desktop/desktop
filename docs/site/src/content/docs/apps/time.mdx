@@ -1,0 +1,33 @@
+---
+title: Time
+description: Calendar, alarms, timers and world clocks in one app of Andromeda Desktop.
+---
+import Shot from '../../../components/Shot.astro';
+import Keys from '../../../components/Keys.astro';
+import UI from '../../../components/UI.astro';
+import day from '../../../assets/shots/time-day.jpg';
+import world from '../../../assets/shots/time-world.jpg';
+
+Your calendar, alarms, timers and the time in other cities, in one app.
+
+## Add a plan
+
+Press <Keys k="Ctrl+N" /> and type it the way you'd say it, such as `Lunch with Priya Friday 1pm`.
+
+<Shot src={day} alt="Friday in Time: a strip with the rest of the day, lunch with Priya as the next plan, and tomorrow under it.">The strip shows how much of the day is still free.</Shot>
+
+## Alarms and timers
+
+<UI k="alarm.new" from="time" /> asks for a time and the days. An alarm rings on the lock screen too. A timer goes on when you close the window, and you see it in the bar.
+
+The quickest way to start a timer is from search: <Keys a="shell:panel-toggle launcher" />, then `12 min`.
+
+## Find a time with someone far away
+
+Add their city under <UI k="world.title" from="time" />.
+
+<Shot src={world} alt="World clocks with Los Angeles and Pokhara. A line says that everyone is awake from 17:15 to 22:00.">Time shows when both of you are awake and you have nothing planned.</Shot>
+
+## Calendars you already have
+
+Settings, under <UI k="settings.pages.date-language" />, connects an iCloud or CalDAV account, or a calendar that has a web address of its own.

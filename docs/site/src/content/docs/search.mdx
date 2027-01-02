@@ -1,0 +1,42 @@
+---
+title: Search
+description: Find apps, files, settings and more from one place in Andromeda Desktop.
+---
+import Shot from '../../components/Shot.astro';
+import Keys from '../../components/Keys.astro';
+import UI from '../../components/UI.astro';
+import found from '../../assets/shots/search-file.jpg';
+import timer from '../../assets/shots/search-timer.jpg';
+import setting from '../../assets/shots/search-setting.jpg';
+
+Press <Keys a="shell:panel-toggle launcher" /> and type. Apps, files, settings and sums all come from the same field.
+
+## Files
+
+Type a part of the name, or a word that's inside the file.
+
+<Shot src={found} alt="A search for season finds Season report.pdf and Trail map print quote.pdf, with the first page of the report beside them.">The second file doesn't have "season" in its name. The word is in the text.</Shot>
+
+The index that makes this fast is kept on your computer.
+
+## Settings
+
+Type what you want to change. A setting with a switch can be turned on and off right there.
+
+<Shot src={setting} alt="A search for bluetooth lists the settings about Bluetooth, some with a switch." />
+
+## Sums, units and timers
+
+| Type | And you get |
+| --- | --- |
+| `25 in to cm` | 63.5 cm |
+| `timer 4 min tea` | A timer called tea that ends in four minutes |
+| `12 min` | A timer |
+
+<Shot src={timer} alt="A search for timer 4 min tea offers to start a timer for 4 minutes called tea.">It says when the timer ends, too.</Shot>
+
+## More to do with a result
+
+<Keys k="Ctrl+K" /> lists what else you can do with the selected result, such as opening the folder it's in.
+
+To choose what search looks at, open Settings and go to <UI k="settings.pages.launcher" />. New apps from Flathub show up only after you allow that, because it downloads Flathub's list of apps. What you type isn't sent there.

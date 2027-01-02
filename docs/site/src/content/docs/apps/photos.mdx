@@ -1,0 +1,23 @@
+---
+title: Photos
+description: See your photos by day and edit them, with the original kept, in Andromeda Desktop.
+---
+import Shot from '../../../components/Shot.astro';
+import Keys from '../../../components/Keys.astro';
+import UI from '../../../components/UI.astro';
+import days from '../../../assets/shots/photos-days.jpg';
+import edit from '../../../assets/shots/photos-edit.jpg';
+
+Photos finds the pictures on your computer by itself and sorts them by the day they were taken. They stay in the folders they're in.
+
+<Shot src={days} alt="Photos in rows under the days they were taken, with a line of years on the right.">Drag along the years on the right to go back. The field on top finds a month, a place or a camera.</Shot>
+
+## Edit a photo
+
+Open one and press <Keys k="E" />.
+
+<Shot src={edit} narrow alt="The editor: tools along the top, the photo with handles for cropping, and sliders for brightness, contrast, highlights and shadows.">Each slider is the photo itself, darker to one side and lighter to the other.</Shot>
+
+The tools are <UI k="desk.photo.group.crop" />, Light, Color, <UI k="desk.photo.group.looks" />, <UI k="desk.photo.group.remove" />, <UI k="desk.photo.group.draw" /> and Hide. To change only a part of the picture, such as the sky, press **+** <UI k="desk.photo.parts.add" />.
+
+Your original is kept. To get it back after saving, open the editor again and press <Keys k="Ctrl+Backspace" />. <Keys k="Ctrl+Shift+S" /> saves a new photo beside the old one.

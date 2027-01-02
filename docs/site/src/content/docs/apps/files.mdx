@@ -1,0 +1,48 @@
+---
+title: Files
+description: Find, sort, preview and move your files in Andromeda Desktop.
+---
+import Shot from '../../../components/Shot.astro';
+import Keys from '../../../components/Keys.astro';
+import KeyTable from '../../../components/KeyTable.astro';
+import look from '../../../assets/shots/files-look.jpg';
+import search from '../../../assets/shots/files-search.jpg';
+import split from '../../../assets/shots/files-split.jpg';
+
+<Keys a="shell:default-app-open files" /> opens Files. Tabs, favourites and tags are where you'd look for them, so here's what you might miss.
+
+## Look without opening
+
+Select a file and press <Keys k="Space" />. The arrow keys go on to the next one.
+
+<Shot src={look} alt="A photo shown large over the Files window, with the button Open With Photos.">Pictures, videos, PDFs and text all show this way.</Shot>
+
+## Search
+
+Press <Keys k="Ctrl+F" /> and type. It looks through the folder you're in and everything under it, and the row below narrows that down to one kind of file.
+
+<Shot src={search} alt="A search for lake in Files finds videos, a photo and a note, and a table and a report with the word inside." />
+
+## Two folders side by side
+
+<Keys k="F3" /> splits the window. Drag files from one side to the other, or press <Keys k="F3" /> again to close the second side.
+
+<Shot src={split} alt="Files with the folder Trail map on the left and Pictures on the right." />
+
+## Undo
+
+<Keys k="Ctrl+Z" /> takes back the last thing you did to a file, whether you renamed, moved or deleted it.
+
+## Keys
+
+<KeyTable rows={[
+  ['=F2', 'Rename'],
+  ['=Space', 'Look at it'],
+  ['=Delete', 'Move to the Trash'],
+  ['=Ctrl+Z', 'Undo'],
+  ['=Ctrl+Shift+N', 'New folder'],
+  ['=Ctrl+H', 'Show hidden files'],
+  ['=Shift+F4', 'Open a terminal here'],
+  ['=Ctrl+Shift+P', 'Find any command by its name'],
+  ['=F1', 'All the keys'],
+]} />

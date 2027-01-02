@@ -1,0 +1,27 @@
+---
+import { Image } from 'astro:assets';
+import { Icon } from '@astrojs/starlight/components';
+import Search from '@astrojs/starlight/components/Search.astro';
+import logo from '../assets/andromeda.png';
+const developers = Astro.url.pathname.startsWith('/developers/');
+const sides = [['Guide', '/', !developers], ['Developers', '/developers/', developers]];
+---
+<div class="bar">
+  <a class="home" href="/"><Image src={logo} alt="" width={28} height={28} densities={[1, 2, 3]} /><span>Andromeda Desktop</span></a>
+  <nav class="sides" aria-label="Guide or developers">
+    {sides.map(([name, href, here]) => <a {href} aria-current={here ? 'true' : undefined}>{name}</a>)}
+  </nav>
+  <div class="tools">
+    <Search />
+    <button class="tool theme" aria-label="Light or dark"><Icon name="sun" /><Icon name="moon" /></button>
+    <a class="tool source-link" href="https://github.com/Andromeda-Desktop/desktop" aria-label="Andromeda on GitHub"><Icon name="github" /></a>
+    <button class="tool menu" popovertarget="menu" aria-label="Menu"><Icon name="bars" class="open" /><Icon name="close" class="close" /></button>
+  </div>
+</div>
+<script>
+  document.querySelector('.theme')?.addEventListener('click', () => {
+    const root = document.documentElement;
+    root.dataset.theme = root.dataset.theme === 'light' ? 'dark' : 'light';
+    localStorage.setItem('starlight-theme', root.dataset.theme);
+  });
+</script>

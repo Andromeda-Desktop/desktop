@@ -1,0 +1,9 @@
+---
+// A picture of the desktop, with its caption: <Shot src={picture} alt="…">What to look at.</Shot>
+import { Image } from 'astro:assets';
+const { src, alt, narrow = false, eager = false } = Astro.props;
+---
+<figure class:list={['shot', { narrow }]}>
+  <Image {src} {alt} widths={[480, 800, 1200, 1600].filter((w) => w <= src.width)} sizes="(min-width: 50rem) 45rem, 100vw" loading={eager ? 'eager' : 'lazy'} />
+  {Astro.slots.has('default') && <figcaption><slot /></figcaption>}
+</figure>

@@ -1,0 +1,13 @@
+---
+// Shortcuts with what they do: <KeyTable rows={[['window-close', 'Close the window']]} />. A row that starts with "=" holds
+// keys that no action of the desktop has, such as "=Ctrl+Z".
+import Keys from './Keys.astro';
+const { rows } = Astro.props;
+---
+<table class="keytable">
+  <tbody>
+    {rows.map(([action, what]) => (
+      <tr><th scope="row">{action.startsWith('=') ? <Keys k={action.slice(1)} /> : <Keys a={action} />}</th><td>{what}</td></tr>
+    ))}
+  </tbody>
+</table>

@@ -1,0 +1,44 @@
+---
+title: Change the bar
+description: Your first change to Andromeda. Change the timers under the clock, and see them in the running desktop.
+---
+import Change from '../../../components/Change.astro';
+
+Press the clock in the bar. Under the calendar are four timers: 5, 10, 15 and 25 minutes. You'll change one of them.
+
+You need [Andromeda built](/developers/build/) first.
+
+## Find it
+
+```sh
+tools/where.sh timer
+```
+
+Each line is a feature, with its files and the test that covers it. It works for anything you see on the screen, such as `dock` or `lock screen`.
+
+## Change it
+
+The four lengths stand near the top of `shell/src/shell/timer_card.cpp`. Make the last one 45 minutes:
+
+<Change file="shell/src/shell/timer_card.cpp" from={'({5min, 10min, 15min, 25min})'} to={'({5min, 10min, 15min, 45min})'} />
+
+## See it
+
+```sh
+just build shell
+just dev-nested
+```
+
+Press the clock in the window. The last timer says 45 min now.
+
+## Test it
+
+```sh
+just test shell timer_card
+```
+
+It draws the card with its buttons and presses them. [Test a change](/developers/test/) has the others.
+
+## Send it
+
+If you'd like others to have your change, [Contribute](/developers/contribute/) says how it gets in.

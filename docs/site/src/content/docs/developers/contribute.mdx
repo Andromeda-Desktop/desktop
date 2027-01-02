@@ -1,0 +1,31 @@
+---
+title: Contribute
+description: How to report, fix and propose changes to Andromeda Desktop.
+---
+
+You don't have to write code to help. A problem report that someone can follow is worth a lot, and so is a correction to this guide. Every page has an edit link at the bottom.
+
+## Fix something
+
+1. Look whether there's [an issue](https://github.com/Andromeda-Desktop/desktop/issues) for it. The comment `/assign` makes it yours.
+2. Make the change on a branch of your own, as in [your first change](/developers/first-change/).
+3. Add a test where the code around it has one.
+4. Open a pull request against `main`, with one subject in it.
+
+In the pull request, say what was wrong, what happens now, and how you tried it. If it shows on the screen, add a picture from before and one from after. GitHub runs only the compositor's tests on a pull request, so what you tried yourself counts.
+
+Sign off each commit:
+
+```sh
+git commit -s
+```
+
+That adds a line with your name. It means that you wrote the code, or may pass it on, and that it can go out under the GPL, version 3 or later. [The Developer Certificate of Origin](https://developercertificate.org) has the full text.
+
+## Propose something new
+
+Open an issue before you write it, and say what you want to do that you can't do today.
+
+## Code from elsewhere
+
+Name where it comes from and keep its license text. [CREDITS.md](https://github.com/Andromeda-Desktop/desktop/blob/main/CREDITS.md) lists everything we use, and your addition belongs on that list.

@@ -1,0 +1,57 @@
+---
+title: Build and run it
+description: Build the whole Andromeda desktop from source and run it in a window.
+---
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Keys from '../../../components/Keys.astro';
+
+You need a Linux desktop on Wayland, Andromeda or another one. Nothing here changes the Andromeda you have installed.
+
+## Get the source
+
+<Tabs syncKey="system">
+  <TabItem label="Ubuntu 26.04">
+    ```sh
+    sudo apt install git just jq
+    git clone --recursive https://github.com/Andromeda-Desktop/desktop
+    cd desktop
+    sudo apt build-dep ./
+    ```
+  </TabItem>
+  <TabItem label="Arch">
+    ```sh
+    sudo pacman -S --needed base-devel git just jq
+    git clone --recursive https://github.com/Andromeda-Desktop/desktop
+    cd desktop
+    bash -c '. pkg/PKGBUILD && sudo pacman -S --needed "${makedepends[@]}"'
+    ```
+  </TabItem>
+</Tabs>
+
+## Build it
+
+```sh
+just build compositor
+just build shell
+```
+
+The compositor draws the windows. The shell is the bar, the dock, search and Settings. On four processor cores the first build took 45 to 67 minutes, and 9 GB of disk space. After a change to one file it took less than 30 seconds.
+
+## Run it
+
+```sh
+just dev-nested
+```
+
+A window opens with a whole desktop in it. It has its own copy of your settings, so you can't break the one you're working in. In the window, <Keys k="Alt" /> takes the place of <Keys k="Super" />. Close it to end.
+
+## After a change
+
+Build only the part you changed, and run it again:
+
+```sh
+just build shell
+just dev-nested
+```
+
+Each app has a name like that too, such as `just build files`.

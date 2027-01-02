@@ -1,0 +1,52 @@
+---
+title: How the parts fit together
+description: The programs that make up Andromeda Desktop, the folders they come from, and what may use what.
+---
+
+Andromeda is a group of programs that start when you log in and talk to each other over Wayland and D-Bus.
+
+## What runs
+
+| Program | What it does | Folder |
+| --- | --- | --- |
+| `andromeda` | The compositor. It draws every window on the screen, and handles keys, gestures and workspaces. | `compositor/` |
+| `andromeda-shell` | The bar, the dock, search, notifications, the control center, Settings and the lock screen. | `shell/` |
+| `andromeda-appd` | Starts our apps. It has their shared code loaded already, so they open faster. | `andromeda-app-kit/` |
+| `andromeda-index` | Knows your files, for Files and for search. | `indexer/` |
+| `andromeda-fileops` | Copies, moves and deletes files, so that this goes on when a window closes. | `system/` |
+| `andromeda-ptyd` | Keeps the shells of the Terminal running if its window crashes. | `apps/terminal/` |
+| `andromeda-linkd` | The connection to your phone. | `link/`, a repository of its own |
+| `xdg-desktop-portal-andromeda` | Answers other apps that ask for a file, a screenshot or the screen. | `portal/` |
+
+The lock screen runs as a second `andromeda-shell`, so a crash in the bar doesn't open a locked computer.
+
+## What they share
+
+| Folder | What's in it |
+| --- | --- |
+| `andromeda-ui/` | Buttons, lists, text, colors and drawing, for the shell and the apps |
+| `andromeda-app-kit/` | What an app needs besides: its window, menus, settings and updates |
+| `andromeda-services/` | Calendar, network, sound and the rest, without any interface |
+| `motion/` | How things move |
+| `protocol/` | The Wayland and D-Bus interfaces between the programs |
+| `system/` | Rust programs for updates, apps to install, and the health of the system |
+
+Each app is a folder in `apps/`.
+
+## What may use what
+
+`docs/modules.toml` names, for each folder, the folders it may use. An app can use the app kit, but never the shell. Check your change with this, which prints nothing when all is well:
+
+```sh
+python3 tools/module-check.py
+```
+
+Inside the shell there are layers too: a part such as the dock can't use another part such as the lock screen. [The shell's architecture](https://github.com/Andromeda-Desktop/desktop/blob/main/shell/ARCHITECTURE.md) explains how it draws and where new code belongs.
+
+## Find a feature
+
+```sh
+tools/where.sh dock
+```
+
+This prints the files of a feature and the test that covers it. It needs nothing built.
