@@ -73,8 +73,13 @@ namespace andromeda {
     [[nodiscard]] Stacking stacking() const;
     // A mapped cover on the bottom layer: the widget editor. While one is there the desktop shows alone.
     [[nodiscard]] bool arrangesDesktop() const;
+    // A widget of the shell on the bottom layer. While the desktop is arranged it lies in the tree of the editor, over the
+    // blur cache: its glass samples the cache there, and a widget that moves leaves the cache as it is.
+    [[nodiscard]] bool desktopWidget() const;
     // The tree of `out` this surface is drawn in on `layer`.
     [[nodiscard]] wlr_scene_tree* homeTree(const Output& out, uint32_t layer) const;
+    // Moves the surface to the top of its homeTree.
+    void returnHome();
     [[nodiscard]] bool statusSurface() const { return stacking() == Stacking::Status; }
     // The lowest node raised so far in each tree.
     using RaisedStack = std::unordered_map<const wlr_scene_tree*, wlr_scene_node*>;

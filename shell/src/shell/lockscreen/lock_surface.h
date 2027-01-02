@@ -15,6 +15,7 @@
 #include "render/scene/input_dispatcher.h"
 #include "render/scene/node.h"
 #include "security/secure_buffer.h"
+#include "shell/auth/auth_backdrop.h"
 #include "shell/auth/auth_chrome.h"
 #include "shell/auth/auth_clock.h"
 #include "shell/auth/auth_column.h"
@@ -384,11 +385,12 @@ private:
   // Declared before m_root so it outlives the scene: ~Node cancels its animations through this manager.
   AnimationManager m_animations;
   Node m_root;
-  Node* m_backgroundLayer = nullptr;
+  Node* m_backgroundLayer = nullptr; // in m_root, or in m_backdropSurface once that is split
   Node* m_clockHolder = nullptr; // Andromeda's clock and date, which stay in the screensaver
   Node* m_content = nullptr;     // all but the wallpaper, that clock and the transition's cover
   Node* m_widgetLayer = nullptr;
   Node* m_liveWallpaperLayer = nullptr;
+  AuthBackdrop m_backdropSurface;
   std::unique_ptr<LivePicture> m_live; // in m_liveWallpaperLayer
   std::unique_ptr<LockSaver> m_saver;
   LockscreenTransitionCover* m_transitionCover = nullptr;
@@ -502,6 +504,7 @@ private:
   std::vector<Button*> m_sessionButtons;
   SharedTextureCache* m_textureCache = nullptr;
   SharedTextureCache::Lease m_wallpaperLease;
+  mutable ScreenLuma m_wallpaperLuma;
   SharedTextureCache::Lease m_pendingWallpaperLease;
   // A picture that rests sharp: its blurred copy, held before the column asks for it, of the picture m_blurredPath.
   SharedTextureCache::Lease m_blurredLease;

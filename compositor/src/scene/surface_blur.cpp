@@ -580,6 +580,20 @@ namespace andromeda {
 
   wlr_scene_node* SurfaceBlur::sceneNode() const { return m_node != nullptr ? &m_node->node : nullptr; }
 
+  void SurfaceBlur::moveUnder(wlr_scene_tree* parent, int dx, int dy) {
+    if (m_node == nullptr) {
+      return;
+    }
+    wlr_scene_node* node = &m_node->node;
+    if (node->parent != parent) {
+      wlr_scene_node_reparent(node, parent);
+      wlr_scene_node_lower_to_bottom(node);
+    }
+    if (dx != 0 || dy != 0) {
+      wlr_scene_node_set_position(node, node->x + dx, node->y + dy);
+    }
+  }
+
   void SurfaceBlur::raiseToTop() {
     if (m_node != nullptr) {
       wlr_scene_node_raise_to_top(&m_node->node);

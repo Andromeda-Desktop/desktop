@@ -561,8 +561,10 @@ not_a_setting = true
     c.features.get<BarWidgets>().byName["probe_clock"] = {
         .type = "clock", .settings = {{"format", std::string("{:%H}")}}, .tables = {}
     };
-    const DesktopWidgetState placed{
-        .id = "probe", .type = "clock", .outputName = "DP-1", .cx = 40.0F, .cy = 60.0F, .settings = {}
+    const auto placed = [](const char* id, DesktopSpot spot) {
+      return GridWidgetState{
+          .id = id, .type = "clock", .outputName = "DP-1", .settings = {}, .spot = std::move(spot)
+      };
     };
     auto& desktop = c.features.get<DesktopWidgetsConfig>();
     desktop.enabled = false;
@@ -576,7 +578,10 @@ not_a_setting = true
     }};
     auto& lockscreen = c.features.get<LockscreenWidgetsConfig>();
     lockscreen.enabled = true;
-    lockscreen.widgets = {placed};
+    lockscreen.widgets = {
+        placed("free", FreeSpot{.x = 0.25F, .y = 0.75F, .width = 180.0F, .height = 120.0F}),
+        placed("old", OldPlace{.cx = 40.0F, .cy = 60.0F}),
+    };
 
     c.features.get<SystemConfig>().background = {.warn = false, .memoryMb = 350, .minUptimeMinutes = 45};
 

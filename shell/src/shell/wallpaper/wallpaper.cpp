@@ -1895,7 +1895,7 @@ ShownWallpaper Wallpaper::shownOn(const std::string& connector) const {
   if (it == m_instances.end() || (*it)->surface == nullptr || m_config == nullptr || m_wayland == nullptr) {
     return shown;
   }
-  const WallpaperInstance& instance = **it;
+  WallpaperInstance& instance = **it;
   shown.fillMode = wallpaperSettings(m_config->config()).fillMode;
   if (shown.fillMode == WallpaperFillMode::Span) {
     shown.span = computeWallpaperSpanParams(m_wayland->outputs(), instance.outputName);
@@ -1908,7 +1908,7 @@ ShownWallpaper Wallpaper::shownOn(const std::string& connector) const {
   }
   const SharedTextureCache::Lease& image = incoming ? instance.nextImage : instance.currentImage;
   const auto size = image.size();
-  shown.luma = lumaGridOnScreen(
+  shown.luma = instance.screenLuma.of(
       image.luma(), size.width, size.height,
       {.width = static_cast<int>(instance.surface->width()),
        .height = static_cast<int>(instance.surface->height()),

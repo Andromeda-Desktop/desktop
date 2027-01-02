@@ -55,39 +55,29 @@ TEST_MAIN(still_front) {
   TEST_CHECK(StillFront::fileFor(wallpaper) == dir / "wallpaper.front.png");
 
   const GlassCoverage mask = digits();
-  int judged = 0;
-  const auto faces = [&](std::string place) {
-    return ClockFaces{.place = std::move(place), .draw = [&] {
-                        ++judged;
-                        return [&] { return std::vector<GlassCoverage>(10, mask); };
-                      }};
-  };
   const ClockBackdrop backdrop{.wallpaper = wallpaper.string(), .view = {.screenWidth = 1920, .screenHeight = 1080}};
 
   StillFront front;
   TEST_CHECK(!front.load(wallpaper) && front.mask() == nullptr);
-  TEST_CHECK(front.front(backdrop, mask, faces("a")).value().empty());
+  TEST_CHECK(front.front(backdrop, mask).value().empty());
 
   // Nothing in front in it: the clock's place is still found by it.
   writeSmall(StillFront::fileFor(wallpaper), 180);
   TEST_CHECK(front.load(wallpaper) && front.mask() != nullptr);
-  TEST_CHECK(front.front(backdrop, mask, faces("a")).value().empty() && judged == 0);
+  TEST_CHECK(front.front(backdrop, mask).value().empty());
 
   // From 456 down on the screen, 156 into the digits: a little of them is covered.
   writeSmall(StillFront::fileFor(wallpaper), 76);
   TEST_CHECK(front.load(wallpaper));
-  const auto cut = front.front(backdrop, mask, faces("a")).value();
+  const auto cut = front.front(backdrop, mask).value();
   TEST_CHECK(cut.size() == mask.alpha.size());
   TEST_CHECK(cut[std::size_t{100} * 400 + 70] == 0 && cut[std::size_t{170} * 400 + 70] > 200);
-  // The answer holds at every minute, and is judged again at another place.
-  TEST_CHECK(front.front(backdrop, mask, faces("a")).value() == cut && judged == 1);
-  (void)front.front(backdrop, mask, faces("b"));
-  TEST_CHECK(judged == 2);
+  TEST_CHECK(front.front(backdrop, mask).value() == cut);
 
-  // Too much of the digits covered: they stand in front whole.
+  // Most of the digits covered: they stay behind, as on the lock screen.
   writeSmall(StillFront::fileFor(wallpaper), 60);
   TEST_CHECK(front.load(wallpaper));
-  TEST_CHECK(front.front(backdrop, mask, faces("a")).value().empty());
+  TEST_CHECK(front.front(backdrop, mask).value().size() == mask.alpha.size());
 
   std::filesystem::remove_all(dir);
   return 0;

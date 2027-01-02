@@ -146,21 +146,44 @@ const AuthRect* AuthColumn::covering() const noexcept {
 
 bool AuthColumn::clockShows() const { return m_group->visible() && m_glanceGroup->visible(); }
 
+AuthRect AuthColumn::clockArea(Renderer& renderer) const {
+  if (!m_place.clock || !clockShows()) {
+    return {};
+  }
+  AuthRect area = m_clock.digitsBounds(renderer);
+  if (area.empty()) {
+    const float w = 3.0F * m_place.clockSize;
+    area = {m_place.clockCentred ? m_place.clockX - w * 0.5F : m_place.clockX, m_place.clockY, w, m_place.clockHeight()};
+  }
+  if (const AuthRect date = m_clock.dateBounds(); !m_place.date.empty() && !date.empty()) {
+    const float left = std::min(area.x, date.x);
+    const float top = std::min(area.y, date.y);
+    area = {left, top, std::max(area.right(), date.right()) - left, std::max(area.bottom(), date.bottom()) - top};
+  }
+  return area;
+}
+
+AuthRect AuthColumn::clockInkArea(Renderer& renderer) const {
+  if (!m_glassDrawn) {
+    return clockArea(renderer);
+  }
+  return m_place.clock && clockShows() && !m_place.date.empty() ? m_clock.dateBounds() : AuthRect{};
+}
+
+bool AuthColumn::meetsAccount(const GlassCoverage& glass) const noexcept {
+  if (!m_group->visible() || (!m_unlocking && !m_columnGroup->visible())) {
+    return false;
+  }
+  return accountArea(m_place, m_scale)
+      .meets({
+          static_cast<float>(glass.x), static_cast<float>(glass.y), static_cast<float>(glass.width),
+          static_cast<float>(glass.height)
+      });
+}
+
 GlassCoverage AuthColumn::clockGlassMask(Renderer& renderer) const {
-  return clockShows() ? m_clock.mask(renderer, m_state, covering()) : GlassCoverage{};
-}
-
-ClockFacesJob AuthColumn::clockGlassFaces(Renderer& renderer) const {
-  ClockState covered = m_state;
-  covered.clockGlass = true;
-  std::vector<GlassCoverage> faces =
-      clockShows() ? m_clock.faces(renderer, covered, covering()) : std::vector<GlassCoverage>{};
-  return [faces = std::move(faces)]() mutable { return std::move(faces); };
-}
-
-std::string AuthColumn::clockPlace() const {
-  // Where it stands counts: what is in front there is another thing.
-  return m_clock.placeName(m_state, std::format("{} {}", static_cast<int>(m_place.layout), m_place.clockX));
+  GlassCoverage mask = clockShows() ? m_clock.mask(renderer, m_state, covering()) : GlassCoverage{};
+  return meetsAccount(mask) ? GlassCoverage{} : mask;
 }
 
 void AuthColumn::setClockGlassDrawn(bool drawn) {
@@ -251,12 +274,13 @@ void AuthColumn::layout(
   m_capsule->setStyle(
       RoundedRectStyle{
           // Concept C: the capsule is regular glass (40 %). Over the picture's shade it is clear, as the clock's is.
-          .fill = inSheet          ? lock_ink::fill1()
+          .fill = m_fieldGlass     ? rgba(0.0F, 0.0F, 0.0F, 0.0F)
+              : inSheet           ? lock_ink::fill1()
               : place.columnRests ? lock_ink::fill3()
                                   : lock_ink::glass(),
-          .border = inSheet ? Color{} : place.columnRests ? lock_ink::zoneEdge() : lock_ink::edge(),
+          .border = m_fieldGlass || inSheet ? Color{} : place.columnRests ? lock_ink::zoneEdge() : lock_ink::edge(),
           .radius = capH * 0.5F,
-          .borderWidth = inSheet ? 0.0F : (place.columnRests ? 1.0F : 0.5F) * s,
+          .borderWidth = m_fieldGlass || inSheet ? 0.0F : (place.columnRests ? 1.0F : 0.5F) * s,
       }
   );
 
@@ -598,6 +622,15 @@ void AuthColumn::layout(
   }
 
   m_shakeAmplitude = 8.0F * s;
+  m_clockOverField = false;
+  if (!place.field.empty() && place.clock) {
+    AuthRect digits = m_clock.digitsBounds(renderer);
+    if (digits.empty()) {
+      const float w = 3.0F * place.clockSize;
+      digits = {place.clockX - w * 0.5F, place.clockY, w, place.clockHeight()};
+    }
+    m_clockOverField = digits.meets(place.field) || (!place.date.empty() && m_clock.dateBounds().meets(place.field));
+  }
   applySheet();
 }
 
@@ -614,9 +647,11 @@ float AuthColumn::clockGlassOpacity() const noexcept {
   return m_clockApart ? m_clockGroup->opacity() : m_glanceGroup->opacity() * m_clockGroup->opacity();
 }
 
-// A clock that stands apart from the glance layer recedes and hides with it all the same.
+// A clock that stands apart from the glance layer recedes and hides with it all the same. One that the user put where
+// the field comes makes room for it: its glass is drawn over the field.
 void AuthColumn::applyClock() {
-  const float shown = m_clockReady * (1.0F - m_clockGone);
+  const float room = m_clockOverField ? 1.0F - std::clamp(2.0F * m_sheetT, 0.0F, 1.0F) : 1.0F;
+  const float shown = m_clockReady * (1.0F - m_clockGone) * room;
   m_clockGroup->setOpacity(m_clockApart ? shown * m_glanceGroup->opacity() : shown);
   m_clockGroup->setVisible(m_clockGone < 1.0F && (!m_clockApart || clockShows()));
 }
@@ -835,6 +870,8 @@ void AuthColumn::playRejected() {
       Threshold::px(m_shakeAmplitude)
   );
 }
+
+const Node* AuthColumn::field() const noexcept { return m_capsule; }
 
 bool AuthColumn::capsuleHit(float sceneX, float sceneY) const {
   return m_columnGroup->visible() && m_capsule->containsScenePoint(sceneX, sceneY);

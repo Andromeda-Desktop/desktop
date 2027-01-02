@@ -25,6 +25,9 @@ struct AuthRect {
   [[nodiscard]] float bottom() const noexcept { return y + h; }
   [[nodiscard]] float right() const noexcept { return x + w; }
   [[nodiscard]] bool contains(float px, float py) const noexcept { return px >= x && px < x + w && py >= y && py < y + h; }
+  [[nodiscard]] bool meets(const AuthRect& other) const noexcept {
+    return !empty() && !other.empty() && x < other.right() && right() > other.x && y < other.bottom() && bottom() > other.y;
+  }
   bool operator==(const AuthRect&) const = default;
 };
 
@@ -111,6 +114,8 @@ struct AuthPlacement {
   float footShade = 0.0F;
   float columnCx = 0.0F;
   AuthRect capsule;
+  // Picture: the capsule with the name over it and the hint under it; empty in the other layouts.
+  AuthRect field;
   // Bottom of the reason or call card: 32 above the avatar (or the capsule in Minimal).
   float cardBottom = 0.0F;
   // Glance: the auth sheet behind the column (thick glass, r 28); empty in the other layouts.
@@ -122,6 +127,8 @@ struct AuthPlacement {
 };
 
 [[nodiscard]] AuthPlacement placeAuth(const AuthPlacementInput& in) noexcept;
+// Avatar, name, password and hint, or the sheet they stand on.
+[[nodiscard]] AuthRect accountArea(const AuthPlacement& place, float scale) noexcept;
 
 // The band of the output that the digits of the Picture layout keep to: above the field, and above a reason card.
 struct AuthClockBand {
@@ -165,6 +172,15 @@ struct AuthBackdropText {
   // The contrast the ink needs; 0 = that of body text.
   float contrast = 0.0F;
 };
+
+// The cells of `screen` under `area` of an sw x sh output, one at least; `right` and `bottom` are past the last.
+struct AuthCells {
+  int left = 0;
+  int top = 0;
+  int right = 0;
+  int bottom = 0;
+};
+[[nodiscard]] AuthCells authCellsUnder(const LumaGrid& screen, const AuthRect& area, float sw, float sh);
 
 // The grey that `tenths` of `area` are no brighter than, on an sw x sh output; by default where its brightest tenth
 // starts.

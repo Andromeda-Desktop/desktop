@@ -8,6 +8,7 @@
 #include "render/scene/node.h"
 #include "shell/auth/clock_depth.h"
 #include "shell/auth/clock_glass_sync.h"
+#include "shell/auth/picture_depth.h"
 #include "shell/desktop/desktop_widget_factory.h"
 #include "shell/desktop/widget_layout.h"
 #include "shell/desktop_layer/desktop_widgets_controller.h"
@@ -74,7 +75,7 @@ public:
   void requestRedraw();
   void setWallpaperMasks(const OutputWallpaperMaskMap& masks);
   bool onPointerEvent(const PointerEvent& event);
-  // The wallpapers whose foreground may stand in front of a clock shown now, sorted.
+  // The wallpapers whose foreground may stand in front of a widget shown now, sorted.
   [[nodiscard]] std::vector<std::string> depthWallpapers() const;
   // Runs when depthWallpapers() changes.
   void setDepthWallpapersChanged(std::function<void()> callback) { m_onDepthWallpapers = std::move(callback); }
@@ -83,7 +84,7 @@ public:
   // What the maker of the masks says of a wallpaper; nullopt when masks cannot be made here.
   using DepthStatus = std::function<std::optional<WallpaperDepth::Status>(const std::string& picture)>;
   void setDepthStatus(DepthStatus status) { m_depthStatus = std::move(status); }
-  // Why nothing stands in front of a clock that asks for it, as an i18n key; empty when something does, or it does not
+  // Why nothing stands in front of a widget that asks for it, as an i18n key; empty when something does, or it does not
   // ask.
   [[nodiscard]] std::string_view depthNote(std::string_view id) const;
   // Runs when a depthNote() may have changed.
@@ -108,10 +109,14 @@ public:
   void setEditing(bool editing);
   // Holds a widget centred at (x, y) on a screen, wherever the layout puts it, until endLift().
   void lift(const std::string& id, const std::string& screen, float x, float y);
+  // Holds a widget at the size and place of `placed`, until endLift().
+  void stretch(const desktop_widgets::PlacedWidget& placed);
   void endLift(DskSurfaceClient::Curve curve);
   // The corner radius of what a widget draws; nullopt when it draws no body.
   [[nodiscard]] std::optional<float> cornerRadiusOf(const std::string& id) const;
   [[nodiscard]] const DesktopWidgetFactory* factory() const noexcept { return m_factory.get(); }
+  // The still wallpaper of a screen, for what of it stands in front; no wallpaper where nothing can.
+  [[nodiscard]] ClockBackdrop pictureUnder(const WaylandOutput& output) const;
 
 private:
   struct DropTargetRelease {
@@ -150,13 +155,22 @@ private:
     DesktopGlassClock* clock = nullptr;
     std::unique_ptr<ClockDepth> clockDepth;
     std::unique_ptr<ClockGlassSync> clockGlass;
+    // While something may stand in front of its pictures.
+    std::unique_ptr<PictureDepth> pictureDepth;
     float intrinsicWidth = 0.0F;
     float intrinsicHeight = 0.0F;
+    // A frame laid it out for its surface.
+    bool laidOut = false;
+    // Its handle is held: it is drawn to its box as it was laid out, for a layout of a card at each new size takes
+    // longer than a frame.
+    bool stretched = false;
     // Where it still shows from, relative to its new place; the next frame starts it moving.
     std::optional<std::pair<float, float>> glideFrom;
     DskSurfaceClient::Curve glideCurve = DskSurfaceClient::Curve::SpringStandard;
     // The input region last set.
     std::optional<std::vector<InputRect>> input;
+    // The content region last set; nullopt: the whole surface.
+    std::optional<std::vector<InputRect>> content;
   };
 
   struct Lift {
@@ -164,7 +178,11 @@ private:
     std::string screen;
     float x = 0.0F;
     float y = 0.0F;
+    // The widget as its handle holds it.
+    std::optional<desktop_widgets::PlacedWidget> sized = std::nullopt;
   };
+
+  [[nodiscard]] bool isStretched(const DesktopWidgetInstance& instance) const;
 
   // A left button held on a widget; past the slop it is a drag.
   struct Press {
@@ -188,6 +206,7 @@ private:
 
   // The widget as it shows now: at its place, or where it is held.
   [[nodiscard]] desktop_widgets::PlacedWidget lifted(const desktop_widgets::PlacedWidget& placed) const;
+  [[nodiscard]] float contentScaleOf(const desktop_widgets::PlacedWidget& placed) const;
 
   struct LoadedWallpaperMask {
     OutputWallpaperMask descriptor;
@@ -200,6 +219,8 @@ private:
   };
 
   void syncInstances();
+  // Later widgets lie over earlier ones, a lifted one over all.
+  void syncStacking();
   void createInstance(const desktop_widgets::PlacedWidget& placed, const WaylandOutput& output);
   // Gives the shown widget its new settings; false when it has to be made anew.
   bool restyle(DesktopWidgetInstance& instance, const desktop_widgets::PlacedWidget& placed);
@@ -218,7 +239,9 @@ private:
   // The dragged surface goes without a release.
   void forgetDrag(const wl_surface* surface);
   // Only what a widget draws takes the pointer; the rest of its box belongs to the desktop under it.
-  static void syncInput(DesktopWidgetInstance& instance, const InputRect& content);
+  static void syncInput(DesktopWidgetInstance& instance, std::vector<InputRect> input);
+  // Where the surface paints: glass over the clear rest may sample the stored blur of the wallpaper.
+  void syncContent(DesktopWidgetInstance& instance, std::optional<std::vector<InputRect>> content);
   // Coverage of the wallpaper as drawn on the output with this key; empty (full resolution) if the output is unknown.
   [[nodiscard]] TextureCoverage wallpaperMaskCoverage(const std::string& outputName) const;
   // Re-targets every mask after output geometry or the wallpaper fill mode may have changed.
@@ -227,6 +250,10 @@ private:
   void validateWallpaperMask(const std::string& outputName);
   void onWallpaperMaskTextureChanged(const std::string& outputName);
   void updateWallpaperMask(DesktopWidgetInstance& instance);
+  // The still wallpaper under the widget; none for one that nothing stands in front of.
+  [[nodiscard]] ClockBackdrop backdropOf(const DesktopWidgetInstance& instance, const WaylandOutput& output) const;
+  // Cuts what of the wallpaper stands in front of the widget's pictures out of them, where they are now.
+  void syncPictureDepth(DesktopWidgetInstance& instance, const WaylandOutput& output, Renderer& renderer);
   // Sends the clock's glass and what of the wallpaper stands in front of it.
   void syncClockGlass(DesktopWidgetInstance& instance, const WaylandOutput& output, Renderer& renderer);
   void syncDepthWallpapers();

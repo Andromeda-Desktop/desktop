@@ -173,6 +173,10 @@ public:
   ) = 0;
   // Metrics of `font` at the given size.
   [[nodiscard]] virtual TextMetrics measureFont(float fontSize, const TextFont& font = {}) = 0;
+  // Its top and bottom only: the height of a capital has to be looked for in other fonts when `font` has none.
+  [[nodiscard]] virtual TextMetrics measureLine(float fontSize, const TextFont& font) {
+    return measureFont(fontSize, font);
+  }
   // False while measuring sensitive text (a revealed password), so no text cache keeps a copy.
   virtual void setTextCaching(bool /*enabled*/) {}
 

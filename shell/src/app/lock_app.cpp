@@ -24,6 +24,7 @@
 #include "core/files/directory_watcher.h"
 #include "core/files/file_watcher.h"
 #include "alerts/battery_settings.h"
+#include "capture/screenshot_settings.h"
 #include "config/accessibility_settings.h"
 #include "auth/sign_in_settings.h"
 #include "config/config_service.h"
@@ -38,6 +39,7 @@
 #include "core/input/keybind_matcher.h"
 #include "core/log.h"
 #include "core/timer_manager.h"
+#include "dbus/andromeda/lock_calendar_client.h"
 #include "dbus/andromeda/lock_notice_client.h"
 #include "dbus/andromeda/session_activity_watch.h"
 #include "dbus/andromeda/lock_service.h"
@@ -59,6 +61,8 @@
 #include "ipc/pixel_stream_service.h"
 #include "lockscreen/lockscreen_settings.h"
 #include "net/http_client.h"
+#include "notes/notes_service.h"
+#include "notes/store.h"
 #include "render/core/shared_texture_cache.h"
 #include "render/gl_shared_context.h"
 #include "render/render_context.h"
@@ -73,6 +77,7 @@
 #include "system/lock_keys_poll_source.h"
 #include "system/lock_keys_service.h"
 #include "system/system_font.h"
+#include "system/system_monitor_service.h"
 #include "system/weather_service.h"
 #include "theme/desktop_theme.h"
 #include "theme/live_appearance_sync.h"
@@ -331,6 +336,11 @@ namespace {
         } catch (const std::exception& e) {
           kLog.warn("lock notices: {}", e.what());
         }
+        try {
+          m_calendar = std::make_unique<LockCalendarClient>(*m_sessionBus);
+        } catch (const std::exception& e) {
+          kLog.warn("lock calendar: {}", e.what());
+        }
       }
       if (m_sessionBus != nullptr) {
         try {
@@ -343,15 +353,27 @@ namespace {
     }
 
     void initWidgets() {
+      if (!plain()) {
+        // It samples only while a widget on a lit screen shows it.
+        m_sysmon = std::make_unique<SystemMonitorService>();
+      }
       m_widgetsHost.initialize(DesktopWidgetServices{
           .wayland = m_wayland,
           .config = &m_config,
           .renderContext = &m_renderContext,
           .runtime =
               {
+                  .lock = true,
+                  .lockCalendar = m_calendar.get(),
                   .weather = &m_weather,
                   .mpris = m_mpris.get(),
                   .httpClient = &m_http,
+                  .sysmon = m_sysmon.get(),
+                  .upower = m_upower.get(),
+                  .link = m_link.get(),
+                  .dirWatcher = &m_dirWatcher,
+                  .notes = &m_notes,
+                  .screenshotFolder = [this] { return screenshotSettings(m_config.config()).directory; },
                   .scriptDeps = {.scriptApi = &m_scriptApi, .configService = &m_config},
               },
           .textureCache = &m_textures,
@@ -408,6 +430,9 @@ namespace {
     void syncStreamPause() {
       const bool powerSaver = m_powerProfiles != nullptr && m_powerProfiles->powerSaverActive();
       setLockClockPowerSaver(powerSaver);
+      if (m_sysmon != nullptr) {
+        m_sysmon->setOnBattery(m_upower != nullptr && m_upower->state().onBattery);
+      }
       m_widgetsHost.setStreamsPaused(powerSaver, m_platform.outputPowerStates());
       m_lock.setLiveConditions({
           .powerSaver = powerSaver,
@@ -734,6 +759,10 @@ namespace {
     std::unique_ptr<LinkLockClient> m_link;
     std::unique_ptr<LockNoticeClient> m_notices;
     std::unique_ptr<NetworkLockClient> m_network;
+    // The widgets hold these three, so they outlive their host. Events and notes are read only while a widget may show them.
+    std::unique_ptr<LockCalendarClient> m_calendar;
+    std::unique_ptr<SystemMonitorService> m_sysmon;
+    NotesService m_notes{desk::notes::defaultNotesFolder()};
 
     LockScreen m_lock;
     SessionActionRunner m_sessionActions{m_platform, sessionLockOf(m_lock)};

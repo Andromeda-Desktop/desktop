@@ -232,6 +232,18 @@ namespace {
     expect(bench.view.scrollOffset() == 2800.0F, "a jump to the end must end the scroll before it");
   }
 
+  void aStripBringsATileIntoView() {
+    Bench bench(3000.0F, ScrollOrientation::Horizontal);
+    auto tile = std::make_unique<Node>();
+    tile->setParticipatesInLayout(false);
+    tile->setSize(50.0F, 50.0F);
+    tile->setPosition(1000.0F, 0.0F);
+    const Node* wanted = bench.view.content()->addChild(std::move(tile));
+    bench.view.requestScrollIntoView(wanted);
+    bench.view.layout(bench.renderer);
+    expect(bench.view.scrollOffset() == 850.0F, "a strip must go just far enough to show the tile");
+  }
+
   void pagesFollowTheFinger() {
     Bench bench(800.0F, ScrollOrientation::Horizontal);
     bench.view.setPaging(200.0F);
@@ -358,6 +370,7 @@ TEST_MAIN(scroll_view_motion) {
   leavingEndsTheGesture();
   shorterContentStopsTheScroll();
   jumpToTheEndIsNotPulledBack();
+  aStripBringsATileIntoView();
   pagesFollowTheFinger();
   reducedMotionDoesNotGlide();
   fastWheelGoesFarther();

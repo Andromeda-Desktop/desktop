@@ -3,6 +3,7 @@
 #include "core/log.h"
 #include "ui/style.h"
 #include "widgets/desktop_widget_layout.h"
+#include "widgets/widget_transform.h"
 
 #include <algorithm>
 #include <cmath>
@@ -89,7 +90,41 @@ namespace lockscreen_login_box {
 
   } // namespace
 
-  bool isLoginBoxWidget(const DesktopWidgetState& state) { return state.type == kWidgetType; }
+  bool isLoginBoxWidget(const GridWidgetState& state) { return state.type == kWidgetType; }
+
+  OldPlace placeOf(const GridWidgetState& box, float screenWidth, float screenHeight) {
+    if (const auto* place = std::get_if<OldPlace>(&box.spot)) {
+      return *place;
+    }
+    const auto* free = std::get_if<FreeSpot>(&box.spot);
+    const FreeSpot spot = free != nullptr ? *free : FreeSpot{};
+    return {spot.x * screenWidth, spot.y * screenHeight, screenWidth, screenHeight, spot.width, spot.height};
+  }
+
+  bool rebase(std::vector<GridWidgetState>& widgets, std::span<const WaylandOutput> outputs) {
+    bool changed = false;
+    for (GridWidgetState& widget : widgets) {
+      const WaylandOutput* output =
+          isLoginBoxWidget(widget) ? desktop_widgets::selectOutput(outputs, widget.outputName).output : nullptr;
+      if (output == nullptr) {
+        continue;
+      }
+      const float width = desktop_widgets::outputLogicalWidth(*output);
+      const float height = desktop_widgets::outputLogicalHeight(*output);
+      OldPlace place = placeOf(widget, width, height);
+      if (place.screenWidth > 0.0F && place.screenHeight > 0.0F) {
+        place.cx *= width / place.screenWidth;
+        place.cy *= height / place.screenHeight;
+      }
+      place.screenWidth = width;
+      place.screenHeight = height;
+      if (widget.spot != DesktopSpot{place}) {
+        widget.spot = place;
+        changed = true;
+      }
+    }
+    return changed;
+  }
 
   bool isLoginBoxWidgetType(std::string_view type) { return type == kWidgetType; }
 
@@ -283,8 +318,8 @@ namespace lockscreen_login_box {
     panelY = cy - panelHeightOut * 0.5F;
   }
 
-  const DesktopWidgetState* findForOutput(
-      const std::vector<DesktopWidgetState>& widgets, std::span<const WaylandOutput> outputs, std::string_view outputKey
+  const GridWidgetState* findForOutput(
+      const std::vector<GridWidgetState>& widgets, std::span<const WaylandOutput> outputs, std::string_view outputKey
   ) {
     for (const auto& widget : widgets) {
       if (!isLoginBoxWidget(widget) || widget.outputName.empty()) {
@@ -394,41 +429,43 @@ namespace lockscreen_login_box {
 
   namespace {
 
-    DesktopWidgetState madeWidget(const std::string& outputKey, float screenWidth, float screenHeight) {
-      DesktopWidgetState widget;
+    GridWidgetState madeWidget(const std::string& outputKey, float screenWidth, float screenHeight) {
+      GridWidgetState widget;
       widget.id = widgetIdForOutput(outputKey);
       widget.type = std::string(kWidgetType);
       widget.outputName = outputKey;
-      widget.placementWidth = screenWidth;
-      widget.placementHeight = screenHeight;
       applyAllDefaultSettings(widget.settings);
       const LoginBoxStyle style = resolveStyle(widget.settings);
       const bool showInfo = styleShowsInfoExtras(style);
+      OldPlace place{.screenWidth = screenWidth, .screenHeight = screenHeight};
       defaultPanelCenter(
-          screenWidth, screenHeight, widget.cx, widget.cy, style.layout, style.showSessionButtons, showInfo
+          screenWidth, screenHeight, place.cx, place.cy, style.layout, style.showSessionButtons, showInfo
       );
       defaultPanelSize(
-          screenWidth, widget.boxWidth, widget.boxHeight, style.layout, style.showSessionButtons, showInfo
+          screenWidth, place.boxWidth, place.boxHeight, style.layout, style.showSessionButtons, showInfo
       );
+      widget.spot = place;
       return widget;
     }
 
   } // namespace
 
-  bool isAsMade(const DesktopWidgetState& widget) {
-    if (!isLoginBoxWidget(widget) || widget.placementWidth <= 0.0F || widget.placementHeight <= 0.0F) {
+  bool isAsMade(const GridWidgetState& widget) {
+    const auto* place = std::get_if<OldPlace>(&widget.spot);
+    if (!isLoginBoxWidget(widget) || place == nullptr || place->screenWidth <= 0.0F || place->screenHeight <= 0.0F) {
       return false;
     }
-    DesktopWidgetState made = madeWidget(widget.outputName, widget.placementWidth, widget.placementHeight);
+    GridWidgetState made = madeWidget(widget.outputName, place->screenWidth, place->screenHeight);
     // The panel's height follows the release, never the user, so only its bottom edge counts.
-    made.cy += (made.boxHeight - widget.boxHeight) * 0.5F;
-    made.boxHeight = widget.boxHeight;
+    auto& madePlace = std::get<OldPlace>(made.spot);
+    madePlace.cy += (madePlace.boxHeight - place->boxHeight) * 0.5F;
+    madePlace.boxHeight = place->boxHeight;
     return widget == made;
   }
 
-  void ensureWidgets(std::vector<DesktopWidgetState>& widgets, std::span<const WaylandOutput> outputs) {
+  void ensureWidgets(std::vector<GridWidgetState>& widgets, std::span<const WaylandOutput> outputs) {
     std::unordered_set<std::string> loginBoxSelectors;
-    std::erase_if(widgets, [&](const DesktopWidgetState& widget) {
+    std::erase_if(widgets, [&](const GridWidgetState& widget) {
       if (!isLoginBoxWidget(widget)) {
         return false;
       }
@@ -453,24 +490,31 @@ namespace lockscreen_login_box {
       if (selection.output == nullptr) {
         continue;
       }
-      widget.rotationRad = 0.0F;
       widget.type = std::string(kWidgetType);
       normalizeSettings(widget.settings);
       const LoginBoxStyle style = resolveStyle(widget.settings);
       const float screenWidth = desktop_widgets::outputLogicalWidth(*selection.output);
+      const float screenHeight = desktop_widgets::outputLogicalHeight(*selection.output);
       const bool showInfo = styleShowsInfoExtras(style);
-      if (widget.boxWidth <= 0.0F || widget.boxHeight <= 0.0F) {
+      OldPlace place = placeOf(widget, screenWidth, screenHeight);
+      if (place.boxWidth <= 0.0F || place.boxHeight <= 0.0F) {
         defaultPanelSize(
-            screenWidth, widget.boxWidth, widget.boxHeight, style.layout, style.showSessionButtons, showInfo
+            screenWidth, place.boxWidth, place.boxHeight, style.layout, style.showSessionButtons, showInfo
         );
       } else {
         // Keep width from the user; snap height to current chrome so stale tall boxes shrink.
-        widget.boxHeight = defaultPanelHeight(style.layout, style.showSessionButtons, showInfo);
+        place.boxHeight = defaultPanelHeight(style.layout, style.showSessionButtons, showInfo);
         clampPanelSize(
-            screenWidth, widget.boxWidth, widget.boxHeight, style.layout, style.showSessionButtons, showInfo
+            screenWidth, place.boxWidth, place.boxHeight, style.layout, style.showSessionButtons, showInfo
         );
       }
-      desktop_widgets::clampStateToOutput(outputs, widget, widget.boxWidth, widget.boxHeight);
+      const WidgetTransformClampResult middle = clampWidgetCenterToOutput(
+          place.cx, place.cy, place.boxWidth, place.boxHeight, 1.0F, 0.0F, screenWidth, screenHeight,
+          kDesktopWidgetMinVisibleFraction
+      );
+      place.cx = middle.cx;
+      place.cy = middle.cy;
+      widget.spot = place;
     }
 
     for (const auto& output : outputs) {
@@ -482,18 +526,18 @@ namespace lockscreen_login_box {
         continue;
       }
 
-      DesktopWidgetState widget = madeWidget(
+      GridWidgetState widget = madeWidget(
           outputKey, desktop_widgets::outputLogicalWidth(output), desktop_widgets::outputLogicalHeight(output)
       );
       const std::string baseId = widget.id;
-      for (std::size_t suffix = 2; std::ranges::find(widgets, widget.id, &DesktopWidgetState::id) != widgets.end();
+      for (std::size_t suffix = 2; std::ranges::find(widgets, widget.id, &GridWidgetState::id) != widgets.end();
            ++suffix) {
         widget.id = std::format("{}-{}", baseId, suffix);
       }
       widgets.push_back(std::move(widget));
     }
 
-    const auto isAssigned = [&](const DesktopWidgetState& widget) {
+    const auto isAssigned = [&](const GridWidgetState& widget) {
       const auto selection = desktop_widgets::selectOutput(outputs, widget.outputName);
       return selection.output != nullptr
           && findForOutput(widgets, outputs, desktop_widgets::outputKey(*selection.output)) == &widget;

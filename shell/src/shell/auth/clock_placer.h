@@ -70,5 +70,6 @@ private:
   std::uint64_t m_generation = 0;
   bool m_stale = false;
   bool m_looking = false;
+  bool m_running = false;
   std::shared_ptr<void> m_alive = std::make_shared<char>();
 };

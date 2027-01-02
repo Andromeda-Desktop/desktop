@@ -61,7 +61,7 @@ namespace setup {
   // nothing by itself, is listed as `listedName` gives it. `lockWidgets` are those here, for their kinds.
   [[nodiscard]] std::vector<ChangeRow> changeRows(
       Part part, const Plan& plan, const std::vector<settings::SettingEntry>& registry,
-      std::span<const CompositorAction> actions = {}, std::span<const DesktopWidgetState> lockWidgets = {}
+      std::span<const CompositorAction> actions = {}, std::span<const GridWidgetState> lockWidgets = {}
   );
 
   [[nodiscard]] bool isPlugin(const Command& command);

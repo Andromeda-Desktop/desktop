@@ -67,7 +67,9 @@ namespace lockscreen_login_box {
   resolveInfoExtrasVisibility(bool regular, const LoginBoxStyle& style, bool mediaReady, bool weatherReady);
   [[nodiscard]] float infoExtraBudget(float contentWidth, bool showSelf, bool showOther);
 
-  [[nodiscard]] bool isLoginBoxWidget(const DesktopWidgetState& state);
+  [[nodiscard]] bool isLoginBoxWidget(const GridWidgetState& state);
+  // Where the box lies, in px of a screen of this size; one saved against another size keeps its own px until rebase().
+  [[nodiscard]] OldPlace placeOf(const GridWidgetState& box, float screenWidth, float screenHeight);
   [[nodiscard]] bool isLoginBoxWidgetType(std::string_view type);
   [[nodiscard]] bool isLoginBoxWidgetId(std::string_view id);
   [[nodiscard]] std::string widgetIdForOutput(std::string_view outputKey);
@@ -142,8 +144,8 @@ namespace lockscreen_login_box {
   // Height flags from settings.
   [[nodiscard]] bool styleShowsInfoExtras(const LoginBoxStyle& style) noexcept;
 
-  [[nodiscard]] const DesktopWidgetState* findForOutput(
-      const std::vector<DesktopWidgetState>& widgets, std::span<const WaylandOutput> outputs, std::string_view outputKey
+  [[nodiscard]] const GridWidgetState* findForOutput(
+      const std::vector<GridWidgetState>& widgets,std::span<const WaylandOutput> outputs, std::string_view outputKey
   );
 
   [[nodiscard]] LoginBoxStyle resolveStyle(const std::unordered_map<std::string, WidgetSettingValue>& settings);
@@ -153,8 +155,10 @@ namespace lockscreen_login_box {
   void applyAllDefaultSettings(std::unordered_map<std::string, WidgetSettingValue>& settings);
   void normalizeSettings(std::unordered_map<std::string, WidgetSettingValue>& settings);
 
-  void ensureWidgets(std::vector<DesktopWidgetState>& widgets, std::span<const WaylandOutput> outputs);
+  void ensureWidgets(std::vector<GridWidgetState>& widgets, std::span<const WaylandOutput> outputs);
+  // Moves each box with its screen's size; true when one changed. Other widgets are left alone.
+  [[nodiscard]] bool rebase(std::vector<GridWidgetState>& widgets, std::span<const WaylandOutput> outputs);
   // Still the box `ensureWidgets` makes: the shell's own, which is not stored.
-  [[nodiscard]] bool isAsMade(const DesktopWidgetState& widget);
+  [[nodiscard]] bool isAsMade(const GridWidgetState& widget);
 
 } // namespace lockscreen_login_box

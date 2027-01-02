@@ -250,7 +250,7 @@ namespace {
     if (!subtreeChanged && !node->paintDirty() && !node->layoutDirty()) {
       return true;
     }
-    if (!node->visible()) {
+    if (!node->visible() || node->opacity() <= 0.0F) {
       Node::takePaintedBounds(node, out);
       return true;
     }
@@ -796,8 +796,8 @@ TextMetrics RenderContext::measureTextScaled(
   };
 }
 
-TextMetrics RenderContext::measureFontScaled(float scale, float fontSize, const TextFont& font) {
-  auto m = m_textRenderer.measureFont(scale, fontSize, font);
+TextMetrics RenderContext::measureFontScaled(float scale, float fontSize, const TextFont& font, bool capitals) {
+  auto m = m_textRenderer.measureFont(scale, fontSize, font, capitals);
   return TextMetrics{
       .width = m.width,
       .left = m.left,
@@ -939,8 +939,12 @@ void RenderContext::renderNode(
     return;
   }
 
-  const Mat3 worldTransform = parentTransform * node->localTransform();
   const float effectiveOpacity = ignoreNodeOpacity ? parentOpacity : parentOpacity * node->opacity();
+  // It adds no damage either (collectDamage).
+  if (effectiveOpacity <= 0.0F) {
+    return;
+  }
+  const Mat3 worldTransform = parentTransform * node->localTransform();
   float boundsLeft = 0.0F;
   float boundsTop = 0.0F;
   float boundsRight = 0.0F;
@@ -1429,6 +1433,7 @@ void RenderContext::drawNodeSelf(
               .scrim = img->scrim(),
               .uvRect = img->uvRect(),
               .premultiplied = img->premultiplied(),
+              .cutout = img->cutout(),
           }
       );
     }

@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <functional>
 #include <limits>
 #include <numbers>
 #include <utility>
@@ -12,6 +13,8 @@ namespace {
 
   // The glow inside the edge ends 11 px in (glass.frag).
   constexpr float kSpread = 12.0F;
+  // The compositor takes that much along the map's edges as clear (scene_output_choose_blur_sources).
+  static_assert(kSpread <= kGlassShapeMargin);
   // The shadow of what stands in front: its blur, how far it falls, and its strength; lengths are surface px.
   constexpr float kShadowRadius = 7.0F;
   constexpr float kShadowRight = 2.0F;
@@ -57,7 +60,122 @@ namespace {
     return static_cast<std::uint32_t>(std::lround(128.0F + 127.0F * std::clamp(v, -1.0F, 1.0F)));
   }
 
+  // The pixels of `alpha` with its shadow: two box blurs, close enough to a round one, moved down and a little right,
+  // as the light comes from above, as on the rim. `pixelsOf` gives the place of a row.
+  void frontPart(
+      std::span<const std::uint8_t> alpha, int width, int height, int radius, int dx, int dy,
+      const std::function<std::uint32_t*(int)>& pixelsOf
+  ) {
+    const auto across = static_cast<std::size_t>(width);
+    const auto down = static_cast<std::size_t>(height);
+    std::vector<std::uint8_t> shade(alpha.begin(), alpha.end());
+    std::vector<std::uint8_t> blurred(shade.size());
+    const int window = 2 * radius + 1;
+    // Divides by the window, exactly for all that the bytes in it add up to; past an end the last pixel goes on.
+    const std::uint32_t share = (1U << kShareBits) / static_cast<std::uint32_t>(window) + 1;
+    const auto mean = [share, half = static_cast<std::uint32_t>(window / 2)](std::uint32_t sum) {
+      return static_cast<std::uint8_t>((sum + half) * share >> kShareBits);
+    };
+    std::vector<std::uint8_t> line(across + static_cast<std::size_t>(window));
+    const auto rows = [&](const std::vector<std::uint8_t>& from, std::vector<std::uint8_t>& to) {
+      for (std::size_t y = 0; y < down; ++y) {
+        const std::uint8_t* row = from.data() + y * across;
+        std::uint8_t* out = to.data() + y * across;
+        // The row with its ends going on: line[x + radius] is the pixel x.
+        std::ranges::fill_n(line.begin(), radius, row[0]);
+        std::ranges::copy(row, row + across, line.begin() + radius);
+        std::ranges::fill_n(line.begin() + radius + width, radius + 1, row[across - 1]);
+        std::uint32_t sum = 0;
+        for (int x = 0; x < window; ++x) {
+          sum += line[static_cast<std::size_t>(x)];
+        }
+        const std::uint8_t* leaves = line.data();
+        const std::uint8_t* enters = leaves + window;
+        for (int x = 0; x < width; ++x) {
+          out[x] = mean(sum);
+          sum += enters[x];
+          sum -= leaves[x];
+        }
+      }
+    };
+    std::vector<std::uint32_t> sums(across);
+    const auto columns = [&](const std::vector<std::uint8_t>& from, std::vector<std::uint8_t>& to) {
+      const auto row = [&](int y) {
+        return from.data() + static_cast<std::size_t>(std::clamp(y, 0, height - 1)) * across;
+      };
+      std::ranges::fill(sums, 0U);
+      for (int y = -radius; y <= radius; ++y) {
+        for (std::size_t x = 0; x < across; ++x) {
+          sums[x] += row(y)[x];
+        }
+      }
+      for (int y = 0; y < height; ++y) {
+        std::uint8_t* out = to.data() + static_cast<std::size_t>(y) * across;
+        const std::uint8_t* enters = row(y + radius + 1);
+        const std::uint8_t* leaves = row(y - radius);
+        for (std::size_t x = 0; x < across; ++x) {
+          out[x] = mean(sums[x]);
+          sums[x] += enters[x];
+          sums[x] -= leaves[x];
+        }
+      }
+    };
+    for (int pass = 0; pass < 2; ++pass) {
+      rows(shade, blurred);
+      columns(blurred, shade);
+    }
+    for (int y = 0; y < height; ++y) {
+      const std::size_t from = static_cast<std::size_t>(std::clamp(y - dy, 0, height - 1)) * across;
+      std::uint32_t* out = pixelsOf(y);
+      const std::uint8_t* row = alpha.data() + static_cast<std::size_t>(y) * across;
+      for (int x = 0; x < width; ++x) {
+        const float dark = kShadow * static_cast<float>(shade[from + static_cast<std::size_t>(std::clamp(x - dx, 0, width - 1))]);
+        out[x] = std::uint32_t{row[x]} << 24U | static_cast<std::uint32_t>(dark + 0.5F) << 16U;
+      }
+    }
+  }
+
 } // namespace
+
+GlassCoverage coarser(const GlassCoverage& coverage, int most) {
+  const int w = coverage.pixelWidth;
+  const int h = coverage.pixelHeight;
+  int step = 1;
+  while ((w + step - 1) / step * ((h + step - 1) / step) > std::max(most, 1)) {
+    ++step;
+  }
+  if (step == 1) {
+    return coverage;
+  }
+  GlassCoverage out = coverage;
+  out.pixelWidth = (w + step - 1) / step;
+  out.pixelHeight = (h + step - 1) / step;
+  const auto across = static_cast<std::size_t>(out.pixelWidth);
+  out.alpha.assign(across * static_cast<std::size_t>(out.pixelHeight), 0);
+  std::vector<std::uint32_t> sums(across);
+  for (int y = 0; y < out.pixelHeight; ++y) {
+    std::ranges::fill(sums, 0U);
+    for (int from = y * step; from < std::min((y + 1) * step, h); ++from) {
+      const std::uint8_t* const row = coverage.alpha.data() + static_cast<std::ptrdiff_t>(from) * w;
+      const int whole = w / step;
+      for (int i = 0; i < whole; ++i) {
+        std::uint32_t sum = 0;
+        for (const std::uint8_t* px = row + static_cast<std::ptrdiff_t>(i) * step; px < row + (static_cast<std::ptrdiff_t>(i) + 1) * step; ++px) {
+          sum += *px;
+        }
+        sums[static_cast<std::size_t>(i)] += sum;
+      }
+      for (int x = whole * step; x < w; ++x) {
+        sums[static_cast<std::size_t>(whole)] += row[x];
+      }
+    }
+    for (std::size_t x = 0; x < across; ++x) {
+      out.alpha[static_cast<std::size_t>(y) * across + x] =
+          static_cast<std::uint8_t>(sums[x] / static_cast<std::uint32_t>(step * step));
+    }
+  }
+  return out;
+}
 
 GlassShape glassShape(const GlassCoverage& coverage) {
   const int w = coverage.pixelWidth;
@@ -195,68 +313,47 @@ std::vector<std::uint32_t> glassFront(std::span<const std::uint8_t> alpha, int w
   if (alpha.empty() || alpha.size() != across * down) {
     return {};
   }
-  // Two box blurs, close enough to a round one, moved down and a little right: the light comes from above, as on the rim.
   const int radius = std::max(1, static_cast<int>(std::lround(kShadowRadius * scale)));
   const int dx = static_cast<int>(std::lround(kShadowRight * scale));
   const int dy = static_cast<int>(std::lround(kShadowDown * scale));
-  std::vector<std::uint8_t> shade(alpha.begin(), alpha.end());
-  std::vector<std::uint8_t> blurred(shade.size());
-  const int window = 2 * radius + 1;
-  // Divides by the window, exactly for all that the bytes in it add up to; past an end the last pixel goes on.
-  const std::uint32_t share = (1U << kShareBits) / static_cast<std::uint32_t>(window) + 1;
-  const auto mean = [share, half = static_cast<std::uint32_t>(window / 2)](std::uint32_t sum) {
-    return static_cast<std::uint8_t>((sum + half) * share >> kShareBits);
-  };
-  const auto rows = [&](const std::vector<std::uint8_t>& from, std::vector<std::uint8_t>& to) {
-    for (std::size_t y = 0; y < down; ++y) {
-      const std::uint8_t* row = from.data() + y * across;
-      std::uint8_t* out = to.data() + y * across;
-      const auto at = [&](int x) { return std::uint32_t{row[std::clamp(x, 0, width - 1)]}; };
-      std::uint32_t sum = 0;
-      for (int x = -radius; x <= radius; ++x) {
-        sum += at(x);
-      }
-      for (int x = 0; x < width; ++x) {
-        out[x] = mean(sum);
-        sum += at(x + radius + 1);
-        sum -= at(x - radius);
-      }
+  // What stands in front is often a small part: only there and as far as its shadow reaches is there work.
+  int left = width;
+  int top = height;
+  int right = 0;
+  int bottom = 0;
+  for (int y = 0; y < height; ++y) {
+    const auto row = alpha.subspan(static_cast<std::size_t>(y) * across, across);
+    const auto first = std::ranges::find_if(row, [](std::uint8_t a) { return a != 0; });
+    if (first == row.end()) {
+      continue;
     }
-  };
-  std::vector<std::uint32_t> sums(across);
-  const auto columns = [&](const std::vector<std::uint8_t>& from, std::vector<std::uint8_t>& to) {
-    const auto row = [&](int y) {
-      return from.data() + static_cast<std::size_t>(std::clamp(y, 0, height - 1)) * across;
-    };
-    std::ranges::fill(sums, 0U);
-    for (int y = -radius; y <= radius; ++y) {
-      for (std::size_t x = 0; x < across; ++x) {
-        sums[x] += row(y)[x];
-      }
-    }
-    for (int y = 0; y < height; ++y) {
-      std::uint8_t* out = to.data() + static_cast<std::size_t>(y) * across;
-      const std::uint8_t* enters = row(y + radius + 1);
-      const std::uint8_t* leaves = row(y - radius);
-      for (std::size_t x = 0; x < across; ++x) {
-        out[x] = mean(sums[x]);
-        sums[x] += enters[x];
-        sums[x] -= leaves[x];
-      }
-    }
-  };
-  for (int pass = 0; pass < 2; ++pass) {
-    rows(shade, blurred);
-    columns(blurred, shade);
+    const auto last = std::ranges::find_if(row.rbegin(), row.rend(), [](std::uint8_t a) { return a != 0; });
+    left = std::min(left, static_cast<int>(first - row.begin()));
+    right = std::max(right, width - static_cast<int>(last - row.rbegin()));
+    top = std::min(top, y);
+    bottom = y + 1;
   }
   std::vector<std::uint32_t> pixels(alpha.size());
-  std::size_t at = 0;
-  for (int y = 0; y < height; ++y) {
-    const std::size_t from = static_cast<std::size_t>(std::clamp(y - dy, 0, height - 1)) * across;
-    for (int x = 0; x < width; ++x, ++at) {
-      const float dark = kShadow * static_cast<float>(shade[from + static_cast<std::size_t>(std::clamp(x - dx, 0, width - 1))]);
-      pixels[at] = std::uint32_t{alpha[at]} << 24U | static_cast<std::uint32_t>(dark + 0.5F) << 16U;
-    }
+  if (bottom == 0) {
+    return pixels;
   }
+  const int reach = 2 * radius + 1;
+  left = std::max(left - reach, 0);
+  top = std::max(top - reach, 0);
+  right = std::min(right + reach + dx, width);
+  bottom = std::min(bottom + reach + dy, height);
+  const int partWidth = right - left;
+  const int partHeight = bottom - top;
+  const auto partAcross = static_cast<std::size_t>(partWidth);
+  std::vector<std::uint8_t> part(partAcross * static_cast<std::size_t>(partHeight));
+  for (int y = 0; y < partHeight; ++y) {
+    std::ranges::copy(
+        alpha.subspan(static_cast<std::size_t>(top + y) * across + static_cast<std::size_t>(left), partAcross),
+        part.begin() + static_cast<std::ptrdiff_t>(y) * partWidth
+    );
+  }
+  frontPart(part, partWidth, partHeight, radius, dx, dy, [&](int y) {
+    return pixels.data() + static_cast<std::size_t>(top + y) * across + static_cast<std::size_t>(left);
+  });
   return pixels;
 }

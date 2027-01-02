@@ -84,6 +84,7 @@ struct RenderImageDraw {
   // The texture holds premultiplied alpha (a layer), drawn as it is: no tint, scrim or border.
   bool premultiplied = false;
   ImageFade fade{};
+  ImageCutout cutout{};
 };
 
 // An offscreen layer begun by RenderBackend::beginLayer: draws land in its bottom-left width x height pixels.

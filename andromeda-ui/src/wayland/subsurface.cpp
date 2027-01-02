@@ -3,6 +3,7 @@
 #include "core/log.h"
 #include "wayland/wayland_connection.h"
 
+#include <cmath>
 #include <stdexcept>
 #include <wayland-client-protocol.h>
 
@@ -29,6 +30,9 @@ bool WaylandSubsurface::initialize() {
 
 bool WaylandSubsurface::initialize(const Surface& parent, SubsurfaceConfig config) {
   m_config = config;
+  // Its own preferred scale arrives after the first frame, which shows with the parent's.
+  setBufferScale(parent.bufferScale());
+  setConfiguredScaleNumerator(static_cast<std::uint32_t>(std::lround(parent.effectiveBufferScale() * 120.0F)));
   return initialize(dynamic_cast<const WaylandSurface&>(parent).wlSurface(), nullptr);
 }
 
@@ -53,12 +57,12 @@ bool WaylandSubsurface::initialize(wl_surface* parentSurface, wl_output* output)
     return false;
   }
 
-  std::int32_t bufferScale = 1;
+  std::int32_t scale = bufferScale();
   if (const auto* wlOutput = m_connection.findOutputByWl(output); wlOutput != nullptr) {
-    bufferScale = wlOutput->scale;
+    scale = wlOutput->scale;
   }
   m_connection.registerSurfaceOutput(m_surface, output);
-  setBufferScale(bufferScale);
+  setBufferScale(scale);
 
   m_subsurface = wl_subcompositor_get_subsurface(m_connection.subcompositor(), m_surface, m_parentSurface);
   if (m_subsurface == nullptr) {

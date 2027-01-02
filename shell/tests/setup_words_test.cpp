@@ -98,8 +98,9 @@ namespace {
   }
 
   void lockScreenWidgetsAreToldByKindNotById() {
-    const std::vector<DesktopWidgetState> placed{
-        {.id = "lockscreen-widget-a", .type = "clock"}, {.id = "lockscreen-widget-b", .type = "clock"}
+    const std::vector<GridWidgetState> placed{
+        {.id = "lockscreen-widget-a", .type = "clock", .outputName = {}, .settings = {}, .spot = {}},
+        {.id = "lockscreen-widget-b", .type = "clock", .outputName = {}, .settings = {}, .spot = {}},
     };
     const auto moved = [](std::string path) {
       return setup::Change{.part = setup::Part::Desktop, .owner = "shell", .path = std::move(path), .old = 1, .now = 2};

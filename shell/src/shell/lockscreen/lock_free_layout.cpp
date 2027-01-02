@@ -1,108 +1,73 @@
 #include "shell/lockscreen/lock_free_layout.h"
 
-#include "ui/style.h"
+#include "shell/desktop/widget_layout.h"
+#include "widgets/widget_guides.h"
 
 #include <algorithm>
-#include <cmath>
+#include <iterator>
+#include <vector>
 
 namespace lock_free {
 
   namespace {
 
-    // Status island: top 8, h 32, plus 16.
-    constexpr float kTopEdge = 56.0F;
-    constexpr const float& kGap = Tokens::spaceP24;
-    // Account column: avatar 64, g 12, name 20, g 16, capsule 40, g 12, hint 16.
-    constexpr float kAccountHead = 64.0F + 12.0F + 20.0F + 16.0F;
-    constexpr float kAccountFoot = 40.0F + 12.0F + 16.0F;
-    constexpr float kAuthHalfWidth = 180.0F;
-    // Mock section 2 ("Snap to zones"): bands sit 80 in from the sides, 24 apart.
-    constexpr float kSide = 80.0F;
+    desktop_widgets::WidgetBox widgetBox(const AuthRect& r) { return {r.x, r.y, r.w, r.h}; }
 
-    AuthRect span(float x, float y, float right, float bottom) {
-      return {x, y, std::max(0.0F, right - x), std::max(0.0F, bottom - y)};
+    template <typename Guide> Placed guided(Guide guide, const AuthRect& box, const Field& field) {
+      if (field.loose) {
+        return {box};
+      }
+      std::vector<desktop_widgets::WidgetBox> others;
+      others.reserve(field.others.size());
+      std::ranges::transform(field.others, std::back_inserter(others), widgetBox);
+      const desktop_widgets::Guided at = guide(
+          widgetBox(box),
+          desktop_widgets::GuideField{
+              .width = field.width,
+              .height = field.height,
+              .margin = desktop_widgets::kGuideMargin * field.scale,
+              .reach = desktop_widgets::kGuideReach * field.scale,
+              .others = others,
+          }
+      );
+      return {{at.box.x, at.box.y, at.box.width, at.box.height}, at.x, at.y};
     }
-
-    float snapTo(float v, float grid) { return std::round(v / grid) * grid; }
-
-    bool contains(const AuthRect& r, float x, float y) { return x >= r.x && x < r.right() && y >= r.y && y < r.bottom(); }
 
   } // namespace
 
-  Zones zones(const AuthPlacement& p, float sw, float sh, float scale) {
-    const float s = std::max(0.1F, scale);
-    Zones z;
-    const float left = kSide * s;
-    const float right = std::max(left, sw - kSide * s);
-    const float half = kGap * 0.5F * s;
-    const float headTop = p.capsule.y - (p.account ? kAccountHead : 0.0F) * s;
-    // Centered and Minimal put the auth column under the content: Auth is the band from the column down (mock
-    // section 2). Split and Glance keep the column to the side or centred: Auth is the column with a 24 margin, and
-    // the middle band runs to the bottom.
-    const bool below = p.layout == AuthLayout::Centered
-        || p.layout == AuthLayout::Minimal
-        || p.layout == AuthLayout::Picture;
-    z.auth = below ? span(left, headTop - kGap * s, right, sh - kGap * s)
-                   : span(
-                         p.columnCx - (kAuthHalfWidth + kGap) * s, headTop - kGap * s,
-                         p.columnCx + (kAuthHalfWidth + kGap) * s, p.capsule.y + (kAccountFoot + kGap) * s
-                     );
-    const float clockBottom = p.clockY + p.clockHeight();
-    const float split = std::clamp(clockBottom + kGap * s, kTopEdge * s, sh);
-    z.top = span(left, kTopEdge * s, right, split - half);
-    z.middle = span(left, split + half, right, below ? std::max(split + half, z.auth.y - kGap * s) : sh - kTopEdge * s);
-    return z;
-  }
-
-  Zone zoneOf(const AuthRect& box, const Zones& z) {
-    const float cx = box.x + box.w * 0.5F;
-    const float cy = box.y + box.h * 0.5F;
-    if (contains(z.top, cx, cy)) {
-      return Zone::Top;
-    }
-    if (contains(z.middle, cx, cy)) {
-      return Zone::Middle;
-    }
-    return Zone::None;
-  }
-
-  bool overlaps(const AuthRect& a, const AuthRect& b) {
-    return a.x < b.right() && b.x < a.right() && a.y < b.bottom() && b.y < a.bottom();
-  }
-
-  std::optional<AuthRect> place(
-      AuthRect box, const Zones& z, bool snapZones, Zone zone, bool snap, float sw, float sh, float scale
-  ) {
-    const float s = std::max(0.1F, scale);
-    if (snap) {
-      const float grid = (snapZones && zone != Zone::None ? kZoneGrid : kFreeGrid) * s;
-      box.x = snapTo(box.x, grid);
-      box.y = snapTo(box.y, grid);
-    }
-    AuthRect bounds{0.0F, 0.0F, sw, sh};
-    if (snapZones && zone != Zone::None) {
-      bounds = zone == Zone::Top ? z.top : z.middle;
-    }
-    // A box larger than its bounds keeps its size and sits at the top left of them.
-    box.x = std::clamp(box.x, bounds.x, std::max(bounds.x, bounds.right() - box.w));
-    box.y = std::clamp(box.y, bounds.y, std::max(bounds.y, bounds.bottom() - box.h));
-    if (overlaps(box, z.auth)) {
-      return std::nullopt;
-    }
+  AuthRect kept(AuthRect box, const Field& field) {
+    box.x = std::clamp(box.x, -box.w * 0.5F, field.width - box.w * 0.5F);
+    box.y = std::clamp(box.y, -box.h * 0.5F, field.height - box.h * 0.5F);
     return box;
   }
 
-  AuthRect nudge(AuthRect box, int dx, int dy, bool big, bool resize, float scale) {
-    const float s = std::max(0.1F, scale);
-    const float step = (big ? kFreeGrid : kZoneGrid) * s;
+  Placed moved(const AuthRect& box, const Field& field) {
+    Placed at = guided(desktop_widgets::guideMove, box, field);
+    at.box = kept(at.box, field);
+    return at;
+  }
+
+  Placed sized(const AuthRect& box, const Field& field) {
+    Placed at = guided(desktop_widgets::guideSize, box, field);
+    const float least = desktop_widgets::kLeastExtent * field.scale;
+    at.box.w = std::max(least, at.box.w);
+    at.box.h = std::max(least, at.box.h);
+    return at;
+  }
+
+  AuthRect nudged(AuthRect box, int dx, int dy, bool far, bool resize, const Field& field) {
+    const float step = (far ? desktop_widgets::kFarStep : desktop_widgets::kArrowStep) * field.scale;
+    const float x = static_cast<float>(dx) * step;
+    const float y = static_cast<float>(dy) * step;
     if (resize) {
-      box.w = std::max(kMinSize * s, box.w + static_cast<float>(dx) * step);
-      box.h = std::max(kMinSize * s, box.h + static_cast<float>(dy) * step);
-    } else {
-      box.x += static_cast<float>(dx) * step;
-      box.y += static_cast<float>(dy) * step;
+      const float least = desktop_widgets::kLeastExtent * field.scale;
+      box.w = std::max(least, box.w + x);
+      box.h = std::max(least, box.h + y);
+      return box;
     }
-    return box;
+    box.x += x;
+    box.y += y;
+    return kept(box, field);
   }
 
 } // namespace lock_free

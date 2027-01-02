@@ -168,6 +168,10 @@ namespace desktop_cards {
     return WidgetCard::applySetting(key, value, allSettings, renderer);
   }
 
+  std::vector<Image*> PhotoCard::pictures() const {
+    return m_state == PhotoState::Photo ? groundImages() : std::vector<Image*>{};
+  }
+
   float PhotoCard::cornerRadius() const {
     const CardUnits units = cardUnits(size());
     if (m_state == PhotoState::Photo) {
@@ -401,8 +405,8 @@ namespace desktop_cards {
         top + 36.0F, units.width - 32.0F
     );
     textCentred(
-        *m_emptyLine, renderer, CardText::Footnote, i18n::tr("desktop-widgets.cards.photo.choose-line"), centre,
-        top + 56.0F, units.width - 32.0F, kInkSecondary
+        *m_emptyLine, renderer, CardText::Footnote,
+        onLock() ? std::string() : i18n::tr("desktop-widgets.cards.photo.choose-line"), centre, top + 56.0F, units.width - 32.0F, kInkSecondary
     );
   }
 

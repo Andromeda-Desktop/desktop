@@ -18,12 +18,7 @@
 class ConfigService;
 class InputArea;
 
-// The free footprint of a clock on `grid`: its box at its size with the widest time of day and date.
-[[nodiscard]] desktop_widgets::GridSpan clockFootprint(
-    Renderer& renderer, const desktop_clock::Settings& settings, bool hour24, const desktop_widgets::GridSpec& grid
-);
-
-// The same in px at `scale`.
+// The box of a clock at its size with the widest time of day and date, in px at `scale`.
 [[nodiscard]] std::pair<float, float>
 clockBox(Renderer& renderer, const desktop_clock::Settings& settings, bool hour24, float scale);
 
@@ -37,6 +32,7 @@ public:
   void create() override;
   void layout(Renderer& renderer) override;
   void setShown(bool shown) override;
+  [[nodiscard]] std::vector<BackgroundRect> drawnRects() const override;
   // Keeps the shown picture and no timer; the time is right again after it.
   void setPaused(bool paused);
   // A gallery preview: the clock shows the gallery's sample time and keeps no timer.
@@ -59,11 +55,13 @@ public:
   [[nodiscard]] float clockGlassFrost() const noexcept override { return static_cast<float>(m_settings.frost) / 100.0F; }
   [[nodiscard]] GlassCoverage clockGlassMask(Renderer& renderer) const override;
   [[nodiscard]] GlassShape clockGlassShape(const GlassCoverage& mask) const override;
-  [[nodiscard]] std::string clockPlace() const override;
-  [[nodiscard]] ClockFacesJob clockGlassFaces(Renderer& renderer) const override;
-  [[nodiscard]] bool clockIsWords() const noexcept override { return m_settings.words; }
   void setClockGlassDrawn(bool drawn) override;
   void setClockGlassInk(glass::Ink ink, bool animate) override;
+
+  // Of drawnRects(), what is drawn here: the compositor draws digits of glass.
+  [[nodiscard]] std::vector<BackgroundRect> inkRects() const;
+  // All its surface paints, halos too; nullopt: anywhere on it.
+  [[nodiscard]] std::optional<std::vector<BackgroundRect>> paintedRects() const;
 
   // Solid and tinted digits that something may stand in front of: their coverage, like clockGlassMask(), which is empty
   // for them. Empty for glass.
@@ -90,11 +88,15 @@ private:
     GlassCoverage mask;
     GlassShape shape;
     std::vector<std::uint8_t> halo;
+    // moving_glass
+    bool coarse = false;
   };
 
   void doLayout(Renderer& renderer) override;
   void doUpdate(Renderer& renderer) override;
 
+  // A part of the clock where `frame` draws it: the upright box round it.
+  [[nodiscard]] static BackgroundRect upright(const Frame& frame, const AuthRect& part);
   [[nodiscard]] bool hour24() const;
   [[nodiscard]] ClockState stateNow() const;
   void build();
@@ -125,6 +127,8 @@ private:
   bool m_visible = true;
   bool m_paused = false;
   Timer m_timer;
+  // Runs while the look keeps changing.
+  Timer m_rest;
 
   float m_screenWidth = 0.0F;
   float m_screenHeight = 0.0F;

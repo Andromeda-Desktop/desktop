@@ -1,7 +1,7 @@
 #pragma once
 
 #include "config/config_types.h"
-#include "shell/desktop/clock_model.h"
+#include "shell/desktop/clock_sizes.h"
 #include "shell/desktop/desktop_widget_services.h"
 #include "shell/desktop_layer/edit/widget_edit_overlay.h"
 #include "shell/desktop/wallpaper_mask.h"
@@ -82,6 +82,9 @@ public:
   void setShowLockScreenCallback(std::function<void(std::optional<editor::Tab>)> callback);
   // The first frame of the editor is drawn.
   void setEditShownCallback(std::function<void()> callback);
+  // Where the on-screen keyboard is on an output: the editor's tools stand beside it.
+  void setKeyboardPlace(std::function<std::optional<InputRect>(wl_output*)> place);
+  void onKeyboardMoved();
 
   /// Ephemeral, IPC-driven runtime visibility override layered on top of the saved
   /// `desktop_widgets.enabled` setting (in the spirit of the bar's bar-show/bar-hide/bar-toggle, but
@@ -134,22 +137,6 @@ private:
   void pruneWallpaperMasks();
   [[nodiscard]] bool runtimeWantsVisible() const noexcept;
   [[nodiscard]] float uiScale() const;
-  // The cells a clock takes on `screen`; one saved without a size takes one from `box` into its settings.
-  [[nodiscard]] std::optional<desktop_widgets::GridSpan> clockSpan(
-      GridWidgetState& widget, const desktop_widgets::LayoutScreen& screen, const desktop_widgets::WidgetBox& box
-  ) const;
-
-  // A clock's cells take a day of texts to measure, and a slider asks for the same ones several times per step.
-  struct ClockCells {
-    desktop_clock::Settings settings;
-    bool hour24 = false;
-    float outputScale = 1.0F;
-    float scale = 1.0F;
-    int columns = 0;
-    int rows = 0;
-
-    bool operator==(const ClockCells&) const = default;
-  };
 
   WaylandConnection* m_wayland = nullptr;
   ConfigService* m_config = nullptr;
@@ -157,8 +144,7 @@ private:
   CompositorPlatform* m_platform = nullptr;
   RenderContext* m_renderContext = nullptr;
 
-  // The last few measured; a new config may change the language of the date.
-  mutable std::vector<std::pair<ClockCells, desktop_widgets::GridSpan>> m_clockSpans;
+  ClockSizes m_clockSizes;
   desktop_widgets::WidgetLayout m_layout;
   // The desktop section as the config last held it, and as it was last read into the layout or handed to a save.
   DesktopWidgetsConfig m_configSeen;
@@ -182,6 +168,7 @@ private:
   std::function<void()> m_onExitEdit;
   std::function<void(std::optional<editor::Tab>)> m_showLockScreen;
   std::function<void()> m_onEditShown;
+  std::function<std::optional<InputRect>(wl_output*)> m_keyboardPlace;
   std::function<void(std::string, std::function<void()>)> m_notice;
   std::unique_ptr<DesktopWidgetsHost> m_host;
   // Edit mode's surfaces; it uses the layout and the host above, and goes first.

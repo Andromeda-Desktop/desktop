@@ -1,15 +1,22 @@
-#include "shell/desktop_layer/edit/widget_catalogue.h"
+#include "shell/desktop/widget_catalogue.h"
 
 #include "i18n/i18n.h"
+#include "shell/desktop/clock_model.h"
+#include "shell/desktop/desktop_widget_looks.h"
+#include "shell/desktop/desktop_widget_settings_registry.h"
+#include "shell/desktop/widget_layout.h"
 #include "util/string_utils.h"
 
 #include <algorithm>
+#include <array>
 #include <glib.h>
+#include <span>
 #include <utility>
 
 namespace desktop_edit {
   namespace {
 
+    using desktop_widgets::WidgetExtent;
     using desktop_widgets::WidgetSize;
 
     std::vector<CatalogueEntry> makeCatalogue() {
@@ -18,6 +25,7 @@ namespace desktop_edit {
               .type = "clock",
               .nameKey = "desktop-widgets.gallery.names.clock",
               .category = Category::Time,
+              .lock = OnLock::Yes,
               .sizes = {WidgetSize::Small, WidgetSize::Medium, WidgetSize::Large},
               .defaultSize = WidgetSize::Medium,
               .searchWordKeys = {"desktop-widgets.gallery.words.clock"},
@@ -36,18 +44,20 @@ namespace desktop_edit {
               .type = "words",
               .nameKey = "desktop-widgets.gallery.names.words",
               .category = Category::Notes,
+              .lock = OnLock::Yes,
               .sizes = {WidgetSize::Small, WidgetSize::Medium, WidgetSize::Large},
               .defaultSize = WidgetSize::Medium,
               .searchWordKeys = {"desktop-widgets.gallery.words.words"},
-              .previewSettings = {{"text", i18n::tr("editor.text.sample")}, {"face", std::string("brush")}},
-              .newSettings =
-                  {{"text", i18n::tr("editor.text.sample")}, {"face", std::string("brush")}, {"size", 84.0}},
+              .previewSettings = {{"face", std::string("brush")}},
+              .newSettings = {{"face", std::string("brush")}, {"size", 84.0}},
+              .textKey = "editor.text.sample",
               .ownFootprint = true,
           },
           {
               .type = "weather",
               .nameKey = "desktop-widgets.gallery.names.weather",
               .category = Category::Weather,
+              .lock = OnLock::Yes,
               .sizes = {WidgetSize::Small, WidgetSize::Medium, WidgetSize::Large},
               .defaultSize = WidgetSize::Medium,
               .searchWordKeys = {"desktop-widgets.gallery.words.weather"},
@@ -57,6 +67,7 @@ namespace desktop_edit {
               .type = "media_player",
               .nameKey = "desktop-widgets.gallery.names.music",
               .category = Category::Music,
+              .lock = OnLock::Yes,
               .sizes = {WidgetSize::Small, WidgetSize::Medium, WidgetSize::Large},
               .defaultSize = WidgetSize::Medium,
               .searchWordKeys = {"desktop-widgets.gallery.words.music"},
@@ -66,6 +77,7 @@ namespace desktop_edit {
               .type = "calendar",
               .nameKey = "desktop-widgets.gallery.names.calendar",
               .category = Category::Time,
+              .lock = OnLock::Private,
               .sizes = {WidgetSize::Small, WidgetSize::Medium, WidgetSize::Large},
               .defaultSize = WidgetSize::Medium,
               .searchWordKeys = {"desktop-widgets.gallery.words.calendar"},
@@ -75,6 +87,7 @@ namespace desktop_edit {
               .type = "todo",
               .nameKey = "desktop-widgets.gallery.names.todo",
               .category = Category::Notes,
+              .lock = OnLock::Private,
               .sizes = {WidgetSize::Small, WidgetSize::Medium, WidgetSize::Large},
               .defaultSize = WidgetSize::Medium,
               .searchWordKeys = {"desktop-widgets.gallery.words.todo"},
@@ -84,6 +97,7 @@ namespace desktop_edit {
               .type = "month",
               .nameKey = "desktop-widgets.gallery.names.month",
               .category = Category::Time,
+              .lock = OnLock::Yes,
               .sizes = {WidgetSize::Small, WidgetSize::Medium},
               .defaultSize = WidgetSize::Small,
               .searchWordKeys = {"desktop-widgets.gallery.words.month"},
@@ -93,6 +107,7 @@ namespace desktop_edit {
               .type = "nepali_calendar",
               .nameKey = "desktop-widgets.gallery.names.nepali-calendar",
               .category = Category::Time,
+              .lock = OnLock::Yes,
               .sizes = {WidgetSize::Small, WidgetSize::Medium},
               .defaultSize = WidgetSize::Small,
               .searchWordKeys = {"desktop-widgets.gallery.words.nepali-calendar"},
@@ -102,6 +117,7 @@ namespace desktop_edit {
               .type = "countdown",
               .nameKey = "desktop-widgets.gallery.names.countdown",
               .category = Category::Time,
+              .lock = OnLock::Yes,
               .sizes = {WidgetSize::Small, WidgetSize::Medium},
               .defaultSize = WidgetSize::Small,
               .searchWordKeys = {"desktop-widgets.gallery.words.countdown"},
@@ -112,6 +128,7 @@ namespace desktop_edit {
               .type = "world_clock",
               .nameKey = "desktop-widgets.gallery.names.world-clock",
               .category = Category::Time,
+              .lock = OnLock::Yes,
               .sizes = {WidgetSize::Small, WidgetSize::Medium},
               .defaultSize = WidgetSize::Medium,
               .searchWordKeys = {"desktop-widgets.gallery.words.world-clock"},
@@ -121,6 +138,7 @@ namespace desktop_edit {
               .type = "system",
               .nameKey = "desktop-widgets.gallery.names.system",
               .category = Category::Devices,
+              .lock = OnLock::Yes,
               .sizes = {WidgetSize::Small, WidgetSize::Medium, WidgetSize::Large},
               .defaultSize = WidgetSize::Medium,
               .searchWordKeys = {"desktop-widgets.gallery.words.system"},
@@ -130,6 +148,7 @@ namespace desktop_edit {
               .type = "phone",
               .nameKey = "desktop-widgets.gallery.names.phone",
               .category = Category::Devices,
+              .lock = OnLock::Private,
               .sizes = {WidgetSize::Small, WidgetSize::Medium},
               .defaultSize = WidgetSize::Medium,
               .searchWordKeys = {"desktop-widgets.gallery.words.phone"},
@@ -139,6 +158,7 @@ namespace desktop_edit {
               .type = "battery",
               .nameKey = "desktop-widgets.gallery.names.battery",
               .category = Category::Devices,
+              .lock = OnLock::Yes,
               .sizes = {WidgetSize::Small, WidgetSize::Medium, WidgetSize::Large},
               .defaultSize = WidgetSize::Small,
               .searchWordKeys = {"desktop-widgets.gallery.words.battery"},
@@ -157,6 +177,7 @@ namespace desktop_edit {
               .type = "photo",
               .nameKey = "desktop-widgets.gallery.names.photo",
               .category = Category::Photos,
+              .lock = OnLock::Yes,
               .sizes = {WidgetSize::Small, WidgetSize::Large},
               .defaultSize = WidgetSize::Small,
               .searchWordKeys = {"desktop-widgets.gallery.words.photo"},
@@ -182,6 +203,7 @@ namespace desktop_edit {
               .type = "recent_files",
               .nameKey = "desktop-widgets.gallery.names.recent-files",
               .category = Category::Notes,
+              .lock = OnLock::Private,
               .sizes = {WidgetSize::Small, WidgetSize::Medium, WidgetSize::Large},
               .defaultSize = WidgetSize::Medium,
               .searchWordKeys = {"desktop-widgets.gallery.words.recent-files"},
@@ -191,6 +213,7 @@ namespace desktop_edit {
               .type = "notes",
               .nameKey = "desktop-widgets.gallery.names.notes",
               .category = Category::Notes,
+              .lock = OnLock::Private,
               .sizes = {WidgetSize::Small, WidgetSize::Medium, WidgetSize::Large},
               .defaultSize = WidgetSize::Small,
               .searchWordKeys = {"desktop-widgets.gallery.words.notes"},
@@ -200,6 +223,7 @@ namespace desktop_edit {
               .type = "sysmon",
               .nameKey = "desktop-widgets.gallery.names.graph",
               .category = Category::Devices,
+              .lock = OnLock::Yes,
               .sizes = {WidgetSize::Small, WidgetSize::Medium, WidgetSize::Large},
               .defaultSize = WidgetSize::Medium,
               .searchWordKeys = {"desktop-widgets.gallery.words.graph"},
@@ -245,6 +269,7 @@ namespace desktop_edit {
               .type = "label",
               .nameKey = "desktop-widgets.gallery.names.label",
               .category = Category::Notes,
+              .lock = OnLock::Yes,
               .sizes = {WidgetSize::Small, WidgetSize::Medium, WidgetSize::Large},
               .defaultSize = WidgetSize::Medium,
               .searchWordKeys = {"desktop-widgets.gallery.words.label"},
@@ -266,12 +291,13 @@ namespace desktop_edit {
               .type = "sticker",
               .nameKey = "desktop-widgets.gallery.names.sticker",
               .category = Category::Photos,
+              .lock = OnLock::Yes,
               .sizes = {WidgetSize::Small, WidgetSize::Medium, WidgetSize::Large},
               .defaultSize = WidgetSize::Small,
               .searchWordKeys = {"desktop-widgets.gallery.words.sticker"},
               .previewSettings = {},
               // A cut-out picture lies on the wallpaper itself.
-              .newSettings = {{"background", false}},
+              .newSettings = {{"background", false}, {"behind", true}},
               .setup = true,
               .symbol = "sticker",
           },
@@ -322,6 +348,68 @@ namespace desktop_edit {
     const auto& all = catalogue();
     const auto it = std::ranges::find(all, type, &CatalogueEntry::type);
     return it == all.end() ? nullptr : &*it;
+  }
+
+  std::string widgetName(std::string_view type) {
+    const CatalogueEntry* entry = entryOf(type);
+    return entry != nullptr ? i18n::tr(entry->nameKey) : desktop_settings::desktopWidgetTypeLabel(type);
+  }
+
+  bool hiddenOnLock(std::string_view type, const std::unordered_map<std::string, WidgetSettingValue>& settings) {
+    const CatalogueEntry* entry = entryOf(type);
+    if (entry == nullptr || entry->lock != OnLock::Private) {
+      return false;
+    }
+    const auto it = settings.find(std::string(kShowLocked));
+    const bool* shown = it != settings.end() ? std::get_if<bool>(&it->second) : nullptr;
+    return shown == nullptr || !*shown;
+  }
+
+  bool standsBehind(const GridWidgetState& widget) {
+    if (desktop_clock::drawn(widget.type, widget.settings)) {
+      return desktop_clock::settingsFrom(widget.type, widget.settings).behind;
+    }
+    if (widget.type != "sticker" && widget.type != "photo") {
+      return false;
+    }
+    const auto it = widget.settings.find("behind");
+    const bool* behind = it != widget.settings.end() ? std::get_if<bool>(&it->second) : nullptr;
+    return behind != nullptr && *behind;
+  }
+
+  namespace {
+    WidgetSize shapeFor(const CatalogueEntry* entry, const WidgetExtent& room) {
+      static constexpr std::array kAll{WidgetSize::Small, WidgetSize::Medium, WidgetSize::Large};
+      return desktop_widgets::nearestSize(
+          entry != nullptr ? std::span<const WidgetSize>(entry->sizes) : std::span<const WidgetSize>(kAll), room
+      );
+    }
+  } // namespace
+
+  WidgetSize shapeOf(const GridWidgetState& widget) {
+    const auto* spot = std::get_if<FreeSpot>(&widget.spot);
+    return shapeFor(entryOf(widget.type), spot != nullptr ? WidgetExtent{spot->width, spot->height} : WidgetExtent{});
+  }
+
+  float contentScaleOf(const GridWidgetState& widget, float uiScale) {
+    const auto* spot = std::get_if<FreeSpot>(&widget.spot);
+    if (spot == nullptr || !(spot->width > 0.0F)) {
+      return uiScale;
+    }
+    const WidgetExtent named = desktop_widgets::extentOf(shapeOf(widget));
+    return uiScale * std::min(spot->width / named.width, spot->height / named.height);
+  }
+
+  WidgetExtent fitShape(const GridWidgetState& widget, const WidgetExtent& room) {
+    const CatalogueEntry* entry = entryOf(widget.type);
+    // What draws no card fills any box.
+    if (entry == nullptr || entry->ownFootprint || entry->still || !entry->symbol.empty()
+        || !desktop_widgets::drawsCard(widget.type, widget.settings)) {
+      return room;
+    }
+    const WidgetExtent design = desktop_widgets::extentOf(shapeFor(entry, room));
+    const float scale = std::min(room.width / design.width, room.height / design.height);
+    return {design.width * scale, design.height * scale};
   }
 
   std::string foldQuery(std::string_view text) {

@@ -72,7 +72,7 @@ struct LockscreenConfig {
   // on every other lock.
   bool logo = false;
   // The same logo on the login screen, where it plays once.
-  bool logoOnLogin = true;
+  bool logoOnLogin = false;
   // The logo's eye alone (shell/auth/lock_eye.h): it peeks over the edges of the lock screen and answers what the user
   // does. Not while the whole logo shows.
   bool eye = true;
@@ -111,8 +111,11 @@ struct LockscreenConfig {
   int clockFrost = 0;
   // white | accent | wallpaper | gradient | #rrggbb
   std::string clockColor = "white";
-  // Looks the user kept in the editor (editor::keptText), the oldest first.
+  // Looks the user kept in the editor, for both of its sides (editor::textOf), the oldest first.
   std::vector<std::string> looks;
+  // This screen and the desktop as they were before a look was put on them; empty: none was.
+  std::string lookBefore;
+  std::string desktopLookBefore;
   // Motion styles animate (morph, breathing width, caret blink); off under Reduce Motion and power saver as well.
   bool clockMotion = true;
   // Small widgets in the widget row (weather | battery | phone | notifications), <= 4; empty = the layout's own row.

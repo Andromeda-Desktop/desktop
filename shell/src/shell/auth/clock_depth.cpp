@@ -4,11 +4,13 @@
 #include "core/files/wallpaper_library.h"
 #include "core/log.h"
 #include "render/core/image_file_loader.h"
+#include "render/core/texture_manager.h"
 #include "render/live/live_art.h"
 #include "wallpaper/wallpaper_depth.h"
 
 #include <array>
 #include <cstring>
+#include <format>
 #include <fstream>
 #include <system_error>
 #include <utility>
@@ -32,16 +34,6 @@ namespace {
       );
     };
     return std::pair{number(16), number(20)};
-  }
-
-  bool nothingInFront(const DepthMask& mask) {
-    constexpr std::uint8_t kSome = 128;
-    for (std::size_t at = 3; at < mask.pixels.size(); at += 4) {
-      if (mask.pixels[at] >= kSome) {
-        return false;
-      }
-    }
-    return true;
   }
 
 } // namespace
@@ -82,34 +74,142 @@ std::optional<DepthMask> liveDepthMask(const std::string& wallpaper, int width) 
   };
 }
 
-struct ClockDepth::Loaded {
-  // Where the mask is, or will be; empty for a wallpaper with none to come.
-  std::filesystem::path maskFile;
-  bool there = false;
-  bool found = false;
-  bool flat = false;
-  std::vector<std::uint8_t> cut;
-  // Set when this load judged the cut.
-  std::optional<bool> readable;
-  bool crowded = false;
-};
+// One wallpaper over one screen, with what stands in front of it: found once for every clock there.
+class ClockDepth::Sheet {
+public:
+  Sheet(std::filesystem::path maskDir, std::string wallpaper, DepthView view, float scale)
+      : m_maskDir(std::move(maskDir)), m_wallpaper(std::move(wallpaper)), m_view(view), m_scale(scale) {}
 
-namespace {
-  // The share of `words` that stands behind `front`.
-  float hiddenShare(const GlassCoverage& words, std::span<const std::uint8_t> front) {
-    if (words.alpha.size() != front.size()) {
-      return 0.0F;
+  [[nodiscard]] static std::shared_ptr<Sheet> of(const std::filesystem::path& maskDir, const ClockBackdrop& backdrop) {
+    // UI thread only; a sheet lives as long as a clock over it.
+    static std::vector<std::weak_ptr<Sheet>> sheets;
+    std::erase_if(sheets, [](const std::weak_ptr<Sheet>& sheet) { return sheet.expired(); });
+    for (const std::weak_ptr<Sheet>& known : sheets) {
+      if (auto sheet = known.lock(); sheet != nullptr
+          && sheet->m_maskDir == maskDir
+          && sheet->shows(backdrop)) {
+        return sheet;
+      }
     }
-    std::uint64_t all = 0;
-    std::uint64_t hidden = 0;
-    for (std::size_t i = 0; i < front.size(); ++i) {
-      all += words.alpha[i];
-      hidden += static_cast<std::uint64_t>(words.alpha[i]) * front[i] / 255U;
-    }
-    return all > 0 ? static_cast<float>(hidden) / static_cast<float>(all) : 0.0F;
+    auto sheet = std::make_shared<Sheet>(maskDir, backdrop.wallpaper, backdrop.view, backdrop.pixelScale);
+    sheets.push_back(sheet);
+    sheet->load();
+    return sheet;
   }
-  constexpr float kCrowded = 0.45F;
-} // namespace
+
+  [[nodiscard]] bool shows(const ClockBackdrop& backdrop) const {
+    return m_wallpaper == backdrop.wallpaper && m_view == backdrop.view && m_scale == backdrop.pixelScale;
+  }
+
+  struct Found {
+    // Where the mask is, or will be; empty for a wallpaper with none to come.
+    std::filesystem::path maskFile;
+    // Of the mask the screen was cut from; empty: there is none.
+    std::string stamp;
+    DepthScreen screen;
+  };
+  // Null until the first look at the disk ends.
+  [[nodiscard]] const Found* found() const noexcept { return m_found ? &*m_found : nullptr; }
+  // Counts the changes of found().
+  [[nodiscard]] std::uint64_t version() const noexcept { return m_version; }
+  [[nodiscard]] Signal<>& changed() noexcept { return m_changed; }
+
+  // found() as an alpha texture, made for the first who asks; null when nothing stands in front.
+  [[nodiscard]] std::shared_ptr<const TextureHandle> texture(TextureManager& textures) {
+    if (!m_found || m_found->screen.front.empty()) {
+      return nullptr;
+    }
+    if (auto made = m_texture.lock();
+        made != nullptr && m_textureVersion == m_version && made->generation == textures.generation()) {
+      return made;
+    }
+    const DepthScreen& screen = m_found->screen;
+    const TextureHandle handle =
+        textures.loadFromPixels(screen.front.data(), screen.width, screen.height, TextureDataFormat::Alpha);
+    if (!handle.valid()) {
+      return nullptr;
+    }
+    const std::shared_ptr<const TextureHandle> made(new TextureHandle(handle), [&textures](const TextureHandle* gone) {
+      TextureHandle unloaded = *gone;
+      textures.unload(unloaded);
+      delete gone;
+    });
+    m_texture = made;
+    m_textureVersion = m_version;
+    return made;
+  }
+
+  // Looks at the disk again, and reads a mask that is not the one shown.
+  void load() {
+    if (m_loading) {
+      m_again = true;
+      return;
+    }
+    m_loading = true;
+    BlockingPool::instance().run<std::optional<Found>>(
+        m_wallpaper, m_alive,
+        [dir = m_maskDir, wallpaper = m_wallpaper, view = m_view, scale = m_scale,
+         shown = m_found ? std::optional(m_found->stamp) : std::nullopt] { return read(dir, wallpaper, view, scale, shown); },
+        [this](std::optional<Found> found) {
+          m_loading = false;
+          if (std::exchange(m_again, false)) {
+            load();
+          }
+          if (found) {
+            m_found = std::move(found);
+            ++m_version;
+            m_changed.emit();
+          }
+        }
+    );
+  }
+
+private:
+  // Nullopt: what is there is `shown`.
+  [[nodiscard]] static std::optional<Found> read(
+      const std::filesystem::path& maskDir, const std::string& wallpaper, const DepthView& view, float scale,
+      const std::optional<std::string>& shown
+  ) {
+    Found found;
+    std::optional<DepthMask> mask;
+    if (wallpaper_library::isArt(wallpaper)) {
+      found.stamp = "live";
+      if (shown == found.stamp) {
+        return std::nullopt;
+      }
+      mask = liveDepthMask(wallpaper, 1600);
+    } else if (const auto file = WallpaperDepth::maskFileFor(maskDir, wallpaper)) {
+      found.maskFile = *file;
+      std::error_code ec;
+      if (const auto made = std::filesystem::last_write_time(*file, ec); !ec) {
+        found.stamp = std::format("{} {}", file->string(), made.time_since_epoch().count());
+      }
+      if (shown == found.stamp) {
+        return std::nullopt;
+      }
+      mask = found.stamp.empty() ? std::nullopt : readDepthMask(*file);
+    }
+    if (!mask) {
+      found.stamp.clear();
+      return shown == found.stamp ? std::nullopt : std::optional(std::move(found));
+    }
+    found.screen = depthScreen(*mask, view, scale);
+    return found;
+  }
+
+  const std::filesystem::path m_maskDir;
+  const std::string m_wallpaper;
+  const DepthView m_view;
+  const float m_scale;
+  std::optional<Found> m_found;
+  std::uint64_t m_version = 0;
+  std::weak_ptr<const TextureHandle> m_texture;
+  std::uint64_t m_textureVersion = 0;
+  bool m_loading = false;
+  bool m_again = false;
+  Signal<> m_changed;
+  std::shared_ptr<void> m_alive = std::make_shared<char>();
+};
 
 ClockDepth::ClockDepth(std::filesystem::path cacheDir) : m_cacheDir(std::move(cacheDir)) {}
 
@@ -120,137 +220,118 @@ void ClockDepth::setFileWatcher(FileWatcher* files) {
   m_files = files;
 }
 
-std::optional<std::vector<std::uint8_t>>
-ClockDepth::front(const ClockBackdrop& backdrop, const GlassCoverage& coverage, const ClockFaces& faces) {
-  if (backdrop.wallpaper.empty()) {
-    if (m_key.has_value()) {
-      ++m_generation;
-      stopAwaiting();
-      m_key.reset();
-      m_cut.reset();
-      m_found = false;
-    }
-    return std::vector<std::uint8_t>{};
-  }
-  // No glass for now (the password card): the cut stays for when it returns, so it comes back with the digits.
-  if (coverage.alpha.empty()) {
-    return std::vector<std::uint8_t>{};
-  }
-  DepthBox box = depthBox(coverage);
-  box.x += backdrop.originX;
-  box.y += backdrop.originY;
-  const Key key{.backdrop = backdrop, .box = box, .place = faces.place};
-  if (m_key != key) {
-    stopAwaiting();
-    m_key = key;
-    m_cut.reset();
-    load(faces);
-  } else if (m_stale) {
-    load(faces);
-  }
-  if (!m_cut.has_value()) {
-    return std::nullopt;
-  }
-  if (m_cut->empty() || !judged() || !m_verdict->readable) {
-    return std::vector<std::uint8_t>{};
-  }
-  return *m_cut;
-}
-
-ClockDepth::Answer ClockDepth::answer() const {
-  if (!m_cut || !m_found) {
-    return Answer::Nothing;
-  }
-  if (m_cut->empty()) {
-    return m_flat ? Answer::Flat : Answer::Beside;
-  }
-  if (!judged() || !m_verdict->readable) {
-    return Answer::Hides;
-  }
-  return m_verdict->crowded ? Answer::Crowded : Answer::Shown;
-}
-
-bool ClockDepth::judged() const {
-  return m_verdict && m_verdict->backdrop == m_key->backdrop && m_verdict->place == m_key->place;
-}
-
-void ClockDepth::load(const ClockFaces& faces) {
-  // A mask that may have changed is judged again.
-  const bool judge = m_stale || !judged();
-  m_stale = false;
-  BlockingPool::instance().run<Loaded>(
-      m_key->backdrop.wallpaper, m_alive,
-      [dir = m_cacheDir, key = *m_key, judge, words = faces.words, every = judge ? faces.draw() : ClockFacesJob{}] {
-        Loaded loaded;
-        std::optional<DepthMask> mask;
-        if (wallpaper_library::isArt(key.backdrop.wallpaper)) {
-          mask = liveDepthMask(key.backdrop.wallpaper, 1600);
-        } else if (const auto file = WallpaperDepth::maskFileFor(dir, key.backdrop.wallpaper)) {
-          loaded.maskFile = *file;
-          std::error_code ec;
-          loaded.there = std::filesystem::is_regular_file(*file, ec);
-          mask = readDepthMask(*file);
-        }
-        // The picture is read for this cut alone and dropped with it.
-        if (mask) {
-          loaded.found = true;
-          loaded.flat = nothingInFront(*mask);
-          loaded.cut = cropDepthFront(*mask, key.backdrop.view, key.box);
-          if (judge && !loaded.cut.empty()) {
-            const std::vector<GlassCoverage> shown = every();
-            loaded.readable = words || depthReadable(*mask, key.backdrop.view, key.box, shown, loaded.cut);
-            loaded.crowded = words && !shown.empty() && hiddenShare(shown.front(), loaded.cut) > kCrowded;
-          }
-        }
-        return loaded;
-      },
-      [this, generation = ++m_generation](Loaded loaded) { onLoaded(generation, std::move(loaded)); }
-  );
-}
-
-void ClockDepth::onLoaded(std::uint64_t generation, Loaded loaded) {
-  // A later load, or none wanted any more.
-  if (generation != m_generation) {
-    return;
-  }
+void ClockDepth::take(std::shared_ptr<Sheet> sheet) {
   stopAwaiting();
-  m_found = loaded.found;
-  m_flat = loaded.flat;
-  if (!loaded.found && !loaded.maskFile.empty()) {
-    awaitMask(loaded.maskFile);
-    // Written between the read and the watch: look again now.
-    std::error_code ec;
-    if (m_watch && !loaded.there && std::filesystem::is_regular_file(loaded.maskFile, ec)) {
-      m_stale = true;
-    }
-  }
-  if (loaded.readable) {
-    m_verdict = Verdict{.backdrop = m_key->backdrop, .place = m_key->place, .readable = *loaded.readable, .crowded = loaded.crowded};
-  } else if (m_cut == loaded.cut && !m_stale) {
+  m_sheetChanged = {};
+  m_sheet = std::move(sheet);
+  m_cut.reset();
+  if (m_sheet == nullptr) {
     return;
   }
-  m_cut = std::move(loaded.cut);
+  m_sheetChanged = m_sheet->changed().connect([this] { onSheet(); });
+  if (m_sheet->found() != nullptr) {
+    awaitMask();
+  }
+}
+
+void ClockDepth::onSheet() {
+  awaitMask();
   if (m_ready) {
     m_ready();
   }
 }
 
-void ClockDepth::awaitMask(const std::filesystem::path& maskFile) {
-  if (m_files == nullptr) {
+void ClockDepth::standOver(const ClockBackdrop& backdrop) {
+  if (backdrop.wallpaper.empty()) {
+    if (m_sheet != nullptr) {
+      take(nullptr);
+    }
+  } else if (m_sheet == nullptr || !m_sheet->shows(backdrop)) {
+    take(Sheet::of(m_cacheDir, backdrop));
+  }
+}
+
+std::shared_ptr<const TextureHandle>
+ClockDepth::screenFront(TextureManager& textures, const ClockBackdrop& backdrop, DepthBox box) {
+  standOver(backdrop);
+  const Sheet::Found* found = m_sheet != nullptr ? m_sheet->found() : nullptr;
+  if (found == nullptr) {
+    return nullptr;
+  }
+  box.x += backdrop.originX;
+  box.y += backdrop.originY;
+  if (!m_cut || m_cut->box != box || m_cut->version != m_sheet->version()) {
+    m_cut = Cut{.box = box, .version = m_sheet->version(), .front = {}, .hidden = found->screen.hidden(box)};
+  }
+  return m_sheet->texture(textures);
+}
+
+std::optional<std::vector<std::uint8_t>>
+ClockDepth::front(const ClockBackdrop& backdrop, const GlassCoverage& coverage) {
+  if (backdrop.wallpaper.empty()) {
+    standOver(backdrop);
+    return std::vector<std::uint8_t>{};
+  }
+  // No glass for now (the password card): what was found stays for when it returns.
+  if (coverage.alpha.empty()) {
+    return std::vector<std::uint8_t>{};
+  }
+  standOver(backdrop);
+  const Sheet::Found* found = m_sheet->found();
+  if (found == nullptr) {
+    return std::nullopt;
+  }
+  DepthBox box = depthBox(coverage);
+  box.x += backdrop.originX;
+  box.y += backdrop.originY;
+  if (!m_cut || m_cut->box != box || m_cut->version != m_sheet->version()) {
+    m_cut = Cut{.box = box, .version = m_sheet->version(), .front = found->screen.crop(box)};
+  }
+  m_cut->hidden = hiddenShare(coverage, m_cut->front);
+  return m_cut->front;
+}
+
+ClockDepth::Answer ClockDepth::answer() const {
+  constexpr float kCrowded = 0.45F;
+  const Sheet::Found* found = m_sheet != nullptr ? m_sheet->found() : nullptr;
+  if (found == nullptr || found->stamp.empty() || !m_cut) {
+    return Answer::Nothing;
+  }
+  if (found->screen.front.empty()) {
+    return Answer::Flat;
+  }
+  if (m_cut->hidden <= 0.0F) {
+    return Answer::Beside;
+  }
+  return m_cut->hidden > kCrowded ? Answer::Crowded : Answer::Shown;
+}
+
+void ClockDepth::forget() {
+  if (m_sheet != nullptr) {
+    m_sheet->load();
+  }
+}
+
+void ClockDepth::awaitMask() {
+  const Sheet::Found* found = m_sheet->found();
+  const bool waits = found != nullptr && found->stamp.empty() && !found->maskFile.empty();
+  if (!waits) {
+    stopAwaiting();
     return;
   }
-  const auto id = m_files->watch(
-      maskFile,
-      [this] {
-        m_stale = true;
-        if (m_ready) {
-          m_ready();
-        }
-      },
-      FileWatcher::WatchTrigger::WriteCompleted
-  );
-  if (id >= 0) {
-    m_watch = id;
+  if (m_files == nullptr || m_watch) {
+    return;
+  }
+  const std::filesystem::path maskFile = found->maskFile;
+  const auto id = m_files->watch(maskFile, [this] { forget(); }, FileWatcher::WatchTrigger::WriteCompleted);
+  if (id < 0) {
+    return;
+  }
+  m_watch = id;
+  // Written between the read and the watch: look again now.
+  std::error_code ec;
+  if (std::filesystem::is_regular_file(maskFile, ec)) {
+    forget();
   }
 }
 
@@ -283,8 +364,6 @@ std::string_view depthNoteFor(std::optional<WallpaperDepth::Status> status, Cloc
     return "desktop-widgets.style.depth-notes.beside";
   case ClockDepth::Answer::Crowded:
     return "desktop-widgets.style.depth-notes.crowded";
-  case ClockDepth::Answer::Hides:
-    return "desktop-widgets.style.depth-notes.hides";
   case ClockDepth::Answer::Nothing:
   case ClockDepth::Answer::Shown:
     break;

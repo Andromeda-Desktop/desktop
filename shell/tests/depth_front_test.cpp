@@ -424,13 +424,39 @@ namespace {
             .pixelHeight = kHigh, .width = width, .height = kHigh};
   }
 
-  // What `depth` shows over `coverage`, judged on it as the clock `place` shows every minute.
-  std::optional<std::vector<std::uint8_t>> shownBy(
-      ClockDepth& depth, const ClockBackdrop& backdrop, const GlassCoverage& coverage, const char* place = "clock",
-      bool words = false
-  ) {
-    const auto draw = [coverage] { return ClockFacesJob([coverage] { return std::vector{coverage}; }); };
-    return depth.front(backdrop, coverage, {.place = place, .draw = draw, .words = words});
+  // A box of the prepared screen is what a cut of the picture there gives, in and outside the screen.
+  void theScreenIsCutAnywhere() {
+    DepthMask mask{.width = 480, .height = 270, .sourceWidth = 480, .sourceHeight = 270};
+    for (int y = 0; y < mask.height; ++y) {
+      for (int x = 0; x < mask.width; ++x) {
+        const bool front = std::hypot(static_cast<float>(x - 240), static_cast<float>(y - 150)) < 70.0F;
+        const auto grey = static_cast<std::uint8_t>(front ? 40 : 200);
+        mask.pixels.insert(mask.pixels.end(), {grey, grey, grey, static_cast<std::uint8_t>(front ? 255 : 0)});
+      }
+    }
+    const DepthView view{.screenWidth = 960, .screenHeight = 540, .fillMode = WallpaperFillMode::Crop};
+    const DepthScreen screen = depthScreen(mask, view, 1.0F);
+    TEST_CHECK(screen.width == 960 && screen.height == 540);
+    for (const auto& [x, y] : {std::pair{300, 200}, std::pair{411, 97}, std::pair{-50, 300}, std::pair{800, 450}}) {
+      const DepthBox box{.x = x, .y = y, .width = 260, .height = 180, .pixelWidth = 260, .pixelHeight = 180};
+      const auto whole = cropDepthFront(mask, view, box);
+      const auto cut = screen.crop(box);
+      TEST_CHECK(cut.empty() == whole.empty());
+      std::size_t apart = 0;
+      for (std::size_t at = 0; at < cut.size(); ++at) {
+        apart += std::abs(int{cut[at]} - int{whole[at]}) > 64 ? 1 : 0;
+      }
+      TEST_CHECK(apart * 200 <= std::max<std::size_t>(cut.size(), 1));
+    }
+    // The disc is 140 of 480 across: whole in the first box, out of the second, and its left half in the third.
+    const auto hidden = [&screen](int x, int y, int side) {
+      return screen.hidden({.x = x, .y = y, .width = side, .height = side, .pixelWidth = 0, .pixelHeight = 0});
+    };
+    TEST_CHECK(std::abs(hidden(340, 160, 280) - 0.785F) < 0.05F);
+    TEST_CHECK(hidden(0, 0, 100) == 0.0F && hidden(-400, -400, 200) == 0.0F);
+    TEST_CHECK(std::abs(hidden(200, 160, 280) - 0.39F) < 0.05F);
+    TEST_CHECK(depthScreen(mask, view, 8.0F).width == 2560);
+    TEST_CHECK(screen.crop({.x = 0, .y = 0, .width = 50, .height = 50, .pixelWidth = 50, .pixelHeight = 50}).empty());
   }
 
   // A hair off the subject's edge stands in front, the picture between two hairs does not.
@@ -499,54 +525,45 @@ namespace {
       ClockDepth depth(cache);
       int ready = 0;
       depth.setOnReady([&ready] { ++ready; });
-      TEST_CHECK(!shownBy(depth, first, clockOver()).has_value());
-      TEST_CHECK(!shownBy(depth, second, clockOver()).has_value());
+      TEST_CHECK(!depth.front(first, clockOver()).has_value());
+      TEST_CHECK(!depth.front(second, clockOver()).has_value());
       settle();
       TEST_CHECK(ready == 1);
-      auto front = shownBy(depth, second, clockOver());
+      auto front = depth.front(second, clockOver());
       TEST_CHECK(front.has_value() && front->size() == static_cast<std::size_t>(kWide * kHigh));
       TEST_CHECK((*front)[0] == 255 && (*front)[static_cast<std::size_t>(kWide - 1)] == 0);
 
-      // Another box: the one asked for before it comes back is of no use either.
-      TEST_CHECK(!shownBy(depth, second, clockOver(32)).has_value());
-      TEST_CHECK(!shownBy(depth, second, clockOver()).has_value());
-      settle();
-      TEST_CHECK(ready == 2);
-      TEST_CHECK(shownBy(depth, second, clockOver()) == front);
+      // Another box is cut at once, and so is another clock's over the same picture.
+      TEST_CHECK(depth.front(second, clockOver(32))->size() == static_cast<std::size_t>(32 * kHigh));
+      ClockDepth another(cache);
+      TEST_CHECK(another.front(second, clockOver()) == front);
+      TEST_CHECK(depth.front(second, clockOver()) == front);
 
       // The glass goes and returns (the password card): the cut is still there.
-      TEST_CHECK(shownBy(depth, second, GlassCoverage{})->empty());
-      TEST_CHECK(shownBy(depth, second, clockOver()) == front);
+      TEST_CHECK(depth.front(second, GlassCoverage{})->empty());
+      TEST_CHECK(depth.front(second, clockOver()) == front);
+      TEST_CHECK(depth.answer() == ClockDepth::Answer::Shown);
 
-      // One answer for a place, so it does not change from second to second; another place is judged anew.
+      // However much of the time is hidden, it stays behind, and the answer says that much of it is.
       GlassCoverage hidden = clockOver(32);
       for (std::size_t at = 0; at < hidden.alpha.size(); ++at) {
         hidden.alpha[at] = at % 32 < 8 ? 255 : 0;
       }
-      (void)shownBy(depth, second, hidden);
-      settle();
-      TEST_CHECK(shownBy(depth, second, hidden)->size() == hidden.alpha.size());
-      (void)shownBy(depth, second, hidden, "elsewhere");
-      settle();
-      TEST_CHECK(shownBy(depth, second, hidden, "elsewhere")->empty());
-      TEST_CHECK(depth.answer() == ClockDepth::Answer::Hides);
-      // The user's own words may be hidden, and the answer says that much of them is.
-      (void)shownBy(depth, second, hidden, "words", true);
-      settle();
-      TEST_CHECK(shownBy(depth, second, hidden, "words", true)->size() == hidden.alpha.size());
+      TEST_CHECK(depth.front(second, hidden)->size() == hidden.alpha.size());
       TEST_CHECK(depth.answer() == ClockDepth::Answer::Crowded);
+      TEST_CHECK(ready == 1);
 
       // No mask yet: nothing in front until the owner says one may be there.
-      TEST_CHECK(!shownBy(depth, third, clockOver()).has_value());
+      TEST_CHECK(!depth.front(third, clockOver()).has_value());
       settle();
-      TEST_CHECK(shownBy(depth, third, clockOver())->empty());
+      TEST_CHECK(depth.front(third, clockOver())->empty());
       mask(third, topRows);
       settle();
-      TEST_CHECK(shownBy(depth, third, clockOver())->empty());
+      TEST_CHECK(depth.front(third, clockOver())->empty());
       depth.forget();
-      TEST_CHECK(shownBy(depth, third, clockOver())->empty());
+      TEST_CHECK(depth.front(third, clockOver())->empty());
       settle();
-      TEST_CHECK(shownBy(depth, third, clockOver())->size() == static_cast<std::size_t>(kWide * kHigh));
+      TEST_CHECK(depth.front(third, clockOver())->size() == static_cast<std::size_t>(kWide * kHigh));
     }
     {
       // A process that is told by nobody watches for the mask.
@@ -557,16 +574,14 @@ namespace {
       int ready = 0;
       depth.setOnReady([&ready] { ++ready; });
       const ClockBackdrop late = wallpaper("late.png");
-      TEST_CHECK(!shownBy(depth, late, clockOver()).has_value());
+      TEST_CHECK(!depth.front(late, clockOver()).has_value());
       settle();
-      TEST_CHECK(shownBy(depth, late, clockOver())->empty());
+      TEST_CHECK(depth.front(late, clockOver())->empty());
       mask(late, topRows);
       directories.processEvents();
       settle();
       TEST_CHECK(ready == 2);
-      (void)shownBy(depth, late, clockOver());
-      settle();
-      TEST_CHECK(shownBy(depth, late, clockOver())->size() == static_cast<std::size_t>(kWide * kHigh));
+      TEST_CHECK(depth.front(late, clockOver())->size() == static_cast<std::size_t>(kWide * kHigh));
     }
     settle();
     fs::remove_all(root);
@@ -582,6 +597,7 @@ TEST_MAIN(depth_front) {
   specksAreFilled();
   theEdgeFollowsThePicture();
   strandsStandInFront();
+  theScreenIsCutAnywhere();
   aFrontShadesTheGlass();
   aLateResultIsDropped();
   return 0;

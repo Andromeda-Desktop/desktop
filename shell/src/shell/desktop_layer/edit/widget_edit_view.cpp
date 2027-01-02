@@ -1,11 +1,7 @@
 #include "shell/desktop_layer/edit/widget_edit_view.h"
 
-#include "design_tokens.h"
-#include "i18n/i18n.h"
-#include "tokens/desktop_edit.h"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <ranges>
 #include <utility>
@@ -15,11 +11,6 @@ namespace desktop_edit {
 
     using desktop_widgets::WidgetBox;
     using desktop_widgets::WidgetSize;
-
-    constexpr std::array kFilters = {
-        GalleryFilter::ForYou, GalleryFilter::Time,    GalleryFilter::Weather, GalleryFilter::Music,
-        GalleryFilter::Photos, GalleryFilter::Devices, GalleryFilter::Notes,   GalleryFilter::Plugins,
-    };
 
     bool contains(const WidgetBox& box, float x, float y) {
       return x >= box.x && x < box.x + box.width && y >= box.y && y < box.y + box.height;
@@ -33,66 +24,6 @@ namespace desktop_edit {
         total += width + gap;
       }
       return widths.empty() ? 0.0F : total - gap;
-    }
-
-    std::optional<Category> categoryOf(GalleryFilter filter) {
-      switch (filter) {
-      case GalleryFilter::ForYou:
-      case GalleryFilter::Plugins:
-        return std::nullopt;
-      case GalleryFilter::Time:
-        return Category::Time;
-      case GalleryFilter::Weather:
-        return Category::Weather;
-      case GalleryFilter::Music:
-        return Category::Music;
-      case GalleryFilter::Photos:
-        return Category::Photos;
-      case GalleryFilter::Devices:
-        return Category::Devices;
-      case GalleryFilter::Notes:
-        return Category::Notes;
-      }
-      return std::nullopt;
-    }
-
-    std::string_view sizeNameKey(WidgetSize size) {
-      switch (size) {
-      case WidgetSize::Mini:
-        return "desktop-widgets.edit.size-mini";
-      case WidgetSize::Small:
-        break;
-      case WidgetSize::Medium:
-        return "desktop-widgets.edit.size-medium";
-      case WidgetSize::Large:
-        return "desktop-widgets.edit.size-large";
-      }
-      return "desktop-widgets.edit.size-small";
-    }
-
-    void addOffers(std::vector<Offer>& offers, const CatalogueEntry& entry, bool all) {
-      const std::string name = i18n::tr(entry.nameKey);
-      const auto offer = [&](std::string shown, WidgetSize size, const CatalogueVariant* variant) {
-        offers.push_back(
-            {.type = std::string(entry.type), .name = std::move(shown), .entry = &entry, .size = size,
-             .variant = variant}
-        );
-      };
-      // A clock is as large as its digits, and a symbol shows no size: theirs are no choice here.
-      if (!all || entry.ownFootprint || !entry.symbol.empty() || entry.sizes.size() == 1) {
-        offer(name, entry.defaultSize, nullptr);
-      } else {
-        for (const WidgetSize size : entry.sizes) {
-          offer(
-              i18n::tr("desktop-widgets.edit.sized", "name", name, "size", i18n::tr(sizeNameKey(size))), size, nullptr
-          );
-        }
-      }
-      if (all) {
-        for (const CatalogueVariant& variant : entry.variants) {
-          offer(i18n::tr(variant.nameKey), entry.defaultSize, &variant);
-        }
-      }
     }
 
     // Beside the widget, on the side it reads towards where there is room, between the tools at the top and the tray.
@@ -146,26 +77,6 @@ namespace desktop_edit {
 
   } // namespace
 
-  EditMetrics EditMetrics::at(float scale) {
-    return {
-        .close = Tokens::componentDesktopEditClose * scale,
-        .closeRoundInset = Tokens::componentDesktopEditCloseRoundInset * scale,
-        .ringGap = Tokens::componentDesktopEditRingGap * scale,
-        .panelGap = Tokens::componentDesktopEditPanelGap * scale,
-        .panelHeight = Tokens::componentDesktopEditPanelHeight * scale,
-        .buttonHeight = Tokens::componentDesktopEditButtonHeight * scale,
-        .segment = Tokens::componentDesktopEditSegment * scale,
-        .edge = Tokens::componentDesktopEditEdge * scale,
-        .searchWidth = Tokens::componentDesktopEditSearchWidth * scale,
-        .chipGap = Tokens::componentDesktopEditChipGap * scale,
-        .previewHeight = Tokens::componentDesktopEditPreviewHeight * scale,
-        .previewGap = Tokens::componentDesktopEditPreviewGap * scale,
-        .captionGap = Tokens::componentDesktopEditCaptionGap * scale,
-        .captionHeight = Tokens::spaceP16 * scale,
-        .styleWidth = Tokens::componentDesktopEditStyleWidth * scale,
-    };
-  }
-
   View buildView(const ViewInput& input, const EditMetrics& m) {
     View view;
     const WidgetBox& usable = input.usable;
@@ -174,17 +85,27 @@ namespace desktop_edit {
         view.items.push_back({.part = Part::Widget, .rect = widget.box, .id = widget.id});
       }
     }
-    for (const ViewWidget& widget : input.widgets) {
+    // A button that lies under a later widget would show through it.
+    const auto addButton = [&](Part part, std::size_t of, const WidgetBox& rect) {
+      const float x = rect.x + rect.width * 0.5F;
+      const float y = rect.y + rect.height * 0.5F;
+      const bool under = std::ranges::any_of(input.widgets | std::views::drop(of + 1), [&](const ViewWidget& above) {
+        const WidgetBox& box = above.box;
+        return input.lifted != above.id && x >= box.x && x < box.x + box.width && y >= box.y && y < box.y + box.height;
+      });
+      if (!under) {
+        view.items.push_back({.part = part, .rect = rect, .id = input.widgets[of].id});
+      }
+    };
+    for (std::size_t i = 0; i < input.widgets.size(); ++i) {
+      const ViewWidget& widget = input.widgets[i];
       if (input.lifted == widget.id) {
         continue;
       }
-      // On the leading corner; a round widget has none, so the button moves in to its rim.
-      const bool round = widget.radius * 2.0F >= std::min(widget.box.width, widget.box.height) - 1.0F;
-      const float inset = round ? m.closeRoundInset : 0.0F;
-      const float corner = input.rtl ? widget.box.x + widget.box.width - inset : widget.box.x + inset;
-      const float x = within(corner - m.close * 0.5F, 0.0F, input.screenWidth - m.close);
-      const float y = within(widget.box.y + inset - m.close * 0.5F, 0.0F, input.screenHeight - m.close);
-      view.items.push_back({.part = Part::Close, .rect = {x, y, m.close, m.close}, .id = widget.id});
+      const CornerRects corners =
+          cornerRects(widget.box, widget.radius, input.screenWidth, input.screenHeight, input.rtl, m);
+      addButton(Part::Close, i, corners.remove);
+      addButton(Part::Handle, i, corners.resize);
     }
 
     // Laid out left to right, then turned within its panel.
@@ -295,7 +216,8 @@ namespace desktop_edit {
       }
     }
     std::erase_if(view.items, [&panels](const ViewItem& item) {
-      return item.part == Part::Close && std::ranges::any_of(panels, [&item](const WidgetBox& panel) {
+      const bool button = item.part == Part::Close || item.part == Part::Handle;
+      return button && std::ranges::any_of(panels, [&item](const WidgetBox& panel) {
                return item.rect.x < panel.x + panel.width && panel.x < item.rect.x + item.rect.width
                    && item.rect.y < panel.y + panel.height && panel.y < item.rect.y + item.rect.height;
              });
@@ -362,77 +284,6 @@ namespace desktop_edit {
     }
     const float right = left + widths[static_cast<std::size_t>(index)];
     return within(within(scroll, right - room, left), 0.0F, rowWidth(widths, gap) - room);
-  }
-
-  std::string_view filterNameKey(GalleryFilter filter) noexcept {
-    if (const auto category = categoryOf(filter)) {
-      return categoryNameKey(*category);
-    }
-    return filter == GalleryFilter::Plugins ? "desktop-widgets.edit.plugins" : "desktop-widgets.edit.for-you";
-  }
-
-  std::string Offer::key() const {
-    const auto at = variant != nullptr ? variant - entry->variants.data() + 1 : 0;
-    return type + "#" + std::to_string(static_cast<int>(size)) + "#" + std::to_string(at);
-  }
-
-  std::unordered_map<std::string, WidgetSettingValue> Offer::previewSettings() const {
-    if (entry == nullptr) {
-      return {};
-    }
-    // An older widget has no sample look of its own: it shows as it would start.
-    auto settings = entry->still ? entry->newSettings : entry->previewSettings;
-    if (variant != nullptr) {
-      for (const auto& [setting, value] : variant->settings) {
-        settings.insert_or_assign(setting, value);
-      }
-    }
-    return settings;
-  }
-
-  std::unordered_map<std::string, WidgetSettingValue> Offer::newSettings() const {
-    auto settings = entry != nullptr ? entry->newSettings : std::unordered_map<std::string, WidgetSettingValue>{};
-    if (variant != nullptr) {
-      for (const auto& [setting, value] : variant->settings) {
-        settings.insert_or_assign(setting, value);
-      }
-    }
-    return settings;
-  }
-
-  std::vector<Offer> galleryOffers(
-      GalleryFilter filter, std::string_view query, const Availability& available, std::span<const PluginKind> plugins
-  ) {
-    std::vector<Offer> offers;
-    const std::optional<Category> category = categoryOf(filter);
-    if (filter != GalleryFilter::Plugins) {
-      const bool all = category.has_value() || !foldQuery(query).empty();
-      for (const CatalogueEntry* entry : search(query, available)) {
-        if (!category || entry->category == *category) {
-          addOffers(offers, *entry, all);
-        }
-      }
-    }
-    if (category.has_value()) {
-      return offers;
-    }
-    const std::string folded = foldQuery(query);
-    for (const PluginKind& plugin : plugins) {
-      if (foldQuery(plugin.name).contains(folded)) {
-        offers.push_back({.type = plugin.type, .name = plugin.name});
-      }
-    }
-    return offers;
-  }
-
-  std::vector<GalleryFilter> galleryFilters(const Availability& available, std::span<const PluginKind> plugins) {
-    std::vector<GalleryFilter> filters;
-    for (const GalleryFilter filter : kFilters) {
-      if (filter == GalleryFilter::ForYou || !galleryOffers(filter, {}, available, plugins).empty()) {
-        filters.push_back(filter);
-      }
-    }
-    return filters;
   }
 
 } // namespace desktop_edit

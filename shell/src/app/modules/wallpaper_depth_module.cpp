@@ -7,7 +7,7 @@
 #include "core/process/async_process_manager.h"
 #include "lockscreen/lockscreen_settings.h"
 #include "shell/auth/clock_style.h"
-#include "shell/desktop/clock_model.h"
+#include "shell/desktop/widget_catalogue.h"
 #include "system/system_monitor_service.h"
 #include "ui/style.h"
 #include "wallpaper/wallpaper_settings.h"
@@ -89,15 +89,13 @@ void WallpaperDepthModule::sync() {
   const bool clockStands = lock.clockDepth
       && (lock.clockMaterial == "glass" ? clock.layout != ClockLayout::Analog && clock.layout != ClockLayout::Orbit
                                         : clock.inkIsDigits());
-  // A text of the user's own on it.
   const auto& placed = m_config.config().features.get<LockscreenWidgetsConfig>().widgets;
-  const bool textStands = showsPlacedWidgets(lock) && std::ranges::any_of(placed, [](const DesktopWidgetState& widget) {
-    return widget.enabled && widget.type == desktop_clock::kWordsType
-        && desktop_clock::settingsFrom(widget.type, widget.settings).behind;
+  const bool widgetStands = showsPlacedWidgets(lock) && std::ranges::any_of(placed, [](const GridWidgetState& widget) {
+    return widget.enabled && desktop_edit::standsBehind(widget);
   });
   if (isLockScreenEnabled(m_config.config())
       && lock.theme != "ryoku"
-      && (clockStands || textStands)
+      && (clockStands || widgetStands)
       && !Style::reduceTransparency()) {
     for (const auto& output : m_wayland.outputs()) {
       if (std::string path = m_hooks.lockPicture(output.connectorName); !path.empty()) {

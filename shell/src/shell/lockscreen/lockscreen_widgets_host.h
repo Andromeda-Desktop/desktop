@@ -4,6 +4,7 @@
 #include "core/timer_manager.h"
 #include "render/animation/animation_manager.h"
 #include "shell/lockscreen/lock_helper_process.h"
+#include "shell/lockscreen/lock_widget_layout.h"
 #include "shell/desktop/desktop_widget_factory.h"
 #include "widgets/placed_widgets.h"
 
@@ -18,6 +19,7 @@ class ConfigService;
 class DesktopGlassClock;
 class LockScreen;
 class LockSurface;
+class PictureDepth;
 class PixelStreamView;
 namespace scripting {
   class ScriptApiContext;
@@ -47,7 +49,7 @@ public:
   void onOutputChange(LockScreen& lockScreen);
   void onSecondTick();
   // Pauses helper slots: video and shader slots under the power-saver profile, and every slot on
-  // an output that is off (`outputPower`: connector -> on).
+  // an output that is off (`outputPower`: connector -> on). A widget there rests as one that is not shown.
   void setStreamsPaused(bool powerSaver, std::unordered_map<std::string, bool> outputPower);
   // True when a live widget renders a value that changes every second.
   [[nodiscard]] bool wantsSecondTicks() const;
@@ -55,7 +57,9 @@ public:
 
 private:
   struct WidgetInstance {
-    DesktopWidgetState state;
+    desktop_widgets::PlacedWidget placed;
+    // One of the desktop's cards, which fills its box.
+    bool card = false;
     LockSurface* surface = nullptr;
     AnimationManager animations;
     Node* transformNode = nullptr;
@@ -63,6 +67,8 @@ private:
     // `widget`, where it is a text of the user's own, and what of the picture stands in front of it.
     DesktopGlassClock* glass = nullptr;
     std::unique_ptr<ClockDepth> depth;
+    // Where something may stand in front of its pictures.
+    std::unique_ptr<PictureDepth> pictureDepth;
     // Plugin widgets draw in the lock helper process; their frames arrive in `stream`.
     PixelStreamView* stream = nullptr;
     // Null for a live wallpaper: the still wallpaper under it shows until the first frame.
@@ -77,8 +83,11 @@ private:
 
   void syncSurfaces(LockScreen& lockScreen);
   void applyStreamPause();
-  void createInstance(const DesktopWidgetState& state, LockSurface& surface, const WaylandOutput& output);
-  void createStreamInstance(const DesktopWidgetState& state, LockSurface& surface, bool wallpaper = false);
+  void createInstance(const desktop_widgets::PlacedWidget& placed, LockSurface& surface);
+  void createStreamInstance(const desktop_widgets::PlacedWidget& placed, LockSurface& surface, bool wallpaper = false);
+  void eraseInstance(const std::string& id);
+  // Gives the widget its box and the scale that fills it.
+  void sizeWidget(WidgetInstance& instance) const;
   void syncWallpapers(LockScreen& lockScreen);
   void scheduleHelper(std::chrono::milliseconds delay);
   void startHelper();
@@ -96,6 +105,7 @@ private:
   RenderContext* m_renderContext = nullptr;
   std::unique_ptr<DesktopWidgetFactory> m_factory;
   LockscreenWidgetsSnapshot m_snapshot;
+  LockWidgetLayout m_layout;
   bool m_visible = false;
   std::vector<std::unique_ptr<WidgetInstance>> m_instances;
   bool m_powerSaver = false;

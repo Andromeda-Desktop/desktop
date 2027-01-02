@@ -3,15 +3,15 @@
 #include "config/widget_setting_value.h"
 #include "widgets/setting_spec.h"
 
-#include <functional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
 
 struct Config;
+struct GridWidgetState;
 
-// Which settings of a desktop widget its panel in edit mode offers.
+// Which settings of a widget its panel in either editor offers.
 namespace desktop_edit {
 
   using WidgetSettings = std::unordered_map<std::string, WidgetSettingValue>;
@@ -21,12 +21,15 @@ namespace desktop_edit {
   [[nodiscard]] std::vector<settings::WidgetSettingSpec>
   styleSpecs(std::string_view type, const WidgetSettings& settings, const Config& config);
 
+  // Of a widget that is there: its shape decides too.
+  [[nodiscard]] std::vector<settings::WidgetSettingSpec> styleSpecs(const GridWidgetState& widget, const Config& config);
+
+  // Of a widget on the lock screen: a private one is asked first whether a locked screen may show it.
+  [[nodiscard]] std::vector<settings::WidgetSettingSpec>
+  lockStyleSpecs(const GridWidgetState& widget, const Config& config);
+
   // `settings` with `key` set to `value`, and with what that makes void taken out.
   [[nodiscard]] WidgetSettings
   withSetting(std::string_view type, WidgetSettings settings, const std::string& key, WidgetSettingValue value);
-
-  // The value nearest to `wanted`, by whole steps from `now`, that `hasRoom`; `now` when no further one has.
-  [[nodiscard]] double
-  nearestWithRoom(double now, double wanted, double step, const std::function<bool(double)>& hasRoom);
 
 } // namespace desktop_edit

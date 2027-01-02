@@ -157,6 +157,8 @@ namespace andromeda {
     [[nodiscard]] int backdropPollMs() const;
     // Puts the blur above its siblings (it is created at the bottom, under the surface).
     void raiseToTop();
+    // Moves the blur to `parent`, at its bottom, and off the place update() gave it by (dx, dy). Call after each update().
+    void moveUnder(wlr_scene_tree* parent, int dx, int dy);
     // Null until the first update that shows the blur.
     [[nodiscard]] wlr_scene_node* sceneNode() const;
     // Disable the node (unmap path); update() re-enables.

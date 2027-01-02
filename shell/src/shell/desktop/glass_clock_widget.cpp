@@ -119,12 +119,12 @@ namespace {
 
   // The text drawn widest. What stands before and after the colon repeats all day, so every text is weighed by those
   // two widths and only the widest few are shaped whole.
-  std::string widestOf(Renderer& renderer, const std::vector<std::string>& texts, const TextFont& font) {
+  std::string widestOf(Renderer& renderer, const std::vector<std::string>& texts, float size, const TextFont& font) {
     std::map<std::string_view, float> parts;
     const auto width = [&](std::string_view part) {
       const auto [it, added] = parts.try_emplace(part, 0.0F);
       if (added && !part.empty()) {
-        it->second = renderer.measureText(part, kRef, font).width;
+        it->second = renderer.measureText(part, size, font).width;
       }
       return it->second;
     };
@@ -145,7 +145,7 @@ namespace {
     float most = 0.0F;
     for (std::ptrdiff_t i = 0; i < top; ++i) {
       const std::string_view text = sums[static_cast<std::size_t>(i)].second;
-      const float measured = renderer.measureText(text, kRef, font).width;
+      const float measured = renderer.measureText(text, size, font).width;
       if (measured > most) {
         most = measured;
         widest = text;
@@ -154,48 +154,134 @@ namespace {
     return std::string(widest);
   }
 
+  constexpr std::chrono::sys_days kReference =
+      std::chrono::year(2024) / std::chrono::January / std::chrono::day(1);
+
+  // What a clock may say, whatever its font and size: writing it takes longer than a frame, and a slider asks at each
+  // step.
+  struct SaidTexts {
+    std::string face;
+    std::string format;
+    std::string timezone;
+    bool hour24 = false;
+    bool stacked = false;
+    // Another language writes these another way.
+    std::string morning;
+    std::string evening;
+    std::string date;
+
+    // Every minute of a day, line by line.
+    std::vector<std::vector<std::string>> lines;
+    // Every weekday in every month, with a day of two digits.
+    std::vector<std::string> dates;
+
+    // The widest text of a list in a font. `ends`: its first and last text measure the same as long as the font draws the
+    // same.
+    struct Widest {
+      std::size_t list = 0; // a line, or lines.size() for the dates
+      TextFont font;
+      float size = 0.0F;
+      std::pair<float, float> ends;
+      std::string text;
+    };
+    mutable std::vector<Widest> widest;
+  };
+
+  std::string widestOf(
+      Renderer& renderer, const SaidTexts& said, std::size_t list, float size, const TextFont& font
+  ) {
+    const std::vector<std::string>& texts = list < said.lines.size() ? said.lines[list] : said.dates;
+    const auto width = [&](const std::string& text) { return renderer.measureText(text, size, font).width; };
+    const std::pair ends{width(texts.front()), width(texts.back())};
+    const auto same = [&](const SaidTexts::Widest& kept) {
+      return kept.list == list && kept.size == size && kept.font == font;
+    };
+    auto it = std::ranges::find_if(said.widest, same);
+    if (it != said.widest.end() && it->ends == ends) {
+      return it->text;
+    }
+    std::string text = widestOf(renderer, texts, size, font);
+    constexpr std::size_t kKept = 8;
+    if (it != said.widest.end() || said.widest.size() == kKept) {
+      said.widest.erase(it != said.widest.end() ? it : said.widest.begin());
+    }
+    said.widest.push_back({.list = list, .font = font, .size = size, .ends = ends, .text = text});
+    return text;
+  }
+
+  // Main thread only.
+  const SaidTexts& saidTexts(const Settings& settings, bool hour24) {
+    using namespace std::chrono;
+    static std::vector<SaidTexts> known;
+    Settings all = settings;
+    all.date = true;
+    const ClockState first = stateAt(all, kReference, hour24);
+    Settings timeOnly = settings;
+    timeOnly.date = false;
+    SaidTexts said{
+        .face = settings.face,
+        .format = settings.format,
+        .timezone = settings.timezone,
+        .hour24 = hour24,
+        .stacked = settings.stacked,
+        .morning = first.time,
+        .evening = stateAt(timeOnly, kReference + hours(13), hour24).time,
+        .date = first.date,
+        .lines = {},
+        .dates = {}
+    };
+    const auto it = std::ranges::find_if(known, [&said](const SaidTexts& kept) {
+      return kept.face == said.face
+          && kept.format == said.format
+          && kept.timezone == said.timezone
+          && kept.hour24 == said.hour24
+          && kept.stacked == said.stacked
+          && kept.morning == said.morning
+          && kept.evening == said.evening
+          && kept.date == said.date;
+    });
+    if (it != known.end()) {
+      return *it;
+    }
+    for (int minute = 0; minute < 24 * 60; ++minute) {
+      ClockState state = stateAt(timeOnly, kReference + minutes(minute), hour24);
+      said.lines.resize(std::max(said.lines.size(), state.clockLines.size()));
+      for (std::size_t i = 0; i < state.clockLines.size(); ++i) {
+        said.lines[i].push_back(std::move(state.clockLines[i]));
+      }
+    }
+    for (unsigned month = 1; month <= 12; ++month) {
+      for (unsigned day = 22; day <= 28; ++day) {
+        const sys_days date = 2024y / std::chrono::month(month) / std::chrono::day(day);
+        said.dates.push_back(stateAt(all, date + hours(12), hour24).date);
+      }
+    }
+    constexpr std::size_t kKept = 4;
+    if (known.size() >= kKept) {
+      known.erase(known.begin());
+    }
+    return known.emplace_back(std::move(said));
+  }
+
   // What the clock says with its widest time of day and its widest date.
   ClockState widestState(Renderer& renderer, const Settings& settings, bool hour24, float scale) {
-    using namespace std::chrono;
     if (settings.words) {
       return stateAt(settings, {}, hour24);
     }
-    const sys_days reference = 2024y / January / 1d;
-    ClockState widest = stateAt(settings, reference, hour24);
-    // Every minute of a day, line by line; the date is measured apart.
-    Settings timeOnly = settings;
-    timeOnly.date = false;
-    std::vector<std::vector<std::string>> lines(widest.clockLines.size());
-    for (int minute = 0; minute < 24 * 60; ++minute) {
-      const ClockState state = stateAt(timeOnly, reference + minutes(minute), hour24);
-      lines.resize(std::max(lines.size(), state.clockLines.size()));
-      for (std::size_t i = 0; i < state.clockLines.size(); ++i) {
-        lines[i].push_back(state.clockLines[i]);
-      }
-    }
+    ClockState widest = stateAt(settings, kReference, hour24);
+    const SaidTexts& said = saidTexts(settings, hour24);
     const TextFont digits = digitsFont(widest);
     widest.clockLines.clear();
-    for (const std::vector<std::string>& line : lines) {
-      widest.clockLines.push_back(widestOf(renderer, line, digits));
+    for (std::size_t line = 0; line < said.lines.size(); ++line) {
+      widest.clockLines.push_back(widestOf(renderer, said, line, kRef, digits));
     }
     widest.time = widest.clockLines.front();
     if (!settings.date) {
       return widest;
     }
-    const TextFont font{.weight = FontWeight::Medium};
-    float width = 0.0F;
-    for (unsigned month = 1; month <= 12; ++month) {
-      // Every weekday, with a day of two digits.
-      for (unsigned day = 22; day <= 28; ++day) {
-        const sys_days date = 2024y / std::chrono::month(month) / std::chrono::day(day);
-        const ClockState state = stateAt(settings, date + hours(12), hour24);
-        const float measured = renderer.measureText(state.date, Tokens::typeTitle2.size * scale, font).width;
-        if (measured > width) {
-          width = measured;
-          widest.date = state.date;
-        }
-      }
-    }
+    widest.date = widestOf(
+        renderer, said, said.lines.size(), Tokens::typeTitle2.size * scale, TextFont{.weight = FontWeight::Medium}
+    );
     return widest;
   }
 
@@ -320,13 +406,6 @@ clockBox(Renderer& renderer, const desktop_clock::Settings& settings, bool hour2
       std::max(size.digitsWidth + grown, size.dateWidth) + pad,
       dateBlock(widest, scale) + digitsHeight(widest, cap) + grown + pad
   };
-}
-
-desktop_widgets::GridSpan clockFootprint(
-    Renderer& renderer, const desktop_clock::Settings& settings, bool hour24, const desktop_widgets::GridSpec& grid
-) {
-  const auto [width, height] = clockBox(renderer, settings, hour24, grid.scale);
-  return desktop_widgets::GridSpan::freely(width / grid.scale, height / grid.scale);
 }
 
 DesktopGlassClock::DesktopGlassClock(desktop_clock::Settings settings, const ConfigService* config)
@@ -501,13 +580,23 @@ void DesktopGlassClock::draw(Renderer& renderer, const Frame& frame) {
     return;
   }
   m_drawing = true;
+  // On the lock screen it shares its glass with the clock, which has one size of pixel.
+  const bool moving = m_rest.active() && !m_onLock && frame.state.clockGlass;
+  if (!m_shown || m_shown->frame != frame) {
+    m_rest.start(moving_glass::kRest, [this] {
+      if (m_shown && m_shown->coarse) {
+        m_wanted.reset();
+        requestLayout();
+      }
+    });
+  }
   m_probeRoot->rebindRenderer(renderer);
   m_probe.layout(renderer, frame.state, frame.place);
   ClockState covered = frame.state;
   covered.clockGlass = true;
   BlockingPool::instance().run<Shown>(
       m_alive,
-      [frame, mask = m_probe.maskJob(renderer, covered)] {
+      [frame, moving, mask = m_probe.maskJob(renderer, covered)] {
         Shown shown{
             .frame = frame,
             .mask = turnedMask(mask(), frame.tilt, frame.width * 0.5F, frame.height * 0.5F),
@@ -517,6 +606,11 @@ void DesktopGlassClock::draw(Renderer& renderer, const Frame& frame) {
           return shown;
         }
         if (frame.state.clockGlass) {
+          if (moving) {
+            const int across = shown.mask.pixelWidth;
+            shown.mask = coarser(shown.mask, moving_glass::kMostPixels);
+            shown.coarse = shown.mask.pixelWidth != across;
+          }
           shown.shape = glassShape(shown.mask);
         } else {
           shown.mask = CutInk::padded(shown.mask, frame.place.scale);
@@ -530,7 +624,7 @@ void DesktopGlassClock::draw(Renderer& renderer, const Frame& frame) {
           return;
         }
         // Behind a moving slider it is not the newest: it shows on the way there, and the layout asks for the next.
-        if (m_wanted != shown.frame) {
+        if (m_wanted != shown.frame || (shown.coarse && !m_rest.active())) {
           m_wanted.reset();
         }
         m_shown = std::move(shown);
@@ -551,6 +645,32 @@ void DesktopGlassClock::schedule() {
   }
 }
 
+std::vector<DesktopWidget::BackgroundRect> DesktopGlassClock::drawnRects() const {
+  std::vector<BackgroundRect> parts;
+  if (!m_shown) {
+    return parts;
+  }
+  for (const AuthRect& part : {m_digits, m_dateArea}) {
+    if (!part.empty()) {
+      parts.push_back(upright(m_shown->frame, part));
+    }
+  }
+  return parts;
+}
+
+DesktopWidget::BackgroundRect DesktopGlassClock::upright(const Frame& frame, const AuthRect& part) {
+  const float across = std::abs(std::cos(frame.tilt));
+  const float along = std::abs(std::sin(frame.tilt));
+  // Turned about the middle of the box: the upright box round it.
+  const float dx = part.x + part.w * 0.5F - frame.width * 0.5F;
+  const float dy = part.y + part.h * 0.5F - frame.height * 0.5F;
+  const float x = frame.width * 0.5F + dx * std::cos(frame.tilt) - dy * std::sin(frame.tilt);
+  const float y = frame.height * 0.5F + dx * std::sin(frame.tilt) + dy * std::cos(frame.tilt);
+  const float width = part.w * across + part.h * along;
+  const float height = part.w * along + part.h * across;
+  return {x - width * 0.5F, y - height * 0.5F, width, height};
+}
+
 void DesktopGlassClock::setShown(bool shown) {
   if (shown == m_visible) {
     return;
@@ -558,6 +678,7 @@ void DesktopGlassClock::setShown(bool shown) {
   m_visible = shown;
   if (!shown) {
     m_timer.stop();
+    m_rest.stop();
     m_wanted.reset();
     m_shown.reset();
     m_front.clear();
@@ -718,34 +839,23 @@ GlassShape DesktopGlassClock::clockGlassShape(const GlassCoverage& mask) const {
   return shape;
 }
 
-std::string DesktopGlassClock::clockPlace() const {
-  return m_shown ? m_view->placeName(m_shown->frame.state, std::format("desktop {}", m_shown->frame.tilt))
-                 : std::string("desktop");
+std::vector<DesktopWidget::BackgroundRect> DesktopGlassClock::inkRects() const {
+  std::vector<BackgroundRect> parts = drawnRects();
+  if (m_drawn && !m_digits.empty() && !parts.empty()) {
+    parts.erase(parts.begin());
+  }
+  return parts;
 }
 
-ClockFacesJob DesktopGlassClock::clockGlassFaces(Renderer& renderer) const {
-  if (!m_shown) {
-    return [] { return std::vector<GlassCoverage>{}; };
+std::optional<std::vector<DesktopWidget::BackgroundRect>> DesktopGlassClock::paintedRects() const {
+  if (!m_drawn || !m_shown || !m_view || m_cutInk.shown()) {
+    return std::nullopt;
   }
-  m_probeRoot->rebindRenderer(renderer);
-  if (m_shown->frame.state.clockWords) {
-    return [mask = m_shown->mask] { return std::vector<GlassCoverage>{mask}; };
+  const std::optional<AuthRect> date = m_view->paintedDate();
+  if (!date) {
+    return std::nullopt;
   }
-  m_probe.layout(renderer, m_shown->frame.state, m_shown->frame.place);
-  ClockState covered = m_shown->frame.state;
-  covered.clockGlass = true;
-  ClockFacesJob faces = m_probe.facesJob(renderer, covered);
-  if (m_shown->frame.state.clockGlass) {
-    return faces;
-  }
-  // In the box of inkMask().
-  return [faces = std::move(faces), scale = m_shown->frame.place.scale] {
-    std::vector<GlassCoverage> all = faces();
-    for (GlassCoverage& face : all) {
-      face = CutInk::padded(face, scale);
-    }
-    return all;
-  };
+  return date->empty() ? std::vector<BackgroundRect>{} : std::vector{upright(m_shown->frame, *date)};
 }
 
 void DesktopGlassClock::setClockGlassDrawn(bool drawn) {

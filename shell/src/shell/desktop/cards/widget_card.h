@@ -62,10 +62,14 @@ namespace desktop_cards {
     [[nodiscard]] desktop_widgets::WidgetSize size() const noexcept { return m_size; }
     // From card_samples.
     void showSample() noexcept final { m_sample = true; }
+    // On a lock screen a press opens no app, panel or dialog and changes no file: the card as a whole and a notice have
+    // no button, and of a card's own only those with LockedPress::Works stay. Before create().
+    void useOnLock() noexcept { m_onLock = true; }
 
   protected:
     explicit WidgetCard(desktop_widgets::WidgetSize size);
     [[nodiscard]] bool sampled() const noexcept { return m_sample; }
+    [[nodiscard]] bool onLock() const noexcept { return m_onLock; }
 
     // Creates the card's nodes under `content`, once.
     virtual void build(Node& content) = 0;
@@ -113,7 +117,10 @@ namespace desktop_cards {
 
     // A capsule button with a keyboard focus ring. `name` is read by the screen reader.
     class Button;
-    [[nodiscard]] std::unique_ptr<Button> makeButton(Node& parent, std::function<void()> onClick);
+    // Whether anyone near a locked computer may press the button; one they may not press is never shown there.
+    enum class LockedPress : std::uint8_t { Off, Works };
+    [[nodiscard]] std::unique_ptr<Button>
+    makeButton(Node& parent, std::function<void()> onClick, LockedPress locked = LockedPress::Off);
 
     // The whole card as a button; other buttons lie over it. `onScroll` takes the wheel, in detents, down positive. A
     // right click opens the widget's menu (menuAction adds to it).
@@ -130,6 +137,8 @@ namespace desktop_cards {
     // Paints the ground off the main thread and fades it in over the one before. An empty painter removes it.
     using Painter = std::function<Raster(float pixelsPerUnit)>;
     void setGround(Painter painter);
+    // The ground as it is drawn now, with the one it fades in over.
+    [[nodiscard]] std::vector<Image*> groundImages() const;
 
     // Hides the whole card, glass included.
     void setCardVisible(bool visible);
@@ -165,6 +174,7 @@ namespace desktop_cards {
     float m_textFit = 1.0F;
     bool m_shown = true;
     bool m_sample = false;
+    bool m_onLock = false;
     Timer m_timer;
     Renderer* m_renderer = nullptr;
 
@@ -221,6 +231,7 @@ namespace desktop_cards {
     // How far inside the button its focus ring's shape sits.
     float m_ringInset = 0.0F;
     bool m_hoverShown = true;
+    bool m_allowed = true;
     float m_width = 0.0F;
     float m_height = 0.0F;
     float m_radius = 0.0F;

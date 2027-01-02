@@ -129,10 +129,12 @@ public:
   );
   // Where the digits lie, after layout(); empty for a clock without digits.
   [[nodiscard]] AuthRect digitsBounds(Renderer& renderer) const { return m_clock.digitsBounds(renderer); }
+  // The clock with its date, a dial or words too; empty while it does not show.
+  [[nodiscard]] AuthRect clockArea(Renderer& renderer) const;
+  // What of it is drawn here: the date alone while the compositor draws the digits.
+  [[nodiscard]] AuthRect clockInkArea(Renderer& renderer) const;
   // GlassClock, after layout(). No mask where an open sheet reaches the clock.
   [[nodiscard]] GlassCoverage clockGlassMask(Renderer& renderer) const override;
-  [[nodiscard]] std::string clockPlace() const override;
-  [[nodiscard]] ClockFacesJob clockGlassFaces(Renderer& renderer) const override;
   void setClockGlassDrawn(bool drawn) override;
   void setClockGlassInk(glass::Ink ink, bool animate) override;
   // Tinted and solid digits that something may stand in front of: their coverage, like clockGlassMask(), which is empty
@@ -175,6 +177,10 @@ public:
   [[nodiscard]] AuthDimSlots dimSlots(float scale) const;
 
   [[nodiscard]] Rect capsule() const noexcept { return m_capsuleRect; }
+  // The field's shape, for the glass behind it (AuthBackdrop); null until built.
+  [[nodiscard]] const Node* field() const noexcept;
+  // The compositor draws glass behind the field, so it has no fill of its own from the next layout().
+  void setFieldGlass(bool glass) noexcept { m_fieldGlass = glass; }
   // The password field as drawn.
   [[nodiscard]] bool capsuleHit(float sceneX, float sceneY) const;
   // The face glyph at the capsule's end is a button: a tap starts face unlock (it never starts on its own).
@@ -187,6 +193,8 @@ public:
   [[nodiscard]] Node& restLayer() noexcept { return *m_restGroup; }
   // A card over the clock's place, as a ringing call: the digits under it are no glass, which would be drawn over it.
   void setCardOver(const AuthRect& card) noexcept { m_cardOver = card; }
+  // Glass there would be drawn over the password: what it is made of is ink under it instead.
+  [[nodiscard]] bool meetsAccount(const GlassCoverage& glass) const noexcept;
   // Avatar, name and capsule (the lock screen editor dims it).
   [[nodiscard]] Node& columnLayer() noexcept { return *m_columnGroup; }
 
@@ -217,6 +225,8 @@ private:
   bool m_clockApart = false; // in a parent of its own
   float m_clockReady = 1.0F;
   float m_clockGone = 0.0F;
+  bool m_clockOverField = false;
+  bool m_fieldGlass = false;
   bool m_clockWaiting = false;
   AnimationManager::Id m_clockAnim = 0;
   AuthRect m_cardOver;

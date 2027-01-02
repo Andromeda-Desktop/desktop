@@ -8,6 +8,7 @@
 #include <GLES3/gl3.h>
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
 #include <wlr/util/log.h>
 
@@ -573,9 +574,13 @@ bool fx_backdrop_probe_poll(struct fx_backdrop_probe* probe, struct fx_backdrop_
   const GLubyte* pixels = glMapBufferRange(GL_PIXEL_PACK_BUFFER, probe->slot * bytes, bytes, GL_MAP_READ_BIT);
   if (pixels != NULL) {
     // Rec.709 weights apply to linear light; on encoded bytes they underrate saturated colours (pink reads as dark).
-    _Static_assert(kProbeWidth * kProbeHeight == (int)FX_BACKDROP_SAMPLES, "the grid is the sample list");
+    _Static_assert(
+        (int)kProbeWidth == (int)FX_BACKDROP_COLUMNS && (int)kProbeHeight == (int)FX_BACKDROP_ROWS,
+        "the grid is the sample list"
+    );
     const int columns = probe->is_long ? kLongWidth : kProbeWidth;
     const int count = columns * kProbeHeight;
+    memset(luminance->grid, 0, sizeof(luminance->grid));
     double sum = 0.0;
     double sorted[kLongWidth * kProbeHeight];
     for (int i = 0; i < count; i++) {
@@ -587,6 +592,9 @@ bool fx_backdrop_probe_poll(struct fx_backdrop_probe* probe, struct fx_backdrop_
       }
       const double y = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
       sum += y;
+      if (!probe->is_long) {
+        luminance->grid[i] = (float)pow(y, 1.0 / 2.2);
+      }
       int j = i;
       for (; j > 0 && sorted[j - 1] > y; j--) {
         sorted[j] = sorted[j - 1];

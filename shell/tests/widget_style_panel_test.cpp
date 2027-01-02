@@ -9,9 +9,9 @@
 #include "render/scene/input_dispatcher.h"
 #include "render/scene/node.h"
 #include "shell/desktop/clock_model.h"
-#include "shell/desktop_layer/edit/widget_catalogue.h"
-#include "shell/desktop_layer/edit/widget_style.h"
-#include "shell/desktop_layer/edit/widget_style_panel.h"
+#include "shell/desktop/widget_catalogue.h"
+#include "shell/editor/widget_style.h"
+#include "shell/editor/widget_style_panel.h"
 #include "tests/test_check.h"
 #include "tests/test_main.h"
 #include "tokens/desktop_edit.h"
@@ -217,7 +217,7 @@ namespace {
   void aFaceBringsItsOwnRows(RenderContext& context) {
     for (const desktop_clock::Face& face : desktop_clock::faces()) {
       Host host(context, "clock", {{"face", std::string(face.id)}});
-      TEST_CHECK(host.focus("Weight"));
+      TEST_CHECK(host.focus("Weight") == (face.weightMax > face.weightMin));
       TEST_CHECK(host.focus("Width") == (face.widthMax > face.widthMin));
     }
   }

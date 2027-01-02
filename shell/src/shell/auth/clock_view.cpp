@@ -36,10 +36,13 @@ namespace {
     return false;
   }
 
-  bool hasDigit(std::string_view text) { return std::ranges::any_of(text, isDigit) || hasDevanagariDigit(text); }
-
   // The ten digits of `text`'s script, for the height its digits reach.
   std::string_view digitsOf(std::string_view text) { return hasDevanagariDigit(text) ? "०१२३४५६७८९" : "0123456789"; }
+
+  // How far past a letter's edge a halo's outline reaches, and the blur that makes it soft.
+  constexpr float kDateReach = 2.5F;
+  constexpr float kDigitReach = 3.5F;
+  constexpr float kHaloBlur = 6.0F;
 } // namespace
 
 Label* addLockLabel(Node& parent, FontWeight weight, bool shadow) {
@@ -314,10 +317,6 @@ void ClockView::setHalo(float digits, float date) {
 }
 
 void ClockView::applyHalo() {
-  // How far past a letter's edge the outline reaches, and the blur that makes it soft.
-  constexpr float kDateReach = 2.5F;
-  constexpr float kDigitReach = 3.5F;
-  constexpr float kBlur = 6.0F;
   const std::array<Label*, 4> labels{m_date, m_lines[0], m_lines[1], m_lines[2]};
   for (std::size_t i = 0; i < labels.size(); ++i) {
     const Label* label = labels[i];
@@ -338,11 +337,11 @@ void ClockView::applyHalo() {
     node->setTracking(font.tracking);
     node->setVariations(font.variations);
     node->setStroke(reach / label->fontSize());
-    node->setShadow(rgba(0.0F, 0.0F, 0.0F, alpha), 0.0F, 0.0F, kBlur * m_scale);
+    node->setShadow(rgba(0.0F, 0.0F, 0.0F, alpha), 0.0F, 0.0F, kHaloBlur * m_scale);
     const float x = label->textBaseX();
     const float y = label->baselineOffset();
     node->setPosition(label->x() + x, label->y() + y);
-    const float out = reach + 2.0F * kBlur * m_scale;
+    const float out = reach + 2.0F * kHaloBlur * m_scale;
     node->setPaintExtent({-x - out, -y - out, label->width() - x + out, label->height() - y + out});
   }
 }
@@ -390,24 +389,8 @@ std::vector<ClockView::Line> ClockView::shownLines(Renderer& renderer, const Clo
   return lines;
 }
 
-std::string ClockView::withDigit(std::string text, char digit) {
-  for (std::size_t i = 0; i < text.size(); ++i) {
-    if (isDigit(text[i])) {
-      text[i] = digit;
-    } else if (isDevanagariDigit(text, i)) {
-      text[i + 2] = static_cast<char>(0xA6 + (digit - '0'));
-      i += 2;
-    }
-  }
-  return text;
-}
-
 std::string_view ClockView::inkText(const Label& label) const {
   return m_words ? std::string_view(label.text()) : digitsOf(label.text());
-}
-
-bool ClockView::counts() const {
-  return std::ranges::any_of(m_lines, [](const Label* label) { return label->visible() && hasDigit(label->text()); });
 }
 
 AuthRect ClockView::digitsBounds(Renderer& renderer) const {
@@ -439,9 +422,26 @@ AuthRect ClockView::dateBounds() const {
   return {.x = m_date->x(), .y = m_date->y(), .w = m_date->width(), .h = m_date->height()};
 }
 
+std::optional<AuthRect> ClockView::paintedDate() const {
+  const auto paints = [](const Node* node) { return node->visible() && node->opacity() > 0.0F; };
+  if (!m_glassDrawn
+      || !m_lines[0]->visible()
+      || paints(m_caret)
+      || paints(m_seconds)
+      || std::ranges::any_of(m_glow, paints)
+      || std::ranges::any_of(m_halos.begin() + 1, m_halos.end(), paints)) {
+    return std::nullopt;
+  }
+  AuthRect date = dateBounds();
+  if (!date.empty()) {
+    const float out = (kDateReach + 2.0F * kHaloBlur) * m_scale;
+    date = {.x = date.x - out, .y = date.y - out, .w = date.w + 2.0F * out, .h = date.h + 2.0F * out};
+  }
+  return date;
+}
+
 GlassCoverage ClockView::compose(
-    const std::vector<Line>& lines, std::vector<TextAlphaRaster> rasters, float stretch, const AuthRect* covered,
-    const GlassCoverage* box
+    const std::vector<Line>& lines, std::vector<TextAlphaRaster> rasters, float stretch, const AuthRect* covered
 ) {
   GlassCoverage mask;
   struct Part {
@@ -507,22 +507,11 @@ GlassCoverage ClockView::compose(
   mask.height = static_cast<int>(std::ceil(bottom)) + kGlassShapeMargin - mask.y;
   mask.pixelWidth = static_cast<int>(std::ceil(static_cast<float>(mask.width) * scale));
   mask.pixelHeight = static_cast<int>(std::ceil(static_cast<float>(mask.height) * scale));
-  if (box != nullptr) {
-    mask = {
-        .pixelWidth = box->pixelWidth,
-        .pixelHeight = box->pixelHeight,
-        .x = box->x,
-        .y = box->y,
-        .width = box->width,
-        .height = box->height
-    };
-  } else if (
-      covered != nullptr
+  if (covered != nullptr
       && static_cast<float>(mask.x) < covered->right()
       && static_cast<float>(mask.x + mask.width) > covered->x
       && static_cast<float>(mask.y) < covered->bottom()
-      && static_cast<float>(mask.y + mask.height) > covered->y
-  ) {
+      && static_cast<float>(mask.y + mask.height) > covered->y) {
     return {};
   }
   mask.alpha.assign(static_cast<std::size_t>(mask.pixelWidth) * static_cast<std::size_t>(mask.pixelHeight), 0);
@@ -560,25 +549,7 @@ GlassCoverage ClockView::mask(Renderer& renderer, const ClockState& state, const
   for (const Line& line : lines) {
     rasters.push_back(renderer.rasterizeTextAlpha(line.text, line.fontSize, line.font));
   }
-  return compose(lines, std::move(rasters), state.clockStretch, covered, nullptr);
-}
-
-std::vector<GlassCoverage>
-ClockView::faces(Renderer& renderer, const ClockState& state, const AuthRect* covered) const {
-  std::vector<GlassCoverage> faces;
-  const GlassCoverage shown = counts() ? mask(renderer, state, covered) : GlassCoverage{};
-  if (shown.alpha.empty()) {
-    return faces;
-  }
-  const std::vector<Line> lines = shownLines(renderer, state);
-  for (char digit = '0'; digit <= '9'; ++digit) {
-    std::vector<TextAlphaRaster> rasters;
-    for (const Line& line : lines) {
-      rasters.push_back(renderer.rasterizeTextAlpha(withDigit(line.text, digit), line.fontSize, line.font));
-    }
-    faces.push_back(compose(lines, std::move(rasters), state.clockStretch, nullptr, &shown));
-  }
-  return faces;
+  return compose(lines, std::move(rasters), state.clockStretch, covered);
 }
 
 std::function<GlassCoverage()> ClockView::maskJob(Renderer& renderer, const ClockState& state) const {
@@ -592,59 +563,8 @@ std::function<GlassCoverage()> ClockView::maskJob(Renderer& renderer, const Cloc
     for (const auto& glyph : glyphs) {
       rasters.push_back(glyph ? glyph() : TextAlphaRaster{});
     }
-    return compose(lines, std::move(rasters), stretch, nullptr, nullptr);
+    return compose(lines, std::move(rasters), stretch, nullptr);
   };
-}
-
-ClockFacesJob ClockView::facesJob(Renderer& renderer, const ClockState& state) const {
-  if (state.clockWords) {
-    return [mask = maskJob(renderer, state)] { return std::vector<GlassCoverage>{mask()}; };
-  }
-  std::vector<Line> lines = counts() ? shownLines(renderer, state) : std::vector<Line>{};
-  // The shown time first, for the box, then the ten digits.
-  std::vector<std::vector<std::function<TextAlphaRaster()>>> glyphs(11);
-  for (std::size_t face = 0; face < glyphs.size(); ++face) {
-    for (const Line& line : lines) {
-      const std::string text =
-          face == 0 ? line.text : withDigit(line.text, static_cast<char>('0' + static_cast<int>(face) - 1));
-      glyphs[face].push_back(renderer.deferTextAlpha(text, line.fontSize, line.font));
-    }
-  }
-  return [lines = std::move(lines), glyphs = std::move(glyphs), stretch = state.clockStretch] {
-    const auto drawn = [&](std::size_t face, const GlassCoverage* box) {
-      std::vector<TextAlphaRaster> rasters;
-      for (const auto& glyph : glyphs[face]) {
-        rasters.push_back(glyph ? glyph() : TextAlphaRaster{});
-      }
-      return compose(lines, std::move(rasters), stretch, nullptr, box);
-    };
-    std::vector<GlassCoverage> faces;
-    const GlassCoverage shown = drawn(0, nullptr);
-    if (shown.alpha.empty()) {
-      return faces;
-    }
-    for (std::size_t face = 1; face < glyphs.size(); ++face) {
-      faces.push_back(drawn(face, &shown));
-    }
-    return faces;
-  };
-}
-
-std::string ClockView::placeName(const ClockState& state, std::string_view where) const {
-  std::string place = std::format(
-      "{} {} {} {} {} {}", where, state.clockFamily, state.clockTracking, state.clockStroke, state.clockStretch,
-      state.clockSplit
-  );
-  if (!state.clockBreathes) {
-    place += std::format(" {} {}", state.clockWeight, state.clockVariations);
-  }
-  for (const Label* label : {m_lines[0], m_lines[1], m_lines[2], m_accent}) {
-    if (!label->visible()) {
-      continue;
-    }
-    place += std::format("\n{} {} {}", label->fontSize(), label->y(), withDigit(label->text(), '0'));
-  }
-  return place;
 }
 
 void ClockView::setGlassDrawn(bool drawn) {

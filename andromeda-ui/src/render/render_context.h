@@ -120,7 +120,8 @@ private:
       float scale, std::string_view text, float fontSize, const TextFont& font, float maxWidth, int maxLines,
       TextAlign align, TextEllipsize ellipsize, bool useMarkup
   );
-  [[nodiscard]] TextMetrics measureFontScaled(float scale, float fontSize, const TextFont& font);
+  [[nodiscard]] TextMetrics
+  measureFontScaled(float scale, float fontSize, const TextFont& font, bool capitals = true);
   [[nodiscard]] TextAlphaRaster
   rasterizeTextAlphaScaled(float scale, std::string_view text, float fontSize, const TextFont& font) {
     return m_textRenderer.rasterizeAlpha(scale, text, fontSize, font);

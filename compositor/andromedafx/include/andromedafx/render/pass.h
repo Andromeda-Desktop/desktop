@@ -65,6 +65,8 @@ struct fx_gles_render_pass {
   // Call `fx_render_pass_init_offscreen_buffers` to use advanced effects.
   struct fx_offscreen_buffers* fx_offscreen_buffers;
   unsigned animation_depth;
+  // Blurred since the GPU last got the pass's commands (BLUR_PX_PER_FLUSH).
+  uint64_t unflushed_blur_px;
   // Between fx_render_pass_begin_shared_blur and its end: one blur, and the sharp backdrop for lenses, of a run of
   // live blur nodes at `strength`.
   struct {

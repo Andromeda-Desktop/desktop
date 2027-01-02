@@ -204,7 +204,6 @@ namespace desktop_edit {
           continue;
         }
         result[idx].place = *place;
-        result[idx].home.reset();
         seated.push_back(result[idx]);
       }
 

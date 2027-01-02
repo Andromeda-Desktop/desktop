@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <ranges>
 #include <utility>
 
 namespace {
@@ -102,12 +103,19 @@ float GlassGroup::clockGlassFrost() const noexcept {
 }
 
 GlassCoverage GlassGroup::clockGlassMask(Renderer& renderer) const {
-  m_renderer = &renderer;
   std::vector<const GlassCoverage*> masks;
   for (Piece& piece : m_pieces) {
     if (GlassCoverage mask = piece.part.clock->clockGlassMask(renderer); mask != piece.mask) {
-      piece.mask = std::move(mask);
-      piece.shape.reset();
+      piece.mask.x = mask.x;
+      piece.mask.y = mask.y;
+      // What only moved keeps its shape.
+      if (piece.shape && mask == piece.mask) {
+        piece.shape->x = mask.x;
+        piece.shape->y = mask.y;
+      } else {
+        piece.mask = std::move(mask);
+        piece.shape.reset();
+      }
     }
     masks.push_back(&piece.mask);
   }
@@ -164,14 +172,6 @@ GlassShape GlassGroup::clockGlassShape(const GlassCoverage& mask) const {
   return whole;
 }
 
-std::string GlassGroup::clockPlace() const {
-  std::string place;
-  for (const Piece& piece : m_pieces) {
-    place += piece.part.clock->clockPlace() + "\n";
-  }
-  return place;
-}
-
 void GlassGroup::setClockGlassDrawn(bool drawn) {
   for (const Piece& piece : m_pieces) {
     piece.part.clock->setClockGlassDrawn(drawn && !piece.mask.alpha.empty());
@@ -185,7 +185,7 @@ void GlassGroup::setClockGlassInk(glass::Ink ink, bool animate) {
 }
 
 std::optional<std::vector<std::uint8_t>>
-GlassGroup::front(const ClockBackdrop& backdrop, const GlassCoverage& coverage, const ClockFaces& /*faces*/) {
+GlassGroup::front(const ClockBackdrop& backdrop, const GlassCoverage& coverage) {
   std::vector<std::uint8_t> whole;
   bool waits = false;
   for (Piece& piece : m_pieces) {
@@ -193,12 +193,7 @@ GlassGroup::front(const ClockBackdrop& backdrop, const GlassCoverage& coverage, 
     if (piece.part.front == nullptr || !piece.part.behind) {
       continue;
     }
-    const auto front = piece.part.front->front(
-        backdrop, piece.mask,
-        {.place = piece.part.clock->clockPlace(),
-         .draw = [&] { return piece.part.clock->clockGlassFaces(*m_renderer); },
-         .words = piece.part.clock->clockIsWords()}
-    );
+    const auto front = piece.part.front->front(backdrop, piece.mask);
     if (!front) {
       waits = true;
       continue;
@@ -238,4 +233,113 @@ void GlassGroup::keepWhole(int across, int down, std::vector<std::uint8_t>& fron
       std::fill_n(front.begin() + static_cast<std::ptrdiff_t>(y) * across + left, right - left, std::uint8_t{0});
     }
   }
+}
+
+bool GlassGroup::setCards(std::vector<Card> cards) {
+  const AuthRect glass{
+      static_cast<float>(m_box.x), static_cast<float>(m_box.y), static_cast<float>(m_box.width),
+      static_cast<float>(m_box.height)
+  };
+  const auto over = [&glass](const Card& card) { return card.box.meets(glass); };
+  const bool changed =
+      !std::ranges::equal(cards | std::views::filter(over), m_cards | std::views::filter(over));
+  m_cards = std::move(cards);
+  return changed;
+}
+
+bool GlassGroup::cover(
+    const GlassCoverage& mask, int across, int down, const std::vector<std::uint8_t>& front,
+    std::vector<std::uint8_t>& out
+) const {
+  if (m_cards.empty() || mask.width <= 0 || mask.height <= 0) {
+    return false;
+  }
+  const float sx = static_cast<float>(across) / static_cast<float>(mask.width);
+  const float sy = static_cast<float>(down) / static_cast<float>(mask.height);
+  const AuthRect whole{
+      static_cast<float>(mask.x), static_cast<float>(mask.y), static_cast<float>(mask.width),
+      static_cast<float>(mask.height)
+  };
+  const auto index = [across](int x, int y) {
+    return (static_cast<std::size_t>(y) * static_cast<std::size_t>(across)) + static_cast<std::size_t>(x);
+  };
+  // How far in from its sides a card starts at a height, for its round corners; nullopt: above or below it.
+  const auto inset = [](const Card& card, float y) -> std::optional<float> {
+    if (y < card.box.y || y >= card.box.bottom()) {
+      return std::nullopt;
+    }
+    const float r = std::min({card.radius, card.box.w * 0.5F, card.box.h * 0.5F});
+    const float off = std::max({card.box.y + r - y, y - (card.box.bottom() - r), 0.0F});
+    return r - std::sqrt(std::max(0.0F, (r * r) - (off * off)));
+  };
+  bool covered = false;
+  for (const Card& card : m_cards) {
+    // Between the parts too: the compositor does not look there for the picture behind the glass.
+    if (!card.box.meets(whole)) {
+      continue;
+    }
+    if (!std::exchange(covered, true)) {
+      out = front;
+      out.resize(static_cast<std::size_t>(across) * static_cast<std::size_t>(down), 0);
+    }
+    const int top = std::max(0, static_cast<int>(std::floor((card.box.y - whole.y) * sy)));
+    const int bottom = std::min(down, static_cast<int>(std::ceil((card.box.bottom() - whole.y) * sy)));
+    for (int y = top; y < bottom; ++y) {
+      const auto in = inset(card, whole.y + ((static_cast<float>(y) + 0.5F) / sy));
+      if (!in) {
+        continue;
+      }
+      const float from = (card.box.x + *in - whole.x) * sx;
+      const float to = (card.box.right() - *in - whole.x) * sx;
+      const int last = std::min(across, static_cast<int>(std::ceil(to)));
+      for (int x = std::max(0, static_cast<int>(std::floor(from))); x < last; ++x) {
+        const auto left = static_cast<float>(x);
+        const float share = std::clamp(std::min(left + 1.0F, to) - std::max(left, from), 0.0F, 1.0F);
+        std::uint8_t& point = out[index(x, y)];
+        point = std::max(point, static_cast<std::uint8_t>(std::lround(share * 255.0F)));
+      }
+    }
+  }
+  if (!covered) {
+    return false;
+  }
+  // A text over a card keeps its letters there.
+  for (std::size_t i = 0; i < m_pieces.size(); ++i) {
+    const GlassCoverage& piece = m_pieces[i].mask;
+    if (piece.alpha.empty() || std::ranges::none_of(m_cards, [&](const Card& card) { return card.parts <= i; })) {
+      continue;
+    }
+    const auto within = [](int at, int start, int size, int points) {
+      return std::clamp(
+          static_cast<int>(static_cast<std::int64_t>(at - start) * points / size), 0, points
+      );
+    };
+    const int right = within(piece.x + piece.width, mask.x, mask.width, across);
+    const int bottom = within(piece.y + piece.height, mask.y, mask.height, down);
+    for (int y = within(piece.y, mask.y, mask.height, down); y < bottom; ++y) {
+      const float atY = static_cast<float>(mask.y) + ((static_cast<float>(y) + 0.5F) / sy);
+      const int row = static_cast<int>(
+          (atY - static_cast<float>(piece.y)) * static_cast<float>(piece.pixelHeight) / static_cast<float>(piece.height)
+      );
+      for (int x = within(piece.x, mask.x, mask.width, across); x < right; ++x) {
+        const float atX = static_cast<float>(mask.x) + ((static_cast<float>(x) + 0.5F) / sx);
+        const int column = static_cast<int>(
+            (atX - static_cast<float>(piece.x)) * static_cast<float>(piece.pixelWidth) / static_cast<float>(piece.width)
+        );
+        if (row < 0 || row >= piece.pixelHeight || column < 0 || column >= piece.pixelWidth
+            || piece.alpha[(static_cast<std::size_t>(row) * static_cast<std::size_t>(piece.pixelWidth))
+                           + static_cast<std::size_t>(column)] == 0) {
+          continue;
+        }
+        const bool under = std::ranges::any_of(m_cards, [&](const Card& card) {
+          const auto in = i < card.parts ? inset(card, atY) : std::nullopt;
+          return in && atX >= card.box.x + *in && atX < card.box.right() - *in;
+        });
+        if (!under) {
+          out[index(x, y)] = front.empty() ? std::uint8_t{0} : front[index(x, y)];
+        }
+      }
+    }
+  }
+  return true;
 }

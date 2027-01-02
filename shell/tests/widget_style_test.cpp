@@ -2,9 +2,9 @@
 #include "i18n/i18n.h"
 #include "shell/desktop/clock_model.h"
 #include "shell/desktop/desktop_widget_settings_registry.h"
-#include "shell/desktop_layer/edit/widget_catalogue.h"
+#include "shell/desktop/widget_catalogue.h"
 #include "shell/desktop/desktop_widget_looks.h"
-#include "shell/desktop_layer/edit/widget_style.h"
+#include "shell/editor/widget_style.h"
 #include "tests/test_check.h"
 #include "tests/test_main.h"
 
@@ -65,13 +65,16 @@ namespace {
     TEST_CHECK(std::get<bool>(find(specs, "date")->schema.defaultValue) == drawn.date);
     TEST_CHECK(std::get<bool>(find(specs, "stacked")->schema.defaultValue) == drawn.stacked);
 
-    // Each face has its own range, and a face without a width axis no width.
+    // Each face has its own range, and a face without a width axis or with one weight no row for it.
     for (const desktop_clock::Face& face : desktop_clock::faces()) {
       const auto own = styleSpecs("clock", {{"face", std::string(face.id)}}, kConfig);
       const WidgetSettingSpec* weight = find(own, "weight");
-      TEST_CHECK(std::get<std::int64_t>(weight->schema.defaultValue) == face.weight);
-      TEST_CHECK(weight->schema.maxValue == static_cast<double>(face.weightMax));
-      TEST_CHECK(face.weight >= *weight->schema.minValue);
+      TEST_CHECK((weight != nullptr) == (face.weightMax > face.weightMin));
+      if (weight != nullptr) {
+        TEST_CHECK(std::get<std::int64_t>(weight->schema.defaultValue) == face.weight);
+        TEST_CHECK(weight->schema.maxValue == static_cast<double>(face.weightMax));
+        TEST_CHECK(face.weight >= *weight->schema.minValue);
+      }
       TEST_CHECK((find(own, "width") != nullptr) == (face.widthMax > 0));
     }
 
@@ -141,26 +144,39 @@ namespace {
     TEST_CHECK(find(styleSpecs("fancy_audio_visualizer", {}, kConfig), "visualization_mode") != nullptr);
   }
 
-  void testNearestWithRoom() {
-    const auto upTo = [](double most) { return [most](double value) { return value <= most; }; };
-    TEST_CHECK(desktop_edit::nearestWithRoom(80.0, 200.0, 4.0, upTo(130.0)) == 128.0);
-    TEST_CHECK(desktop_edit::nearestWithRoom(80.0, 84.0, 4.0, upTo(80.0)) == 80.0);
-    TEST_CHECK(desktop_edit::nearestWithRoom(80.0, 80.0, 4.0, upTo(0.0)) == 80.0);
-    // Room can run out downward too: narrower digits may need another row.
-    const auto from = [](double value) { return value >= 50.0; };
-    TEST_CHECK(desktop_edit::nearestWithRoom(80.0, 20.0, 4.0, from) == 52.0);
+  void testAPrivateWidgetIsHiddenUntilItsSwitchIsOn() {
+    std::set<std::string_view> hidden;
+    for (const desktop_edit::CatalogueEntry& entry : desktop_edit::catalogue()) {
+      GridWidgetState widget;
+      widget.type = std::string(entry.type);
+      const auto specs = desktop_edit::lockStyleSpecs(widget, kConfig);
+      const WidgetSettingSpec* shown = find(specs, desktop_edit::kShowLocked);
+      const bool isHidden = desktop_edit::hiddenOnLock(entry.type, widget.settings);
+      TEST_CHECK(isHidden == (shown != nullptr));
+      if (!isHidden) {
+        continue;
+      }
+      hidden.insert(entry.type);
+      TEST_CHECK(shown == &specs.front() && shown->schema.defaultValue == WidgetSettingValue{false});
+      const std::string key(desktop_edit::kShowLocked);
+      TEST_CHECK(desktop_edit::hiddenOnLock(entry.type, {{key, false}}));
+      TEST_CHECK(desktop_edit::hiddenOnLock(entry.type, {{key, std::string("true")}}));
+      TEST_CHECK(!desktop_edit::hiddenOnLock(entry.type, {{key, true}}));
+      TEST_CHECK(find(styleSpecs(widget, kConfig), key) == nullptr);
+    }
+    TEST_CHECK(hidden == (std::set<std::string_view>{"calendar", "notes", "phone", "recent_files", "todo"}));
   }
 
 } // namespace
 
 TEST_MAIN(widget_style) {
   i18n::Service::instance().init("en");
+  testAPrivateWidgetIsHiddenUntilItsSwitchIsOn();
   testEveryRowHasAName();
   testClockHasEverythingItsModelReads();
   testANewFaceShowsAsItWasDrawn();
   testCardsOfferOnlyWhatTheyRead();
   testTheSixOldWidgetsAreSetHere();
-  testNearestWithRoom();
   std::println("widget_style_test: ok");
   return 0;
 }

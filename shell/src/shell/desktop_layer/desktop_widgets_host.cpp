@@ -1,6 +1,8 @@
 #include "core/input/cursor_shape.h"
 #include "shell/desktop_layer/desktop_widgets_host.h"
 
+#include "shell/desktop/widget_catalogue.h"
+
 #include "compositors/compositor_detect.h"
 #include "config/accessibility_settings.h"
 #include "config/config_service.h"
@@ -35,6 +37,7 @@
 #include <linux/input-event-codes.h>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace {
 
@@ -47,9 +50,17 @@ namespace {
     WidgetTransformClippedGeometry geometry;
   };
 
-  // The content inside its grid box: centred, scaled down to fit and never up.
-  BoxFit fitInBox(const desktop_widgets::WidgetBox& box, float width, float height, const WaylandOutput& output) {
-    const float scale = std::min({1.0F, box.width / width, box.height / height});
+  // The content inside its box: scaled down to fit, and up only while its handle is held.
+  float fitScale(const desktop_widgets::WidgetBox& box, float width, float height, bool stretched) {
+    const float scale = std::min(box.width / width, box.height / height);
+    return stretched ? scale : std::min(1.0F, scale);
+  }
+
+  BoxFit fitInBox(
+      const desktop_widgets::WidgetBox& box, float width, float height, const WaylandOutput& output,
+      bool stretched = false
+  ) {
+    const float scale = fitScale(box, width, height, stretched);
     return {
         scale,
         computeClippedWidgetSurfaceGeometry(
@@ -98,8 +109,13 @@ void DesktopWidgetsHost::initialize(const DesktopWidgetServices& services) {
   if (m_wallpaper != nullptr) {
     m_wallpaperConn = m_wallpaper->changed().connect([this] {
       for (auto& instance : m_instances) {
-        if ((instance->clock != nullptr || instance->card) && instance->surface != nullptr) {
+        if (instance->surface == nullptr) {
+          continue;
+        }
+        if (instance->clock != nullptr || instance->card) {
           instance->surface->requestLayout();
+        } else if (instance->pictureDepth != nullptr) {
+          instance->surface->requestPlacement();
         }
       }
       syncDepthWallpapers();
@@ -258,8 +274,13 @@ void DesktopWidgetsHost::rebuild(std::vector<desktop_widgets::PlacedWidget> widg
   }
   // A clock reads the time format and Reduce Transparency as it lays out.
   for (auto& instance : m_instances) {
-    if (instance->clock != nullptr && instance->surface != nullptr) {
+    if (instance->surface == nullptr) {
+      continue;
+    }
+    if (instance->clock != nullptr) {
       instance->surface->requestLayout();
+    } else if (instance->pictureDepth != nullptr) {
+      instance->surface->requestPlacement();
     }
   }
   refreshWallpaperMasks();
@@ -271,7 +292,7 @@ std::vector<std::string> DesktopWidgetsHost::depthWallpapers() const {
     return paths;
   }
   for (const auto& instance : m_instances) {
-    if (instance->clock == nullptr || !instance->clock->settings().behind) {
+    if (!desktop_edit::standsBehind(instance->placed.widget)) {
       continue;
     }
     const WaylandOutput* output = desktop_widgets::findOutputByKey(*m_wayland, instance->placed.screen);
@@ -306,6 +327,9 @@ void DesktopWidgetsHost::onDepthMasksChanged() {
       instance->clockGlass->depthChanged();
       instance->surface->requestLayout();
     }
+    if (instance->pictureDepth != nullptr) {
+      instance->pictureDepth->forget();
+    }
   }
   if (m_onDepthNote) {
     m_onDepthNote();
@@ -314,7 +338,7 @@ void DesktopWidgetsHost::onDepthMasksChanged() {
 
 std::string_view DesktopWidgetsHost::depthNote(std::string_view id) const {
   const auto found = std::ranges::find_if(m_instances, [id](const auto& each) { return each->placed.widget.id == id; });
-  if (found == m_instances.end() || (*found)->clock == nullptr || !(*found)->clock->settings().behind) {
+  if (found == m_instances.end() || !desktop_edit::standsBehind((*found)->placed.widget)) {
     return {};
   }
   const DesktopWidgetInstance& instance = **found;
@@ -330,7 +354,10 @@ std::string_view DesktopWidgetsHost::depthNote(std::string_view id) const {
   if (picture.empty()) {
     return "desktop-widgets.style.depth-notes.still";
   }
-  return depthNoteFor(m_depthStatus(picture), instance.clockDepth->answer());
+  const ClockDepth::Answer answer = instance.clockDepth != nullptr ? instance.clockDepth->answer()
+      : instance.pictureDepth != nullptr                           ? instance.pictureDepth->answer()
+                                                                   : ClockDepth::Answer::Nothing;
+  return depthNoteFor(m_depthStatus(picture), answer);
 }
 
 void DesktopWidgetsHost::reloadPluginWidgets() {
@@ -465,15 +492,16 @@ void DesktopWidgetsHost::syncInstances() {
       continue;
     }
 
+    const bool sameShape = desktop_edit::shapeOf(existing->placed.widget) == desktop_edit::shapeOf(placed.widget);
     const bool widgetDefinitionChanged = existing->placed.widget.type != placed.widget.type
         || existing->placed.widget.settings != placed.widget.settings
         || existing->placed.screen != placed.screen
-        || existing->placed.size != placed.size;
+        || !sameShape;
 
     if (widgetDefinitionChanged) {
       if (auto* photo = dynamic_cast<desktop_cards::PhotoCard*>(existing->widget.get());
           photo != nullptr && existing->placed.widget.type == placed.widget.type
-          && existing->placed.screen == placed.screen && existing->placed.size == placed.size) {
+          && existing->placed.screen == placed.screen && sameShape) {
         const std::string pathKey = "path";
         auto oldWithoutPath = existing->placed.widget.settings;
         auto newWithoutPath = placed.widget.settings;
@@ -513,7 +541,36 @@ void DesktopWidgetsHost::syncInstances() {
       }
     }
   }
+  syncStacking();
   syncDepthWallpapers();
+}
+
+void DesktopWidgetsHost::syncStacking() {
+  // m_instances is in the order the surfaces lie now.
+  std::vector<std::string_view> wanted;
+  for (const auto& placed : m_widgets) {
+    if (findInstance(placed.widget.id) != nullptr && !(m_lift && m_lift->id == placed.widget.id)) {
+      wanted.push_back(placed.widget.id);
+    }
+  }
+  if (m_lift && findInstance(m_lift->id) != nullptr) {
+    wanted.push_back(m_lift->id);
+  }
+  std::size_t kept = 0;
+  for (const auto& instance : m_instances) {
+    if (kept < wanted.size() && instance->placed.widget.id == wanted[kept]) {
+      ++kept;
+    }
+  }
+  for (; kept < wanted.size(); ++kept) {
+    const auto it = std::ranges::find_if(m_instances, [&](const auto& instance) {
+      return instance->placed.widget.id == wanted[kept];
+    });
+    // A surface that comes back to its layer lies on top of it; no frame is drawn between the two.
+    (*it)->surface->setLayer(LayerShellLayer::Background);
+    (*it)->surface->setLayer(LayerShellLayer::Bottom);
+    std::rotate(it, it + 1, m_instances.end());
+  }
 }
 
 bool DesktopWidgetsHost::restyle(DesktopWidgetInstance& instance, const desktop_widgets::PlacedWidget& placed) {
@@ -532,7 +589,8 @@ bool DesktopWidgetsHost::restyle(DesktopWidgetInstance& instance, const desktop_
     instance.clock->setSettings(desktop_clock::settingsFrom(placed.widget.type, placed.widget.settings));
   } else {
     // A card and a plugin read their settings as they are made, and so does a widget that lost one.
-    if (instance.card || instance.placed.size != placed.size || instance.sceneRoot == nullptr) {
+    if (instance.card || desktop_edit::shapeOf(shown) != desktop_edit::shapeOf(placed.widget)
+        || instance.sceneRoot == nullptr) {
       return false;
     }
     const bool lost = std::ranges::any_of(shown.settings, [&placed](const auto& setting) {
@@ -559,6 +617,9 @@ bool DesktopWidgetsHost::restyle(DesktopWidgetInstance& instance, const desktop_
 desktop_widgets::PlacedWidget DesktopWidgetsHost::lifted(const desktop_widgets::PlacedWidget& placed) const {
   desktop_widgets::PlacedWidget shown = placed;
   if (m_lift && m_lift->id == placed.widget.id) {
+    if (m_lift->sized) {
+      return *m_lift->sized;
+    }
     shown.screen = m_lift->screen;
     shown.box.x = m_lift->x - shown.box.width * 0.5F;
     shown.box.y = m_lift->y - shown.box.height * 0.5F;
@@ -596,8 +657,7 @@ void DesktopWidgetsHost::setEditing(bool editing) {
 }
 
 void DesktopWidgetsHost::lift(const std::string& id, const std::string& screen, float x, float y) {
-  const bool picked = !m_lift || m_lift->id != id;
-  m_lift = Lift{id, screen, x, y};
+  m_lift = Lift{.id = id, .screen = screen, .x = x, .y = y};
   DesktopWidgetInstance* instance = findInstance(id);
   if (instance == nullptr || instance->placed.screen != screen) {
     // A layer surface stays on its output: on another screen the widget is made anew.
@@ -608,13 +668,18 @@ void DesktopWidgetsHost::lift(const std::string& id, const std::string& screen, 
   if (output == nullptr || instance->surface == nullptr) {
     return;
   }
+  syncStacking();
   instance->placed.box.x = x - instance->placed.box.width * 0.5F;
   instance->placed.box.y = y - instance->placed.box.height * 0.5F;
   const auto geometry =
       fitInBox(instance->placed.box, instance->intrinsicWidth, instance->intrinsicHeight, *output).geometry;
-  // A held clock is whole: what stands in front of it is cut for one place.
-  if (picked && instance->clock != nullptr) {
-    instance->surface->requestLayout();
+  // What stands in front of a widget is cut for where it is now.
+  if (desktop_edit::standsBehind(instance->placed.widget)) {
+    if (instance->clock != nullptr) {
+      instance->surface->requestLayout();
+    } else {
+      instance->surface->requestPlacement();
+    }
   }
   // Only the margins move, unless the screen's edge cuts the surface.
   if (instance->surface->width() != geometry.surfaceWidth || instance->surface->height() != geometry.surfaceHeight) {
@@ -623,6 +688,29 @@ void DesktopWidgetsHost::lift(const std::string& id, const std::string& screen, 
   }
   instance->surface->setMargins(geometry.marginTop, 0, 0, geometry.marginLeft);
   instance->surface->noteUncommittedCommand();
+}
+
+void DesktopWidgetsHost::stretch(const desktop_widgets::PlacedWidget& placed) {
+  const auto& box = placed.box;
+  m_lift = Lift{placed.widget.id, placed.screen, box.x + box.width * 0.5F, box.y + box.height * 0.5F, placed};
+  syncInstances();
+}
+
+bool DesktopWidgetsHost::isStretched(const DesktopWidgetInstance& instance) const {
+  if (!instance.card || !instance.laidOut || !m_lift || !m_lift->sized || m_lift->id != instance.placed.widget.id) {
+    return false;
+  }
+  // A box of other proportions is another layout.
+  const float across = instance.placed.box.width / instance.intrinsicWidth;
+  const float down = instance.placed.box.height / instance.intrinsicHeight;
+  return std::abs(across - down) <= 0.02F * std::max(across, down);
+}
+
+float DesktopWidgetsHost::contentScaleOf(const desktop_widgets::PlacedWidget& placed) const {
+  const float scale = desktop_widgets::widgetContentScale(
+      m_config != nullptr ? accessibilitySettings(m_config->config()).uiScale : 1.0F
+  );
+  return desktop_edit::contentScaleOf(placed.widget, scale);
 }
 
 void DesktopWidgetsHost::endLift(DskSurfaceClient::Curve curve) {
@@ -652,11 +740,8 @@ std::optional<float> DesktopWidgetsHost::cornerRadiusOf(const std::string& id) c
     return std::nullopt;
   }
   const auto& instance = **it;
-  const float scale = std::min(
-      {1.0F, instance.placed.box.width / instance.intrinsicWidth,
-       instance.placed.box.height / instance.intrinsicHeight}
-  );
-  return instance.widget->backgroundRadius() * scale;
+  return instance.widget->backgroundRadius()
+      * fitScale(instance.placed.box, instance.intrinsicWidth, instance.intrinsicHeight, instance.stretched);
 }
 
 void DesktopWidgetsHost::createInstance(const desktop_widgets::PlacedWidget& placed, const WaylandOutput& output) {
@@ -664,9 +749,10 @@ void DesktopWidgetsHost::createInstance(const desktop_widgets::PlacedWidget& pla
     return;
   }
 
-  const float baseUiScale = m_config != nullptr ? accessibilitySettings(m_config->config()).uiScale : 1.0F;
-  const float contentScale = desktop_widgets::widgetContentScale(baseUiScale);
-  auto widget = m_factory->createCard(placed.widget.type, placed.widget.settings, contentScale, placed.size);
+  const float contentScale = contentScaleOf(placed);
+  auto widget = m_factory->createCard(
+      placed.widget.type, placed.widget.settings, contentScale, desktop_edit::shapeOf(placed.widget)
+  );
   const bool card = widget != nullptr;
   if (!card) {
     widget = m_factory->create(placed.widget.type, placed.widget.settings, contentScale);
@@ -777,6 +863,13 @@ void DesktopWidgetsHost::createInstance(const desktop_widgets::PlacedWidget& pla
       }
       if (rawInstance->clock != nullptr && presence != SurfacePresence::Shown && !behindWindow) {
         rawInstance->clockGlass->drop(*m_wayland, *rawInstance->surface);
+      }
+      if (rawInstance->pictureDepth != nullptr) {
+        if (presence == SurfacePresence::Shown) {
+          rawInstance->surface->requestPlacement();
+        } else {
+          rawInstance->pictureDepth->drop(rawInstance->widget->pictures());
+        }
       }
     }
   });
@@ -941,19 +1034,22 @@ void DesktopWidgetsHost::prepareFrame(DesktopWidgetInstance& instance, bool need
     }
   }
 
-  const float baseUiScale = m_config != nullptr ? accessibilitySettings(m_config->config()).uiScale : 1.0F;
-  instance.widget->setContentScale(desktop_widgets::widgetContentScale(baseUiScale));
-  if (instance.card) {
-    instance.widget->setBox(instance.placed.box.width, instance.placed.box.height);
-  } else {
-    instance.widget->setGridBox(instance.placed.box.width, instance.placed.box.height);
+  instance.stretched = isStretched(instance);
+  if (!instance.stretched) {
+    instance.widget->setContentScale(contentScaleOf(instance.placed));
+    if (instance.card) {
+      instance.widget->setBox(instance.placed.box.width, instance.placed.box.height);
+    } else {
+      instance.widget->setGridBox(instance.placed.box.width, instance.placed.box.height);
+    }
   }
 
   if (needsUpdate) {
     instance.widget->update(renderer);
   }
-  if (needsLayout) {
+  if (needsLayout && (needsUpdate || !instance.stretched)) {
     instance.widget->layout(renderer);
+    instance.laidOut = true;
     instance.intrinsicWidth = std::max(1.0F, instance.widget->intrinsicWidth());
     instance.intrinsicHeight = std::max(1.0F, instance.widget->intrinsicHeight());
   }
@@ -962,7 +1058,7 @@ void DesktopWidgetsHost::prepareFrame(DesktopWidgetInstance& instance, bool need
     return;
   }
   const auto [scale, geometry] =
-      fitInBox(instance.placed.box, instance.intrinsicWidth, instance.intrinsicHeight, *output);
+      fitInBox(instance.placed.box, instance.intrinsicWidth, instance.intrinsicHeight, *output, instance.stretched);
   const float shownWidth = instance.intrinsicWidth * scale;
   const float shownHeight = instance.intrinsicHeight * scale;
 
@@ -994,20 +1090,40 @@ void DesktopWidgetsHost::prepareFrame(DesktopWidgetInstance& instance, bool need
   if (instance.clock != nullptr && instance.sceneRoot != nullptr) {
     syncClockGlass(instance, *output, renderer);
   }
+  syncPictureDepth(instance, *output, renderer);
 
   if (instance.widget->needsFrameTick()) {
     instance.surface->requestFrameTick();
   }
   const float left = geometry.contentOffsetX - shownWidth * 0.5F;
   const float top = geometry.contentOffsetY - shownHeight * 0.5F;
-  DesktopWidget::BackgroundRect drawn = instance.widget->drawnRect();
-  syncInput(
-      instance,
-      InputRect{
-          static_cast<int>(std::floor(left + drawn.x * scale)), static_cast<int>(std::floor(top + drawn.y * scale)),
-          static_cast<int>(std::ceil(drawn.width * scale)), static_cast<int>(std::ceil(drawn.height * scale))
+  std::vector<InputRect> input;
+  for (const DesktopWidget::BackgroundRect& drawn : instance.widget->drawnRects()) {
+    const InputRect part{
+        static_cast<int>(std::floor(left + drawn.x * scale)), static_cast<int>(std::floor(top + drawn.y * scale)),
+        static_cast<int>(std::ceil(drawn.width * scale)), static_cast<int>(std::ceil(drawn.height * scale))
+    };
+    if (part.width > 0 && part.height > 0) {
+      input.push_back(part);
+    }
+  }
+  syncInput(instance, std::move(input));
+  if (instance.clock != nullptr) {
+    std::optional<std::vector<InputRect>> content;
+    if (const auto painted = instance.clock->paintedRects()) {
+      content.emplace();
+      for (const DesktopWidget::BackgroundRect& part : *painted) {
+        const float x = std::floor(left + part.x * scale);
+        const float y = std::floor(top + part.y * scale);
+        content->push_back(
+            {static_cast<int>(x), static_cast<int>(y),
+             static_cast<int>(std::ceil(left + (part.x + part.width) * scale) - x),
+             static_cast<int>(std::ceil(top + (part.y + part.height) * scale) - y)}
+        );
       }
-  );
+    }
+    syncContent(instance, std::move(content));
+  }
 
   if (instance.widget->hasVisibleBackground()) {
     const std::optional<float> themedTint = instance.widget->themedGlassTint();
@@ -1042,11 +1158,7 @@ void DesktopWidgetsHost::prepareFrame(DesktopWidgetInstance& instance, bool need
   }
 }
 
-void DesktopWidgetsHost::syncInput(DesktopWidgetInstance& instance, const InputRect& content) {
-  std::vector<InputRect> input;
-  if (content.width > 0 && content.height > 0) {
-    input.push_back(content);
-  }
+void DesktopWidgetsHost::syncInput(DesktopWidgetInstance& instance, std::vector<InputRect> input) {
   if (instance.input == input) {
     return;
   }
@@ -1055,28 +1167,76 @@ void DesktopWidgetsHost::syncInput(DesktopWidgetInstance& instance, const InputR
   instance.input = std::move(input);
 }
 
+void DesktopWidgetsHost::syncContent(DesktopWidgetInstance& instance, std::optional<std::vector<InputRect>> content) {
+  DskSurfaceClient* dsk = instance.surface->dsk();
+  if (dsk == nullptr || instance.content == content) {
+    return;
+  }
+  const bool sent = content ? dsk->setContentRegion(m_wayland->compositor(), *content) : dsk->setContentRegion(nullptr);
+  if (sent) {
+    instance.content = std::move(content);
+  }
+}
+
+ClockBackdrop DesktopWidgetsHost::backdropOf(const DesktopWidgetInstance& instance, const WaylandOutput& output) const {
+  ClockBackdrop backdrop;
+  if (desktop_edit::standsBehind(instance.placed.widget)) {
+    backdrop = pictureUnder(output);
+  }
+  if (!backdrop.wallpaper.empty()) {
+    backdrop.originX = instance.surface->marginLeft();
+    backdrop.originY = instance.surface->marginTop();
+    backdrop.pixelScale = instance.surface->effectiveBufferScale();
+  }
+  return backdrop;
+}
+
+ClockBackdrop DesktopWidgetsHost::pictureUnder(const WaylandOutput& output) const {
+  if (m_wallpaper == nullptr || Style::reduceTransparency()) {
+    return {};
+  }
+  ShownWallpaper shown = m_wallpaper->shownOn(output.connectorName);
+  if (shown.picture.empty()) {
+    return {};
+  }
+  return {
+      .wallpaper = std::move(shown.picture),
+      .view = {
+          .screenWidth = desktop_widgets::outputLogicalWidth(output),
+          .screenHeight = desktop_widgets::outputLogicalHeight(output),
+          .fillMode = shown.fillMode,
+          .span = shown.span
+      },
+  };
+}
+
+void DesktopWidgetsHost::syncPictureDepth(
+    DesktopWidgetInstance& instance, const WaylandOutput& output, Renderer& renderer
+) {
+  if (instance.clock != nullptr || !desktop_edit::standsBehind(instance.placed.widget)) {
+    if (instance.pictureDepth != nullptr) {
+      instance.pictureDepth->drop(instance.widget->pictures());
+      instance.pictureDepth.reset();
+    }
+    return;
+  }
+  if (instance.pictureDepth == nullptr) {
+    auto depth = std::make_unique<ClockDepth>(WallpaperDepth::defaultCacheDir());
+    depth->setOnReady([this, &instance] {
+      instance.surface->requestPlacement();
+      if (m_onDepthNote) {
+        m_onDepthNote();
+      }
+    });
+    instance.pictureDepth = std::make_unique<PictureDepth>(std::move(depth));
+  }
+  instance.pictureDepth->sync(renderer, backdropOf(instance, output), instance.widget->pictures());
+}
+
 void DesktopWidgetsHost::syncClockGlass(
     DesktopWidgetInstance& instance, const WaylandOutput& output, Renderer& renderer
 ) {
-  const desktop_clock::Settings& settings = instance.clock->settings();
-  ClockBackdrop backdrop;
-  if (m_wallpaper != nullptr
-      && (!m_lift || m_lift->id != instance.placed.widget.id)
-      && settings.behind
-      && !Style::reduceTransparency()) {
-    if (ShownWallpaper shown = m_wallpaper->shownOn(output.connectorName); !shown.picture.empty()) {
-      backdrop = {
-          .wallpaper = std::move(shown.picture),
-          .view =
-              {.screenWidth = desktop_widgets::outputLogicalWidth(output),
-               .screenHeight = desktop_widgets::outputLogicalHeight(output),
-               .fillMode = shown.fillMode,
-               .span = shown.span},
-          .originX = instance.surface->marginLeft(),
-          .originY = instance.surface->marginTop(),
-      };
-    }
-  }
+  const ClockBackdrop backdrop = backdropOf(instance, output);
   instance.clockGlass->sync(*m_wayland, *instance.surface, renderer, *instance.clock, backdrop);
   // The compositor cuts the front out of glass; solid and tinted digits are cut here.
   const GlassCoverage ink = instance.clock->inkMask();
@@ -1084,12 +1244,7 @@ void DesktopWidgetsHost::syncClockGlass(
     instance.clock->setInkFront(renderer, {});
     return;
   }
-  if (auto front = instance.clockDepth->front(
-          backdrop, ink,
-          {.place = instance.clock->clockPlace(),
-           .draw = [&] { return instance.clock->clockGlassFaces(renderer); },
-           .words = settings.words}
-      )) {
+  if (auto front = instance.clockDepth->front(backdrop, ink)) {
     instance.clock->setInkFront(renderer, std::move(*front));
   }
 }
@@ -1336,8 +1491,10 @@ void DesktopWidgetsHost::moveDrag(DesktopWidgetInstance& instance, float x, floa
   if (m_dropFrame == nullptr) {
     m_dropFrame = std::make_unique<desktop_edit::DropFrameSurface>(*m_wayland, *m_renderContext);
   }
-  const WaylandOutput* target =
-      m_press->drop ? desktop_widgets::findOutputByKey(*m_wayland, m_press->drop->screen) : nullptr;
+  // On its own screen the widget itself shows where it goes.
+  const WaylandOutput* target = m_press->drop && m_press->drop->screen != instance.placed.screen
+      ? desktop_widgets::findOutputByKey(*m_wayland, m_press->drop->screen)
+      : nullptr;
   if (target != nullptr) {
     m_dropFrame->show(target->output, m_press->drop->box, instance.widget->contentScale());
   } else {

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -16,7 +17,7 @@
 #include <vector>
 
 using namespace desktop_edit;
-using desktop_widgets::GridItem;
+using desktop_widgets::extentOf;
 using desktop_widgets::GridPlace;
 using desktop_widgets::GridSpan;
 using desktop_widgets::LayoutScreen;
@@ -69,6 +70,7 @@ namespace {
             [](const ArrowMove&) { return "ArrowMove"; },
             [](const BeginDragExisting&) { return "BeginDragExisting"; },
             [](const BeginDragNew&) { return "BeginDragNew"; },
+            [](const BeginDragSize&) { return "BeginDragSize"; },
             [](const DragMove&) { return "DragMove"; },
             [](const DragEnd&) { return "DragEnd"; },
             [](const DragCancel&) { return "DragCancel"; },
@@ -82,6 +84,7 @@ namespace {
             [](const Dress&) { return "Dress"; },
             [](const Settled&) { return "Settled"; },
             [](const Hang&) { return "Hang"; },
+            [](const Wear&) { return "Wear"; },
             [](const Undo&) { return "Undo"; },
             [](const Redo&) { return "Redo"; },
             [](const TidyUp&) { return "TidyUp"; },
@@ -108,6 +111,7 @@ namespace {
             [](const RestoreLayout&) { return "RestoreLayout"; },
             [](const HangPictures&) { return "HangPictures"; },
             [](const MoveLive&) { return "MoveLive"; },
+            [](const SizeLive&) { return "SizeLive"; },
             [](const ReturnLive&) { return "ReturnLive"; },
             [](const CancelPreview&) { return "CancelPreview"; },
             [](const OpenPanel&) { return "OpenPanel"; },
@@ -166,17 +170,20 @@ namespace {
     return std::ranges::equal(a, b, [](const PlacedWidget& x, const PlacedWidget& y) {
       return x.widget == y.widget
           && x.screen == y.screen
-          && x.size == y.size
-          && x.box.x == y.box.x
-          && x.box.y == y.box.y
-          && x.box.width == y.box.width
-          && x.box.height == y.box.height;
+          && x.box == y.box;
     });
   }
 
-  bool overlaps(const WidgetBox& a, const WidgetBox& b) {
-    return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+  WidgetBox boxOf(const WidgetLayout& layout, std::string_view id) {
+    for (const PlacedWidget& placed : layout.shown()) {
+      if (placed.widget.id == id) {
+        return placed.box;
+      }
+    }
+    return {};
   }
+
+  bool near(const Point& a, const Point& b) { return std::abs(a.x - b.x) < 0.01F && std::abs(a.y - b.y) < 0.01F; }
 
   // Applies effects to `layout` exactly as the shell owner does.
   struct ApplyResult {
@@ -197,7 +204,7 @@ namespace {
                 check(ok, "MoveWidget failed for " + e.id);
               },
               [&](const ResizeWidget& e) {
-                const bool ok = layout.resize(e.id, e.size);
+                const bool ok = layout.resize(e.id, e.box);
                 check(ok, "ResizeWidget failed for " + e.id);
               },
               [&](const AddWidget& e) {
@@ -222,6 +229,7 @@ namespace {
               [&](const HangPictures& e) { result.pictures = e.pictures; },
               [&](const RestoreLayout& e) { layout.load(e.widgets, e.schemaVersion); },
               [](const MoveLive&) {},
+              [](const SizeLive&) {},
               [](const ReturnLive&) {},
               [](const CancelPreview&) {},
               [](const OpenPanel&) {},
@@ -243,28 +251,17 @@ namespace {
       check(ids.insert(widget.id).second, "duplicate widget id: " + widget.id);
     }
     const std::vector<PlacedWidget> shown = layout.shown();
-    for (std::size_t i = 0; i < shown.size(); ++i) {
-      const auto screen = std::ranges::find(screens, shown[i].screen, &LayoutScreen::key);
-      check(screen != screens.end(), "shown on unknown screen: " + shown[i].screen);
+    for (const PlacedWidget& placed : shown) {
+      const auto screen = std::ranges::find(screens, placed.screen, &LayoutScreen::key);
+      check(screen != screens.end(), "shown on unknown screen: " + placed.screen);
       if (screen == screens.end()) {
         continue;
       }
-      const WidgetBox& box = shown[i].box;
-      const float right = screen->usableX
-          + screen->grid.originX
-          + static_cast<float>(screen->grid.columns * 176 - 16) * screen->grid.scale;
-      const float bottom = screen->usableY
-          + screen->grid.originY
-          + static_cast<float>(screen->grid.rows * 176 - 16) * screen->grid.scale;
-      check(box.x >= screen->usableX + screen->grid.originX - 0.5F, "widget left of grid");
-      check(box.y >= screen->usableY + screen->grid.originY - 0.5F, "widget top above grid");
-      check(box.x + box.width <= right + 0.5F, "widget right past grid");
-      check(box.y + box.height <= bottom + 0.5F, "widget bottom past grid");
-      for (std::size_t j = i + 1; j < shown.size(); ++j) {
-        if (shown[i].screen == shown[j].screen) {
-          check(!overlaps(shown[i].box, shown[j].box), "overlap: " + shown[i].widget.id + " & " + shown[j].widget.id);
-        }
-      }
+      const WidgetBox& box = placed.box;
+      const Point middle{box.x + box.width * 0.5F, box.y + box.height * 0.5F};
+      check(middle.x >= -0.01F && middle.x <= screen->width + 0.01F, "middle beside the screen");
+      check(middle.y >= -0.01F && middle.y <= screen->height + 0.01F, "middle above or below the screen");
+      check(box.width > 0.0F && box.height > 0.0F, "no size");
     }
   }
 
@@ -309,7 +306,6 @@ namespace {
   }
 
   Mode sampleMode(std::size_t index, const WidgetLayout& layout) {
-    const Point origin = cellCentre(kTableScreen, {0, 0, 0}, WidgetSize::Small);
     const Point dest = cellCentre(kTableScreen, {1, 1, 0}, WidgetSize::Small);
     switch (index) {
     case 0:
@@ -318,23 +314,21 @@ namespace {
       return Resting{.selected = "photo-1"};
     case 2:
       return Dragging{
-          .source = DragExisting{"photo-1", "DP-1", {0, 0, 0}, WidgetSize::Small},
+          .source = DragExisting{"photo-1", "DP-1", boxOf(layout, "photo-1")},
           .grab = {0.0F, 0.0F},
           .pointerScreen = "DP-1",
           .pointer = dest,
           .drop =
               layout.previewMove("photo-1", "DP-1", dest.x, dest.y).transform([](const desktop_widgets::DropTarget& t) {
-                return DropPlace{t.screen, t.size, t.place, t.box};
+                return DropPlace{.screen = t.screen, .box = t.box};
               }),
       };
     case 3:
       return Choosing{.id = "photo-1"};
     case 4:
       return Cropping{.id = "photo-1"};
-    default: {
-      (void)origin;
+    default:
       return Styling{.id = "clock-1"};
-    }
     }
   }
 
@@ -352,8 +346,12 @@ namespace {
   Event sampleEvent(std::type_identity<BeginDragNew>) {
     const Point p = cellCentre(kTableScreen, {0, 2, 0}, WidgetSize::Small);
     return BeginDragNew{
-        makeWidget("", "weather", "DP-1", WidgetSize::Small, {0, 2, 0}), WidgetSize::Small, "DP-1", p.x, p.y
+        makeWidget("", "weather", "DP-1", WidgetSize::Small, {0, 2, 0}), extentOf(WidgetSize::Small), "DP-1", p.x, p.y
     };
+  }
+  Event sampleEvent(std::type_identity<BeginDragSize>) {
+    const WidgetBox box = boxOf(makeTableLayout(), "photo-1");
+    return BeginDragSize{"photo-1", box.x + box.width, box.y + box.height};
   }
   Event sampleEvent(std::type_identity<DragMove>) {
     const Point p = cellCentre(kTableScreen, {2, 2, 0}, WidgetSize::Small);
@@ -364,7 +362,7 @@ namespace {
   Event sampleEvent(std::type_identity<OpenPopover>) { return OpenPopover{"photo-1"}; }
   Event sampleEvent(std::type_identity<OpenCrop>) { return OpenCrop{"photo-1"}; }
   Event sampleEvent(std::type_identity<OpenStyle>) { return OpenStyle{"clock-1"}; }
-  Event sampleEvent(std::type_identity<Resize>) { return Resize{"photo-1", WidgetSize::Medium}; }
+  Event sampleEvent(std::type_identity<Resize>) { return Resize{"photo-1", extentOf(WidgetSize::Medium)}; }
   Event sampleEvent(std::type_identity<Remove>) { return Remove{"photo-1"}; }
   Event sampleEvent(std::type_identity<CommitSettings>) {
     return CommitSettings{"photo-1", {{"shape", std::string("arch")}}};
@@ -375,6 +373,9 @@ namespace {
   Event sampleEvent(std::type_identity<Dress>) { return Dress{"clock-1", {{"face", std::string("serif")}}}; }
   Event sampleEvent(std::type_identity<Settled>) { return Settled{}; }
   Event sampleEvent(std::type_identity<Hang>) { return Hang{{{"DP-1", "/lake.png"}}}; }
+  Event sampleEvent(std::type_identity<Wear>) {
+    return Wear{{makeWidget("weather-1", "weather", "DP-1", WidgetSize::Small, {4, 0, 0})}, {{"DP-1", "/lake.png"}}};
+  }
   Event sampleEvent(std::type_identity<Undo>) { return Undo{}; }
   Event sampleEvent(std::type_identity<Redo>) { return Redo{}; }
   Event sampleEvent(std::type_identity<TidyUp>) { return TidyUp{"DP-1", busyLeftLuma(), std::nullopt}; }
@@ -416,6 +417,7 @@ namespace {
       {"ArrowMove", {"-", "Resting|ApplyPlaces,Save", "-", "-", "-", "-"}},
       {"BeginDragExisting", {"-", "Dragging|", "-", "-", "-", "-"}},
       {"BeginDragNew", {"-", "Dragging|", "-", "-", "-", "-"}},
+      {"BeginDragSize", {"-", "Dragging|", "-", "-", "-", "-"}},
       {"DragMove", {"-", "-", "Dragging|MoveLive", "-", "-", "-"}},
       {"DragEnd", {"-", "-", "Resting|MoveWidget,Save", "-", "-", "-"}},
       {"DragCancel", {"-", "-", "Resting|ReturnLive", "-", "-", "-"}},
@@ -429,6 +431,7 @@ namespace {
       {"Dress", {"-", "Resting|UpdateWidget,Save", "-", "-", "-", "-"}},
       {"Settled", {"-", "Resting|", "-", "-", "-", "-"}},
       {"Hang", {"-", "Resting|HangPictures", "-", "-", "-", "-"}},
+      {"Wear", {"-", "Resting|HangPictures,RestoreLayout,Save", "-", "-", "-", "-"}},
       {"Undo", {"-", "Resting|RestoreLayout,Save", "-", "-", "-", "Styling|RestoreLayout,Save"}},
       {"Redo", {"-", "Resting|RestoreLayout,Save", "-", "-", "-", "Styling|RestoreLayout,Save"}},
       {"TidyUp", {"-", "Resting|ApplyPlaces,Save", "-", "-", "-", "-"}},
@@ -646,6 +649,15 @@ namespace {
     }
     check(settings() == start && state.pictures == first, "back to the start");
 
+    // A look changes the widgets and the picture in one step.
+    const std::vector<GridWidgetState> own = layout.widgets();
+    const Wear look{{makeWidget("weather-9", "weather", "DP-1", WidgetSize::Small, {4, 0, 0})}, second};
+    send(look);
+    check(applied.saved && applied.pictures == second, "a look hangs its picture and is saved");
+    check(layout.widgets().size() == 1 && layout.widgets().front().id == "weather-9", "its widgets are all there are");
+    send(Undo{});
+    check(layout.widgets() == own && applied.pictures == first && state.undo.empty(), "one step takes all of it back");
+
     // What belongs to the step before goes with it, and the run it starts too.
     send(Dress{"clock-1", size(60.0)});
     const std::size_t steps = state.undo.size();
@@ -679,11 +691,13 @@ namespace {
              ArrowMove{Direction::Right},
              BeginDragExisting{"w1", "DP-1", p.x, p.y},
              BeginDragNew{
-                 makeWidget("", "photo", "DP-1", WidgetSize::Small, {1, 0, 0}), WidgetSize::Small, "DP-1", p.x, p.y
+                 makeWidget("", "photo", "DP-1", WidgetSize::Small, {1, 0, 0}), extentOf(WidgetSize::Small), "DP-1",
+                 p.x, p.y
              },
+             BeginDragSize{"w1", p.x, p.y},
              OpenPopover{"w1"},
              OpenCrop{"w1"},
-             Resize{"w1", WidgetSize::Medium},
+             Resize{"w1", extentOf(WidgetSize::Medium)},
              Remove{"w1"},
              TidyUp{"DP-1", busyLeftLuma(), std::nullopt},
              Undo{},
@@ -763,25 +777,31 @@ namespace {
     applyEffects(layout, undone.effects);
     check(layout.widgets() == start, "undo cross-screen move must equal start");
 
-    // Drag to a full screen B returns softly with no save.
-    WidgetLayout full;
+    // Let go where no screen is, it goes back with no save.
+    state = transition(state, layout, BeginDragExisting{"w1", "DP-1", grab.x, grab.y}).state;
+    state = transition(state, layout, DragMove{"GONE", 100.0F, 100.0F}).state;
+    check(!std::get<Dragging>(state.mode).drop.has_value(), "no screen, no place");
+    Transition back = transition(state, layout, DragEnd{});
+    check(effectNames(back.effects) == "ReturnLive", "dropping off every screen must return the widget softly");
+
+    // On a small screen that another widget fills, it lies over that one.
+    WidgetLayout filled;
     const LayoutScreen tiny = makeScreen("TINY", 220.0F, 220.0F, 1.0F);
-    full.setScreens({a, tiny});
-    full.load(
+    filled.setScreens({a, tiny});
+    filled.load(
         {
             makeWidget("w1", "weather", "DP-1", WidgetSize::Small, {0, 0, 0}),
-            makeWidget("blocker", "battery", "TINY", WidgetSize::Small, {0, 0, 0}),
+            makeWidget("under", "battery", "TINY", WidgetSize::Small, {0, 0, 0}),
         },
         kDesktopWidgetsSchemaVersion
     );
-    const SavedWidgets beforeFull = full.widgets();
-    State fs = transition(State{}, full, Enter{}).state;
-    fs = transition(fs, full, BeginDragExisting{"w1", "DP-1", grab.x, grab.y}).state;
-    fs = transition(fs, full, DragMove{"TINY", 100.0F, 100.0F}).state;
-    check(!std::get<Dragging>(fs.mode).drop.has_value(), "full target screen must have no drop place");
-    Transition back = transition(fs, full, DragEnd{});
-    check(effectNames(back.effects) == "ReturnLive", "dropping with no free place must return widget softly");
-    check(full.widgets() == beforeFull && back.state.undo.empty(), "failed drop must change nothing");
+    const WidgetBox under = boxOf(filled, "under");
+    State fs = transition(State{}, filled, Enter{}).state;
+    fs = transition(fs, filled, BeginDragExisting{"w1", "DP-1", grab.x, grab.y}).state;
+    fs = transition(fs, filled, DragMove{"TINY", 60.0F, 150.0F, true}).state;
+    const ApplyResult over = applyEffects(filled, transition(fs, filled, DragEnd{}).effects);
+    check(over.saved && near(centreOf(filled, "w1"), {60.0F, 150.0F}), "it lies where it was let go");
+    check(boxOf(filled, "under") == under, "the widget below it stays");
   }
 
   void testPluginRemovalAndLateEvents() {
@@ -796,6 +816,7 @@ namespace {
         },
         kDesktopWidgetsSchemaVersion
     );
+    const Point start = centreOf(layout, "w1");
     State state = transition(State{}, layout, Enter{}).state;
     state = transition(state, layout, Select{"w1"}).state;
     Transition step = transition(state, layout, ArrowMove{Direction::Right});
@@ -819,7 +840,8 @@ namespace {
              OpenPopover{"plug"},
              OpenCrop{"plug"},
              OpenStyle{"plug"},
-             Resize{"plug", WidgetSize::Medium},
+             BeginDragSize{"plug", p.x, p.y},
+             Resize{"plug", extentOf(WidgetSize::Medium)},
              Remove{"plug"},
              CommitSettings{"plug", {{"k", std::string("v")}}},
              WidgetRemovedByPlugin{"plug"},
@@ -836,11 +858,11 @@ namespace {
     state = std::move(undone.state);
     applyEffects(layout, undone.effects);
     check(layout.widgets().size() == 1 && layout.widgets()[0].id == "w1", "undo must not resurrect plugin widget");
-    check(std::get<GridSpot>(layout.widgets()[0].spot).place == GridPlace{0, 0, 0}, "undo must still restore w1");
+    check(centreOf(layout, "w1") == start, "undo must still restore w1");
   }
 
-  void testKeyboardAndMiniStep() {
-    g_where = "keyboard navigation and mini stepping";
+  void testKeyboard() {
+    g_where = "keyboard";
     const LayoutScreen screen = makeScreen("DP-1", 1440.0F, 900.0F);
     WidgetLayout layout;
     layout.setScreens({screen});
@@ -859,116 +881,109 @@ namespace {
     state = transition(state, layout, Tab{true}).state;
     check(std::get<Resting>(state.mode).selected == std::optional<std::string>("m1"), "shift-tab walks back");
 
-    // Mini steps across quarters within cell (0,0), then into cell (1,0) if free.
-    Transition r = transition(state, layout, ArrowMove{Direction::Right});
-    state = std::move(r.state);
-    applyEffects(layout, r.effects);
-    check(std::get<GridSpot>(layout.widgets()[0].spot).place == GridPlace{0, 0, 1}, "mini right quarter 0 -> 1");
-    Transition d = transition(state, layout, ArrowMove{Direction::Down});
-    state = std::move(d.state);
-    applyEffects(layout, d.effects);
-    check(std::get<GridSpot>(layout.widgets()[0].spot).place == GridPlace{0, 0, 3}, "mini down quarter 1 -> 3");
-    // Quarter 3 stepping right passes occupied cell (1,0) and lands at (2,0) quarter 2.
-    Transition passSmall = transition(state, layout, ArrowMove{Direction::Right});
-    state = std::move(passSmall.state);
-    applyEffects(layout, passSmall.effects);
-    check(
-        std::get<GridSpot>(layout.widgets()[0].spot).place == GridPlace{2, 0, 2},
-        "mini right quarter 3 passes small at (1,0) to (2,0,2)"
-    );
-
-    // Widget between two others passes neighbour to first free place in that direction.
-    g_where = "arrow move passes neighbours";
-    const LayoutScreen rowScreen = makeScreen("ROW", 900.0F, 400.0F, 1.0F);
-    WidgetLayout row;
-    row.setScreens({rowScreen});
-    row.load(
-        {
-            makeWidget("a", "weather", "ROW", WidgetSize::Small, {0, 0, 0}),
-            makeWidget("b", "photo", "ROW", WidgetSize::Small, {1, 0, 0}),
-            makeWidget("c", "calendar", "ROW", WidgetSize::Small, {2, 0, 0}),
-        },
-        kDesktopWidgetsSchemaVersion
-    );
-    State rs = transition(State{}, row, Enter{}).state;
-    rs = transition(rs, row, Select{"b"}).state;
-    Transition rightOverC = transition(rs, row, ArrowMove{Direction::Right});
-    rs = std::move(rightOverC.state);
-    applyEffects(row, rightOverC.effects);
-    check(
-        std::get<GridSpot>(row.widgets()[1].spot).place == GridPlace{3, 0, 0},
-        "middle widget passes right neighbour to (3,0)"
-    );
-    Transition leftOverC = transition(rs, row, ArrowMove{Direction::Left});
-    rs = std::move(leftOverC.state);
-    applyEffects(row, leftOverC.effects);
-    check(
-        std::get<GridSpot>(row.widgets()[1].spot).place == GridPlace{1, 0, 0},
-        "widget passes left neighbour back to (1,0)"
-    );
-    // At (1,0) with a at (0,0) and no free cell left of a, nothing happens.
-    Transition edgeLeft = transition(rs, row, ArrowMove{Direction::Left});
-    check(edgeLeft.effects.empty() && edgeLeft.state == rs, "blocked up to left edge must do nothing");
-
-    // Directly at the left edge: nothing happens.
-    rs = transition(rs, row, Select{"a"}).state;
-    Transition atLeftEdge = transition(rs, row, ArrowMove{Direction::Left});
-    check(atLeftEdge.effects.empty() && atLeftEdge.state == rs, "left edge must do nothing");
-
-    // Full row: nothing happens either direction.
-    g_where = "arrow move on full row";
-    const int cols = rowScreen.grid.columns;
-    std::vector<GridWidgetState> fullRowWidgets;
-    for (int col = 0; col < cols; ++col) {
-      fullRowWidgets.push_back(makeWidget("f" + std::to_string(col), "weather", "ROW", WidgetSize::Small, {col, 0, 0}));
+    // A step is the same everywhere, over a neighbour too, and no other widget moves.
+    const Point from = centreOf(layout, "m1");
+    const Point neighbour = centreOf(layout, "w1");
+    const auto press = [&](const ArrowMove& event) {
+      Transition step = transition(state, layout, event);
+      state = std::move(step.state);
+      return applyEffects(layout, step.effects).saved;
+    };
+    check(press({Direction::Right}), "an arrow key saves");
+    check(near(centreOf(layout, "m1"), {from.x + kArrowStep, from.y}), "one step right");
+    check(press({Direction::Down, true}), "a far step saves");
+    check(near(centreOf(layout, "m1"), {from.x + kArrowStep, from.y + kFarStep}), "one far step down");
+    for (int i = 0; i < 20; ++i) {
+      press({Direction::Right});
     }
-    WidgetLayout fullRow;
-    fullRow.setScreens({rowScreen});
-    fullRow.load(fullRowWidgets, kDesktopWidgetsSchemaVersion);
-    State frs = transition(State{}, fullRow, Enter{}).state;
-    frs = transition(frs, fullRow, Select{"f1"}).state;
-    Transition frRight = transition(frs, fullRow, ArrowMove{Direction::Right});
-    Transition frLeft = transition(frs, fullRow, ArrowMove{Direction::Left});
-    check(frRight.effects.empty() && frRight.state == frs, "full row right must do nothing");
-    check(frLeft.effects.empty() && frLeft.state == frs, "full row left must do nothing");
+    check(near(centreOf(layout, "m1"), {from.x + 21.0F * kArrowStep, from.y + kFarStep}), "over its neighbour");
+    check(centreOf(layout, "w1") == neighbour, "the neighbour stays");
 
-    // Right edge: nothing happens.
-    frs = transition(frs, fullRow, Select{"f" + std::to_string(cols - 1)}).state;
-    Transition atRightEdge = transition(frs, fullRow, ArrowMove{Direction::Right});
-    check(atRightEdge.effects.empty() && atRightEdge.state == frs, "right edge must do nothing");
+    // Its middle stops at the edge of the screen.
+    while (press({Direction::Left, true})) {
+    }
+    check(near(centreOf(layout, "m1"), {0.0F, from.y + kFarStep}), "the edge stops its middle");
+    const State atEdge = state;
+    check(!press({Direction::Left}) && state == atEdge, "past the edge nothing happens");
+  }
 
-    // Mini passing a mini.
-    g_where = "mini passing mini";
-    WidgetLayout minis;
-    minis.setScreens({rowScreen});
-    minis.load(
+  // The handle at the corner: the top left stays, a line draws the corner to it, and Alt lets go of the line.
+  void testHandle() {
+    g_where = "handle";
+    const LayoutScreen screen = makeScreen("DP-1", 1440.0F, 900.0F);
+    WidgetLayout layout;
+    layout.setScreens({screen});
+    layout.load(
         {
-            makeWidget("m1", "quick_buttons", "ROW", WidgetSize::Mini, {0, 0, 0}),
-            makeWidget("m2", "quick_buttons", "ROW", WidgetSize::Mini, {0, 0, 1}),
+            makeWidget("a", "weather", "DP-1", WidgetSize::Small, {0, 0, 0}),
+            makeWidget("b", "photo", "DP-1", WidgetSize::Small, {3, 2, 0}),
         },
         kDesktopWidgetsSchemaVersion
     );
-    State ms = transition(State{}, minis, Enter{}).state;
-    ms = transition(ms, minis, Select{"m1"}).state;
-    Transition miniJump = transition(ms, minis, ArrowMove{Direction::Right});
-    ms = std::move(miniJump.state);
-    applyEffects(minis, miniJump.effects);
-    check(
-        std::get<GridSpot>(minis.widgets()[0].spot).place == GridPlace{1, 0, 0},
-        "mini at (0,0,0) passes mini at (0,0,1) to (1,0,0)"
-    );
-    // Mini at left edge (0,0,0) cannot move left.
-    minis.load(
-        {
-            makeWidget("m1", "quick_buttons", "ROW", WidgetSize::Mini, {0, 0, 0}),
-            makeWidget("m2", "quick_buttons", "ROW", WidgetSize::Mini, {0, 0, 1}),
-        },
-        kDesktopWidgetsSchemaVersion
-    );
-    ms = transition(State{}, minis, Enter{}).state;
-    ms = transition(ms, minis, Select{"m1"}).state;
-    Transition miniLeftEdge = transition(ms, minis, ArrowMove{Direction::Left});
-    check(miniLeftEdge.effects.empty() && miniLeftEdge.state == ms, "mini at left edge must do nothing");
+    const SavedWidgets start = layout.widgets();
+    const WidgetBox from = boxOf(layout, "a");
+    const WidgetBox other = boxOf(layout, "b");
+    const Point corner{from.x + from.width, from.y + from.height};
+    State state = transition(State{}, layout, Enter{}).state;
+    const auto send = [&](const Event& event) {
+      Transition step = transition(state, layout, event);
+      state = std::move(step.state);
+      return applyEffects(layout, step.effects).saved;
+    };
+
+    // A press that does not move is no step.
+    send(BeginDragSize{"a", corner.x - 3.0F, corner.y - 3.0F});
+    check(!send(DragEnd{}) && layout.widgets() == start && state.undo.empty(), "a press on the handle changes nothing");
+
+    // Free of every line: the corner follows the pointer to the pixel.
+    send(BeginDragSize{"a", corner.x - 3.0F, corner.y - 3.0F});
+    send(DragMove{"DP-1", corner.x + 98.0F, corner.y + 37.0F});
+    check(layout.widgets() == start, "nothing is saved while the handle is held");
+    check(send(DragEnd{}), "letting the handle go saves");
+    const WidgetBox sized = boxOf(layout, "a");
+    check(near({sized.x, sized.y}, {from.x, from.y}), "the top left stays");
+    check(near({sized.width, sized.height}, {from.width + 101.0F, from.height + 40.0F}), "the corner follows");
+    check(boxOf(layout, "b") == other, "the other widget stays");
+    check(state.undo.size() == 1 && send(Undo{}) && layout.widgets() == start, "one undo gives the size back");
+
+    // Near the left edge of the other one the corner is drawn to it, unless Alt is held.
+    const auto reached = [&](bool loose) {
+      send(BeginDragSize{"a", corner.x, corner.y});
+      send(DragMove{"DP-1", other.x - 3.0F, corner.y + 77.0F, loose});
+      const DropPlace drop = std::get<Dragging>(state.mode).drop.value();
+      send(Escape{});
+      return drop;
+    };
+    const DropPlace drawn = reached(false);
+    check(drawn.guideX == std::optional(other.x), "the line it lies on is told");
+    check(std::abs(drawn.box.x + drawn.box.width - other.x) < 0.01F, "the corner lies on the line");
+    const DropPlace loose = reached(true);
+    check(!loose.guideX && !loose.guideY, "Alt: no line");
+    check(std::abs(loose.box.x + loose.box.width - (other.x - 3.0F)) < 0.01F, "Alt: the corner follows the pointer");
+    check(layout.widgets() == start, "Escape gives the size back");
+  }
+
+  // Lines help a moved widget, over another one too, and never hold it.
+  void testGuidesOnMove() {
+    g_where = "guides on move";
+    const LayoutScreen screen = makeScreen("DP-1", 1440.0F, 900.0F);
+    WidgetLayout layout;
+    layout.setScreens({screen});
+    layout.load({makeWidget("a", "weather", "DP-1", WidgetSize::Small, {1, 1, 0})}, kDesktopWidgetsSchemaVersion);
+    const Point from = centreOf(layout, "a");
+    const auto dragged = [&](const Point& to, bool loose) {
+      State state = transition(State{}, layout, Enter{}).state;
+      state = transition(state, layout, BeginDragExisting{"a", "DP-1", from.x, from.y}).state;
+      state = transition(state, layout, DragMove{"DP-1", to.x, to.y, loose}).state;
+      return std::get<Dragging>(state.mode).drop.value();
+    };
+    const auto middle = [](const DropPlace& drop) {
+      return Point{drop.box.x + drop.box.width * 0.5F, drop.box.y + drop.box.height * 0.5F};
+    };
+    const DropPlace drawn = dragged({723.0F, 300.0F}, false);
+    check(near(middle(drawn), {720.0F, 300.0F}) && drawn.guideX == std::optional(720.0F), "drawn to the middle");
+    check(near(middle(dragged({723.0F, 300.0F}, true)), {723.0F, 300.0F}), "Alt: not drawn");
+    check(near(middle(dragged({731.0F, 300.0F}, false)), {731.0F, 300.0F}), "past the reach it goes on");
   }
 
   void testBeginDragNewSelectsAddedWidget() {
@@ -983,7 +998,8 @@ namespace {
     state = transition(
                 state, layout,
                 BeginDragNew{
-                    makeWidget("", "photo", "DP-1", WidgetSize::Small, {0, 0, 0}), WidgetSize::Small, "DP-1", p.x, p.y
+                    makeWidget("", "photo", "DP-1", WidgetSize::Small, {0, 0, 0}), extentOf(WidgetSize::Small), "DP-1",
+                    p.x, p.y
                 }
     )
                 .state;
@@ -1015,23 +1031,20 @@ namespace {
         "undo after add clears selection"
     );
 
-    // Dropping a new widget on a full screen selects nothing.
-    const LayoutScreen tiny = makeScreen("TINY", 220.0F, 220.0F, 1.0F);
-    WidgetLayout full;
-    full.setScreens({tiny});
-    full.load({makeWidget("b", "battery", "TINY", WidgetSize::Small, {0, 0, 0})}, kDesktopWidgetsSchemaVersion);
-    State fs = transition(State{}, full, Enter{}).state;
-    fs =
-        transition(
-            fs, full,
-            BeginDragNew{
-                makeWidget("", "photo", "TINY", WidgetSize::Small, {0, 0, 0}), WidgetSize::Small, "TINY", 100.0F, 100.0F
-            }
-        )
-            .state;
-    Transition cancelled = transition(fs, full, DragEnd{});
-    const ApplyResult fullApplied = applyEffects(full, cancelled.effects);
-    check(!fullApplied.saved && !fullApplied.addedId.has_value(), "full screen add must cancel");
+    // Let go where no screen is, it is not added and nothing is selected.
+    State fs = transition(State{}, layout, Enter{}).state;
+    fs = transition(
+             fs, layout,
+             BeginDragNew{
+                 makeWidget("", "photo", "DP-1", WidgetSize::Small, {0, 0, 0}), extentOf(WidgetSize::Small), "DP-1",
+                 100.0F, 100.0F
+             }
+    )
+             .state;
+    fs = transition(fs, layout, DragMove{"GONE", 100.0F, 100.0F}).state;
+    Transition cancelled = transition(fs, layout, DragEnd{});
+    const ApplyResult cancelledApplied = applyEffects(layout, cancelled.effects);
+    check(!cancelledApplied.saved && !cancelledApplied.addedId.has_value(), "an add off every screen must cancel");
     check(
         std::holds_alternative<Resting>(cancelled.state.mode)
             && !std::get<Resting>(cancelled.state.mode).selected.has_value(),
@@ -1113,7 +1126,7 @@ namespace {
           event = OpenPopover{gone};
           break;
         case 2:
-          event = Resize{gone, WidgetSize::Medium};
+          event = Resize{gone, extentOf(WidgetSize::Medium)};
           break;
         case 3:
           event = Remove{gone};
@@ -1130,23 +1143,23 @@ namespace {
       } else if (roll < 17) {
         event = Tab{chance(50)};
       } else if (roll < 25) {
-        event = ArrowMove{static_cast<Direction>(pick(4))};
+        event = ArrowMove{static_cast<Direction>(pick(4)), chance(30)};
       } else if (roll < 34) {
         if (const auto id = randomShownId()) {
           const LayoutScreen& scr = randomScreen();
           const Point p = randomPoint(scr);
-          event = BeginDragExisting{*id, scr.key, p.x, p.y};
+          event = chance(35) ? Event{BeginDragSize{*id, p.x, p.y}} : Event{BeginDragExisting{*id, scr.key, p.x, p.y}};
         }
       } else if (roll < 41) {
         const LayoutScreen& scr = randomScreen();
         const Point p = randomPoint(scr);
         const std::string& type = types[static_cast<std::size_t>(pick(static_cast<int>(types.size())))];
         const WidgetSize size = static_cast<WidgetSize>(pick(4));
-        event = BeginDragNew{makeWidget("", type, scr.key, size, {0, 0, 0}), size, scr.key, p.x, p.y};
+        event = BeginDragNew{makeWidget("", type, scr.key, size, {0, 0, 0}), extentOf(size), scr.key, p.x, p.y};
       } else if (roll < 52) {
         const LayoutScreen& scr = randomScreen();
         const Point p = randomPoint(scr);
-        event = DragMove{scr.key, p.x, p.y};
+        event = DragMove{scr.key, p.x, p.y, chance(30)};
       } else if (roll < 59) {
         event = DragEnd{};
       } else if (roll < 64) {
@@ -1162,7 +1175,7 @@ namespace {
         }
       } else if (roll < 78) {
         if (const auto id = randomShownId()) {
-          event = Resize{*id, static_cast<WidgetSize>(pick(4))};
+          event = Resize{*id, extentOf(static_cast<WidgetSize>(pick(4)))};
         }
       } else if (roll < 82) {
         if (const auto id = randomShownId()) {
@@ -1302,22 +1315,18 @@ namespace {
         std::println(
             stderr, "seed {} diff: got {} widgets, baseline {} widgets", seed, layout.widgets().size(), baseline.size()
         );
-        for (const auto& w : layout.widgets()) {
-          const auto* sp = std::get_if<GridSpot>(&w.spot);
-          std::println(
-              stderr, "  got id={} out={} place=({},{},{}) home={} settings={}", w.id, w.outputName,
-              sp ? sp->place.column : -1, sp ? sp->place.row : -1, sp ? sp->place.quarter : -1, sp && sp->home ? 1 : 0,
-              w.settings.size()
-          );
-        }
-        for (const auto& w : baseline) {
-          const auto* sp = std::get_if<GridSpot>(&w.spot);
-          std::println(
-              stderr, "  exp id={} out={} place=({},{},{}) home={} settings={}", w.id, w.outputName,
-              sp ? sp->place.column : -1, sp ? sp->place.row : -1, sp ? sp->place.quarter : -1, sp && sp->home ? 1 : 0,
-              w.settings.size()
-          );
-        }
+        const auto print = [](const char* which, const SavedWidgets& widgets) {
+          for (const auto& w : widgets) {
+            const auto* spot = std::get_if<FreeSpot>(&w.spot);
+            const FreeSpot at = spot != nullptr ? *spot : FreeSpot{.x = -1.0F, .y = -1.0F};
+            std::println(
+                stderr, "  {} id={} out={} at=({},{}) size={}x{} settings={}", which, w.id, w.outputName, at.x, at.y,
+                at.width, at.height, w.settings.size()
+            );
+          }
+        };
+        print("got", layout.widgets());
+        print("exp", baseline);
         check(false, "undo to start did not equal start");
       }
     }
@@ -1339,7 +1348,9 @@ TEST_MAIN(widget_edit_session) {
   testReadOnlyAndErrors();
   testTwoScreensDragAndUnplug();
   testPluginRemovalAndLateEvents();
-  testKeyboardAndMiniStep();
+  testKeyboard();
+  testHandle();
+  testGuidesOnMove();
   testBeginDragNewSelectsAddedWidget();
   testModelRuns();
   if (g_failures != 0) {

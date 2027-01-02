@@ -22,6 +22,8 @@ namespace andromeda {
     void clear();
     // Puts every status surface back on top of its layer, and every cover above them (LayerSurface::Stacking).
     void raiseStatus();
+    // Puts every surface of the bottom layer into its tree, in the order they were made (LayerSurface::homeTree).
+    void restackBottom();
     // True while a surface that covers the desktop to arrange it is mapped.
     [[nodiscard]] bool arrangesDesktop() const;
     // Re-send every layer surface's output scale; Windows::refreshScales does it for the windows.

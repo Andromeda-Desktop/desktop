@@ -2,12 +2,12 @@
 
 #include "core/latest_request.h"
 #include "render/animation/animation_manager.h"
-#include "render/core/texture_handle.h"
 #include "render/scene/input_dispatcher.h"
 #include "shell/desktop_layer/edit/widget_edit_session.h"
 #include "shell/desktop_layer/edit/widget_edit_view.h"
 #include "shell/desktop/widget_layout.h"
 #include "shell/editor/editor_chrome.h"
+#include "shell/editor/widget_gallery.h"
 #include "core/signal.h"
 #include "wayland/layer_surface.h"
 #include "widgets/placed_widgets.h"
@@ -76,6 +76,8 @@ public:
     std::function<void(std::optional<editor::Tab>)> showLockScreen;
     // Its first frame is drawn.
     std::function<void()> shown;
+    // The on-screen keyboard's place on a screen, by its key.
+    std::function<std::optional<InputRect>(const std::string& screen)> keyboardOn;
   };
 
   WidgetEditOverlay(Services services, Actions actions);
@@ -108,7 +110,6 @@ public:
 
 private:
   struct OverlaySurface;
-  struct Preview;
 
   struct Press {
     std::string screen;
@@ -137,7 +138,7 @@ private:
   void prepareFrame(OverlaySurface& surface);
   void draw(OverlaySurface& surface);
   // `all` holds every close button, also the ones the held widget covers now.
-  void drawWidgets(OverlaySurface& surface, Node& parent, const desktop_edit::View& all);
+  void drawWidgets(OverlaySurface& surface, const desktop_edit::View& all);
   void placeDrag(OverlaySurface& surface);
   [[nodiscard]] std::vector<std::string> dragScreens() const;
   void drawGallery(OverlaySurface& surface, Node& parent);
@@ -151,13 +152,6 @@ private:
   // Glass above the editor (bar, dock) keeps its stored backdrop where the editor draws nothing.
   void updateContentRegion(OverlaySurface& surface);
   void tabShown(std::optional<editor::Tab> tab);
-
-  void openGallery();
-  void updateOffers();
-  void schedulePreviews();
-  void renderPreviews();
-  void renderPreview(Preview& preview);
-  [[nodiscard]] std::vector<float> tileWidths() const;
 
   [[nodiscard]] OverlaySurface* surfaceFor(const std::string& key) const;
   [[nodiscard]] const Screen* screenAt(float x, float y) const;
@@ -192,14 +186,14 @@ private:
   void closeStyle();
   // One step back, or on again.
   void walkHistory(bool on);
-  // From the style panel. What the setting holds when a larger clock had no room.
-  std::optional<double> changeSetting(const std::string& key, WidgetSettingValue value);
+  // From the style panel.
+  void changeSetting(const std::string& key, WidgetSettingValue value);
   void settleSetting(const std::string& key);
   // True when the panel took the key.
   bool styleKey(OverlaySurface& surface, const KeyboardEvent& event);
   void resizeSelected(desktop_widgets::WidgetSize size);
   void addOffer(int index, const std::string& screen);
-  // False without room.
+  // False when nothing can be added now.
   bool addOffer(const desktop_edit::Offer& offer, const std::string& screen);
   // The keys go to the words on the Text tab.
   void typeWords();
@@ -235,16 +229,9 @@ private:
   bool m_keyboardFocus = false;
   std::optional<desktop_edit::ViewItem> m_hover;
 
-  desktop_edit::GalleryFilter m_filter = desktop_edit::GalleryFilter::ForYou;
-  std::string m_query;
+  WidgetGallery m_gallery;
   float m_scroll = 0.0F;
   float m_chipScroll = 0.0F;
-  std::vector<desktop_edit::PluginKind> m_plugins;
-  std::vector<std::string> m_available;
-  std::vector<desktop_edit::GalleryFilter> m_filters;
-  std::vector<desktop_edit::Offer> m_offers;
-  std::unordered_map<std::string, std::unique_ptr<Preview>> m_previews;
-  bool m_previewsPending = false;
 
   // The settings last asked for: every frame of an open popover or panel asks again, and a font list is long.
   struct StyleSpecs {
@@ -254,8 +241,6 @@ private:
     std::vector<settings::WidgetSettingSpec> specs;
   };
   mutable std::optional<StyleSpecs> m_styleSpecs;
-  // Said once while a slider pushes on.
-  bool m_noRoomSaid = false;
   // Which way a lifted widget goes home.
   bool m_refused = false;
   LatestRequest m_tidyRequest;

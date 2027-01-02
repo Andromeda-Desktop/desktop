@@ -13,13 +13,18 @@
 class Box;
 class ConfigService;
 class Label;
+class LockCalendarClient;
 
 namespace desktop_cards {
 
   // The "Your day" card: the month over the next events, the next event on the day's timeline, or only that event.
   class DayCard : public WidgetCard {
   public:
-    DayCard(desktop_widgets::WidgetSize size, CalendarService* calendar, const ConfigService* config);
+    // `lockCalendar`: where the lock process, which has no calendar service, has the events from.
+    DayCard(
+        desktop_widgets::WidgetSize size, CalendarService* calendar, LockCalendarClient* lockCalendar,
+        const ConfigService* config
+    );
     ~DayCard() override;
 
   protected:
@@ -49,8 +54,10 @@ namespace desktop_cards {
     void updateGround();
 
     CalendarService* m_calendar;
+    LockCalendarClient* m_lockCalendar;
     const ConfigService* m_config;
     std::optional<CalendarService::ChangeCallbackId> m_callback;
+    std::optional<std::uint64_t> m_lockCallback;
 
     DayCardData m_card;
     bool m_synced = false;

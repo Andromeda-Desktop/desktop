@@ -421,6 +421,18 @@ LumaGrid lumaGridOnScreen(const LumaGrid& picture, int imageWidth, int imageHeig
   return grid;
 }
 
+const LumaGrid&
+ScreenLuma::of(const LumaGrid& picture, int imageWidth, int imageHeight, const SharedTextureScreen& screen) {
+  if (imageWidth != m_imageWidth || imageHeight != m_imageHeight || screen != m_screen || picture != m_picture) {
+    m_grid = lumaGridOnScreen(picture, imageWidth, imageHeight, screen);
+    m_picture = picture;
+    m_imageWidth = imageWidth;
+    m_imageHeight = imageHeight;
+    m_screen = screen;
+  }
+  return m_grid;
+}
+
 // ── Lease ────────────────────────────────────────────────────────────────────
 
 SharedTextureCache::Lease::Lease(SharedTextureCache* cache, std::weak_ptr<void> lifetimeToken, std::uint64_t id)

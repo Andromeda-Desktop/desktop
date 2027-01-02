@@ -1,4 +1,4 @@
-#include "shell/desktop_layer/edit/widget_style.h"
+#include "shell/editor/widget_style.h"
 
 #include "core/files/directory_scanner.h"
 #include "design_tokens.h"
@@ -8,6 +8,7 @@
 #include "shell/desktop/clock_model.h"
 #include "shell/desktop/desktop_widget_looks.h"
 #include "shell/desktop/desktop_widget_settings_registry.h"
+#include "shell/desktop/widget_catalogue.h"
 #include "shell/shortcuts/shortcut_registry.h"
 #include "tokens/desktop_clock.h"
 #include "util/string_utils.h"
@@ -70,10 +71,12 @@ namespace desktop_edit {
       specs.push_back(std::move(faces));
 
       // A clock without a weight or width of its own shows its face's.
-      specs.push_back(rangeSpec(
-          "weight", "desktop-widgets.style.weight", WidgetControlKind::Int, std::int64_t{face.weight},
-          std::max(face.weightMin, kThinnestWeight), face.weightMax, 10.0
-      ));
+      if (face.weightMax > face.weightMin) {
+        specs.push_back(rangeSpec(
+            "weight", "desktop-widgets.style.weight", WidgetControlKind::Int, std::int64_t{face.weight},
+            std::max(face.weightMin, kThinnestWeight), face.weightMax, 10.0
+        ));
+      }
       if (face.widthMax > face.widthMin) {
         specs.push_back(rangeSpec(
             "width", "desktop-widgets.style.width", WidgetControlKind::Int, std::int64_t{face.width}, face.widthMin,
@@ -214,6 +217,26 @@ namespace desktop_edit {
     return specs;
   }
 
+  std::vector<WidgetSettingSpec> styleSpecs(const GridWidgetState& widget, const Config& config) {
+    std::vector<WidgetSettingSpec> specs = styleSpecs(widget.type, widget.settings, config);
+    if (widget.type == "world_clock" && shapeOf(widget) == desktop_widgets::WidgetSize::Small) {
+      // One dial has one place.
+      return only(std::move(specs), "zone");
+    }
+    return specs;
+  }
+
+  std::vector<WidgetSettingSpec> lockStyleSpecs(const GridWidgetState& widget, const Config& config) {
+    std::vector<WidgetSettingSpec> specs = styleSpecs(widget, config);
+    if (const CatalogueEntry* entry = entryOf(widget.type); entry != nullptr && entry->lock == OnLock::Private) {
+      WidgetSettingSpec shown =
+          makeSpec(kShowLocked, "desktop-widgets.style.show-locked", WidgetControlKind::Bool, false);
+      shown.note = i18n::tr("desktop-widgets.style.show-locked-note");
+      specs.insert(specs.begin(), std::move(shown));
+    }
+    return specs;
+  }
+
   WidgetSettings
   withSetting(std::string_view type, WidgetSettings settings, const std::string& key, WidgetSettingValue value) {
     if ((type == "clock" || type == "words") && key == "face") {
@@ -223,17 +246,6 @@ namespace desktop_edit {
     }
     settings.insert_or_assign(key, std::move(value));
     return settings;
-  }
-
-  double nearestWithRoom(double now, double wanted, double step, const std::function<bool(double)>& hasRoom) {
-    const double unit = (wanted < now ? -1.0 : 1.0) * std::max(step, 1.0e-6);
-    int fits = 0;
-    auto beyond = static_cast<int>(std::ceil((wanted - now) / unit));
-    while (beyond - fits > 1) {
-      const int middle = fits + (beyond - fits) / 2;
-      (hasRoom(now + middle * unit) ? fits : beyond) = middle;
-    }
-    return now + fits * unit;
   }
 
 } // namespace desktop_edit

@@ -64,6 +64,13 @@ namespace desktop_settings {
       return baseSpec(key, WidgetControlKind::Bool, defaultValue);
     }
 
+    // Off in a saved widget without it; a new sticker is given it (the catalogue's newSettings).
+    WidgetSettingSpec depthSpec() {
+      auto spec = boolSpec("behind", false);
+      spec.labelKey = "desktop-widgets.style.depth";
+      return spec;
+    }
+
     WidgetSettingSpec
     intSpec(std::string_view key, std::int64_t defaultValue, double minValue, double maxValue, double step = 1.0) {
       auto spec = baseSpec(key, WidgetControlKind::Int, defaultValue);
@@ -398,11 +405,13 @@ namespace desktop_settings {
            {"pill", "desktop-widgets.editor.settings.photo-shape-pill"}}
       ));
       add(stringSpec("crop", "0.5,0.5,1"));
+      add(depthSpec());
     } else if (type == "quick") {
       add(stringSpec("action", "wifi"));
     } else if (type == "sticker") {
       add(stringSpec("image_path"));
       add(doubleSpec("opacity", 1.0, 0.0, 1.0, 0.01));
+      add(depthSpec());
     } else if (type == "weather") {
       add(colorSpec("color", "on_surface"));
       add(fontFamilySpec());

@@ -40,7 +40,8 @@ colours); Increase Contrast and Reduce Transparency still win over clear. Light 
 above and shaded below. Clear glass is fullest at the top and along its edges and lets more of the picture through toward
 the foot and in the middle of a stroke, so that it reads as glass over an even sky as well. A faint hue behind the letters grows until it can be named, and a picture without colour gives
 none. What stands in front of a clock keeps its own soft edge, down to single hairs, and casts a soft shadow on the glass
-and on nothing else. The date beside it takes the glass's tone: white by light glass, the light scheme's label_1 without a
+and on nothing else. A sticker or a photo with its depth effect on stands behind the same front, cut out with the same
+soft edge and without a shadow; a new sticker starts with it on, a new photo with it off. The date beside the clock takes the glass's tone: white by light glass, the light scheme's label_1 without a
 shadow by dark glass.
 
 The ink of bar and dock turns black when four fifths of the surface is over something brighter than .74, and white again below .62.

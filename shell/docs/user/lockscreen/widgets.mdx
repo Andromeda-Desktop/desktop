@@ -15,23 +15,49 @@ Lockscreen widgets use the same widget types and per-type settings as [desktop w
 ```toml
 [lockscreen_widgets]
 enabled = true
+schema_version = 4
 
-[lockscreen_widgets.widget.clock_main]
-type     = "clock"
+[lockscreen_widgets.widget.weather_main]
+type     = "weather"
 output   = "DP-1"
-cx         = 1600.0
-cy         = 120.0
-box_width  = 360.0
-box_height = 120.0
-rotation   = 0.0
-
-[lockscreen_widgets.widget.clock_main.settings]
-format = "{:%H:%M}"
+x        = 0.85
+y        = 0.2
+width    = 336.0
+height   = 160.0
 ```
 
 When enabled, widgets render on each lock surface, over the same blurred and tinted wallpaper as the rest of the lock screen. To show a clock on the lock screen, add a **clock** widget.
 
 Text widgets (clock, weather, media player, label, sysmon) support a per-widget `font_family` setting just like desktop widgets - empty inherits the shell font. See [Desktop widgets - Common settings](/noctalia/desktop/widgets/#common-settings).
+
+A press on a lock screen widget never opens an app, a panel or a dialog, and never ticks off a task. Only the music buttons work there.
+
+---
+
+## Private widgets
+
+Anyone near the computer can read a locked screen. A `calendar`, `notes`, `phone`, `recent_files` or `todo` widget therefore shows only its name and "Unlock to see" there, until you turn on **Show on the locked screen** in its settings. Each widget has its own switch:
+
+```toml
+[lockscreen_widgets.widget.tasks]
+type   = "todo"
+output = "DP-1"
+x      = 0.2
+y      = 0.75
+width  = 336.0
+height = 160.0
+
+[lockscreen_widgets.widget.tasks.settings]
+show_locked = true
+```
+
+| Widget         | What it shows when the switch is on                                        |
+| -------------- | -------------------------------------------------------------------------- |
+| `calendar`     | The next events, as on the desktop                                         |
+| `notes`        | The note                                                                   |
+| `todo`         | The tasks, without the field that adds one                                 |
+| `recent_files` | The names of the files, without their pictures                             |
+| `phone`        | The battery and how many notifications there are, never what they say      |
 
 ---
 
@@ -47,13 +73,17 @@ You can also use **Settings → System → Security → Lock screen → Toggle E
 
 ### Controls
 
-Same interaction model as desktop widget edit mode (move, rotate, resize, grid snap, center guides, toolbar), except the **login box** widget can only be moved (not resized or rotated). You can toggle the visibility of login boxes for individual monitors using the eye icon in the toolbar, provided that at least one login box remains visible across all monitors. Select it and open the settings inspector to adjust panel and input styling; **Reset to Defaults** at the bottom restores all login box settings. See [Desktop widgets - Edit mode](/noctalia/desktop/widgets/#edit-mode).
+Drag a widget to any place, over another one too, and pull its bottom right corner to any size. Near an edge, the middle of the screen or another widget, a guide line shows and the widget lines up with it; hold **Alt** to place it freely. The arrow keys move the picked widget by 8 px (40 px with **Shift**), **Ctrl** and the arrow keys size it, and **Delete** removes it. A widget that lies where the password field is stays under it.
+
+The same as in desktop widget edit mode, except the **login box** widget can only be moved (not resized or rotated). You can toggle the visibility of login boxes for individual monitors using the eye icon in the toolbar, provided that at least one login box remains visible across all monitors. Select it and open the settings inspector to adjust panel and input styling; **Reset to Defaults** at the bottom restores all login box settings. See [Desktop widgets - Edit mode](/noctalia/desktop/widgets/#edit-mode).
 
 ---
 
 ## Config format
 
-The schema mirrors `[desktop_widgets]`: `enabled`, `schema_version`, optional `[lockscreen_widgets.grid]`, `widget_order`, and `[lockscreen_widgets.widget.<id>]` tables with `type`, `output`, `cx`, `cy`, `box_width`, `box_height`, `rotation`, `enabled`, and `[lockscreen_widgets.widget.<id>.settings]`.
+The schema mirrors `[desktop_widgets]`: `enabled`, `schema_version`, optional `[lockscreen_widgets.grid]`, `widget_order`, and `[lockscreen_widgets.widget.<id>]` tables with `type`, `output`, `x`, `y`, `width`, `height`, `enabled`, and `[lockscreen_widgets.widget.<id>.settings]`. The fields mean the same as there. Only the login box keeps its place in pixels (`cx`, `cy`, `box_width`, `box_height`, with `placement_width` and `placement_height` for the size of its screen).
+
+A file from an older version still works. The first change in the editor saves it in this form and keeps the old one beside it as `lockscreen-widgets-v2.toml`.
 
 `output` accepts an exact connector name or a unique monitor description, make, model, or serial selector, with the same case-sensitive, whole-token matching as bar and dock overrides. See [Desktop widgets - Monitor matching](/noctalia/desktop/widgets/#monitor-matching). The selector stays in the saved configuration when connectors change, so placement follows the matching monitor. Selectors matching multiple monitors are inactive and logged as warnings; use a more specific description or serial.
 

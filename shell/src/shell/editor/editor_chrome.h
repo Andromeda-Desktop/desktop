@@ -4,7 +4,9 @@
 #include "platform/surface.h"
 #include "render/animation/animation_manager.h"
 #include "render/core/color.h"
+#include "render/core/texture_handle.h"
 #include "shell/auth/auth_layout.h"
+#include "shell/auth/clock_depth.h"
 
 #include <array>
 #include <cstdint>
@@ -12,6 +14,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 class Box;
@@ -89,16 +92,47 @@ namespace editor {
     bool operator==(const Swatch&) const = default;
   };
 
+  // A still of a widget, as large as its tile. The glass under it: where in the tile and how round; no radius: none.
+  struct TileStill {
+    TextureId texture;
+    // Another one: the same texture has other pixels.
+    std::uint32_t revision = 0;
+    float width = 0.0F;
+    float height = 0.0F;
+    AuthRect ground;
+    float radius = 0.0F;
+    bool operator==(const TileStill&) const = default;
+  };
+
+  // A widget of a look, its middle in shares of the tile.
+  struct LookWidget {
+    float x = 0.5F;
+    float y = 0.5F;
+    TileStill still;
+    bool operator==(const LookWidget&) const = default;
+  };
+
   struct LookTile {
     std::string name;
+    // None of `lines` and `glyph`: the look has no clock.
     ClockSample clock;
     Swatch ink;
     // The height of the digits as a share of the tile's.
     float size = 0.3F;
     // How opaque the digits are: glass and tint let the picture through.
     float opacity = 1.0F;
-    // The top of the digits as a share of the tile's height.
+    // The top of the digits as a share of the tile's height, and their middle as one of its width.
     float top = 0.25F;
+    float middle = 0.5F;
+    // Behind what stands in front in the picture.
+    bool behind = false;
+    std::vector<LookWidget> widgets;
+    // Of its own, in place of LookTools::picture: a file or "color:#rrggbb".
+    std::optional<std::string> picture;
+    // One of the user's own, with a button that takes it away.
+    bool removable = false;
+    // A line before it: the first of its kind.
+    bool apart = false;
     bool operator==(const LookTile&) const = default;
   };
 
@@ -115,6 +149,13 @@ namespace editor {
     // The picture under every look; empty: `plain`.
     std::string picture;
     Color plain;
+    // As that picture is on the screen, for what of it stands in front of a clock; no wallpaper: nothing does.
+    ClockBackdrop backdrop;
+    // The width of the screen over its height: a tile is a small screen. 0: a tile of the usual width.
+    float aspect = 0.0F;
+    // A tile before the others that keeps the screen as it is: whether it is there, and can be pressed.
+    bool keeps = false;
+    bool canKeep = false;
     std::vector<LookTile> tiles;
     int picked = -1;
     std::vector<Chip> chips;
@@ -161,18 +202,26 @@ namespace editor {
     bool operator==(const ClockTools&) const = default;
   };
 
-  // A widget to add, or one that is there: what it says now, else its symbol.
+  // A widget to add, or one that is there: its still, else what it says now, else its symbol.
   struct WidgetTile {
     std::string value;
     std::string glyph;
     std::string name;
     bool on = false;
+    // Pressed again, it goes.
+    bool choice = false;
+    std::optional<TileStill> still;
     bool operator==(const WidgetTile&) const = default;
   };
 
   struct WidgetTools {
     std::vector<WidgetTile> tiles;
     std::vector<Chip> chips;
+    std::vector<std::string> filters;
+    int filter = 0;
+    std::string query;
+    // A line under an empty row.
+    std::string empty;
     bool operator==(const WidgetTools&) const = default;
   };
 
@@ -186,6 +235,8 @@ namespace editor {
     bool allFonts = false;
     // Whether this side has texts of the user's own.
     bool text = true;
+    // A line under the top bar, for a host that covers the notifications. Empty: none.
+    std::string message;
     PictureTools pictures;
     LookTools looks;
     ClockTools clock;
@@ -211,6 +262,8 @@ namespace editor {
     virtual void setBlur(float value) = 0;
     virtual void setDim(float value) = 0;
     virtual void pickLook(std::size_t index) = 0;
+    virtual void keepLook() = 0;
+    virtual void removeLook(std::size_t index) = 0;
     virtual void pressLookChip(std::size_t index) = 0;
     // Index into ClockTools::fonts, or `all`.
     virtual void pickFont(std::size_t index, bool all) = 0;
@@ -226,11 +279,16 @@ namespace editor {
     virtual void addText() = 0;
     virtual void pickWidget(std::size_t index) = 0;
     virtual void pressWidgetChip(std::size_t index) = 0;
+    virtual void filterWidgets(std::size_t filter) = 0;
+    virtual void searchWidgets(const std::string& text) = 0;
     // A slider or the pad was let go: the changes since its press are one step.
     virtual void settled() = 0;
   };
 
   class ShapePad;
+
+  // The larger part of `area` above or below the on-screen keyboard.
+  [[nodiscard]] AuthRect roomBeside(const AuthRect& area, const std::optional<InputRect>& keyboard) noexcept;
 
   class EditorChrome {
   public:
@@ -258,8 +316,11 @@ namespace editor {
     void setAway(bool away);
     // Where the clock stands: its card opens on the side that hides less of it, and stays there while it is open.
     void setClockAt(const AuthRect& clock) { m_clockAt = clock; }
-    // Lays the tools out within `area` of the surface.
-    void layout(Renderer& renderer, const AuthRect& area, float scale);
+    // Lays the tools out within `area` of the surface, above or below the on-screen keyboard. They move there as it
+    // comes, goes or rests elsewhere.
+    void layout(Renderer& renderer, const AuthRect& area, const std::optional<InputRect>& keyboard, float scale);
+    // The part of `area` the tools have.
+    [[nodiscard]] AuthRect room() const noexcept { return m_room; }
 
     // The tool under a point; the picture and the clock are under every other one.
     [[nodiscard]] bool covers(float x, float y) const;
@@ -279,6 +340,8 @@ namespace editor {
     void addGlass(std::vector<GlassCard>& cards) const;
     [[nodiscard]] AuthRect top() const noexcept { return m_topRect; }
     [[nodiscard]] AuthRect card() const noexcept { return m_cardRect; }
+    // Where a card may go, at the left or the right, as high as it may be.
+    [[nodiscard]] AuthRect cardRoom(bool left) const noexcept;
     [[nodiscard]] bool cardShown() const noexcept { return m_cardOpen > 0.0F; }
     // Tab and Shift+Tab walk the tools; false past their end.
     bool moveFocus(bool backwards);
@@ -300,15 +363,22 @@ namespace editor {
     void buildTray();
     void rebuildPictures(Renderer& renderer);
     void rebuildLooks(Renderer& renderer);
+    std::unique_ptr<Node> lookTile(Renderer& renderer, std::size_t index, float w, float h);
+    // What stands in front of the clocks of the looks, over the picture in use.
+    void syncLookFronts(Renderer& renderer);
+    [[nodiscard]] float lookWidth() const noexcept;
     void rebuildFonts(Renderer& renderer);
     void rebuildWidgets(Renderer& renderer);
+    // The tiles alone: the search field keeps its focus while its text changes them.
+    void rebuildWidgetTiles(Renderer& renderer);
     void rebuildCard(Renderer& renderer);
     void syncCard();
     void layoutTop(Renderer& renderer, const AuthRect& area);
     void layoutTray(Renderer& renderer, const AuthRect& area);
-    void layoutCard(Renderer& renderer, const AuthRect& area);
+    void layoutCard(Renderer& renderer);
     void loadPictures(Renderer& renderer);
     void place();
+    void moveTo(const AuthRect& whole, const AuthRect& area);
     void drive(AnimationManager::Id& id, float& value, float to);
     [[nodiscard]] std::unique_ptr<Node> clockSample(
         Renderer& renderer, const ClockSample& sample, float width, float height, float size, const Swatch* ink
@@ -330,12 +400,17 @@ namespace editor {
     Node* m_parent = nullptr;
     Node* m_root = nullptr;
     Flex* m_top = nullptr;
+    Flex* m_message = nullptr;
+    Label* m_messageText = nullptr;
+    AuthRect m_messageRect;
     Segmented* m_sides = nullptr;
     Button* m_undo = nullptr;
     Button* m_redo = nullptr;
     Node* m_tray = nullptr;
     std::array<Button*, kTabs.size()> m_tabs{};
     Flex* m_tabRow = nullptr;
+    // The fonts that it was laid out with (Renderer::textMetricsGeneration()).
+    std::uint64_t m_tabMetrics = 0;
     // One of them at a time: what the open tab shows.
     Node* m_content = nullptr;
     std::optional<Tab> m_contentTab;
@@ -352,6 +427,15 @@ namespace editor {
     std::vector<Button*> m_choices;
     std::vector<Label*> m_choiceNames;
     std::vector<Button*> m_rowChips;
+    // The one of m_choices last shown as in use.
+    int m_choiceShown = -1;
+    std::vector<Image*> m_lookFronts;
+    std::unique_ptr<ClockDepth> m_lookDepth;
+    std::shared_ptr<const TextureHandle> m_lookFront;
+    Node* m_widgetStrip = nullptr;
+    // The tiles with glass under them.
+    std::vector<std::pair<Node*, TileStill>> m_stills;
+    Input* m_search = nullptr;
     Slider* m_blur = nullptr;
     Slider* m_dim = nullptr;
 
@@ -371,7 +455,17 @@ namespace editor {
     std::array<Slider*, kClockSliders> m_sliders{};
     float m_cardHeight = 0.0F;
 
+    // The tools leave to the edges of m_whole. m_room is the part beside the on-screen keyboard; they are laid out in
+    // m_area, which starts higher than a low room so that only the top bar is outside of it.
+    AuthRect m_whole;
+    AuthRect m_room;
     AuthRect m_area;
+    // How far the edges of m_area were from where they are, and 0 to 1: the way from there.
+    float m_topFrom = 0.0F;
+    float m_bottomFrom = 0.0F;
+    float m_arrived = 1.0F;
+    AnimationManager::Id m_arrivedAnim = 0;
+    float m_cardMost = 0.0F;
     AuthRect m_topRect;
     AuthRect m_trayClosed;
     AuthRect m_trayOpen;

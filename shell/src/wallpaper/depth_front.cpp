@@ -584,6 +584,132 @@ std::vector<std::uint8_t> cropDepthFront(const DepthMask& mask, const DepthView&
   return front;
 }
 
+DepthScreen depthScreen(const DepthMask& mask, const DepthView& view, float scale) {
+  // A mask's edge is found in a picture no finer than this, and the map stays under 4 MB.
+  constexpr float kMostAcross = 2560.0F;
+  // The screen is cut in strips, so that the filter's tables stay small.
+  constexpr int kStrip = 240;
+  DepthScreen out;
+  const float side = std::max(view.screenWidth, view.screenHeight);
+  if (side <= 0.0F || scale <= 0.0F) {
+    return out;
+  }
+  out.scale = std::min(scale, kMostAcross / side);
+  const int across = static_cast<int>(std::ceil(view.screenWidth));
+  const int down = static_cast<int>(std::ceil(view.screenHeight));
+  const auto pixels = [&out](int length) { return static_cast<int>(std::lround(static_cast<float>(length) * out.scale)); };
+  out.width = pixels(across);
+  out.height = pixels(down);
+  for (int top = 0; top < down; top += kStrip) {
+    const int height = std::min(kStrip, down - top);
+    const int first = pixels(top);
+    const DepthBox box{
+        .x = 0, .y = top, .width = across, .height = height, .pixelWidth = out.width, .pixelHeight = pixels(top + height) - first
+    };
+    const std::vector<std::uint8_t> strip = cropDepthFront(mask, view, box);
+    if (strip.empty()) {
+      continue;
+    }
+    if (out.front.empty()) {
+      out.front.assign(static_cast<std::size_t>(out.width) * static_cast<std::size_t>(out.height), 0);
+    }
+    std::ranges::copy(strip, out.front.begin() + static_cast<std::ptrdiff_t>(first) * out.width);
+  }
+  return out;
+}
+
+std::vector<std::uint8_t> DepthScreen::crop(const DepthBox& box) const {
+  if (front.empty() || box.width <= 0 || box.height <= 0 || box.pixelWidth <= 0 || box.pixelHeight <= 0) {
+    return {};
+  }
+  // Two samples and the weight of the second, in 1/256; outside the screen: none.
+  struct Between {
+    int first = -1;
+    int second = -1;
+    std::uint32_t weight = 0;
+  };
+  const auto between = [this](int from, int length, int count, int size) {
+    std::vector<Between> taps;
+    taps.reserve(static_cast<std::size_t>(count));
+    const float step = static_cast<float>(length) / static_cast<float>(count);
+    for (int i = 0; i < count; ++i) {
+      const float at = (static_cast<float>(from) + (static_cast<float>(i) + 0.5F) * step) * scale - 0.5F;
+      if (at < -0.5F || at > static_cast<float>(size) - 0.5F) {
+        taps.push_back({});
+        continue;
+      }
+      const float first = std::floor(at);
+      taps.push_back({
+          .first = std::max(0, static_cast<int>(first)),
+          .second = std::min(size - 1, static_cast<int>(first) + 1),
+          .weight = static_cast<std::uint32_t>(std::lround((at - first) * 256.0F)),
+      });
+    }
+    return taps;
+  };
+  const std::vector<Between> columns = between(box.x, box.width, box.pixelWidth, width);
+  const std::vector<Between> rows = between(box.y, box.height, box.pixelHeight, height);
+  std::vector<std::uint8_t> out(static_cast<std::size_t>(box.pixelWidth) * static_cast<std::size_t>(box.pixelHeight), 0);
+  std::uint8_t any = 0;
+  std::size_t at = 0;
+  for (const Between& row : rows) {
+    if (row.first < 0) {
+      at += columns.size();
+      continue;
+    }
+    const std::uint8_t* upper = front.data() + static_cast<std::ptrdiff_t>(row.first) * width;
+    const std::uint8_t* lower = front.data() + static_cast<std::ptrdiff_t>(row.second) * width;
+    for (const Between& column : columns) {
+      if (column.first >= 0) {
+        const std::uint32_t top = upper[column.first] * (256U - column.weight) + upper[column.second] * column.weight;
+        const std::uint32_t bottom = lower[column.first] * (256U - column.weight) + lower[column.second] * column.weight;
+        out[at] = static_cast<std::uint8_t>((top * (256U - row.weight) + bottom * row.weight + 32768U) >> 16U);
+        any |= out[at];
+      }
+      ++at;
+    }
+  }
+  return any != 0 ? out : std::vector<std::uint8_t>{};
+}
+
+float DepthScreen::hidden(const DepthBox& box) const {
+  constexpr int kPoints = 48;
+  if (front.empty() || box.width <= 0 || box.height <= 0) {
+    return 0.0F;
+  }
+  const auto at = [this](int from, int length, int point) {
+    const float middle = (static_cast<float>(point) + 0.5F) / static_cast<float>(kPoints);
+    return static_cast<int>(std::floor((static_cast<float>(from) + static_cast<float>(length) * middle) * scale));
+  };
+  std::uint32_t hidden = 0;
+  for (int down = 0; down < kPoints; ++down) {
+    const int y = at(box.y, box.height, down);
+    if (y < 0 || y >= height) {
+      continue;
+    }
+    for (int across = 0; across < kPoints; ++across) {
+      const int x = at(box.x, box.width, across);
+      if (x >= 0 && x < width) {
+        hidden += front[static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)];
+      }
+    }
+  }
+  return static_cast<float>(hidden) / (255.0F * static_cast<float>(kPoints * kPoints));
+}
+
+float hiddenShare(const GlassCoverage& coverage, std::span<const std::uint8_t> front) {
+  if (coverage.alpha.size() != front.size()) {
+    return 0.0F;
+  }
+  std::uint64_t all = 0;
+  std::uint64_t hidden = 0;
+  for (std::size_t i = 0; i < front.size(); ++i) {
+    all += coverage.alpha[i];
+    hidden += static_cast<std::uint64_t>(coverage.alpha[i]) * front[i] / 255U;
+  }
+  return all > 0 ? static_cast<float>(hidden) / static_cast<float>(all) : 0.0F;
+}
+
 bool depthFrontReadable(std::span<const GlassCoverage> every, std::span<const std::uint8_t> front) {
   if (every.empty() || std::ranges::any_of(every, [&](const GlassCoverage& face) {
         return face.alpha.size() != front.size();

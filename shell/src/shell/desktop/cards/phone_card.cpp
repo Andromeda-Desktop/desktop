@@ -78,21 +78,23 @@ namespace desktop_cards {
     return card;
   }
 
-  PhoneCard::PhoneCard(WidgetSize size, LinkService& link, NotificationManager& notifications)
-      : WidgetCard(size), m_link(link), m_notifications(notifications) {}
+  PhoneCard::PhoneCard(
+      WidgetSize size, const LinkPhoneState& link, LinkService* app, NotificationManager* notifications
+  )
+      : WidgetCard(size), m_link(link), m_app(app), m_notifications(notifications) {}
 
   PhoneCard::~PhoneCard() {
     if (m_events.has_value()) {
-      m_notifications.removeEventCallback(*m_events);
-      m_notifications.removeUnreadCountCallback(*m_unread);
+      m_notifications->removeEventCallback(*m_events);
+      m_notifications->removeUnreadCountCallback(*m_unread);
     }
   }
 
   void PhoneCard::build(Node& content) {
-    if (!sampled()) {
-      m_events = m_notifications.addEventCallback([this](const Notification&, NotificationEvent) { requestUpdate(); });
-      m_unread = m_notifications.addUnreadCountCallback([this] { requestUpdate(); });
-      m_sharing = m_notifications.screenSharedChanged().connect([this] { requestUpdate(); });
+    if (!sampled() && m_notifications != nullptr) {
+      m_events = m_notifications->addEventCallback([this](const Notification&, NotificationEvent) { requestUpdate(); });
+      m_unread = m_notifications->addUnreadCountCallback([this] { requestUpdate(); });
+      m_sharing = m_notifications->screenSharedChanged().connect([this] { requestUpdate(); });
     }
     setGlassInks({{.ink = white(kInkDimmed)}, {.ink = kAmber}});
     m_symbol = static_cast<Glyph*>(content.addChild(std::make_unique<Glyph>()));
@@ -117,7 +119,11 @@ namespace desktop_cards {
 
   PhoneInput PhoneCard::input() const {
     if (sampled()) {
-      return sample::phone();
+      PhoneInput made = sample::phone();
+      if (onLock()) {
+        made.alerts.clear();
+      }
+      return made;
     }
     const LinkDevice* device = phone::primary(m_link);
     if (device == nullptr) {
@@ -127,17 +133,19 @@ namespace desktop_cards {
     PhoneInput out{
         .name = device->name,
         .symbol = device->connected ? "device-mobile" : "device-mobile-off",
-        .connection = phone::connectionText(m_link, *device),
+        .connection = m_app != nullptr ? phone::connectionText(*m_app, *device)
+            : device->connected        ? i18n::tr("bar.widgets.phone.connected")
+                                       : i18n::tr("bar.widgets.phone.not-connected"),
         .connected = device->connected,
         .battery = status != nullptr ? std::optional{static_cast<int>(status->battery)} : std::nullopt,
         .charging = status != nullptr && status->charging,
         .notifications = static_cast<int>(m_link.notificationCount(device->id)),
-        .shared = m_notifications.screenShared(),
+        .shared = m_notifications != nullptr && m_notifications->screenShared(),
     };
-    if (out.shared) {
+    if (m_notifications == nullptr || out.shared) {
       return out;
     }
-    for (const NotificationHistoryEntry& entry : std::views::reverse(m_notifications.history())) {
+    for (const NotificationHistoryEntry& entry : std::views::reverse(m_notifications->history())) {
       const Notification& each = entry.notification;
       if (OneAlert::side(each.desktopEntry.value_or(std::string())) != OneAlert::Side::Phone || each.hideContent) {
         continue;
@@ -168,17 +176,21 @@ namespace desktop_cards {
   }
 
   void PhoneCard::openAlert(std::size_t index) {
-    if (sampled() || index >= m_card.alerts.size()) {
+    if (sampled() || m_notifications == nullptr || index >= m_card.alerts.size()) {
       return;
     }
     const std::uint32_t id = m_card.alerts[index].id;
-    if (!m_notifications.canInvoke(id, "default") || !m_notifications.invokeAction(id, "default")) {
+    if (!m_notifications->canInvoke(id, "default") || !m_notifications->invokeAction(id, "default")) {
       openPanel("notification-center");
     }
   }
 
   void PhoneCard::present(Renderer& renderer) {
-    showNotice(renderer, m_card.notice, [this] { m_link.openApp(); });
+    showNotice(renderer, m_card.notice, [this] {
+      if (m_app != nullptr) {
+        m_app->openApp();
+      }
+    });
     const bool here = m_card.notice.title.empty();
     setCardAction(
         here ? m_card.name + ", " + m_card.state + ", " + m_card.line : m_card.notice.title,

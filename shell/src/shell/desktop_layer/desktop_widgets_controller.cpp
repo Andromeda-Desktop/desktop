@@ -8,7 +8,6 @@
 #include "compositors/compositor_platform.h"
 #include "config/accessibility_settings.h"
 #include "config/config_service.h"
-#include "config/locale_settings.h"
 #include "config/shadow_settings.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
@@ -17,13 +16,11 @@
 #include "ipc/ipc_service.h"
 #include "notification/notification_manager.h"
 #include "notification/notifications.h"
-#include "render/render_target.h"
 #include "shell/desktop/clock_model.h"
+#include "shell/desktop/widget_catalogue.h"
 #include "shell/desktop_layer/desktop_widgets_host.h"
 #include "shell/desktop_layer/edit/widget_menu.h"
-#include "shell/desktop_layer/edit/widget_style.h"
-#include "shell/desktop/glass_clock_widget.h"
-#include "time/time_format.h"
+#include "shell/editor/widget_style.h"
 #include "tokens/menu.h"
 #include "ui/controls/context_menu_popup.h"
 #include "wallpaper/wallpaper_choices.h"
@@ -156,14 +153,16 @@ void DesktopWidgetsController::initialize(const DesktopWidgetsControllerServices
                 m_onEditShown();
               }
             },
+            .keyboardOn = [this](const std::string& screen) -> std::optional<InputRect> {
+              const WaylandOutput* output = desktop_widgets::findOutputByKey(*m_wayland, screen);
+              return output != nullptr && m_keyboardPlace ? m_keyboardPlace(output->output) : std::nullopt;
+            },
         }
     );
   }
   m_uiScale = uiScale();
-  m_layout.setFootprint([this](
-                            GridWidgetState& widget, const desktop_widgets::LayoutScreen& screen,
-                            const desktop_widgets::WidgetBox& box
-                        ) { return clockSpan(widget, screen, box); });
+  m_clockSizes.initialize(m_renderContext, m_config, m_wayland);
+  m_clockSizes.sizeIn(m_layout);
   loadFromConfig();
   m_initialized = true;
   if (m_config != nullptr) {
@@ -517,7 +516,20 @@ void DesktopWidgetsController::moveWidget(const std::string& id, const std::stri
 }
 
 void DesktopWidgetsController::resizeWidget(const std::string& id, desktop_widgets::WidgetSize size) {
-  if (m_layout.resize(id, size)) {
+  const auto shown = m_layout.shown();
+  const auto placed = std::ranges::find(shown, id, [](const auto& each) { return each.widget.id; });
+  const desktop_widgets::LayoutScreen* screen =
+      placed != shown.end() ? m_layout.screenFor(placed->widget.outputName) : nullptr;
+  if (screen == nullptr) {
+    return;
+  }
+  const desktop_widgets::WidgetExtent extent = desktop_widgets::extentOf(size);
+  const float width = extent.width * screen->grid.scale;
+  const float height = extent.height * screen->grid.scale;
+  const auto& box = placed->box;
+  if (m_layout.resize(
+          id, {box.x + (box.width - width) * 0.5F, box.y + (box.height - height) * 0.5F, width, height}
+      )) {
     layoutEdited();
   }
 }
@@ -707,45 +719,20 @@ void DesktopWidgetsController::setDepthStatus(
   }
 }
 
+void DesktopWidgetsController::setKeyboardPlace(std::function<std::optional<InputRect>(wl_output*)> place) {
+  m_keyboardPlace = std::move(place);
+}
+
+void DesktopWidgetsController::onKeyboardMoved() {
+  if (m_overlay != nullptr) {
+    m_overlay->requestLayout();
+  }
+}
+
 void DesktopWidgetsController::onDepthMasksChanged() {
   if (m_host != nullptr) {
     m_host->onDepthMasksChanged();
   }
-}
-
-std::optional<desktop_widgets::GridSpan> DesktopWidgetsController::clockSpan(
-    GridWidgetState& widget, const desktop_widgets::LayoutScreen& screen, const desktop_widgets::WidgetBox& box
-) const {
-  if (!desktop_clock::drawn(widget.type, widget.settings) || m_renderContext == nullptr) {
-    return std::nullopt;
-  }
-  if (widget.type == desktop_clock::kClockType && !widget.settings.contains("size")) {
-    widget.settings.insert_or_assign(
-        "size", static_cast<double>(std::round(desktop_clock::sizeFromBox(box.width, box.height, screen.grid.scale)))
-    );
-  }
-  const WaylandOutput* output =
-      m_wayland != nullptr ? desktop_widgets::findOutputByKey(*m_wayland, screen.key) : nullptr;
-  const ClockCells wanted{
-      .settings = desktop_clock::settingsFrom(widget.type, widget.settings),
-      .hour24 = m_config == nullptr || formatIs24Hour(localeSettings(m_config->config()).timeFormat),
-      .outputScale = output != nullptr ? output->configuredScale() : 1.0F,
-      .scale = screen.grid.scale,
-      .columns = screen.grid.columns,
-      .rows = screen.grid.rows,
-  };
-  const auto known = std::ranges::find(m_clockSpans, wanted, &std::pair<ClockCells, desktop_widgets::GridSpan>::first);
-  if (known != m_clockSpans.end()) {
-    return known->second;
-  }
-  ScaledRenderer renderer(*m_renderContext, wanted.outputScale);
-  const desktop_widgets::GridSpan span = clockFootprint(renderer, wanted.settings, wanted.hour24, screen.grid);
-  constexpr std::size_t kKept = 16;
-  if (m_clockSpans.size() >= kKept) {
-    m_clockSpans.erase(m_clockSpans.begin());
-  }
-  m_clockSpans.emplace_back(wanted, span);
-  return span;
 }
 
 float DesktopWidgetsController::uiScale() const {
@@ -933,7 +920,7 @@ void DesktopWidgetsController::handleConfigReload() {
     }
   }
   pruneWallpaperMasks();
-  m_clockSpans.clear();
+  m_clockSizes.clear();
 
   const bool calendarChanged = m_config != nullptr && m_config->lastChange().changed<CalendarConfig>();
   loadFromConfig();

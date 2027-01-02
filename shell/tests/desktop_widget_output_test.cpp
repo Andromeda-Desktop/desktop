@@ -27,16 +27,17 @@ namespace {
     return output;
   }
 
-  DesktopWidgetState makeWidget(std::string id, std::string selector, float width, float height) {
-    DesktopWidgetState widget;
+  GridWidgetState makeBox(std::string id, std::string selector, float width, float height) {
+    GridWidgetState widget;
     widget.id = std::move(id);
+    widget.type = "login_box";
     widget.outputName = std::move(selector);
-    widget.cx = width * 0.25F;
-    widget.cy = height * 0.75F;
-    widget.placementWidth = width;
-    widget.placementHeight = height;
+    widget.spot =
+        OldPlace{.cx = width * 0.25F, .cy = height * 0.75F, .screenWidth = width, .screenHeight = height};
     return widget;
   }
+
+  OldPlace& placeOf(GridWidgetState& widget) { return std::get<OldPlace>(widget.spot); }
 
   void checkSelection() {
     std::vector<WaylandOutput> outputs{
@@ -76,39 +77,40 @@ namespace {
         makeOutput("DP-3", "Landscape", "LANDSCAPE123", 2560, 1440),
         makeOutput("DP-4", "Portrait", "PORTRAIT456", 1296, 2304),
     };
-    std::vector<DesktopWidgetState> widgets{
-        makeWidget("landscape-clock", "Landscape", 2560.0F, 1440.0F),
-        makeWidget("portrait-clock", "PORTRAIT456", 1296.0F, 2304.0F),
+    using lockscreen_login_box::rebase;
+    std::vector<GridWidgetState> widgets{
+        makeBox("landscape-box", "Landscape", 2560.0F, 1440.0F),
+        makeBox("portrait-box", "PORTRAIT456", 1296.0F, 2304.0F),
+        makeBox("clock", "Landscape", 100.0F, 100.0F),
     };
-    const auto original = widgets;
-    const desktop_widgets::PlacementMapper mapper;
-    TEST_CHECK(!mapper.remapForOutputChange(outputs, widgets));
+    // WidgetLayout places every other widget.
+    widgets[2].type = "clock";
+    auto original = widgets;
+    TEST_CHECK(!rebase(widgets, outputs));
 
     // Connectors can be reused by the other physical monitor after docking.
     std::swap(outputs[0].connectorName, outputs[1].connectorName);
     std::ranges::reverse(outputs);
-    TEST_CHECK(!mapper.remapForOutputChange(outputs, widgets));
-    mapper.rebaseForCurrentOutputs(outputs, widgets);
+    TEST_CHECK(!rebase(widgets, outputs));
     TEST_CHECK(widgets == original);
 
     outputs.clear();
-    TEST_CHECK(!mapper.remapForOutputChange(outputs, widgets));
-    mapper.rebaseForCurrentOutputs(outputs, widgets);
+    TEST_CHECK(!rebase(widgets, outputs));
     TEST_CHECK(widgets == original);
 
     outputs.push_back(makeOutput("DP-11", "Landscape", "LANDSCAPE123", 1280, 720));
-    TEST_CHECK(mapper.remapForOutputChange(outputs, widgets));
-    TEST_CHECK(widgets[0].cx == original[0].cx * 0.5F);
-    TEST_CHECK(widgets[0].cy == original[0].cy * 0.5F);
+    TEST_CHECK(rebase(widgets, outputs));
+    TEST_CHECK(placeOf(widgets[0]).cx == placeOf(original[0]).cx * 0.5F);
+    TEST_CHECK(placeOf(widgets[0]).cy == placeOf(original[0]).cy * 0.5F);
     TEST_CHECK(widgets[0].outputName == "Landscape");
     TEST_CHECK(widgets[1] == original[1]);
-    TEST_CHECK(!mapper.remapForOutputChange(outputs, widgets));
+    TEST_CHECK(widgets[2] == original[2]);
+    TEST_CHECK(!rebase(widgets, outputs));
 
     // Ambiguity must never choose a monitor and persist its geometry.
     outputs.push_back(makeOutput("DP-12", "Landscape", "ANOTHER789", 3840, 2160));
     const auto beforeAmbiguity = widgets;
-    TEST_CHECK(!mapper.remapForOutputChange(outputs, widgets));
-    mapper.rebaseForCurrentOutputs(outputs, widgets);
+    TEST_CHECK(!rebase(widgets, outputs));
     TEST_CHECK(widgets == beforeAmbiguity);
   }
 
@@ -117,13 +119,10 @@ namespace {
         makeOutput("DP-3", "Landscape", "LANDSCAPE123", 2560, 1440),
         makeOutput("DP-4", "Portrait", "PORTRAIT456", 1296, 2304),
     };
-    std::vector<DesktopWidgetState> widgets{
-        makeWidget("lockscreen-login-box@DP-3", "LANDSCAPE123", 2560.0F, 1440.0F),
-        makeWidget("lockscreen-login-box@DP-4", "Portrait", 1296.0F, 2304.0F),
+    std::vector<GridWidgetState> widgets{
+        makeBox("lockscreen-login-box@DP-3", "LANDSCAPE123", 2560.0F, 1440.0F),
+        makeBox("lockscreen-login-box@DP-4", "Portrait", 1296.0F, 2304.0F),
     };
-    for (auto& widget : widgets) {
-      widget.type = "login_box";
-    }
     lockscreen_login_box::ensureWidgets(widgets, outputs);
     TEST_CHECK(widgets.size() == 2);
     const auto original = widgets;
@@ -152,7 +151,7 @@ namespace {
     const auto ambiguous = widgets[0];
     lockscreen_login_box::ensureWidgets(widgets, outputs);
     TEST_CHECK(widgets.size() == 3);
-    const auto retained = std::ranges::find(widgets, ambiguous.id, &DesktopWidgetState::id);
+    const auto retained = std::ranges::find(widgets, ambiguous.id, &GridWidgetState::id);
     TEST_CHECK(retained != widgets.end());
     TEST_CHECK(*retained == ambiguous);
     const auto* generated = lockscreen_login_box::findForOutput(widgets, outputs, "DP-11");
@@ -193,7 +192,7 @@ namespace {
     const auto* newBox = lockscreen_login_box::findForOutput(widgets, outputs, "DP-3");
     TEST_CHECK(newBox != nullptr);
     TEST_CHECK(newBox->id != original[0].id);
-    const auto oldBox = std::ranges::find(widgets, original[0].id, &DesktopWidgetState::id);
+    const auto oldBox = std::ranges::find(widgets, original[0].id, &GridWidgetState::id);
     TEST_CHECK(oldBox != widgets.end());
     TEST_CHECK(oldBox->outputName == original[0].outputName);
     for (std::size_t i = 0; i < widgets.size(); ++i) {
@@ -206,7 +205,7 @@ namespace {
   // Only a box the shell made and nobody changed is left out of what is stored.
   void checkShellMadeBoxes() {
     const std::vector<WaylandOutput> outputs{makeOutput("DP-3", "Landscape", "LANDSCAPE123", 2560, 1440)};
-    std::vector<DesktopWidgetState> widgets;
+    std::vector<GridWidgetState> widgets;
     lockscreen_login_box::ensureWidgets(widgets, outputs);
     TEST_CHECK(widgets.size() == 1);
     TEST_CHECK(lockscreen_login_box::isAsMade(widgets[0]));
@@ -214,16 +213,16 @@ namespace {
     TEST_CHECK(lockscreen_login_box::isAsMade(widgets[0]));
 
     // One stored by a release with a lower panel, on the same bottom edge.
-    DesktopWidgetState older = widgets[0];
-    older.boxHeight -= 20.0F;
-    older.cy += 10.0F;
+    GridWidgetState older = widgets[0];
+    placeOf(older).boxHeight -= 20.0F;
+    placeOf(older).cy += 10.0F;
     TEST_CHECK(lockscreen_login_box::isAsMade(older));
 
-    DesktopWidgetState changed = widgets[0];
-    changed.cx += 10.0F;
+    GridWidgetState changed = widgets[0];
+    placeOf(changed).cx += 10.0F;
     TEST_CHECK(!lockscreen_login_box::isAsMade(changed));
     changed = widgets[0];
-    changed.boxWidth -= 10.0F;
+    placeOf(changed).boxWidth -= 10.0F;
     TEST_CHECK(!lockscreen_login_box::isAsMade(changed));
     changed = widgets[0];
     changed.enabled = false;

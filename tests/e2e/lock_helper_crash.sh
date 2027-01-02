@@ -3,7 +3,7 @@
 # frame shows (the box slot), and a shader slot reaches the shell as a dmabuf (a green box at
 # 400,200). A shader lock wallpaper (lockscreen.wallpaper = a .frag file) fills the background (green at
 # 40,600). Killing the helper leaves the session locked, the shell starts a new helper, and the password field
-# still takes input (a wrong password reaches PAM). P0: with the lock process (`andromeda-shell lock`) running, the shell
+# still takes input (it shows what was typed; nothing is sent to PAM). P0: with the lock process (`andromeda-shell lock`) running, the shell
 # delegates the lock; the lock process runs the helper (the shell starts none), and a face match unlocks and ends the
 # helper. P2: the shell dies while locked; the lock process (`andromeda-shell
 # lock`) locks again and runs its own helper with the same frames, and a killed helper restarts there too. Writes
@@ -117,10 +117,14 @@ with_noctalia '
   locked || fail "killing the helper unlocked the session"
   wait_for "the restarted helper frame did not show" shown "$OUT/noctalia.log" box 2
 
-  wtype wrong-password
-  wtype -k Return
-  wait_for "the password field took no input" grep -q "authentication failed" "$OUT/noctalia.log"
-  locked || fail "the session is not locked after a wrong password"
+  wait_for "no verbose log" busctl --user call dev.andromeda.Debug /dev/andromeda/Debug dev.andromeda.Debug \
+    SetVerboseLogs b true > /dev/null
+  # Never Return: the headless shell checks a password with the real PAM login stack, and faillock counts it. Space holds
+  # the button that shows the password, which there is only once the field has one.
+  wtype letters -k Tab -s 300 -P space -s 1500 -p space &
+  wait_for "the password field took no input" grep -aq "drawn with the password" "$OUT/noctalia.log"
+  wait_for "the password stayed shown" grep -aq "drawn without the password" "$OUT/noctalia.log"
+  locked || fail "the session is not locked after typing"
   echo "P1 pass: the shell runs the helper"
 
   lock_helpers() { grep -c "started lock helper pid" "$OUT/lock.log" | grep -qx "$1"; }

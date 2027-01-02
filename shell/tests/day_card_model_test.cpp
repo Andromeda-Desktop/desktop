@@ -1,3 +1,4 @@
+#include "dbus/andromeda/lock_calendar_client.h"
 #include "i18n/i18n_service.h"
 #include "shell/desktop/cards/day_card_model.h"
 #include "tests/test_check.h"
@@ -278,10 +279,28 @@ namespace {
     TEST_CHECK(card.timeline.bars.empty());
   }
 
+  // What the lock screen reads back of Calendar1.Events.
+  void eventsFromTheBus() {
+    zone("Europe/Berlin");
+    const std::vector<CalendarEvent> events = LockCalendarClient::parse(
+        R"([{"id":"a","title":"Dentist","start":"2026-07-01T09:30","end":"2026-07-01T10:00","all_day":false,)"
+        R"("calendar":"Home","color":"#c9bcff","declined":true},)"
+        R"({"id":"b","title":"Trip","start":"2026-12-24","end":"2026-12-26","all_day":true}])"
+    );
+    TEST_CHECK(events.size() == 2);
+    TEST_CHECK(events[0].title == "Dentist" && events[0].calendarName == "Home" && events[0].colorHex == "#c9bcff");
+    TEST_CHECK(events[0].declined && !events[0].allDay);
+    TEST_CHECK(events[0].start == at(2026, 7, 1, 9, 30) && events[0].end == at(2026, 7, 1, 10, 0));
+    TEST_CHECK(events[1].allDay && !events[1].declined);
+    TEST_CHECK(events[1].start == at(2026, 12, 24) && events[1].end == at(2026, 12, 26));
+    zone("UTC");
+  }
+
 } // namespace
 
 TEST_MAIN(day_card_model) {
   zone("UTC");
+  eventsFromTheBus();
   i18n::Service::instance().init("en");
   statesWithoutEvents();
   nextEvent();

@@ -57,6 +57,7 @@ struct WallpaperInstance {
   Color nextColor = rgba(0.0F, 0.0F, 0.0F, 1.0F);
   SharedTextureCache::Lease currentImage;
   SharedTextureCache::Lease nextImage;
+  ScreenLuma screenLuma;
   // Image still decoding; it starts the change to loadingPath once its texture is uploaded.
   SharedTextureCache::Lease loadingImage;
   std::string loadingPath;

@@ -24,6 +24,7 @@ public:
   void create() override;
   void setGridBox(float width, float height) override { setBox(width, height); }
   void setShown(bool shown) override;
+  [[nodiscard]] std::vector<Image*> pictures() const override { return {m_image}; }
   bool applySetting(
       const std::string& key, const WidgetSettingValue& value,
       const std::unordered_map<std::string, WidgetSettingValue>& allSettings, Renderer& renderer

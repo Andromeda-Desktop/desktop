@@ -762,9 +762,9 @@ notes = "A look of the lock surface itself: the lock, its password field and wha
 
 [[feature]]
 name = "lock screen editor (appearance)"
-keywords = ["lock editor", "lock appearance", "lock wallpaper", "lock gallery", "lock style"]
+keywords = ["lock editor", "lock appearance", "lock wallpaper", "lock gallery", "lock style", "looks", "one-tap look"]
 module = "shell"
-entry = ["shell/src/shell/editor/editor_chrome.cpp", "shell/src/shell/lockscreen/lock_editor.cpp", "shell/src/shell/desktop_layer/edit/desktop_tools.cpp"]
+entry = ["shell/src/shell/editor/editor_chrome.cpp", "shell/src/shell/editor/look_shelf.cpp", "shell/src/shell/editor/screen_look.cpp","shell/src/shell/lockscreen/lock_editor.cpp", "shell/src/shell/desktop_layer/edit/desktop_tools.cpp"]
 test = "tests/e2e/lock_editor.sh"
 build = "shell"
 
@@ -2391,7 +2391,7 @@ notes = "The table of folders, sizes and ages is in cache_limits.cpp; one pass a
 name = "checks: runtime counts and growth"
 keywords = ["counts", "growth", "wake-ups", "apps at rest", "hidden apps", "limits", "draw calls", "frames per scene", "memory per panel"]
 module = "shell"
-entry = ["tests/counts.sh", "tests/counts-limits.tsv", "tests/e2e/shell_counts.sh", "tests/e2e/app_rest.sh", "tests/app-rest-limits.tsv", "tests/growth.sh", "shell/src/app/features/growth.cpp"]
+entry = ["tests/counts.sh", "tests/counts-limits.tsv", "tests/e2e/shell_counts.sh", "tests/e2e/app_rest.sh", "tests/app-rest-limits.tsv", "tests/e2e/editor_limits.sh", "tests/editor-limits.tsv", "tests/growth.sh", "shell/src/app/features/growth.cpp"]
 test = "tests/counts.sh"
 build = "shell"
 

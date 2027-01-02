@@ -1,4 +1,5 @@
 #include "i18n/i18n.h"
+#include "shell/desktop/widget_offers.h"
 #include "shell/desktop_layer/edit/widget_edit_view.h"
 #include "tests/test_check.h"
 #include "tests/test_main.h"
@@ -106,6 +107,18 @@ namespace {
     view = desktop_edit::buildView(input, EditMetrics::at(1.0F));
     TEST_CHECK(find(view, Part::Close, "low") == nullptr);
     TEST_CHECK(find(view, Part::Widget, "low") != nullptr);
+  }
+
+  void testNoButtonsUnderAnotherWidget() {
+    ViewInput input = screen();
+    // The second lies over the first one's far corner, its handle.
+    input.widgets = {{"below", {100.0F, 120.0F, 160.0F, 160.0F}, 24.0F}, {"above", {200.0F, 200.0F, 160.0F, 160.0F}, 24.0F}};
+    View view = desktop_edit::buildView(input, EditMetrics::at(1.0F));
+    TEST_CHECK(find(view, Part::Close, "below") != nullptr && find(view, Part::Handle, "below") == nullptr);
+    TEST_CHECK(find(view, Part::Close, "above") != nullptr && find(view, Part::Handle, "above") != nullptr);
+    input.lifted = "above";
+    view = desktop_edit::buildView(input, EditMetrics::at(1.0F));
+    TEST_CHECK(find(view, Part::Handle, "below") != nullptr);
   }
 
   void testLiftedWidgetIsNotAHitTarget() {
@@ -461,6 +474,7 @@ TEST_MAIN(widget_edit_view) {
   testCloseButtonLiesOnTheWidget();
   testCloseButtonStaysOnTheScreen();
   testNoCloseButtonUnderAPanel();
+  testNoButtonsUnderAnotherWidget();
   testLiftedWidgetIsNotAHitTarget();
   testTilesTakeThePointerInTheStripOnly();
   testChipsScrollInsideTheGallery();

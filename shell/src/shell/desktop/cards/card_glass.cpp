@@ -32,13 +32,18 @@ namespace desktop_cards {
     if (screen.empty() || sw <= 0.0F || sh <= 0.0F) {
       return std::nullopt;
     }
-    // What shows over each cell: its three channels and its brightness.
+    const AuthCells under = authCellsUnder(screen, area, sw, sh);
+    // What shows over each cell under the card: its three channels and its brightness.
     std::array<LumaGrid, 4> shown;
     for (LumaGrid& grid : shown) {
-      grid = {.columns = screen.columns, .rows = screen.rows, .cells = {}};
-      grid.cells.reserve(screen.cells.size());
+      grid = {.columns = under.right - under.left, .rows = under.bottom - under.top, .cells = {}};
+      grid.cells.reserve(static_cast<std::size_t>(grid.columns) * static_cast<std::size_t>(grid.rows));
     }
-    for (std::size_t cell = 0; cell < screen.cells.size(); ++cell) {
+    const int cells = shown[0].columns * shown[0].rows;
+    for (int i = 0; i < cells; ++i) {
+      const auto cell = static_cast<std::size_t>(
+          ((under.top + i / shown[0].columns) * screen.columns) + under.left + (i % shown[0].columns)
+      );
       std::array<float, 3> colour{};
       for (std::size_t i = 0; i < colour.size(); ++i) {
         const std::uint8_t byte = screen.colours.empty() ? screen.cells[cell] : screen.colours[cell][i];
@@ -61,7 +66,7 @@ namespace desktop_cards {
     }
     std::array<float, 4> top{};
     for (std::size_t i = 0; i < shown.size(); ++i) {
-      top[i] = authBackdropGrey(shown[i], area, sw, sh);
+      top[i] = authBackdropGrey(shown[i], {0.0F, 0.0F, sw, sh}, sw, sh);
     }
     // The hue of the channels at the brightness of the brightest tenth.
     const float own = grey({top[0], top[1], top[2], 1.0F});

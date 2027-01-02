@@ -32,7 +32,8 @@ namespace desktop_cards {
   class RecentCard final : public WidgetCard {
   public:
     struct Services {
-      ThumbnailService& thumbnails;
+      // Null: a file has the icon of its kind, never its picture.
+      ThumbnailService* thumbnails = nullptr;
       DirectoryWatcher* dirs = nullptr;
       // The one the user set; empty for the usual one.
       std::function<std::string()> screenshotFolder;

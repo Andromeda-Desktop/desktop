@@ -65,6 +65,9 @@ struct ClockCut {
   float inkBottom = 1.0F;
 };
 
+// The date ends above this share of the screen's height, where the field comes.
+inline constexpr float kClockDateLowest = 0.76F;
+
 struct ClockSpotInput {
   // On the screen, in surface px.
   float sw = 0.0F;

@@ -1054,7 +1054,8 @@ colours); Increase Contrast and Reduce Transparency still win over clear. Light 
 above and shaded below. Clear glass is fullest at the top and along its edges and lets more of the picture through toward
 the foot and in the middle of a stroke, so that it reads as glass over an even sky as well. A faint hue behind the letters grows until it can be named, and a picture without colour gives
 none. What stands in front of a clock keeps its own soft edge, down to single hairs, and casts a soft shadow on the glass
-and on nothing else. The date beside it takes the glass's tone: white by light glass, the light scheme's label_1 without a
+and on nothing else. A sticker or a photo with its depth effect on stands behind the same front, cut out with the same
+soft edge and without a shadow; a new sticker starts with it on, a new photo with it off. The date beside the clock takes the glass's tone: white by light glass, the light scheme's label_1 without a
 shadow by dark glass.</p>
 <p>The ink of bar and dock turns black when four fifths of the surface is over something brighter than .74, and white again below .62.</p>
 <p>Menus, panels and notices choose once, as they open, and keep it until they close (user, 2026-12-23). They are dark glass with
@@ -2948,7 +2949,7 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 </tr>
 <tr>
 <td>logo</td>
-<td>the Andromeda logo without its tile (<code>lockscreen.logo</code>, off by default; on the login screen <code>lockscreen.logo_on_login</code>, on by default), the A 13.4 % of the output height (64 to 160), 24 above the date (Minimal: above the clock); it takes only free room and hides under 64. Glance and Split move the clock block down for it</td>
+<td>the Andromeda logo without its tile (<code>lockscreen.logo</code>; on the login screen <code>lockscreen.logo_on_login</code>; both off by default), the A 13.4 % of the output height (64 to 160), 24 above the date (Minimal: above the clock); it takes only free room and hides under 64. Glance and Split move the clock block down for it</td>
 </tr>
 <tr>
 <td>eye</td>
@@ -3285,7 +3286,11 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 </tr>
 <tr>
 <td>tray, open</td>
-<td>up to 1240 wide, 16 from the edges; a strip of tiles 176 x 110, g 12, r 12, over the row of the tabs; at the row's end what belongs to the tab (filter, Blur, Dim; Layout, Keep This Look, Same as the other side; Snap to zones)</td>
+<td>up to 1240 wide, 16 from the edges; a strip of tiles 176 x 110, g 12, r 12, over the row of the tabs; at the row's end what belongs to the tab (filter, Blur, Dim; Layout, Same as the other side; Snap to zones)</td>
+</tr>
+<tr>
+<td>looks</td>
+<td>a look is a whole screen: the clock with its place and a few widgets; one the user keeps has its picture too. Its tile is the screen made 110 high, with what stands in front of the clock. In order: "Keep This Look" (a plus), "Before", the user's own with a round 24 cross, a line, the ready-made ones. A tap replaces the clock and all widgets of that screen in one step; "Before" is the screen as it was, and stays until the user changes the screen by hand and puts on another look. A ready-made look keeps the picture and brings no widget that shows something private</td>
 </tr>
 <tr>
 <td>tile</td>

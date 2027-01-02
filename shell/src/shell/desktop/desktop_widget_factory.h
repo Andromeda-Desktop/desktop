@@ -36,11 +36,13 @@ public:
   // The desktop's card for a type the new set draws; null for every other type, which create() makes.
   [[nodiscard]] std::unique_ptr<DesktopWidget> createCard(
       const std::string& type, const std::unordered_map<std::string, WidgetSettingValue>& settings, float contentScale,
-      desktop_widgets::GridSpan size
+      desktop_widgets::WidgetSize size
   ) const;
 
 private:
+  bool m_lock = false;
   CalendarService* m_calendar = nullptr;
+  LockCalendarClient* m_lockCalendar = nullptr;
   CompositorPlatform* m_platform = nullptr;
   PipeWireService* m_pipewire = nullptr;
   PipeWireSpectrum* m_pipewireSpectrum = nullptr;

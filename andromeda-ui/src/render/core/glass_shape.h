@@ -33,6 +33,9 @@ struct GlassShape {
 // Clear surface px a coverage needs around its shape: the glass casts a soft shadow outside the outline.
 inline constexpr int kGlassShapeMargin = 12;
 
+// The same over fewer pixels, as few as it takes to be at most `most`.
+[[nodiscard]] GlassCoverage coarser(const GlassCoverage& coverage, int most);
+
 // Empty for a coverage that is empty or clear. Needs no renderer, so a worker can run it.
 [[nodiscard]] GlassShape glassShape(const GlassCoverage& coverage);
 

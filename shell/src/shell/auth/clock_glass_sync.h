@@ -37,6 +37,13 @@ public:
   // `front` has something new: the next sync() asks it again.
   void depthChanged() { m_depthChanged = true; }
 
+  // What lies over the glass on its surface is another: the next sync() sends the front with it. `moving`: it keeps
+  // changing, so the front has fewer points (moving_glass) until a call that says otherwise.
+  void coverChanged(bool moving) {
+    m_coverChanged = true;
+    m_coverMoves = moving;
+  }
+
   // What stands in front of the glass is still being cut: the clock shows whole for now.
   [[nodiscard]] bool waiting() const noexcept { return m_waiting; }
 
@@ -97,20 +104,23 @@ public:
     DskSurfaceClient* dsk = surface.dsk();
     // Only shaped glass has a front.
     const ClockBackdrop over = m_depth != nullptr && dsk != nullptr && dsk->shapesGlass() ? backdrop : ClockBackdrop{};
+    const bool coverChanged = std::exchange(m_coverChanged, false);
     if (!maskChanged && over == m_backdrop && !m_depthChanged) {
+      if (coverChanged) {
+        sendFront(connection, dsk, false);
+      }
       clock.setClockGlassDrawn(m_drawn);
       return;
     }
     std::optional<std::vector<std::uint8_t>> front = std::vector<std::uint8_t>{};
     if (m_depth != nullptr) {
-      front = m_depth->front(over, mask, {.place = clock.clockPlace(),
-                                          .draw = [&] { return clock.clockGlassFaces(renderer); },
-                                          .words = clock.clockIsWords()});
+      front = m_depth->front(over, mask);
     }
     m_waiting = !front;
     // The shown front fits the glass shown now: both stay until the cut for the new box is there.
     if (!front && !m_front.empty() && over == m_frontBackdrop) {
       m_waiting = false;
+      m_coverChanged = coverChanged;
       clock.setClockGlassDrawn(m_drawn);
       return;
     }
@@ -170,6 +180,23 @@ private:
         down = liveDown;
       }
     }
+    GlassCoverage fewer;
+    if (m_coverMoves && wanted != &m_moving && m_depth != nullptr && across * down > moving_glass::kMostPixels) {
+      fewer.alpha = *wanted;
+      fewer.pixelWidth = across;
+      fewer.pixelHeight = down;
+      fewer.alpha.resize(static_cast<std::size_t>(across) * static_cast<std::size_t>(down), 0);
+      fewer = coarser(fewer, moving_glass::kMostPixels);
+      if (wanted->empty()) {
+        fewer.alpha.clear();
+      }
+      wanted = &fewer.alpha;
+      across = fewer.pixelWidth;
+      down = fewer.pixelHeight;
+    }
+    if (m_depth != nullptr && !m_sent.alpha.empty() && m_depth->cover(m_sent, across, down, *wanted, m_covered)) {
+      wanted = &m_covered;
+    }
     if ((*wanted != m_onGlass || (moved && !wanted->empty()))
         && dsk != nullptr
         && dsk->setGlassMaskFront(
@@ -193,6 +220,9 @@ private:
   ClockBackdrop m_frontBackdrop;
   ClockBackdrop m_backdrop;
   bool m_depthChanged = false;
+  bool m_coverChanged = false;
+  bool m_coverMoves = false;
+  std::vector<std::uint8_t> m_covered;
   bool m_waiting = false;
   bool m_drawn = false;
   float m_opacity = 1.0F;

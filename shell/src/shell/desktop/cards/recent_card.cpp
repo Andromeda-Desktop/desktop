@@ -122,7 +122,9 @@ namespace desktop_cards {
       m_changed = true;
       requestUpdate();
     };
-    m_uploads = m_services.thumbnails.subscribePendingUpload(again);
+    if (m_services.thumbnails != nullptr) {
+      m_uploads = m_services.thumbnails->subscribePendingUpload(again);
+    }
     m_peek = FileIcon::addPeekListener(again);
     // The list is replaced as a whole at every save, so its folder is watched, not the file.
     watch(g_get_user_data_dir(), kRecentName);
@@ -238,7 +240,7 @@ namespace desktop_cards {
       icon->setHitTestVisible(false);
       entry.icon = static_cast<FileIcon*>(entry.holder->addChild(std::move(icon)));
     }
-    entry.icon->bind(renderer, file.info, file.path, sampled() ? nullptr : &m_services.thumbnails);
+    entry.icon->bind(renderer, file.info, file.path, sampled() ? nullptr : m_services.thumbnails);
     entry.icon->layout(renderer);
     entry.icon->setPosition(std::round(px(x)), std::round(px(y)));
   }
@@ -266,8 +268,8 @@ namespace desktop_cards {
         *m_title, renderer, large ? CardText::TrackLarge : (medium ? CardText::TrackMedium : CardText::Track),
         none ? std::string() : title, left, 14.0F, cardUnits(size()).width - 2.0F * left
     );
-    if (!sampled()) {
-      (void)m_services.thumbnails.uploadPending(renderer.textureManager());
+    if (!sampled() && m_services.thumbnails != nullptr) {
+      (void)m_services.thumbnails->uploadPending(renderer.textureManager());
     }
     for (std::size_t i = 0; i < m_entries.size(); ++i) {
       Entry& entry = m_entries[i];

@@ -344,6 +344,9 @@ namespace {
         : in.sh * kFieldCentre - (kFieldH * 0.5F + (in.ownerMessage ? kOwnerRoom : 0.0F)) * s;
     p.capsule = rect(cx - kFieldW * 0.5F * s, capsuleY, kFieldW * s, kFieldH * s);
     p.cardBottom = p.capsule.y - (kFieldHead + 16.0F) * s;
+    p.field = {
+        p.capsule.x, p.capsule.y - kFieldHead * s, p.capsule.w, p.capsule.h + (kFieldHead + 12.0F + kFootLine) * s
+    };
 
     p.clockLines = std::max(1, in.clockLines);
     p.clock = in.spot && in.spot->kind != ClockSpot::Kind::None;
@@ -406,13 +409,7 @@ namespace {
 
   // The cells of `screen` under `area` on an sw x sh output.
   std::vector<std::uint8_t> cellsUnder(const LumaGrid& screen, const AuthRect& area, float sw, float sh) {
-    const auto span = [](float from, float to, float size, int count) {
-      const float cell = static_cast<float>(count) / size;
-      const int first = std::clamp(static_cast<int>(std::floor(from * cell)), 0, count - 1);
-      return std::pair{first, std::clamp(static_cast<int>(std::ceil(to * cell)), first + 1, count)};
-    };
-    const auto [left, right] = span(area.x, area.right(), sw, screen.columns);
-    const auto [top, bottom] = span(area.y, area.bottom(), sh, screen.rows);
+    const auto [left, top, right, bottom] = authCellsUnder(screen, area, sw, sh);
     std::vector<std::uint8_t> cells;
     for (int y = top; y < bottom; ++y) {
       const auto row = screen.cells.begin() + static_cast<std::ptrdiff_t>(y) * screen.columns;
@@ -432,6 +429,17 @@ namespace {
   }
 
 } // namespace
+
+AuthCells authCellsUnder(const LumaGrid& screen, const AuthRect& area, float sw, float sh) {
+  const auto span = [](float from, float to, float size, int count) {
+    const float cell = static_cast<float>(count) / size;
+    const int first = std::clamp(static_cast<int>(std::floor(from * cell)), 0, count - 1);
+    return std::pair{first, std::clamp(static_cast<int>(std::ceil(to * cell)), first + 1, count)};
+  };
+  const auto [left, right] = span(area.x, area.right(), sw, screen.columns);
+  const auto [top, bottom] = span(area.y, area.bottom(), sh, screen.rows);
+  return {.left = left, .top = top, .right = right, .bottom = bottom};
+}
 
 float authBackdropGrey(const LumaGrid& screen, const AuthRect& area, float sw, float sh, std::size_t tenths) {
   std::vector<std::uint8_t> cells = cellsUnder(screen, area, sw, sh);
@@ -590,6 +598,19 @@ AuthPlacement placeAuth(const AuthPlacementInput& full) noexcept {
     placeChrome(p, full, s);
   }
   return p;
+}
+
+AuthRect accountArea(const AuthPlacement& place, float scale) noexcept {
+  if (!place.sheet.empty()) {
+    return place.sheet;
+  }
+  if (!place.field.empty()) {
+    return place.field;
+  }
+  const float s = std::max(0.1F, scale);
+  const float head = place.account ? kAccountHead * s : 0.0F;
+  const float half = std::max(place.capsule.w * 0.5F, kColumnTextHalf * s);
+  return {place.columnCx - half, place.capsule.y - head, 2.0F * half, head + kAccountFoot * s};
 }
 
 float pictureFootShade(

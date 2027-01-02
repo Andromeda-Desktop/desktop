@@ -637,6 +637,13 @@ LockSurface::LockSurface(WaylandConnection& connection, ConfigService* config) :
   });
 
   setSceneRoot(&m_root);
+  setBeforePresentCallback([this] {
+    const auto* andromeda = std::get_if<AndromedaScene>(&m_scene);
+    if (andromeda == nullptr || m_blackout) {
+      return m_backdropSurface.present(*this, nullptr);
+    }
+    return m_backdropSurface.present(*this, andromeda->column.field(), m_clockGlass.cards());
+  });
   setAnimationManager(&m_animations);
   m_root.setAnimationManager(&m_animations);
   // A configure that repeats the current size changes nothing; laying out on each one redrew the lock at 60 Hz when a
@@ -1229,6 +1236,7 @@ ClockBackdrop LockSurface::clockBackdrop(float screenWidth, float screenHeight) 
            .screenHeight = screenHeight,
            .fillMode = m_wallpaperFillMode,
            .span = art ? WallpaperSpanParams{} : m_wallpaperSpan},
+      .pixelScale = effectiveBufferScale(),
   };
 }
 
@@ -1760,6 +1768,10 @@ void LockSurface::layoutScene(std::uint32_t width, std::uint32_t height) {
   const auto sw = static_cast<float>(width);
   const auto sh = static_cast<float>(height);
 
+  if (std::holds_alternative<AndromedaScene>(m_scene)) {
+    m_backdropSurface.sync(m_connection, *this, *m_backgroundLayer);
+  }
+
   if (m_blackout) {
     m_root.setSize(sw, sh);
     m_content->setSize(sw, sh);
@@ -1848,17 +1860,16 @@ void LockSurface::layoutScene(std::uint32_t width, std::uint32_t height) {
   float panelX = std::round((sw - panelWidth) * 0.5F);
   float panelY = std::max(Style::spaceLg, sh - panelHeight - 84.0F);
   if (m_config != nullptr) {
-    if (const DesktopWidgetState* loginBox = lockscreen_login_box::findForOutput(
+    if (const GridWidgetState* loginBox = lockscreen_login_box::findForOutput(
             m_config->config().features.get<LockscreenWidgetsConfig>().widgets, m_connection.outputs(), m_outputKey
         );
         loginBox != nullptr) {
-      float cx = loginBox->cx;
-      float cy = loginBox->cy;
+      const OldPlace place = lockscreen_login_box::placeOf(*loginBox, sw, sh);
       // Fit height to visible chrome so disabling media/weather/sessions does not leave empty panel space.
       panelHeight = lockscreen_login_box::defaultPanelHeight(loginStyle.layout, showSession, showInfoConfigured);
-      panelWidth = lockscreen_login_box::resolvePanelWidth(sw, loginBox->boxWidth, loginStyle.layout);
-      panelX = cx - panelWidth * 0.5F;
-      panelY = cy - panelHeight * 0.5F;
+      panelWidth = lockscreen_login_box::resolvePanelWidth(sw, place.boxWidth, loginStyle.layout);
+      panelX = place.cx - panelWidth * 0.5F;
+      panelY = place.cy - panelHeight * 0.5F;
     }
   }
 
@@ -2437,6 +2448,7 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
   );
   state.peek = place.chrome && m_sessionActions != nullptr;
   andromeda.column.setState(std::move(state));
+  andromeda.column.setFieldGlass(m_backdropSurface.takesGlass());
   const bool plain = visible && m_peek.shown();
   andromeda.column.layout(renderer, place, sw, scale, plain ? m_password.text() : std::string_view{});
   const bool plainChanged = std::exchange(m_plainOnScreen, plain) != plain;
@@ -2453,6 +2465,7 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
   }
   m_clockGlass.sync(
       m_connection, *this, renderer, andromeda.column, clockBackdrop(sw, sh),
+      {.glass = m_backdropSurface.takesGlass(), .luma = wallpaperLuma(sw, sh), .width = sw, .height = sh},
       m_config != nullptr && !lockscreenSettings(m_config->config()).clockDepth
   );
   m_clockUnplaced =
@@ -3382,7 +3395,7 @@ lockscreen_login_box::LoginBoxStyle LockSurface::resolveLoginStyle() const {
   if (m_config == nullptr) {
     return lockscreen_login_box::LoginBoxStyle{};
   }
-  if (const DesktopWidgetState* loginBox = lockscreen_login_box::findForOutput(
+  if (const GridWidgetState* loginBox = lockscreen_login_box::findForOutput(
           m_config->config().features.get<LockscreenWidgetsConfig>().widgets, m_connection.outputs(), m_outputKey
       );
       loginBox != nullptr) {
@@ -3395,7 +3408,7 @@ bool LockSurface::isLoginBoxEnabled() const {
   if (m_config == nullptr) {
     return true;
   }
-  if (const DesktopWidgetState* loginBox = lockscreen_login_box::findForOutput(
+  if (const GridWidgetState* loginBox = lockscreen_login_box::findForOutput(
           m_config->config().features.get<LockscreenWidgetsConfig>().widgets, m_connection.outputs(), m_outputKey
       );
       loginBox != nullptr) {
@@ -3651,7 +3664,7 @@ LumaGrid LockSurface::wallpaperLuma(float sw, float sh) const {
     return colorLumaGrid(colour);
   }
   const TextureHandle texture = m_wallpaperLease.texture();
-  return lumaGridOnScreen(
+  return m_wallpaperLuma.of(
       m_wallpaperLease.luma(), texture.width, texture.height,
       {.width = static_cast<int>(sw),
        .height = static_cast<int>(sh),

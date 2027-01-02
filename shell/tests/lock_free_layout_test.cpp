@@ -2,35 +2,49 @@
 #include "tests/test_check.h"
 #include "tests/test_main.h"
 
+#include <array>
+
 TEST_MAIN(lock_free_layout) {
   constexpr float kW = 1280.0F;
   constexpr float kH = 800.0F;
   const AuthPlacement centered = placeAuth({.sw = kW, .sh = kH, .scale = 1});
-  const lock_free::Zones z = lock_free::zones(centered, kW, kH, 1);
+  const std::array others{AuthRect{700.0F, 500.0F, 200.0F, 100.0F}};
+  const lock_free::Field field{.width = kW, .height = kH, .scale = 1.0F, .others = others};
 
-  // A drop over the account column is refused; the same box well above it lands on the 32 grid.
+  // A box stays where it is dropped, over the password and over another one too.
   {
-    const AuthRect overAuth{centered.columnCx - 60.0F, centered.capsule.y - 20.0F, 120.0F, 64.0F};
-    TEST_CHECK(!lock_free::place(overAuth, z, false, lock_free::Zone::None, true, kW, kH, 1).has_value());
-    const auto dropped = lock_free::place({101.0F, 77.0F, 120.0F, 64.0F}, z, false, lock_free::Zone::None, true, kW, kH, 1);
-    TEST_CHECK(dropped.has_value() && dropped->x == 96.0F && dropped->y == 64.0F);
+    const AuthRect over{centered.columnCx - 77.0F, centered.capsule.y - 21.0F, 120.0F, 64.0F};
+    TEST_CHECK(over.meets(accountArea(centered, 1)));
+    TEST_CHECK(lock_free::moved(over, field).box == over);
+    const AuthRect onOther{733.0F, 533.0F, 100.0F, 90.0F};
+    TEST_CHECK(lock_free::moved(onOther, field).box == onOther);
   }
 
-  // Snap to zones: a box dragged out of the Top band stays inside it.
+  // Near a line it lies on it; without guides it does not.
   {
-    const AuthRect box{200.0F, z.top.bottom() + 100.0F, 120.0F, 56.0F};
-    const auto kept = lock_free::place(box, z, true, lock_free::Zone::Top, true, kW, kH, 1);
-    TEST_CHECK(kept.has_value() && kept->bottom() <= z.top.bottom() && kept->y >= z.top.y);
+    const AuthRect near{704.0F, 300.0F, 130.0F, 64.0F};
+    const lock_free::Placed at = lock_free::moved(near, field);
+    TEST_CHECK(at.box.x == 700.0F && at.x == 700.0F && at.box.y == 300.0F && !at.y);
+    lock_free::Field loose = field;
+    loose.loose = true;
+    TEST_CHECK(lock_free::moved(near, loose).box == near);
+    const lock_free::Placed wide = lock_free::sized({600.0F, 300.0F, 297.0F, 64.0F}, field);
+    TEST_CHECK(wide.box.x == 600.0F && wide.box.right() == 900.0F);
   }
 
-  // Arrow keys move 4 (Shift 32) and are not snapped back to the 32 grid; Ctrl+arrows resize, never below 56.
+  // Its middle stays on the screen, and its sides do not go below the least.
+  {
+    const AuthRect out = lock_free::moved({-500.0F, 2000.0F, 120.0F, 64.0F}, field).box;
+    TEST_CHECK(out.x == -60.0F && out.y == kH - 32.0F);
+    TEST_CHECK(lock_free::sized({600.0F, 300.0F, 3.0F, -9.0F}, field).box == (AuthRect{600.0F, 300.0F, 40.0F, 40.0F}));
+  }
+
+  // The arrows' steps are the desktop's.
   {
     const AuthRect box{96.0F, 64.0F, 120.0F, 64.0F};
-    const AuthRect moved = lock_free::nudge(box, 1, 0, false, false, 1);
-    const auto kept = lock_free::place(moved, z, false, lock_free::Zone::None, false, kW, kH, 1);
-    TEST_CHECK(kept.has_value() && kept->x == 100.0F);
-    TEST_CHECK(lock_free::nudge(box, 0, 1, true, false, 1).y == 96.0F);
-    TEST_CHECK(lock_free::nudge({0, 0, 60.0F, 60.0F}, -1, -1, true, true, 1).w == 56.0F);
+    TEST_CHECK(lock_free::nudged(box, 1, 0, false, false, field).x == 104.0F);
+    TEST_CHECK(lock_free::nudged(box, 0, 1, true, false, field).y == 104.0F);
+    TEST_CHECK(lock_free::nudged(box, -1, 1, true, true, field) == (AuthRect{96.0F, 64.0F, 80.0F, 104.0F}));
   }
   return 0;
 }

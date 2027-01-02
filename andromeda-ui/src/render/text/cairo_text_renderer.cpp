@@ -490,6 +490,16 @@ void setGrayscaleFontOptions(PangoContext* context) {
     return true;
   }
 
+  // Whether the text is drawn as filled outlines. Cairo keeps the picture of every glyph it draws for as long as the font
+  // map keeps the font at that size: of a clock's digits, whose size changes under a slider, megabytes a step.
+  bool drawsOutlines(const ShapedText& shaped) {
+    const PangoFontDescription* font = pango_layout_get_font_description(shaped.blocks.front().layout);
+    return font != nullptr
+        && static_cast<float>(pango_font_description_get_size(font)) > kAtlasMaxPx * PANGO_SCALE
+        && layoutInk(shaped) == LayoutInk::Plain
+        && paintsOnlyGlyphs(shaped);
+  }
+
   struct VerticalExtents {
     float top = 0.0F;
     float bottom = 0.0F;
@@ -747,7 +757,10 @@ std::size_t CairoTextRenderer::MetricsKeyHash::operator()(const MetricsKey& k) c
 }
 
 bool CairoTextRenderer::FontMetricsKey::operator==(const FontMetricsKey& other) const noexcept {
-  return sizeBits == other.sizeBits && scaleBits == other.scaleBits && font == other.font;
+  return sizeBits == other.sizeBits
+      && scaleBits == other.scaleBits
+      && capitals == other.capitals
+      && font == other.font;
 }
 
 std::size_t CairoTextRenderer::FontMetricsKeyHash::operator()(const FontMetricsKey& k) const noexcept {
@@ -860,6 +873,7 @@ void CairoTextRenderer::clearCaches() {
   m_fontMetricsCache.clear();
   m_spaceAdvanceCache.clear();
   m_typeExtents.clear();
+  m_familyFonts.clear();
   if (m_backend != nullptr) {
     m_backend->flushBatches();
   }
@@ -1043,16 +1057,33 @@ int CairoTextRenderer::spaceAdvance(float contentScale, float fontSize, const Te
   return logical.width;
 }
 
+PangoContext* CairoTextRenderer::contextFor(
+    const TextFont& font, float rasterSize, float fontSize, std::string_view text
+) const {
+  // Type this large, or with axes of its own, is a clock's or a title's: those are dragged and animated.
+  constexpr float kDisplay = 32.0F;
+  if (fontSize <= kDisplay && font.variations.empty()) {
+    return m_pangoContext;
+  }
+  return m_familyFonts.contextFor(
+      m_pangoContext, font.family.empty() ? m_fontFamily : font.family,
+      std::format("{} {} {}", rasterSize, static_cast<int>(font.weight), font.variations), text
+  );
+}
+
 PangoLayout* CairoTextRenderer::buildLayout(
-    float contentScale, std::string_view text, float fontSize, const TextFont& font, float maxWidthPxScaled,
+    float contentScale,std::string_view text, float fontSize, const TextFont& font, float maxWidthPxScaled,
     int maxLines, TextAlign align, TextEllipsize ellipsize, bool useMarkup
 ) const {
   const PangoEllipsizeMode pangoEllipsize = ellipsize == TextEllipsize::Start ? PANGO_ELLIPSIZE_START
       : ellipsize == TextEllipsize::Middle                                    ? PANGO_ELLIPSIZE_MIDDLE
                                                                               : PANGO_ELLIPSIZE_END;
-  PangoLayout* layout = pango_layout_new(m_pangoContext);
+  const float rasterSize = std::max(1.0F, fontSize * contentScale);
+  // An ellipsis may come from another font, and so may what markup and spans set.
+  const bool plain = !useMarkup && !font.spans && maxWidthPxScaled <= 0.0F;
+  PangoLayout* layout = pango_layout_new(plain ? contextFor(font, rasterSize, fontSize, text) : m_pangoContext);
 
-  PangoFontDescription* desc = newFontDescription(font, std::max(1.0F, fontSize * contentScale), fontSize);
+  PangoFontDescription* desc = newFontDescription(font, rasterSize, fontSize);
   pango_layout_set_font_description(layout, desc);
   pango_font_description_free(desc);
 
@@ -1759,7 +1790,7 @@ CairoTextRenderer::TextMetrics CairoTextRenderer::measure(
 }
 
 CairoTextRenderer::TextMetrics
-CairoTextRenderer::measureFont(float contentScale, float fontSize, const TextFont& font) const {
+CairoTextRenderer::measureFont(float contentScale, float fontSize, const TextFont& font, bool capitals) const {
   fontSize *= m_textScale;
   if (m_pangoContext == nullptr) {
     return {};
@@ -1770,41 +1801,42 @@ CairoTextRenderer::measureFont(float contentScale, float fontSize, const TextFon
   cacheKey.font.spans.reset();
   cacheKey.sizeBits = sizeKey(fontSize);
   cacheKey.scaleBits = scaleKey(contentScale);
+  cacheKey.capitals = capitals;
   if (const TextMetrics* metrics = m_fontMetricsCache.peek(cacheKey)) {
     return *metrics;
   }
 
-  PangoFontDescription* desc = newFontDescription(font, std::max(1.0F, fontSize * contentScale), fontSize);
-
-  PangoFontMetrics* metrics = pango_context_get_metrics(m_pangoContext, desc, pango_language_get_default());
-  if (metrics == nullptr) {
-    pango_font_description_free(desc);
-    return {};
-  }
-
+  const float rasterSize = std::max(1.0F, fontSize * contentScale);
+  PangoFontDescription* desc = newFontDescription(font, rasterSize, fontSize);
   const float invScale = 1.0F / contentScale;
   const float pscale = 1.0F / static_cast<float>(PANGO_SCALE);
-  const float ascent = static_cast<float>(pango_font_metrics_get_ascent(metrics)) * pscale * invScale;
-  const float descent = static_cast<float>(pango_font_metrics_get_descent(metrics)) * pscale * invScale;
-  pango_font_metrics_unref(metrics);
 
   TextMetrics out;
-  out.top = -ascent;
-  out.bottom = descent;
-
-  PangoFont* pangoFont = pango_context_load_font(m_pangoContext, desc);
-  if (pangoFont != nullptr) {
-    const auto stableExtents = clippingExtentsFromFont(pangoFont, pscale * invScale);
-    if (stableExtents.valid) {
-      out.top = stableExtents.top;
-      out.bottom = stableExtents.bottom;
+  PangoFont* pangoFont = pango_context_load_font(contextFor(font, rasterSize, fontSize, {}), desc);
+  const VerticalExtents own = clippingExtentsFromFont(pangoFont, pscale * invScale);
+  g_clear_object(&pangoFont);
+  if (own.valid) {
+    out.top = own.top;
+    out.bottom = own.bottom;
+  } else {
+    PangoFontMetrics* metrics = pango_context_get_metrics(m_pangoContext, desc, pango_language_get_default());
+    if (metrics == nullptr) {
+      pango_font_description_free(desc);
+      return {};
     }
-    g_object_unref(pangoFont);
+    out.top = -static_cast<float>(pango_font_metrics_get_ascent(metrics)) * pscale * invScale;
+    out.bottom = static_cast<float>(pango_font_metrics_get_descent(metrics)) * pscale * invScale;
+    pango_font_metrics_unref(metrics);
+  }
+  if (!capitals) {
+    pango_font_description_free(desc);
+    m_fontMetricsCache.put(cacheKey, out);
+    return out;
   }
 
   // Cap height = measured ink of a flat-topped capital, not the font's declared
   // OS/2 value (which is unreliable across fonts).
-  PangoLayout* capLayout = pango_layout_new(m_pangoContext);
+  PangoLayout* capLayout = pango_layout_new(contextFor(font, rasterSize, fontSize, "H"));
   pango_layout_set_font_description(capLayout, desc);
   pango_layout_set_text(capLayout, "H", 1);
   PangoRectangle capInk;
@@ -2153,6 +2185,7 @@ void CairoTextRenderer::rasterizeLayout(
     tight.reserve(static_cast<std::size_t>(tightRowBytes) * static_cast<std::size_t>(reserveH));
   }
 
+  const bool outlines = drawsOutlines(shaped);
   const auto rasterTile = [&](const TilePlan& tilePlan, unsigned char* out) {
     const int tileH = tilePlan.heightPx;
     const cairo_format_t fmt = tinted ? CAIRO_FORMAT_A8 : CAIRO_FORMAT_ARGB32;
@@ -2198,6 +2231,9 @@ void CairoTextRenderer::rasterizeLayout(
         cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
         cairo_fill(cr);
         cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+      } else if (outlines) {
+        pango_cairo_layout_line_path(cr, ls.line);
+        cairo_fill(cr);
       } else {
         pango_cairo_show_layout_line(cr, ls.line);
       }
@@ -2618,6 +2654,7 @@ CairoTextRenderer::rasterizeAlpha(float contentScale, std::string_view text, flo
   maybeSyncFontConfig();
   PangoLayout* layout =
       buildLayout(contentScale, text, fontSize, font, 0.0F, 1, TextAlign::Start, TextEllipsize::End, false);
+  const ShapedText shaped(layout);
   PangoRectangle ink;
   PangoRectangle logical;
   pango_layout_get_pixel_extents(layout, &ink, &logical);
@@ -2634,13 +2671,15 @@ CairoTextRenderer::rasterizeAlpha(float contentScale, std::string_view text, flo
   if (strokePx > 0.0) {
     pango_cairo_layout_path(cr, layout);
     strokeOutline(cr, strokePx);
+  } else if (drawsOutlines(shaped)) {
+    pango_cairo_layout_path(cr, layout);
+    cairo_fill(cr);
   } else {
     pango_cairo_show_layout(cr, layout);
   }
   cairo_destroy(cr);
   takeAlpha(surface, out);
   const int baselinePx = pango_layout_get_baseline(layout) / PANGO_SCALE;
-  g_object_unref(layout);
   out.scale = contentScale;
   out.left = static_cast<float>(x0) / contentScale;
   out.top = static_cast<float>(y0 - baselinePx) / contentScale;
@@ -2836,11 +2875,17 @@ void CairoTextRenderer::evictUnusedBefore(std::chrono::steady_clock::time_point 
     std::vector<float>{}.swap(m_runPositions);
   }
   // The font map keeps its choices: finding the fonts again stalls the next text, and they are under 2 MB.
+  bool clearedAtlas = false;
   if (m_colorAtlas.texture() != 0 && m_colorAtlasLastUsed <= cutoff) {
     m_colorAtlas.clear(m_textureManager);
+    clearedAtlas = true;
   }
   if (m_atlas.texture() != 0 && m_atlasLastUsed <= cutoff) {
     m_atlas.clear(m_textureManager);
+    clearedAtlas = true;
+  }
+  if (clearedAtlas || m_cache.size() == 0) {
+    m_familyFonts.trim();
   }
   HintedFaces::shared().closeUnusedBefore(cutoff);
 }

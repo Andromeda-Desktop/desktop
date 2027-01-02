@@ -1,6 +1,5 @@
 #include "shell/lockscreen/lock_editor_free.h"
 
-#include "i18n/i18n.h"
 #include "render/core/color.h"
 #include "render/core/render_styles.h"
 #include "render/core/renderer.h"
@@ -11,20 +10,19 @@
 #include "shell/desktop/desktop_widget.h"
 #include "shell/desktop/desktop_widget_factory.h"
 #include "shell/desktop/glass_clock_widget.h"
-#include "widgets/desktop_widget_layout.h"
+#include "shell/desktop/widget_catalogue.h"
+#include "shell/editor/edit_metrics.h"
+#include "shell/editor/corner_button.h"
 #include "ui/controls/label.h"
 #include "ui/style.h"
 
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <utility>
 
 namespace {
-  constexpr float kHandleStrokeWidth = 1.5F;
-
-  // Mock section 2: zone bands are edges only; Top and Middle dashed, Auth solid.
   constexpr Color kNoFill = rgba(0.0F, 0.0F, 0.0F, 0.0F);
-  constexpr float kHandle = 12.0F;
 
   RectNode* addRect(Node& parent) {
     auto rect = std::make_unique<RectNode>();
@@ -47,12 +45,6 @@ namespace {
 
   bool inside(const AuthRect& r, float x, float y) { return x >= r.x && x < r.right() && y >= r.y && y < r.bottom(); }
 
-  std::string typeLabel(const std::string& type) {
-    std::string key = type;
-    std::ranges::replace(key, '_', '-');
-    return i18n::tr("desktop-widgets.editor.types." + key);
-  }
-
 } // namespace
 
 LockEditorFree::LockEditorFree() = default;
@@ -68,16 +60,31 @@ void LockEditorFree::setFactory(
   m_refresh = std::move(refresh);
 }
 
-bool LockEditorFree::bare(const Item& item) { return item.type == desktop_clock::kWordsType; }
+bool LockEditorFree::bare(const Item& item) { return desktop_clock::drawn(item.type, item.settings); }
+
+GridWidgetState LockEditorFree::Item::saved(const std::string& output, float width, float height, float scale) const {
+  FreeSpot spot{.x = (box.x + box.w * 0.5F) / width, .y = (box.y + box.h * 0.5F) / height};
+  // The size of a clock or a text is one of its settings.
+  if (!bare(*this)) {
+    spot.width = box.w / scale;
+    spot.height = box.h / scale;
+  }
+  return {.id = id, .type = type, .outputName = output, .settings = settings, .spot = spot};
+}
 
 ClockDepth::Answer LockEditorFree::answerOf(const std::string& id) const {
   const auto live = std::ranges::find(m_live, id, &Live::id);
-  return live != m_live.end() && live->depth != nullptr ? live->depth->answer() : ClockDepth::Answer::Nothing;
+  if (live == m_live.end()) {
+    return ClockDepth::Answer::Nothing;
+  }
+  return live->depth != nullptr      ? live->depth->answer()
+      : live->pictureDepth != nullptr ? live->pictureDepth->answer()
+                                      : ClockDepth::Answer::Nothing;
 }
 
 void LockEditorFree::clear() {
   if (m_glass != nullptr) {
-    m_glass->setTexts({});
+    m_glass->setPlaced({});
   }
   for (Live& live : m_live) {
     if (live.widget != nullptr) {
@@ -89,14 +96,35 @@ void LockEditorFree::clear() {
   m_live.clear();
 }
 
-LockEditorFree::Live* LockEditorFree::liveFor(const Item& item, float scale) {
+void LockEditorFree::drop(Live& live) {
+  if (live.node == nullptr) {
+    return;
+  }
+  live.widget->setUpdateCallback(nullptr);
+  live.widget->setLayoutCallback(nullptr);
+  live.widget->setRedrawCallback(nullptr);
+  (void)m_group->removeChild(live.node);
+  live.node = nullptr;
+}
+
+LockEditorFree::Live* LockEditorFree::liveFor(const Item& item, const GridWidgetState& widget) {
+  const desktop_widgets::WidgetSize shape = desktop_edit::shapeOf(widget);
   const auto it = std::ranges::find_if(m_live, [&](const Live& live) { return live.id == item.id && live.type == item.type; });
   if (it != m_live.end()) {
-    return it->widget != nullptr ? &*it : nullptr;
+    // A clock or a text takes new settings as it is.
+    if (it->widget == nullptr || it->glass != nullptr || (it->shape == shape && it->settings == item.settings)) {
+      return it->widget != nullptr ? &*it : nullptr;
+    }
+    drop(*it);
+    m_live.erase(it);
   }
-  Live live{.id = item.id, .type = item.type};
+  Live live{.id = item.id, .type = item.type, .settings = item.settings, .shape = shape};
   if (m_factory != nullptr) {
-    live.widget = m_factory->create(item.type, item.settings, desktop_widgets::widgetContentScale(scale));
+    live.widget = m_factory->createCard(item.type, item.settings, 1.0F, shape);
+    live.card = live.widget != nullptr;
+    if (!live.card) {
+      live.widget = m_factory->create(item.type, item.settings, 1.0F);
+    }
   }
   if (live.widget != nullptr) {
     live.widget->create();
@@ -104,6 +132,8 @@ LockEditorFree::Live* LockEditorFree::liveFor(const Item& item, float scale) {
     if (live.glass != nullptr) {
       live.glass->useOnLock();
       live.depth = m_glass->makeDepth();
+    } else if (desktop_edit::standsBehind(widget)) {
+      live.pictureDepth = std::make_unique<PictureDepth>(m_glass->makeDepth());
     }
     live.widget->setAnimationManager(m_animations);
     const auto refresh = [this] {
@@ -112,11 +142,12 @@ LockEditorFree::Live* LockEditorFree::liveFor(const Item& item, float scale) {
       }
     };
     live.widget->setUpdateCallback(refresh);
-    live.widget->setLayoutCallback(refresh);
+    live.widget->setLayoutCallback([refresh, laid = live.laid] {
+      laid->current = false;
+      refresh();
+    });
     live.widget->setRedrawCallback(refresh);
-    auto node = std::make_unique<Node>();
-    node->setZIndex(1);
-    live.node = m_group->addChild(std::move(node));
+    live.node = m_group->addChild(std::make_unique<Node>());
     live.node->addChild(live.widget->releaseRoot());
   }
   m_live.push_back(std::move(live));
@@ -125,97 +156,65 @@ LockEditorFree::Live* LockEditorFree::liveFor(const Item& item, float scale) {
 
 void LockEditorFree::build(Node& root) {
   m_group = root.addChild(std::make_unique<Node>());
-  m_group->setZIndex(9);
+  // As on the lock: under the account column, and the marks over everything.
+  m_group->setZIndex(5);
+  m_marks = root.addChild(std::make_unique<Node>());
+  m_marks->setZIndex(9);
   // The editor builds a new scene on each open; nodes of the last scene are freed.
   m_boxes.clear();
   clear();
   m_drag = {};
-  for (std::size_t i = 0; i < m_zones.size(); ++i) {
-    m_zones[i] = addRect(*m_group);
-    m_zoneLabels[i] = addLabel(*m_group, FontWeight::Medium);
-  }
 }
 
-void LockEditorFree::layout(
-    Renderer& renderer, const State& state, const lock_free::Zones& zones, float scale
-) {
+void LockEditorFree::layout(Renderer& renderer, const State& state, float scale) {
   m_state = state;
   const float s = std::max(0.1F, scale);
   m_scale = s;
-  m_group->setVisible(state.active || !state.items.empty());
+  m_group->setVisible(!state.items.empty());
+  m_marks->setVisible(!state.items.empty());
 
-  // Zone bands with "Snap to zones"; the auth area always shows, as it always rejects drops. Both only while there is
-  // something to place.
-  const std::array<AuthRect, 3> bands{zones.top, zones.middle, zones.auth};
-  constexpr std::array<const char*, 3> kZoneKeys{
-      "lockscreen.editor.zone-top", "lockscreen.editor.zone-middle", "lockscreen.editor.zone-auth"
-  };
-  // A text goes anywhere: its place needs no bands.
-  const auto picked = static_cast<std::size_t>(std::max(state.selected, 0));
-  const bool placing = state.active && !state.items.empty()
-      && !(state.selected >= 0 && picked < state.items.size() && bare(state.items[picked]));
-  for (std::size_t i = 0; i < bands.size(); ++i) {
-    const bool auth = i == 2;
-    const bool shown = placing && (auth || state.snapZones) && !bands[i].empty();
-    m_zones[i]->setVisible(shown);
-    m_zoneLabels[i]->setVisible(shown);
-    if (!shown) {
-      continue;
-    }
-    place(m_zones[i], bands[i],
-          RoundedRectStyle{
-              .fill = kNoFill,
-              .border = lock_ink::zoneEdge(),
-              .radius = Style::scaledRadius(Tokens::radiusR16, s),
-              .borderWidth = 1.0F * s,
-              .borderDash = auth ? 0.0F : 6.0F * s,
-              .borderGap = 4.0F * s,
-          });
-    m_zoneLabels[i]->setText(i18n::tr(kZoneKeys[i]));
-    m_zoneLabels[i]->setFontSize(Tokens::typeFootnote.size * s);
-    m_zoneLabels[i]->setColor(lock_ink::ink2());
-    m_zoneLabels[i]->measure(renderer);
-    m_zoneLabels[i]->setPosition(std::round(bands[i].x + 12.0F * s), std::round(bands[i].y + 8.0F * s));
-  }
-
-  // Layers: box glass (0), live widget (1), ring, name and handle (2).
+  // Each item in turn: its glass, then its live widget.
   while (m_boxes.size() < state.items.size()) {
     Box box;
     box.bg = addRect(*m_group);
-    box.ring = addRect(*m_group);
+    box.bg->setZIndex(2 * static_cast<int>(m_boxes.size()));
+    box.ring = addRect(*m_marks);
     box.name = addLabel(*m_group, FontWeight::Medium);
-    box.handle = addRect(*m_group);
-    box.ring->setZIndex(2);
-    box.name->setZIndex(2);
-    box.handle->setZIndex(2);
+    box.name->setZIndex((2 * static_cast<int>(m_boxes.size())) + 1);
+    for (Corner& corner : box.corners) {
+      corner.node = m_marks->addChild(std::make_unique<Node>());
+      corner.node->setHitTestVisible(false);
+      corner.node->setZIndex(1);
+    }
     m_boxes.push_back(box);
   }
   // Drop the live widgets of removed items.
-  const auto glassOf = [this] {
-    std::vector<LockGlass::Text> texts;
-    for (const Live& live : m_live) {
-      const auto item = std::ranges::find(m_state.items, live.id, &Item::id);
-      if (live.glass != nullptr && item != m_state.items.end()) {
-        texts.push_back({
-            .clock = live.glass,
-            .depth = live.depth.get(),
-            .node = live.node,
-            .whole = dragging() && item - m_state.items.begin() == m_drag.index,
-        });
+  const auto placedNow = [this] {
+    std::vector<LockGlass::Placed> placed;
+    for (const Item& item : m_state.items) {
+      const auto live = std::ranges::find_if(m_live, [&](const Live& each) {
+        return each.id == item.id && each.type == item.type && each.widget != nullptr;
+      });
+      if (live == m_live.end()) {
+        continue;
       }
+      LockGlass::Placed each{
+          .widget = live->widget.get(), .node = live->node, .text = {}, .depth = live->pictureDepth.get()
+      };
+      if (live->glass != nullptr) {
+        each.text = {.clock = live->glass, .depth = live->depth.get(), .node = live->node};
+      }
+      placed.push_back(each);
     }
-    return texts;
+    return placed;
   };
-  m_glass->setTexts(glassOf());
+  m_glass->setPlaced(placedNow());
   std::erase_if(m_live, [&](Live& live) {
     const bool kept = std::ranges::any_of(state.items, [&](const Item& item) {
       return item.id == live.id && item.type == live.type;
     });
-    if (!kept && live.node != nullptr) {
-      live.widget->setUpdateCallback(nullptr);
-      live.widget->setLayoutCallback(nullptr);
-      live.widget->setRedrawCallback(nullptr);
-      (void)m_group->removeChild(live.node);
+    if (!kept) {
+      drop(live);
     }
     return !kept;
   });
@@ -223,9 +222,10 @@ void LockEditorFree::layout(
     Box& box = m_boxes[i];
     const bool shown = i < state.items.size();
     const bool plain = shown && bare(state.items[i]);
-    box.ring->setVisible(shown && (state.active || plain));
+    const int index = static_cast<int>(i);
+    const bool ring = shown && (index == state.selected || index == state.hover.index);
+    box.ring->setVisible(ring);
     box.name->setVisible(shown);
-    box.handle->setVisible(shown && state.active && static_cast<int>(i) == state.selected);
     box.bg->setVisible(shown && !plain);
     if (!shown) {
       box.rect = {};
@@ -233,52 +233,67 @@ void LockEditorFree::layout(
     }
     const Item& item = state.items[i];
     box.rect = item.box;
-    const Hit hit{Target::Item, static_cast<int>(i)};
-    const bool ring = static_cast<int>(i) == state.selected || state.hover == hit;
-    if (plain) {
-      box.ring->setVisible(ring);
-    } else {
-      place(
-          box.bg, box.rect,
-          RoundedRectStyle{.fill = lock_ink::glass(), .radius = Style::scaledRadius(Tokens::radiusR16, s)}
-      );
+    if (!plain) {
+      place(box.bg, box.rect,
+          RoundedRectStyle{
+              .fill = lock_ink::glass(),
+              .border = lock_ink::edge(),
+              .radius = Style::scaledRadius(Tokens::radiusR16, s),
+              .borderWidth = 0.5F * s,
+          });
     }
-    if (!plain || ring) {
+    if (ring) {
       place(box.ring, box.rect,
           RoundedRectStyle{
               .fill = kNoFill,
-              .border = ring ? lock_ink::accentText() : lock_ink::edge(),
+              .border = lock_ink::accentText(),
               .radius = Style::scaledRadius(Tokens::radiusR16, s),
-              .borderWidth = (ring ? 2.0F : 0.5F) * s,
+              .borderWidth = 2.0F * s,
           });
     }
-    if (static_cast<int>(i) == state.selected) {
-      // Mock section 2: the resize handle is a white dot with an accent ring, centred on the bottom right corner.
-      const float d = kHandle * s;
-      place(box.handle, {box.rect.right() - d * 0.5F, box.rect.bottom() - d * 0.5F, d, d},
-            RoundedRectStyle{.fill = lock_ink::ink1(), .border = lock_ink::accentText(), .radius = d * 0.5F, .borderWidth = kHandleStrokeWidth * s});
-    }
-    if (Live* live = liveFor(item, s); live != nullptr) {
-      // The widget fits its box as on the lock (setBox), centred in it.
-      live->widget->setContentScale(desktop_widgets::widgetContentScale(s));
-      live->widget->setBox(box.rect.w, box.rect.h);
+    const GridWidgetState widget = item.saved({}, state.width, state.height, s);
+    if (Live* live = liveFor(item, widget); live != nullptr) {
+      live->node->setZIndex(2 * index + 1);
+      // As on the lock (LockscreenWidgetsHost::sizeWidget), and in the middle of its box.
+      const float contentScale = desktop_edit::contentScaleOf(widget, s);
+      live->widget->setContentScale(contentScale);
+      if (live->card) {
+        live->widget->setBox(box.rect.w, box.rect.h);
+      } else {
+        live->widget->setGridBox(box.rect.w, box.rect.h);
+      }
       if (live->glass != nullptr) {
         live->glass->setSettings(desktop_clock::settingsFrom(item.type, item.settings));
         live->glass->setPlace(state.width, state.height, {box.rect.x, box.rect.y, box.rect.w, box.rect.h});
         live->glass->setBackdropLuma(state.luma);
       }
       live->widget->update(renderer);
-      live->widget->layout(renderer);
+      const Live::Laid now{
+          .current = true,
+          .width = box.rect.w,
+          .height = box.rect.h,
+          .scale = contentScale,
+          .radius = Style::scaledRadius(1.0F),
+          .textScale = renderer.textScale(),
+      };
+      if (!live->card || *live->laid != now) {
+        *live->laid = now;
+        live->widget->layout(renderer);
+      }
       const float iw = std::max(1.0F, live->widget->intrinsicWidth());
       const float ih = std::max(1.0F, live->widget->intrinsicHeight());
       live->node->setFrameSize(iw, ih);
       live->node->setPosition(
           std::round(box.rect.x + (box.rect.w - iw) * 0.5F), std::round(box.rect.y + (box.rect.h - ih) * 0.5F)
       );
+      const float shrunk = std::min({1.0F, box.rect.w / iw, box.rect.h / ih});
+      live->node->setScale(shrunk, shrunk);
+      // It brings its own background, as on the lock.
+      box.bg->setVisible(false);
       box.name->setVisible(false);
       continue;
     }
-    box.name->setText(typeLabel(item.type));
+    box.name->setText(desktop_edit::widgetName(item.type));
     box.name->setFontSize(Tokens::typeFootnote.size * s);
     box.name->setColor(lock_ink::ink1());
     box.name->setMaxWidth(std::max(0.0F, box.rect.w - 16.0F * s));
@@ -287,61 +302,111 @@ void LockEditorFree::layout(
                           std::round(box.rect.y + (box.rect.h - box.name->height()) * 0.5F));
   }
   // With those built now.
-  m_glass->setTexts(glassOf());
+  m_glass->setPlaced(placedNow());
+  layoutCorners(renderer);
+}
+
+void LockEditorFree::layoutCorners(Renderer& renderer) {
+  const desktop_edit::EditMetrics metrics = desktop_edit::EditMetrics::at(m_scale);
+  std::vector<AuthRect> marks;
+  for (std::size_t i = 0; i < m_boxes.size(); ++i) {
+    Box& box = m_boxes[i];
+    const int index = static_cast<int>(i);
+    const bool shown = i < m_state.items.size();
+    const bool lifted = m_drag.index == index && m_drag.moved && !m_drag.resize;
+    const bool marked = shown && !lifted && (m_state.active || index == m_state.selected || index == m_state.hover.index);
+    desktop_edit::CornerRects rects;
+    if (marked) {
+      const auto live = std::ranges::find(m_live, m_state.items[i].id, &Live::id);
+      const float radius = live != m_live.end() && live->widget != nullptr ? live->widget->backgroundRadius() : 0.0F;
+      rects = desktop_edit::cornerRects(
+          {box.rect.x, box.rect.y, box.rect.w, box.rect.h}, radius, m_state.width, m_state.height, Style::rtl(), metrics
+      );
+    }
+    for (const auto button : {desktop_edit::CornerButton::Remove, desktop_edit::CornerButton::Resize}) {
+      const bool resize = button == desktop_edit::CornerButton::Resize;
+      Corner& corner = box.corners[std::to_underlying(button)];
+      const desktop_widgets::WidgetBox& at = resize ? rects.resize : rects.remove;
+      const AuthRect rect{at.x, at.y, at.width, at.height};
+      const bool visible = marked && cornerFree(i, rect);
+      corner.node->setVisible(visible);
+      corner.rect = visible ? rect : AuthRect{};
+      if (!visible) {
+        continue;
+      }
+      const bool hovered = m_state.hover == Hit{resize ? Target::Resize : Target::Remove, index};
+      if (corner.scale != m_scale || corner.hovered != hovered) {
+        while (!corner.node->children().empty()) {
+          (void)corner.node->removeChild(corner.node->children().back().get());
+        }
+        desktop_edit::drawCornerButton(
+            *corner.node, renderer, button, {0.0F, 0.0F, rect.w, rect.h}, m_scale, hovered
+        );
+        corner.scale = m_scale;
+        corner.hovered = hovered;
+      }
+      corner.node->setPosition(std::round(rect.x), std::round(rect.y));
+      marks.push_back({std::round(rect.x), std::round(rect.y), rect.w, rect.h});
+    }
+  }
+  m_glass->setMarks(std::move(marks));
 }
 
 LockEditorFree::Hit LockEditorFree::hitTest(float x, float y) const {
-  // Top-most box first: later items draw over earlier ones.
-  for (int i = static_cast<int>(m_state.items.size()) - 1; i >= 0; --i) {
-    const AuthRect& r = m_boxes[static_cast<std::size_t>(i)].rect;
-    if ((!m_state.active && !bare(m_state.items[static_cast<std::size_t>(i)])) || !inside(r, x, y)) {
-      continue;
+  // The buttons lie over every box, and later items over earlier ones.
+  const int count = static_cast<int>(m_state.items.size());
+  for (int i = count - 1; i >= 0; --i) {
+    const auto& corners = m_boxes[static_cast<std::size_t>(i)].corners;
+    if (inside(corners[std::to_underlying(desktop_edit::CornerButton::Resize)].rect, x, y)) {
+      return {Target::Resize, i};
     }
-    const float s = m_scale;
-    const bool corner = i == m_state.selected && x >= r.right() - (kHandle + 8.0F) * s && y >= r.bottom() - (kHandle + 8.0F) * s;
-    return {corner ? Target::Resize : Target::Item, i};
+    if (inside(corners[std::to_underlying(desktop_edit::CornerButton::Remove)].rect, x, y)) {
+      return {Target::Remove, i};
+    }
+  }
+  for (int i = count - 1; i >= 0; --i) {
+    if (inside(m_boxes[static_cast<std::size_t>(i)].rect, x, y)) {
+      return {Target::Item, i};
+    }
   }
   return {};
+}
+
+bool LockEditorFree::cornerFree(std::size_t index, const AuthRect& corner) const {
+  return std::none_of(
+      m_state.items.begin() + static_cast<std::ptrdiff_t>(index) + 1, m_state.items.end(),
+      [&](const Item& over) { return inside(over.box, corner.x + corner.w * 0.5F, corner.y + corner.h * 0.5F); }
+  );
 }
 
 void LockEditorFree::begin(const State& state, int index, bool resize, float x, float y) {
   if (index < 0 || index >= static_cast<int>(state.items.size())) {
     return;
   }
-  m_drag.index = index;
-  m_drag.resize = resize;
-  m_drag.startX = x;
-  m_drag.startY = y;
-  m_drag.start = state.items[static_cast<std::size_t>(index)].box;
+  m_drag = {
+      .index = index,
+      .resize = resize,
+      .startX = x,
+      .startY = y,
+      .start = state.items[static_cast<std::size_t>(index)].box,
+  };
 }
 
-bool LockEditorFree::moved(float x, float y) const noexcept {
-  return std::abs(x - m_drag.startX) > 2.0F || std::abs(y - m_drag.startY) > 2.0F;
+bool LockEditorFree::moved(float x, float y) noexcept {
+  m_drag.moved = m_drag.moved || std::abs(x - m_drag.startX) > 2.0F || std::abs(y - m_drag.startY) > 2.0F;
+  return m_drag.moved;
 }
 
-AuthRect LockEditorFree::drag(float x, float y, float scale) const {
+lock_free::Placed LockEditorFree::drag(float x, float y, const lock_free::Field& field) const {
   AuthRect box = m_drag.start;
   const float dx = x - m_drag.startX;
   const float dy = y - m_drag.startY;
   if (m_drag.resize) {
-    const float min = lock_free::kMinSize * std::max(0.1F, scale);
-    box.w = std::max(min, box.w + dx);
-    box.h = std::max(min, box.h + dy);
-  } else {
-    box.x += dx;
-    box.y += dy;
+    box.w += dx;
+    box.h += dy;
+    return lock_free::sized(box, field);
   }
-  return box;
-}
-
-std::optional<AuthRect> LockEditorFree::end(
-    float x, float y, const State& state, const lock_free::Zones& zones, float sw, float sh, float scale
-) {
-  if (!dragging()) {
-    return std::nullopt;
-  }
-  const AuthRect box = drag(x, y, scale);
-  const lock_free::Zone zone = lock_free::zoneOf(m_drag.start, zones);
-  m_drag = {};
-  return lock_free::place(box, zones, state.snapZones, zone, true, sw, sh, scale);
+  box.x += dx;
+  box.y += dy;
+  return lock_free::moved(box, field);
 }

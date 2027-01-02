@@ -1434,6 +1434,9 @@ void Surface::render() {
     stats->addCpu(renderMs);
     stats->endFrame();
   }
+  if (presented || mustCommit) {
+    m_lastCommitAt = now;
+  }
   if (presented) {
     ++framesByOwner()[m_ownerFile];
     m_retryDelay = kFirstRetryDelay;
@@ -1490,7 +1493,7 @@ bool Surface::needsFrameCallback(std::chrono::steady_clock::time_point now) cons
   // quiet gap (a spinner, a caret blink, a clock) needs none: its done event would only wake the loop again.
   return !ticks() || m_nextFrameCallbackShouldTick || m_frameTickPending || wantsFrameDone()
       || (m_animationManager != nullptr && m_animationManager->hasActive())
-      || (m_lastPresentAt.has_value() && now - *m_lastPresentAt < kFramePacingWindow);
+      || (m_lastCommitAt.has_value() && now - *m_lastCommitAt < kFramePacingWindow);
 }
 
 void Surface::requestFrame() {
@@ -1516,6 +1519,7 @@ void Surface::releaseRenderState() {
   m_buffers = Buffers::Live;
   m_awaitsLanding = false;
   m_lastPresentAt.reset();
+  m_lastCommitAt.reset();
   m_renderTarget.destroy();
   m_running = false;
   m_configured = false;

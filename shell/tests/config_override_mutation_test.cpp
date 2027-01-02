@@ -408,7 +408,7 @@ TEST_MAIN(config_override_mutation) {
   const std::filesystem::path newerRoot = root / "lock-newer";
   writeFile(
       newerRoot / "config" / "andromeda" / "shell" / "config.toml",
-      "[lockscreen_widgets]\nenabled = true\nschema_version = 3\n"
+      std::format("[lockscreen_widgets]\nenabled = true\nschema_version = {}\n", kDesktopWidgetsSchemaVersion + 1)
   );
   ::setenv("ANDROMEDA_CONFIG_HOME", (newerRoot / "config").c_str(), 1);
   ::setenv("XDG_STATE_HOME", (newerRoot / "state").c_str(), 1);

@@ -106,6 +106,15 @@ public:
     markPaintDirty();
   }
 
+  [[nodiscard]] const ImageCutout& cutout() const noexcept { return m_cutout; }
+  void setCutout(const ImageCutout& cutout) {
+    if (m_cutout == cutout) {
+      return;
+    }
+    m_cutout = cutout;
+    markPaintDirty();
+  }
+
   void setFitMode(ImageFitMode mode) {
     if (m_fitMode == mode) {
       return;
@@ -135,6 +144,7 @@ private:
   float m_borderWidth = 0.0F;
   ImageFitMode m_fitMode = ImageFitMode::Stretch;
   ImageScrim m_scrim{};
+  ImageCutout m_cutout{};
   int m_textureWidth = 0;
   int m_textureHeight = 0;
 };

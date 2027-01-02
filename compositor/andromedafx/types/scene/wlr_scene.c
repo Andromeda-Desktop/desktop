@@ -10378,6 +10378,13 @@ static void scene_output_choose_blur_sources(
             &under, &under, list[i].x + blur->liquid_box.x, list[i].y + blur->liquid_box.y, blur->liquid_box.width,
             blur->liquid_box.height
         );
+      } else if (blur->shape_spread > 0.0f
+                 && fminf((float)blur->width, (float)blur->height) > 2.0f * blur->shape_spread) {
+        // A distance map keeps its outline as far from its edges as it holds distances (kGlassShapeMargin).
+        const int clear = (int)blur->shape_spread;
+        pixman_region32_intersect_rect(
+            &under, &under, list[i].x + clear, list[i].y + clear, blur->width - 2 * clear, blur->height - 2 * clear
+        );
       }
       pixman_region32_t hit;
       pixman_region32_init(&hit);

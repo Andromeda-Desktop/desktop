@@ -4,6 +4,7 @@
 #include <array>
 #include <charconv>
 #include <cmath>
+#include <cstdlib>
 #include <format>
 
 namespace {
@@ -187,6 +188,13 @@ std::string clockVariationsFor(const ClockStyle& style, const ClockAxisValues& v
     add("slnt", std::clamp(static_cast<float>(-std::abs(values.slant)), axes.slantMin, 0.0F));
   }
   return out;
+}
+
+float clockAxisIn(std::string_view variations, std::string_view tag, float fallback) {
+  const std::size_t at = variations.find(tag);
+  return at == std::string_view::npos
+      ? fallback
+      : std::strtof(std::string(variations.substr(at + tag.size() + 1)).c_str(), nullptr);
 }
 
 std::optional<ClockAt> clockPlaceFor(std::string_view place) noexcept {

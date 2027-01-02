@@ -1582,23 +1582,25 @@ void Application::initDockAndWidgetControllers() {
       .upower = upower(),
       .link = m_linkService.get(),
       .focusTimer = &m_focusModule->timer(),
+      .dirWatcher = &m_dirWatcher,
+      .notes = &m_notesModule->service(),
+      .screenshotFolder = [this] { return screenshotSettings(m_configService.config()).directory; },
       .scriptDeps = desktopWidgetScriptDeps,
   };
+  DesktopWidgetRuntimeServices lockRuntime = desktopWidgetRuntime;
+  lockRuntime.lock = true;
   const DesktopWidgetServices lockscreenWidgetServices{
       .wayland = m_wayland,
       .config = &m_configService,
       .renderContext = &m_renderContext,
-      .runtime = desktopWidgetRuntime,
+      .runtime = lockRuntime,
       .textureCache = &m_sharedTextureCache,
   };
   DesktopWidgetRuntimeServices desktopRuntime = desktopWidgetRuntime;
   desktopRuntime.shortcuts = m_shellServices.find<ShortcutServices>();
-  desktopRuntime.dirWatcher = &m_dirWatcher;
-  desktopRuntime.notes = &m_notesModule->service();
   desktopRuntime.phone = m_linkService.get();
   desktopRuntime.notifications = &m_notificationManager;
   desktopRuntime.thumbnails = &m_thumbnailService;
-  desktopRuntime.screenshotFolder = [this] { return screenshotSettings(m_configService.config()).directory; };
   const DesktopWidgetServices desktopWidgetServices{
       .wayland = m_wayland,
       .config = &m_configService,
@@ -1702,6 +1704,9 @@ void Application::initDockAndWidgetControllers() {
   const auto depthStatus = [this](const std::string& picture) { return m_wallpaperDepthModule->status(picture); };
   m_desktopWidgetsController.setDepthStatus(depthStatus);
   m_lockscreenWidgetsController.setDepthStatus(depthStatus);
+  const auto keyboardPlace = [this](wl_output* output) { return m_onScreenKeyboard.rectOn(output); };
+  m_desktopWidgetsController.setKeyboardPlace(keyboardPlace);
+  m_lockscreenWidgetsController.setKeyboardPlace(keyboardPlace);
   m_desktopWidgetsController.setOnExitEditCallback([this, islandUnderEditor] {
     islandUnderEditor();
     DeferredCall::callLaterIfAlive(m_alive, [this] {
@@ -1835,6 +1840,11 @@ void Application::initHotCornersAndKeyboard() {
                 } else if (m_panelManager.isOpen()) {
                   m_panelManager.registerPopupSurface(surface);
                 }
+              },
+          .moved =
+              [this] {
+                m_desktopWidgetsController.onKeyboardMoved();
+                m_lockscreenWidgetsController.onKeyboardMoved();
               },
       }
   );

@@ -829,9 +829,27 @@ namespace andromeda {
         && stacking() == Stacking::Cover;
   }
 
+  bool LayerSurface::desktopWidget() const {
+    const char* ns = m_layerSurface != nullptr ? m_layerSurface->namespace_ : nullptr;
+    return ns != nullptr && m_sandboxApp.empty() && currentLayerNamespace(ns).starts_with("andromeda-desktop-widget-");
+  }
+
   wlr_scene_tree* LayerSurface::homeTree(const Output& out, uint32_t layer) const {
-    return layer == ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM && stacking() == Stacking::Cover ? out.desktopCoverTree()
-                                                                                      : out.layerTree(layer);
+    const bool covers = stacking() == Stacking::Cover || (m_model.layers.desktopAlone() && desktopWidget());
+    return layer == ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM && covers ? out.desktopCoverTree() : out.layerTree(layer);
+  }
+
+  void LayerSurface::returnHome() {
+    Output* out = output();
+    if (out == nullptr || m_scene == nullptr || m_liftedOn != nullptr) {
+      return;
+    }
+    wlr_scene_node* node = &m_scene->tree->node;
+    if (wlr_scene_tree* home = homeTree(*out, m_layerSurface->current.layer); node->parent != home) {
+      wlr_scene_node_reparent(node, home);
+    } else {
+      wlr_scene_node_raise_to_top(node);
+    }
   }
 
   void LayerSurface::raiseUnder(RaisedStack& raised) {
@@ -1722,6 +1740,24 @@ namespace andromeda {
     for (auto& covered : glassOcclusion) {
       pixman_region32_fini(&covered);
     }
+    // A surface with its picture on a subsurface below it has its glass over that picture.
+    wlr_scene_tree* under = wl_list_empty(&m_layerSurface->surface->current.subsurfaces_below)
+        ? nullptr
+        : wlr_scene_subsurface_tree_get_glass_tree(&m_scene->tree->node);
+    int dx = 0;
+    int dy = 0;
+    if (under != nullptr) {
+      int x = 0;
+      int y = 0;
+      wlr_scene_node_coords(&m_scene->tree->node, &dx, &dy);
+      wlr_scene_node_coords(&under->node, &x, &y);
+      dx -= x;
+      dy -= y;
+    }
+    m_blur.moveUnder(under != nullptr ? under : m_scene->tree, dx, dy);
+    for (SurfaceBlur& blur : m_shapeBlurs) {
+      blur.moveUnder(under != nullptr ? under : m_scene->tree, dx, dy);
+    }
     // Shapes draw in creation order (dsk_surface_v1.get_shape), the first lowest; a new blur node starts at the bottom.
     wlr_scene_node* below = m_blur.sceneNode();
     for (const SurfaceBlur& blur : m_shapeBlurs) {
@@ -1876,6 +1912,10 @@ namespace andromeda {
     // Also for a surface that left the bottom layer.
     if (const bool alone = m_model.layerSurfaces.arrangesDesktop(); alone != m_model.layers.desktopAlone()) {
       m_model.layers.setDesktopAlone(alone);
+      {
+        const SceneUpdateBatch batch(m_model.layers.scene());
+        m_model.layerSurfaces.restackBottom();
+      }
       if (alone) {
         m_model.ports.overview->onDesktopAlone();
       }
@@ -2054,6 +2094,16 @@ namespace andromeda {
         }
       }
     }
+  }
+
+  void LayerSurfaces::restackBottom() {
+    for (const auto& layer : m_surfaces) {
+      const wlr_layer_surface_v1* surface = layer->layerSurface();
+      if (surface != nullptr && surface->current.layer == ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM) {
+        layer->returnHome();
+      }
+    }
+    raiseStatus();
   }
 
   bool LayerSurfaces::arrangesDesktop() const {
