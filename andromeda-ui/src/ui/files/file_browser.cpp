@@ -3894,11 +3894,13 @@ void FileBrowser::refreshRows() {
       std::unique_ptr<Node> action;
       if (searchAll) {
         // The wider search shows another empty view or none: it starts after the click returns.
-        action = ui::button({.text = i18n::tr("file-browser.search.home"), .variant = ButtonVariant::Default, .onClick = [this] {
+        action = ui::button({.text = i18n::tr("file-browser.search.home"), .fontSize = Tokens::typeBody.size * m_ui->scale, .controlHeight = Tokens::sizeControlM * m_ui->scale,
+                             .variant = ButtonVariant::Default, .onClick = [this] {
                                DeferredCall::callLaterIfAlive(m_alive, [this] { setSearchScope(SearchScope::Everywhere); });
                              }});
       } else if (hosts != nullptr && !hosts->action.empty()) {
-        action = ui::button({.text = hosts->action, .variant = ButtonVariant::Default, .onClick = [this, run = hosts->run] {
+        action = ui::button({.text = hosts->action, .fontSize = Tokens::typeBody.size * m_ui->scale, .controlHeight = Tokens::sizeControlM * m_ui->scale,
+                             .variant = ButtonVariant::Default, .onClick = [this, run = hosts->run] {
                                DeferredCall::callLaterIfAlive(m_alive, run);
                              }});
       }
