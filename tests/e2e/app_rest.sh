@@ -18,7 +18,8 @@ if [[ ${1:-} != --one ]]; then
   apps=("${@:-${all[@]}}")
   for app in "${apps[@]}"; do rm -rf "${OUT:?}/$app"; done
   printf '%s\n' "${apps[@]}" | xargs -P "${JOBS:-$(nproc)}" -I{} sh -c '"$0" --one {} > "$OUT/{}.out" 2>&1' "$0" || true
-  failed=0
+  faults=()
+  fault() { faults+=("FAIL $*") && echo "FAIL $*"; }
   # ubuntu-e2e.sh takes the pictures of a failed script from here, all into one folder.
   pictures=$ROOT/artifacts/app-rest
   for app in "${apps[@]}"; do
@@ -27,8 +28,7 @@ if [[ ${1:-} != --one ]]; then
       [[ ! -e $picture ]] || cp "$picture" "$pictures/$app-${picture##*/}"
     done
     if [[ ! -s $OUT/$app/values ]]; then
-      echo "FAIL $app: $(tail -n 1 "$OUT/$app.out")"
-      failed=1
+      fault "$app: $(tail -n 1 "$OUT/$app.out")"
       continue
     fi
     while read -r what value; do
@@ -37,17 +37,17 @@ if [[ ${1:-} != --one ]]; then
       [[ -n $row ]] || row=$(grep -P "^$app\t${what/_no_gpu/}\t" "$ROOT/tests/app-rest-limits.tsv" || true)
       IFS=$'\t' read -r _ _ limit why <<< "$row"
       if [[ -z ${limit:-} ]]; then
-        echo "FAIL $app $what $value: no limit in tests/app-rest-limits.tsv"
-        failed=1
+        fault "$app $what $value: no limit in tests/app-rest-limits.tsv"
       elif ((value > limit)); then
-        echo "FAIL $app $what $value, limit $limit${why:+: $why}"
-        failed=1
+        fault "$app $what $value, limit $limit${why:+: $why}"
       else
         echo "ok   $app $what $value (limit $limit)"
       fi
     done < "$OUT/$app/values"
   done
-  exit "$failed"
+  # GitHub's log has only the end of this.
+  ((!${#faults[@]})) || { printf '%s\n' "" "${faults[@]}" && exit 1; }
+  exit 0
 fi
 
 app=$2
@@ -220,7 +220,14 @@ measure() { # PHASE
 }
 no_gpu=
 ! grep -q 'renderer="llvmpipe' "$OUT/app.log" || no_gpu=_no_gpu
-read -r x y w h <<< "$(run "$ANDROMEDA" windows --json | jq -r --arg id "$id" '[.. | objects | select(.app_id? == $id)][0] | "\(.x) \(.y) \(.w) \(.h)"')"
+# The compositor is late with an answer while a session starts on a busy machine. Without the place of the window every
+# click and scroll after this misses it.
+window_place() {
+  read -r x y w h <<< "$(run "$ANDROMEDA" windows --json \
+    | jq -r --arg id "$id" '[.. | objects | select(.app_id? == $id)][0] | "\(.x) \(.y) \(.w) \(.h)"')"
+  [[ $h =~ ^[0-9]+$ ]]
+}
+wait_for "the place of its window is not known" window_place
 # Where its content is: the songs, the text of the note, the button that makes a picture larger than its window.
 times=1
 case $app in

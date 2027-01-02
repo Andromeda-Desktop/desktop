@@ -53,6 +53,10 @@ namespace viewer {
           }
         }
       }
+      // What was taken back can come again until another change is made.
+      if (!history && (depth != m_depth || reply.msg.a > 0)) {
+        m_lastDepth = depth;
+      }
       m_depth = depth;
       keepUnsaved();
       std::vector<std::size_t> pages;
@@ -74,9 +78,6 @@ namespace viewer {
       }
       if (made) {
         const auto bytes = reply.data != nullptr ? reply.data->bytes() : std::span<const std::uint8_t>{};
-        if (m_undoButton != nullptr) {
-          m_undoButton->setEnabled(m_depth > 0);
-        }
         made(bytes.subspan(std::min<std::size_t>(bytes.size(), static_cast<std::size_t>(reply.msg.a) * 4)));
         updateTitle();
         return;
@@ -160,9 +161,6 @@ namespace viewer {
       }
       if (m_comparison != nullptr) {
         wordOf(m_tool) == Word::Read ? m_comparison->again() : m_comparison->changed();
-      }
-      if (m_undoButton != nullptr) {
-        m_undoButton->setEnabled(m_depth > 0);
       }
       updateTitle();
     };
@@ -280,7 +278,7 @@ namespace viewer {
               }
             },
         .draw = [this](std::size_t page) { rerenderPage(page); }, .drop = [this](TextureHandle texture) { m_dropped.push_back(texture); },
-        .changing = [this] { return m_changing > 0; }, .bars = [this] { refreshBars(); },
+        .changing = [this] { return m_changing > 0; }, .bars = [this] { refreshBars(); }, .history = [this] { syncHistory(); },
         .toast =
             [this](std::string text) {
               if (m_toast) {

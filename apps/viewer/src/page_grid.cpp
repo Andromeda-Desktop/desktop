@@ -212,7 +212,7 @@ namespace viewer {
     cell.ring = static_cast<Box*>(place(*node, ui::box({.border = colorSpecFromRole(ColorRole::Accent), .borderWidth = ring,
                                                         .radius = 5.0F * s, .width = w + 2.0F * out, .height = h + 2.0F * out}),
                                         at.x0 - out, at.y0 - out));
-    place(*node, ui::box({.fill = colorSpecFromRole(ColorRole::Fill1), .width = w, .height = h}), at.x0, at.y0);
+    place(*node, ui::box({.fill = m_host.paper ? m_host.paper() : fixedColorSpec(rgbHex(0xffffff)), .width = w, .height = h}), at.x0, at.y0);
     auto image = ui::image({.fit = ImageFit::Stretch, .width = w, .height = h});
     if (const TextureHandle texture = m_pictures.texture(renderer, page); texture.valid()) {
       image->setExternalTexture(renderer, texture);

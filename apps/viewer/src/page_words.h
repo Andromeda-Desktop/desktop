@@ -118,6 +118,7 @@ namespace viewer {
     bool trim();
     bool redo();
     [[nodiscard]] bool canUndo() const { return !m_undo.empty(); }
+    [[nodiscard]] bool canRedo() const { return !m_redo.empty(); }
 
     // Where the caret stands, or would before letter `at`, and the lines of the selection.
     [[nodiscard]] std::optional<CaretStop> placeOf(std::size_t at) const;

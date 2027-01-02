@@ -98,7 +98,7 @@ namespace viewer {
                     .enabled = [this] { return active() != nullptr && !active()->path().empty(); },
                     .run = [this] {
                       if (ViewerWindow* w = active(); w != nullptr) {
-                        w->isPdf() ? w->showSaveCopy(chooser(), m_linkShare.get()) : w->showShareMenu(m_linkShare.get());
+                        w->showShareMenu(m_linkShare.get());
                       }
                     }});
     commands().add({.id = "file.save-copy", .label = i18n::tr("viewer.commands.save-copy"), .group = "File",
@@ -317,12 +317,15 @@ namespace viewer {
   }
 
   AppWindow& ViewerApp::createWindow() {
-    AppWindow& window = addWindow({.appId = info().id, .title = info().name, .width = 1100, .height = 760,
+    AppWindow& window = addWindow({.appId = info().id, .title = info().name, .width = 1220, .height = 800,
                                        .minWidth = 480,
                                        .sidebarWidth = Tokens::componentSidebarWidth,
                                        .material = AppWindow::Material::Glass,
                                        .contentCard = true,
                                        .headerWhenFullscreen = false,
+                                       .moreMenu = true,
+                                       .moreTop = {"file.save", "file.save-copy", "file.print", "file.share", "edit.find"},
+                                       .moreMenuYields = true,
                                        .sidebarToggle = true});
     m_windows[&window] = std::make_unique<ViewerTabs>(loop(), window, state(), m_text, m_files);
     m_windows.at(&window)->openDropped = [this, target = &window](const auto& paths) {

@@ -131,7 +131,7 @@ namespace viewer {
         return;
       }
       if (reply.msg.op == preview::op::EditReply) {
-        m_depth = reply.msg.c;
+        m_depth = m_lastDepth = reply.msg.c;
       } else if (!reply.ok()) {
         kLog.warn("change {} refused again: {}", m_again[done].msg.op, reply.msg.a);
         m_leftOut = true;

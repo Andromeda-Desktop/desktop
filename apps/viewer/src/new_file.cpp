@@ -96,6 +96,19 @@ namespace viewer {
     return path;
   }
 
+  std::filesystem::path placeToSend(const std::string& name) {
+    std::error_code ec;
+    const std::filesystem::path folder = std::filesystem::path(g_get_user_cache_dir()) / "andromeda" / "viewer" / "sent";
+    std::filesystem::create_directories(folder, ec);
+    std::filesystem::permissions(folder, std::filesystem::perms::owner_all, ec);
+    for (const auto& old : std::filesystem::directory_iterator(folder, ec)) {
+      if (std::filesystem::file_time_type::clock::now() - old.last_write_time(ec) > std::chrono::hours(24)) {
+        std::filesystem::remove_all(old.path(), ec);
+      }
+    }
+    return freeName(folder / name);
+  }
+
   std::filesystem::path writableFolder(const std::filesystem::path& folder) {
     if (access(folder.c_str(), W_OK | X_OK) == 0) {
       return folder;

@@ -32,6 +32,8 @@ namespace viewer {
   [[nodiscard]] bool keepAttributes(const std::filesystem::path& target, int fd);
   // A name nothing has yet: "Trail guide", "Trail guide 2".
   [[nodiscard]] std::filesystem::path freeName(const std::filesystem::path& wanted);
+  // Where a file waits for the mail app or the phone that reads it later: those of the day before are gone.
+  [[nodiscard]] std::filesystem::path placeToSend(const std::string& name);
   // A place for a new file beside others: their folder, or Documents where nobody may write in that.
   [[nodiscard]] std::filesystem::path writableFolder(const std::filesystem::path& folder);
   // The files in a folder that `keep` takes, as a person would count them.

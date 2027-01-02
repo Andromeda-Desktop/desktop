@@ -15,6 +15,7 @@
 #include "render/scene/input_area.h"
 #include "i18n/i18n.h"
 #include "ui/builders.h"
+#include "ui/controls/box.h"
 #include "ui/controls/button.h"
 #include "ui/controls/context_menu.h"
 #include "ui/controls/flex.h"
@@ -37,6 +38,21 @@
 #include <sstream>
 
 namespace viewer {
+
+  // On the row of a document with changes that are in no file yet. It leaves the list with its row.
+  class UnsavedDot final : public Box {
+  public:
+    UnsavedDot(const std::shared_ptr<std::vector<UnsavedDot*>>& all, std::uint64_t of) : document(of), m_all(all) { all->push_back(this); }
+    ~UnsavedDot() override {
+      if (const auto all = m_all.lock()) {
+        std::erase(*all, this);
+      }
+    }
+    const std::uint64_t document;
+
+  private:
+    std::weak_ptr<std::vector<UnsavedDot*>> m_all;
+  };
 
   namespace {
 
@@ -85,6 +101,7 @@ namespace viewer {
       m_caption = caption.get();
       return caption;
     });
+    m_window.setHeaderLeadBuilder([this] { return active() != nullptr ? active()->buildHistory() : nullptr; });
     // Page, zoom and tools keep their width; the title ellipsizes first.
     m_window.setHeaderAccessoryWidths([this](Renderer& renderer) {
       // The children, not the row: fit() sets the row's minimum width.
@@ -879,7 +896,9 @@ namespace viewer {
   void ViewerTabs::updateTitle() {
     if (const ViewerWindow* tab = active()) {
       m_window.setTitle(tab->title());
-      m_window.setCaption({.state = tab->unsaved() ? i18n::tr("viewer.tabs.edited") : ""});
+    }
+    for (UnsavedDot* dot : *m_unsavedDots) {
+      dot->setVisible(m_docs.contains(dot->document) && m_docs.at(dot->document)->unsaved());
     }
     bool texts = false;
     for (const std::uint64_t id : m_set.visible()) {
@@ -1088,6 +1107,14 @@ namespace viewer {
       auto* hover = area.get();
       r->addChild(std::move(area));
       if (doc) {
+        auto dot = std::make_unique<UnsavedDot>(m_unsavedDots, *doc);
+        const float size = Tokens::spaceP8 * s;
+        dot->setFill(colorSpecFromRole(ColorRole::Accent));
+        dot->setRadius(size / 2.0F);
+        dot->setSize(size, size);
+        dot->setHitTestVisible(false);
+        dot->setVisible(m_docs.at(*doc)->unsaved());
+        r->addChild(std::move(dot));
         Button* close = nullptr;
         const float side = (Tokens::componentSidebarRow - Tokens::spaceP8) * s;
         r->addChild(ui::button({.out = &close, .glyph = std::string("x"), .glyphSize = Tokens::sizeSymbolInline * s,

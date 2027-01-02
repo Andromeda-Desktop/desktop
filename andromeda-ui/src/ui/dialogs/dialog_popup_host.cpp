@@ -292,7 +292,8 @@ void DialogPopupHost::resizePopup(PopupSurfaceConfig config) {
   popup_chrome::applyToConfig(config, m_chrome);
   m_inputDispatcher.surfaceMoved();
   m_surface->repositionAnchor(config, false);
-  m_surface->resize(config.width, config.height, true);
+  // The new size goes out with the first frame drawn for it: on its own it would stretch the frame on screen.
+  m_surface->resize(config.width, config.height, false);
   popup_chrome::setContentInputRegion(*m_surface, m_chrome);
   requestLayout();
 }
