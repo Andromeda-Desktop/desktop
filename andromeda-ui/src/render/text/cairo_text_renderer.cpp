@@ -2351,6 +2351,7 @@ bool CairoTextRenderer::buildAtlasQuads(
     const std::uint64_t generation = atlas.generation();
     const std::uint64_t coverageGeneration = m_atlas.generation();
     const std::uint64_t colorGeneration = m_colorAtlas.generation();
+    const auto now = std::chrono::steady_clock::now();
     // One run of quads per atlas and ink: the text's own, or with `perGlyph` each glyph's.
     std::vector<QuadRun> runs;
     // The glyphs last placed on the line, which the next one may lie on: joined letters share their headline or stroke,
@@ -2370,6 +2371,15 @@ bool CairoTextRenderer::buildAtlasQuads(
       }
       return runs.emplace_back(QuadRun{.color = color, .ink = ink});
     };
+    if (!perGlyph) {
+      std::size_t glyphs = 0;
+      for (const auto& block : shaped.blocks) {
+        glyphs += static_cast<std::size_t>(pango_layout_get_character_count(block.layout));
+      }
+      QuadRun& all = runFor(&atlas == &m_colorAtlas, 0U);
+      all.positions.reserve(glyphs * 12);
+      all.texcoords.reserve(glyphs * 12);
+    }
     bool ok = true;
     forEachLine(shaped, [&](PangoLayoutLine* line, const PangoRectangle& logical, int lineBaseline) {
       // Same integer line origin as the raster path's cairo_translate.
@@ -2426,9 +2436,9 @@ bool CairoTextRenderer::buildAtlasQuads(
           }
           const bool color = &from == &m_colorAtlas;
           if (color) {
-            m_colorAtlasLastUsed = std::chrono::steady_clock::now();
+            m_colorAtlasLastUsed = now;
           } else {
-            m_atlasLastUsed = std::chrono::steady_clock::now();
+            m_atlasLastUsed = now;
           }
           QuadRun& quads = runFor(color, color ? 0U : ink);
           const auto page = static_cast<float>(from.size());
