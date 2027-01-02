@@ -113,6 +113,7 @@ namespace live_activity {
 // user's last act; a script download rests behind speech.
 enum class LiveRank : std::uint8_t {
   Call,
+  AppCall,
   Agent,
   CopiedText,
   Speech,

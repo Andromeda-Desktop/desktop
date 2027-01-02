@@ -2770,7 +2770,9 @@
       "show-password": "Show password while held"
     },
     "call": {
+      "answer": "Answer",
       "answer-on-phone": "Answer on phone",
+      "answer-pending": "Type your password to answer the call",
       "decline": "Decline",
       "decline-pending": "Type your password to decline the call",
       "incoming": "Incoming call"

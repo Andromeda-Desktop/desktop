@@ -448,6 +448,11 @@ void LockScreen::unlock() {
     }
   }
   m_pendingDecline.clear();
+  if (const auto [id, accept] = std::exchange(m_pendingAppCall, {}); id != 0) {
+    if (const auto& act = accept ? m_timers.answerCall : m_timers.declineCall; act) {
+      act(id);
+    }
+  }
   stopFace();
 
   if (m_lifecycle.phase() == LockLifecycle::Phase::Pending) {
@@ -709,7 +714,7 @@ bool LockScreen::wantsAttention() const {
       return true;
     }
   }
-  if (m_timers.alarms && !m_timers.alarms().empty()) {
+  if ((m_timers.alarms && !m_timers.alarms().empty()) || (m_timers.calls && !m_timers.calls().empty())) {
     return true;
   }
   return m_timers.list && std::ranges::any_of(m_timers.list(), [](const countdown::Item& item) {
@@ -2130,6 +2135,7 @@ void LockScreen::createInstance(const WaylandOutput& output) {
   surface->setOnLogin([this] { tryAuthenticate(); });
   surface->setOnFaceRequest([this] { requestFace(); });
   surface->setOnDeclineCall([this](const std::string& deviceId) { m_pendingDecline = deviceId; });
+  surface->setOnAppCall([this](std::uint32_t id, bool accept) { m_pendingAppCall = {id, accept}; });
   surface->setOnScreenKey([this](const KeyboardEvent& event) { typeOnScreen(event); });
   surface->setOnCycleLayout([this] { cycleKeyboardLayout(); });
   surface->setOnPasswordChanged([this](const std::string& value) { handlePasswordEdited(value); });

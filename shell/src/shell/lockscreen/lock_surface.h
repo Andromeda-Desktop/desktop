@@ -191,6 +191,7 @@ public:
   // A tap on the face glyph: face unlock starts only on this or on Enter with an empty field.
   void setOnFaceRequest(std::function<void()> onFaceRequest) { m_onFaceRequest = std::move(onFaceRequest); }
   void setOnDeclineCall(std::function<void(const std::string&)> onDeclineCall);
+  void setOnAppCall(std::function<void(std::uint32_t id, bool accept)> onAppCall);
   void setOnCycleLayout(std::function<void()> onCycleLayout);
   void setOnPasswordChanged(std::function<void(const std::string&)> onPasswordChanged);
   void setLoginBoxServices(
@@ -437,8 +438,10 @@ private:
   // Shown as an error hint when logind refused to override the inhibitors; cleared on the next key.
   std::string m_powerError;
   std::function<void(const std::string&)> m_onDeclineCall;
+  std::function<void(std::uint32_t, bool)> m_onAppCall;
   // Device whose ringing call the user chose to decline on this surface.
   std::string m_declinePending;
+  std::pair<std::uint32_t, bool> m_appCallPending; // the app call, and whether it is to be answered
   const LinkPhoneState* m_link = nullptr;
   LockNoticeProvider m_notices;
   LockTimers m_timers;

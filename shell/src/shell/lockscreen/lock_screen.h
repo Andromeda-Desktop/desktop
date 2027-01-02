@@ -366,6 +366,7 @@ private:
   std::function<void()> m_remoteAfterLocked;
   // Decline pressed on the call card: declined after the next successful unlock if that call still rings.
   std::string m_pendingDecline;
+  std::pair<std::uint32_t, bool> m_pendingAppCall; // answered or declined once it is unlocked
   LockNoticeProvider m_notices;
   LockTimers m_timers;
   FileWatcher* m_files = nullptr;

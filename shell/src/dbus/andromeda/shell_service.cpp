@@ -7,6 +7,7 @@
 #include "dbus/session_bus.h"
 #include "core/deferred_call.h"
 #include "lock_notice/lock_alarm_wire.h"
+#include "lock_notice/lock_call_wire.h"
 #include "lock_notice/lock_notice_wire.h"
 #include "lock_notice/lock_timer_wire.h"
 #include "notification/notification_manager.h"
@@ -42,6 +43,25 @@ std::vector<LockAlarm> lockAlarms(const AlarmService& alarms) {
     out.push_back({.id = alarm.id, .name = alarm.name, .time = alarm.rings, .snooze = alarm.snooze});
   }
   return out;
+}
+
+std::vector<LockCall> lockCalls(const NotificationManager& notifications) {
+  std::vector<LockCall> out;
+  for (AppCall& call : notifications.calls()) {
+    if (call.ringing) {
+      out.push_back({.id = call.notification, .caller = std::move(call.caller), .app = std::move(call.app)});
+    }
+  }
+  return out;
+}
+
+void answerLockCall(NotificationManager& notifications, std::uint32_t id, bool accept) {
+  for (const AppCall& call : notifications.calls()) {
+    if (const std::string& key = accept ? call.answer : call.end; call.notification == id && call.ringing && !key.empty()) {
+      (void)notifications.invokeAction(id, key, false);
+      return;
+    }
+  }
 }
 
 AndromedaShellService::AndromedaShellService(
@@ -109,6 +129,15 @@ AndromedaShellService::AndromedaShellService(
           sdbus::registerMethod(lock_alarm_wire::kSnooze).implementedAs([&alarms](std::uint32_t id) {
             (void)alarms.snooze(id);
           }),
+          sdbus::registerProperty(lock_call_wire::kProperty).withGetter([this] {
+            return lock_call_wire::encode(lockCalls(m_notifications));
+          }),
+          sdbus::registerMethod(lock_call_wire::kAnswer).implementedAs([this](std::uint32_t id) {
+            answerLockCall(m_notifications, id, true);
+          }),
+          sdbus::registerMethod(lock_call_wire::kDecline).implementedAs([this](std::uint32_t id) {
+            answerLockCall(m_notifications, id, false);
+          }),
           sdbus::registerMethod(desk_calc::wire::kEvaluate).implementedAs(
               [this](sdbus::Result<desk_calc::wire::Output>&& reply, const desk_calc::wire::Input& input) {
                 evaluateCalculation(std::move(reply), input);
@@ -164,6 +193,12 @@ void AndromedaShellService::scheduleLockNotices() {
       return;
     }
     m_lockNoticesPending = false;
+    if (std::vector<LockCall> calls = lockCalls(m_notifications); calls != m_lockCalls) {
+      m_lockCalls = std::move(calls);
+      m_object->emitPropertiesChangedSignal(
+          kInterface, std::vector<sdbus::PropertyName>{sdbus::PropertyName{lock_call_wire::kProperty}}
+      );
+    }
     std::vector<LockNoticeGroup> now = groupUnseenNotices(m_notifications.history());
     if (now == m_lockNotices) {
       return;
@@ -181,6 +216,7 @@ void AndromedaShellService::notificationStateChanged() {
     return;
   }
   m_doNotDisturb = now;
+  scheduleLockNotices(); // it holds a ringing call back
   m_object->emitPropertiesChangedSignal(
       kInterface, std::vector<sdbus::PropertyName>{sdbus::PropertyName{"DoNotDisturb"}}
   );

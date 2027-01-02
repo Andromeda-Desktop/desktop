@@ -1033,6 +1033,17 @@ bool NotificationManager::close(uint32_t id, CloseReason reason) {
   return true;
 }
 
+std::vector<AppCall> NotificationManager::calls() const {
+  std::vector<AppCall> out;
+  for (const Notification& n : m_notifications | std::views::reverse) {
+    const bool quiet = !n.announced || (doNotDisturb() && n.dndPolicy == NotificationDndPolicy::Respect);
+    if (auto call = appCall(n); call.has_value() && !(call->ringing && quiet)) {
+      out.push_back(std::move(*call));
+    }
+  }
+  return out;
+}
+
 const std::deque<Notification>& NotificationManager::all() const noexcept { return m_notifications; }
 
 const std::deque<NotificationHistoryEntry>& NotificationManager::history() const noexcept { return m_history; }

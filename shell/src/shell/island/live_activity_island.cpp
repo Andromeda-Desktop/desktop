@@ -31,6 +31,7 @@
 #include "ui/controls/input.h"
 #include "dbus/mpris/mpris_service.h"
 #include "render/core/texture_manager.h"
+#include "notification/app_call.h"
 #include "notification/notification_display_name.h"
 #include "notification/notification_manager.h"
 #include "notification/notification.h"
@@ -556,6 +557,12 @@ bool LiveActivityIsland::showBanner(const Notification& n, NotificationEvent eve
     m_consumed.erase(n.id);
     apply(m_queue.dropIf([&n](const BannerItem& b) { return b.id == n.id; }));
     return false;
+  }
+  // The island has the call as an activity, with its buttons.
+  if (!m_instances.empty() && appCall(n).has_value()) {
+    m_consumed.insert(n.id);
+    apply(m_queue.dropIf([&n](const BannerItem& b) { return b.id == n.id; }));
+    return true;
   }
   if (event == NotificationEvent::Updated) {
     if (Queue::Step step; m_queue.update(item(), step)) {

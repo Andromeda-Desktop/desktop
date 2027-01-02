@@ -1,5 +1,6 @@
 #include "app/live/live_sources.h"
 #include "i18n/i18n.h"
+#include "notification/app_call.h"
 #include "notification/notification_manager.h"
 #include "shell/live_activity.h"
 #include "shell/panel/panel_manager.h"
@@ -18,7 +19,7 @@ namespace live_sources {
         return key == "resume" ? "player-play" : key == "stop" ? "player-stop" : "check";
       };
       for (const Notification& notice : notifications.all() | std::views::reverse) {
-        if (!notice.resident) {
+        if (!notice.resident || appCall(notice).has_value()) {
           continue;
         }
         LiveActivity activity{

@@ -13,6 +13,7 @@
 #include "dbus/accounts/account_files.h"
 #include "dbus/andromeda/people_service.h"
 #include "dbus/link/link_phone_state.h"
+#include "notification/app_call.h"
 #include "session/power_inhibitors.h"
 
 #include <cstdlib>
@@ -1253,6 +1254,10 @@ void LockSurface::setBlackout(bool blackout) {
 
 void LockSurface::setOnLogin(std::function<void()> onLogin) { m_onLogin = std::move(onLogin); }
 
+void LockSurface::setOnAppCall(std::function<void(std::uint32_t id, bool accept)> onAppCall) {
+  m_onAppCall = std::move(onAppCall);
+}
+
 void LockSurface::setOnDeclineCall(std::function<void(const std::string&)> onDeclineCall) {
   m_onDeclineCall = std::move(onDeclineCall);
 }
@@ -1382,10 +1387,18 @@ void LockSurface::onPointerEvent(const PointerEvent& event) {
       requestLayout();
       break;
     }
-    if (m_locked && pressed && m_callCard.declineHit(x, y)) {
-      m_declinePending = m_callCard.state().deviceId;
-      if (m_onDeclineCall) {
-        m_onDeclineCall(m_declinePending);
+    const bool answers = m_callCard.answerHit(x, y);
+    if (m_locked && pressed && (answers || m_callCard.declineHit(x, y))) {
+      if (const std::uint32_t id = m_callCard.state().appCall; id != 0) {
+        m_appCallPending = {id, answers};
+        if (m_onAppCall) {
+          m_onAppCall(id, answers);
+        }
+      } else {
+        m_declinePending = m_callCard.state().deviceId;
+        if (m_onDeclineCall) {
+          m_onDeclineCall(m_declinePending);
+        }
       }
       focusPasswordField();
       requestLayout();
@@ -2340,8 +2353,14 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
   };
   // A ringing phone call (rulebook 9.15 call card); it takes the reason card's place.
   LockCallCard::State call;
+  const auto appCalls = visible && m_timers.calls ? m_timers.calls() : std::vector<LockCall>{};
   if (visible && m_link != nullptr) {
-    if (const auto active = m_link->activeCall(); active.has_value() && active->ringing) {
+    const auto rings = [&appCalls](const LinkCallStatus& phone) {
+      return phone.ringing && std::ranges::none_of(appCalls, [&phone](const LockCall& here) {
+        return sameCall(phone.app, phone.caller, here.app, here.caller);
+      });
+    };
+    if (const auto active = m_link->activeCall(); active.has_value() && rings(*active)) {
       const bool content = m_config != nullptr && lockscreenSettings(m_config->config()).notificationContent == "shown";
       call.deviceId = active->deviceId;
       call.title = content && !active->caller.empty() ? active->caller : i18n::tr("lockscreen.call.incoming");
@@ -2349,18 +2368,29 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
       call.declinePending = m_declinePending == active->deviceId;
     }
   }
-  if (call.deviceId.empty()) {
+  // A call in an app of this computer; another one on the phone goes before it.
+  if (call.deviceId.empty() && !appCalls.empty()) {
+    const bool content = m_config != nullptr && lockscreenSettings(m_config->config()).notificationContent == "shown";
+    const LockCall& rings = appCalls.front();
+    call.appCall = rings.id;
+    call.title = content && !rings.caller.empty() ? rings.caller : i18n::tr("lockscreen.call.incoming");
+    call.detail = rings.app;
+    call.declinePending = m_appCallPending == std::pair{rings.id, false};
+    call.answerPending = m_appCallPending == std::pair{rings.id, true};
+  }
+  if (!call.rings()) {
     m_declinePending.clear();
+    m_appCallPending = {};
   } else {
-    if (call.declinePending && !state.hintError && m_powerError.empty()) {
-      state.hint = i18n::tr("lockscreen.call.decline-pending");
+    if ((call.declinePending || call.answerPending) && !state.hintError && m_powerError.empty()) {
+      state.hint = i18n::tr(call.answerPending ? "lockscreen.call.answer-pending" : "lockscreen.call.decline-pending");
     }
     reasonToHint();
   }
   // The user's alarms and timers. What rings takes the reason card's place, an alarm first; a timer that counts leaves it.
   // A call goes before them.
   LockTimerCard::State timer;
-  if (visible && m_timers.list && call.deviceId.empty()) {
+  if (visible && m_timers.list && !call.rings()) {
     if (const auto alarms = m_timers.alarms ? m_timers.alarms() : std::vector<LockAlarm>{}; !alarms.empty()) {
       timer.alarm = alarms.front();
       reasonToHint();
@@ -2394,7 +2424,7 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
       .greeting = !state.greetingText.empty(),
       .logo = state.logo,
       .reasonCard = !state.reasonTitle.empty(),
-      .callBlock = call.deviceId.empty() ? m_timerCard.blockHeight() : LockCallCard::kBlockHeight,
+      .callBlock = !call.rings() ? m_timerCard.blockHeight() : LockCallCard::kBlockHeight,
   };
   configureKeyboard();
   const float keyboardTop = visible ? m_keyboard.top(sw, sh, scale) : 0.0F;
@@ -2460,7 +2490,7 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
   syncClockShown();
   AuthDimSlots dimSlots = andromeda.column.dimSlots(scale);
   dimSlots.restHint = dimSlots.restHint || m_authExtras.face || m_authExtras.fingerprint;
-  dimSlots.callCard = call.deviceId.empty() ? 0.0F : LockCallCard::kBlockHeight - Tokens::spaceP32;
+  dimSlots.callCard = !call.rings() ? 0.0F : LockCallCard::kBlockHeight - Tokens::spaceP32;
   // The user's own texts read by themselves, as the clock does.
   dimSlots.anywhere = m_widgetLayer->visible() && m_widgetLayer->children().size() > m_clockGlass.texts();
   updateBackdropDim(place, dimSlots, sw, sh);
