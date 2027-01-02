@@ -446,6 +446,8 @@ impl<'e> Breaker<'e> {
         };
         let line_carry = self.carry.take();
         let x = if self.first { self.place_label(pl, left) } else { line_carry.filter(|c| *c < right_edge - 0.01).map_or(left, |c| c.max(left)) };
+        // A box round letters that goes on from the line above is opened again (measured in Word).
+        let x = x + pl.box_goes_on(self.i);
         Scan {
             left,
             right_edge,

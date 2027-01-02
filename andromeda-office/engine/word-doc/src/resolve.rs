@@ -273,6 +273,11 @@ impl ResolvedPara {
                 *pts = (chars * size).clamp(-MAX_INDENT, MAX_INDENT);
             }
         }
+        // Hanging by characters, the first line starts at the left indent and the others further in
+        // (measured in Word).
+        if l != 0.0 && f < 0.0 {
+            self.indent_left = (self.indent_left - self.indent_first).clamp(-MAX_INDENT, MAX_INDENT);
+        }
     }
 
     /// Turn the space before and after given in lines into points, one line being `line` points:

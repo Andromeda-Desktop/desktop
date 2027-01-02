@@ -592,7 +592,8 @@ impl<'a> Builder<'a> {
                 None => Some(rc.font.as_str()),
                 Some(_) if key.complex => Some(rc.font.as_str()),
                 Some(_) if sub.chars().any(east_asian) => wanted_ea.map(|(f, ..)| f).or(Some(rc.font.as_str())),
-                Some(_) => None,
+                // The stand-in lacks a letter that the font itself has: as wide and tall as there.
+                Some(f) => self.office(&rc.font, &f, rc).filter(|o| sub.chars().all(|c| o.has(c))).map(|_| rc.font.as_str()),
             };
             let si = self.style(rc, face, asked, small, key.twin_height);
             let Some(mut st) = self.styles.get(si as usize).cloned() else { continue };

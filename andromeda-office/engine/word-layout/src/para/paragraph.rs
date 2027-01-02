@@ -2,7 +2,7 @@ use wordcraft_doc::para::Wrap;
 use super::bidi::{Dir, bidi_levels, visual_order};
 use super::builder::{Builder, left_out, overstrike};
 use super::chars::caps_char;
-use super::grid::{auto_space, balance_widths, fit_text, snap_chars};
+use super::grid::{auto_space, balance_widths, box_room, fit_text, snap_chars};
 use super::justify::hyphenation_points;
 use super::lines::break_lines;
 use super::model::{ClKind, Cluster, Enclosed, Glyph, Label, LabelRun, ParaEnv, RubyLayout, StyleRun, undrawable_bullet};
@@ -852,6 +852,7 @@ pub(crate) fn layout_para_in(p: &Paragraph, env: &ParaEnv, db: &wordcraft_fonts:
         }
     }
     super::squeeze::break_at_spaces(&mut sh.b.clusters, doc, &p.text);
+    box_room(&mut sh.b);
     let label = list_label(&cx, &mut sh.b, mark_style);
     let joined_cluster_starts = joined_cluster_starts(p, &sh.b.clusters);
     let Shaped {
@@ -905,6 +906,15 @@ pub(crate) fn layout_para_in(p: &Paragraph, env: &ParaEnv, db: &wordcraft_fonts:
         joined: env.joined,
         row_est: 0.0,
     };
+    // A first letter that fills a width (`w:fitText`) counts in the indents with the gap it got there
+    // (measured in Word).
+    if pl.rp.indent_chars[2] != 0.0
+        && let Some(c) = pl.clusters.iter().find(|c| c.kind != ClKind::Marker)
+        && pl.styles.get(c.style as usize).is_some_and(|s| s.rc.fit_text.is_some())
+    {
+        let normal = doc.styles.resolve_char(Some("Normal"), &CharProps::default()).size;
+        pl.rp.set_char_units(normal + env.grid.chars.map_or(0.0, |c| c - env.grid.font_size), c.adv);
+    }
     let auto = env.doc.settings.auto_hyphenation && !pl.rp.suppress_hyphens;
     pl.hyph_after = hyphenation_points(&bt.text, |i| bt.to_para(i), &pl, auto, env.doc.settings.hyphenate_caps, &runs);
     // A paragraph whose text and mark are all a deletion the layout leaves out (a deleted

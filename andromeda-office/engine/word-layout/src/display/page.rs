@@ -583,9 +583,10 @@ fn rule((x0, y0, x1, y1): (f32, f32, f32, f32), b: &Border, alpha: f32, out: &mu
 /// Closed box around one line segment of a character-border group, widened by `space`.
 // Note: border drawn outside text advance, reserve width in line breaking if overlap shows.
 pub(super) fn char_box(b: &Border, x0: f32, x1: f32, top: f32, bottom: f32, alpha: f32, out: &mut Vec<Draw>) {
-    let (l, r) = (x0 - b.space, x1 + b.space);
-    // The top and bottom lines run on over half the side lines, closing the corners.
+    // Its room has the lines half their width inside. The top and bottom lines run on over half the
+    // side lines, closing the corners.
     let half = b.band().max(rule_width(b)) / 2.0;
+    let (l, r, top, bottom) = (x0 + half, x1 - half, top + half, bottom - half);
     for line in [(l - half, top, r + half, top), (l - half, bottom, r + half, bottom), (l, top, l, bottom), (r, top, r, bottom)] {
         rule(line, b, alpha, out);
     }

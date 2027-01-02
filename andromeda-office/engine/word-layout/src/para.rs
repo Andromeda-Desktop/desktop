@@ -197,6 +197,16 @@ impl ParaLayout {
             });
         usize::from(opens_with_break)
     }
+    /// The room before cluster `k` when a line starts with it inside a box round letters (`w:bdr`)
+    /// that an earlier cluster opened.
+    pub(crate) fn box_goes_on(&self, k: usize) -> f32 {
+        let style = |k: usize| self.clusters.get(k).and_then(|c| self.styles.get(c.style as usize));
+        match (k.checked_sub(1).and_then(style), style(k)) {
+            (Some(a), Some(b)) if b.rc.border.is_some() && a.rc.border == b.rc.border => b.box_room(),
+            _ => 0.0,
+        }
+    }
+
     /// x of byte offset `off` within line `li` (clamped to the line).
     pub fn x_of(&self, li: usize, off: usize) -> Option<f32> {
         let l = self.lines.get(li)?;

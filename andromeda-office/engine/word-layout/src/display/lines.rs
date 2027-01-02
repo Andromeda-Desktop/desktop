@@ -558,6 +558,9 @@ fn character_backgrounds(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
             continue;
         }
         let border = style.rc.border;
+        // A box cut by the line's end is closed there, and opened again on the next line.
+        let left = if k == ctx.line.c0 { left - ctx.pl.box_goes_on(k) } else { left };
+        let right = if k + 1 == ctx.line.c1 { right + ctx.pl.box_goes_on(k + 1) } else { right };
         if let Some((open_border, x0, x1)) = open.as_mut()
             && Some(*open_border) == border
         {

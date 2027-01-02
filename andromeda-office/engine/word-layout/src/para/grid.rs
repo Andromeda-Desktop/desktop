@@ -53,19 +53,28 @@ pub fn is_east_asian(c: char) -> bool {
         | 0xFE30..=0xFE4F | 0xFF01..=0xFF60 | 0xFFE0..=0xFFE6 | 0x20000..=0x3FFFF)
 }
 
-/// Character grid: East Asian characters (all text with `snapToChars`) take whole cells of the
-/// pitch, the glyph centred in them. A character at the default size takes one cell, a larger one
-/// as many as its size needs; Latin text stays proportional unless everything snaps.
+/// Character grid: with `snapToChars` all text takes whole cells of the pitch, the glyph centred in
+/// them: an East Asian character at the default size one cell, a larger one as many as its size
+/// needs. A `linesAndChars` grid only widens every character, of any script and size, by what the
+/// pitch has more than the default size (measured in Word).
 pub(super) fn snap_chars(b: &mut Builder, text: &str, grid: &Grid) {
     let Some(pitch) = grid.chars else { return };
     let base = grid.font_size.max(1.0);
+    if !grid.snap_all {
+        let more = pitch - grid.font_size;
+        for c in b.clusters.iter_mut().filter(|c| matches!(c.kind, ClKind::Text | ClKind::Space) && c.adv > 0.0) {
+            let letters = text.get(c.start..c.end).map_or(1, |t| t.chars().count().clamp(1, 64));
+            c.adv = (c.adv + more * letters as f32).max(0.0);
+        }
+        return;
+    }
     for c in b.clusters.iter_mut() {
         if !matches!(c.kind, ClKind::Text | ClKind::Space) || c.adv <= 0.0 {
             continue;
         }
         let Some(ch) = text.get(c.start..).and_then(|t| t.chars().next()) else { continue };
         let east_asian = is_east_asian(ch);
-        if !(east_asian || (grid.snap_all && c.kind == ClKind::Text)) {
+        if !(east_asian || c.kind == ClKind::Text) {
             continue;
         }
         let size = b.styles.get(c.style as usize).map_or(base, |st| st.size);
@@ -109,6 +118,28 @@ pub(super) fn balance_widths(b: &mut Builder, p: &Paragraph, doc: &Document) {
             }
         } else if c.kind == ClKind::Text && st.rc.spacing != 0.0 && wide.iter().any(|r| r.contains(&c.start)) {
             c.adv += st.rc.spacing;
+        }
+    }
+}
+
+/// Room for the boxes round letters (`w:bdr`): a box's line and its space stand before its first
+/// letter and after its last, and push the text beside it away (measured in Word).
+pub(super) fn box_room(b: &mut Builder) {
+    if !b.styles.iter().any(|s| s.rc.border.is_some()) {
+        return;
+    }
+    let style = |b: &Builder, k: usize| b.clusters.get(k).and_then(|c| b.styles.get(c.style as usize)).map(|s| (s.rc.border, s.box_room(), s.rc.rtl));
+    let shown: Vec<usize> = (0..b.clusters.len()).filter(|k| b.clusters.get(*k).is_some_and(|c| c.kind != ClKind::Marker)).collect();
+    for (i, &k) in shown.iter().enumerate() {
+        let Some((Some(border), room, rtl)) = style(b, k) else { continue };
+        let same = |b: &Builder, k: Option<&usize>| k.and_then(|k| style(b, *k)).is_some_and(|s| s.0 == Some(border));
+        let (first, last) = (!same(b, i.checked_sub(1).and_then(|i| shown.get(i))), !same(b, shown.get(i + 1)));
+        let Some(c) = b.clusters.get_mut(k).filter(|c| matches!(c.kind, ClKind::Text | ClKind::Space)) else { continue };
+        c.adv += room * (usize::from(first) + usize::from(last)) as f32;
+        if if rtl { last } else { first } {
+            for g in b.glyphs.get_mut(c.g0 as usize..c.g1 as usize).into_iter().flatten() {
+                g.dx += room;
+            }
         }
     }
 }
