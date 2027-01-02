@@ -4,7 +4,7 @@
 #   - going to it or back moves the line in view, puts the caret elsewhere or breaks the one Undo,
 #   - a tool in it does not do its work in the saved file, or does not say how the words at the caret look,
 #   - the file does not open again the way it was left, or another file does not open calm.
-# Writes viewer.log and the pictures 1-calm.png, 2-office.png and 3-again.png to $OUT (default ./artifacts/viewer-office-mode).
+# Writes viewer.log and pictures to $OUT (default ./artifacts/viewer-office-mode).
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/viewer-office-mode}
 source "$(dirname "$0")/lib.sh"
@@ -128,6 +128,21 @@ says Meadow '<w:spacing [^>]*w:line="360"' "a line and a half"
 line 2
 press 605 2
 says Forest "^( |<w:rPr></w:rPr>)*(<w:pPr>.*)?$" "Clear formatting"
+# By what people call it, in Nepali too. Its key, Alt+Q, closes the window here: the compositor of a test has Alt for Super.
+by_name() {
+  action view.find-tool
+  sleep 0.4
+  run wtype "$1"
+  sleep 0.4
+  run grim "$OUT/3-find.png"
+  keys -k Return
+}
+line 4
+by_name "मोटो"
+says School "<w:b/>" "Bold by its Nepali name"
+by_name "justify"
+says School '<w:jc w:val="both"/>' "Justified by another name"
+
 line 5
 keys -k Home
 press 850 2

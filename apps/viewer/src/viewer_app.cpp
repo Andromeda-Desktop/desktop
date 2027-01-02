@@ -189,6 +189,14 @@ namespace viewer {
                         w->toggleOffice();
                       }
                     }});
+    commands().add({.id = "view.find-tool", .label = i18n::tr("viewer.office.find"), .group = "View",
+                    .shortcut = KeyChord{XKB_KEY_q, KeyMod::Alt}, // as in Word
+                    .enabled = [this] { return active() != nullptr && active()->isWord(); },
+                    .run = [this] {
+                      if (ViewerWindow* w = active(); w != nullptr) {
+                        w->findTool();
+                      }
+                    }});
     add("view.page-view", i18n::tr("viewer.commands.page-view"), "View", 0, 0, &ViewerWindow::openPageView);
     add("view.two-pages", i18n::tr("viewer.commands.two-pages"), "View", XKB_KEY_3, KeyMod::Ctrl, &ViewerWindow::toggleSpreads);
     add("view.text", i18n::tr("viewer.commands.text"), "View", XKB_KEY_4, KeyMod::Ctrl, &ViewerWindow::toggleFlowing);

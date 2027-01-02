@@ -80,6 +80,7 @@ namespace viewer {
     // Logical px of the header. Narrower, the title has no room beside all of the caption: Print and Share are in the menus
     // alone, then all but Save.
     constexpr std::array kCaptionSteps{480.0F, 400.0F};
+    constexpr float kToolFieldFrom = 880.0F;
     constexpr std::uint32_t kMaxRenderWidth = 8192;
     // Device px: a whole page renders at most this wide; past it, kTile x kTile tiles show the part in view.
     constexpr std::uint32_t kBaseWidth = 2048;
@@ -3305,6 +3306,7 @@ namespace viewer {
     m_saveLine = nullptr;
     m_printButton = nullptr;
     m_officeButton = nullptr;
+    m_toolField = nullptr;
     m_findButton = nullptr;
   }
 
@@ -3744,8 +3746,11 @@ namespace viewer {
                                 .radius = Style::scaledRadius(Tokens::radiusR8, s), .width = Tokens::sizeControlM * s,
                                 .height = Tokens::sizeControlM * s, .onClick = [this] { openSeals(m_sealButton); }}));
     }
-    // The narrowest windows have room for it or for the sign of Find, which is in Office mode's own row then.
+    // The narrowest windows have room for it or for the sign of Find; Office mode has that one among its tools.
     const bool tight = m_captionFit >= CaptionFit::NoShare;
+    if (isWord() && m_captionFit == CaptionFit::All && m_window.contentSize().first >= kToolFieldFrom * s) {
+      bar->addChild(buildToolField());
+    }
     if (isWord() && (!tight || m_office)) {
       bar->addChild(buildOfficeButton());
     }
@@ -3763,12 +3768,10 @@ namespace viewer {
     } else {
       m_printButton = m_shareButton = nullptr;
     }
-    if (!tight || !isWord() || !m_office) {
-      bar->addChild(ui::button({.out = &m_findButton, .glyph = std::string("search"), .glyphSize = Tokens::sizeSymbol * s,
+    bar->addChild(ui::button({.out = &m_findButton, .glyph = std::string("search"), .glyphSize = Tokens::sizeSymbol * s,
                               .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("viewer.commands.find"),
                               .radius = Style::scaledRadius(Tokens::radiusR8, s), .width = Tokens::sizeControlM * s,
                               .height = Tokens::sizeControlM * s, .onClick = [this] { focusSearch(); }}));
-    }
     syncFindButton();
     bar->addChild(buildSave());
     return bar;
@@ -3776,7 +3779,7 @@ namespace viewer {
 
   void ViewerWindow::syncFindButton() {
     if (m_findButton != nullptr) {
-      m_findButton->setVisible(m_window.sidebarOverlays() || !m_window.sidebarVisible());
+      m_findButton->setVisible(!office() && (m_window.sidebarOverlays() || !m_window.sidebarVisible()));
     }
   }
 

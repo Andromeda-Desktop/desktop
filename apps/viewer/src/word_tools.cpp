@@ -12,21 +12,21 @@ namespace viewer {
 
   namespace {
     constexpr std::array<WordToolInfo, kWordToolCount> kInfo{{
-        {"bold", "viewer.type.bold", {XKB_KEY_b, KeyMod::Ctrl}},
-        {"italic", "viewer.edit.italic", {XKB_KEY_i, KeyMod::Ctrl}},
-        {"underline", "viewer.edit.underline", {XKB_KEY_u, KeyMod::Ctrl}},
-        {"strikethrough", "viewer.word.struck", {}},
-        {"superscript", "viewer.word.above", {XKB_KEY_plus, KeyMod::Ctrl | KeyMod::Shift}},
-        {"subscript", "viewer.word.below", {XKB_KEY_equal, KeyMod::Ctrl}},
-        {"text-increase", "viewer.word.larger", {}},
-        {"text-decrease", "viewer.word.smaller", {}},
-        {"clear-formatting", "viewer.word.plain", {XKB_KEY_space, KeyMod::Ctrl}},
-        {"align-left", "viewer.word.left", {XKB_KEY_l, KeyMod::Ctrl}},
-        {"align-center", "viewer.word.center", {XKB_KEY_e, KeyMod::Ctrl}},
-        {"align-right", "viewer.word.right", {XKB_KEY_r, KeyMod::Ctrl}},
-        {"align-justified", "viewer.word.justified", {XKB_KEY_j, KeyMod::Ctrl}},
-        {"indent-increase", "viewer.word.indent-more", {XKB_KEY_m, KeyMod::Ctrl}},
-        {"indent-decrease", "viewer.word.indent-less", {XKB_KEY_m, KeyMod::Ctrl | KeyMod::Shift}},
+        {"word.bold", "bold", "viewer.type.bold", {XKB_KEY_b, KeyMod::Ctrl}},
+        {"word.italic", "italic", "viewer.edit.italic", {XKB_KEY_i, KeyMod::Ctrl}},
+        {"word.underline", "underline", "viewer.edit.underline", {XKB_KEY_u, KeyMod::Ctrl}},
+        {"word.struck", "strikethrough", "viewer.word.struck", {}},
+        {"word.above", "superscript", "viewer.word.above", {XKB_KEY_plus, KeyMod::Ctrl | KeyMod::Shift}},
+        {"word.below", "subscript", "viewer.word.below", {XKB_KEY_equal, KeyMod::Ctrl}},
+        {"word.larger", "text-increase", "viewer.word.larger", {}},
+        {"word.smaller", "text-decrease", "viewer.word.smaller", {}},
+        {"word.plain", "clear-formatting", "viewer.word.plain", {XKB_KEY_space, KeyMod::Ctrl}},
+        {"word.left", "align-left", "viewer.word.left", {XKB_KEY_l, KeyMod::Ctrl}},
+        {"word.center", "align-center", "viewer.word.center", {XKB_KEY_e, KeyMod::Ctrl}},
+        {"word.right", "align-right", "viewer.word.right", {XKB_KEY_r, KeyMod::Ctrl}},
+        {"word.justified", "align-justified", "viewer.word.justified", {XKB_KEY_j, KeyMod::Ctrl}},
+        {"word.in", "indent-increase", "viewer.word.indent-more", {XKB_KEY_m, KeyMod::Ctrl}},
+        {"word.out", "indent-decrease", "viewer.word.indent-less", {XKB_KEY_m, KeyMod::Ctrl | KeyMod::Shift}},
     }};
 
     // The next of the offered sizes; past the last ones by ten, as Word does, and below the first by one.

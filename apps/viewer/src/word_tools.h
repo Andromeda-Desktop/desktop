@@ -14,6 +14,7 @@ namespace viewer {
   inline constexpr std::size_t kWordToolCount = static_cast<std::size_t>(WordTool::Count);
 
   struct WordToolInfo {
+    const char* id; // for Find a tool
     const char* glyph;
     const char* name;
     KeyChord key;

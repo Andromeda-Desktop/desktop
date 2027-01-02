@@ -161,6 +161,10 @@
   size, letters and paragraph are always there, and only the group at the end changes with the section. The line in view
   stays where it is on the screen when the mode changes: the pages scroll by the height of the bar. What is on is tinted
   (the accent at 16 %), since several are at once. In less room the names go first, then the second row.
+  Every tool is also found by what people call it, in English and Nepali (Find a tool, Alt+Q); there its glass is the only
+  one in the caption, and search in the text keeps its own in the bar. A panel over the page (colors, fonts) is solid:
+  nothing of the page shows between its choices. Colors stand in eight columns under their name, with a ring on the one in
+  use, and More colors mixes any other.
 - **Sidebars never collapse for good:** each has a toggle in the caption (F9) and a key that reopens it into its main
   task (Ctrl+F opens the Viewer sidebar with focus in search).
 - **Narrow windows keep a strip of the sidebar** (user, 2026-11-08 and 2026-12-28), in every app, from the shared window:

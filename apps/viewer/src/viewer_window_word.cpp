@@ -16,6 +16,7 @@
 #include "ui/controls/search_picker.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "word_colors.h"
 #include "word_tools.h"
 
 #include <algorithm>
@@ -30,8 +31,12 @@
 namespace viewer {
 
   namespace {
-    // Each can be read on white paper.
-    constexpr std::array<std::uint32_t, 10> kInks{0x000000, 0x5F6368, 0xB3261E, 0xB4540A, 0x8A6100, 0x1E6B3A, 0x0B6E75, 0x1F5FBF, 0x1A3A8F, 0x6B2FA0};
+    // Eight hues, from dark to pale; the first two rows can be read on white paper.
+    constexpr std::array<std::uint32_t, 32> kInks{
+        0x000000, 0x7A1F17, 0x7A3A06, 0x5E4500, 0x14492A, 0x084A50, 0x143F7F, 0x47206B, //
+        0x5F6368, 0xB3261E, 0xB4540A, 0x8A6100, 0x1E6B3A, 0x0B6E75, 0x1F5FBF, 0x6B2FA0, //
+        0x9AA0A6, 0xE0665D, 0xE58A45, 0xD1A126, 0x57A773, 0x43A5AD, 0x6A9BE8, 0xA273D4, //
+        0xFFFFFF, 0xF4C0BB, 0xF8D3B4, 0xF5E19A, 0xBFE3CB, 0xB5E1E5, 0xC5DAFA, 0xDCC8F0};
     // The ones Word's own marker has, as a Word file can hold no others.
     constexpr std::array<std::uint32_t, 5> kMarkers{0xFFFF00, 0x00FF00, 0x00FFFF, 0xFF00FF, 0xC0C0C0};
     constexpr std::array kLineSpaces{std::pair{1.0F, "1"}, std::pair{1.15F, "1.15"}, std::pair{1.5F, "1.5"}, std::pair{2.0F, "2"}};
@@ -226,7 +231,8 @@ namespace viewer {
         options.push_back({.value = family, .label = family, .face = family});
       }
       auto picker = std::make_unique<SearchPicker>();
-      picker->setFill(clearColorSpec());
+      picker->setFill(colorSpecFromRole(ColorRole::Popover)); // the page lies under it
+      picker->setRadius(Style::scaledMenuRadius(s));
       picker->clearBorder();
       picker->setPlaceholder(i18n::tr("viewer.word.find-font"));
       picker->setSelectedValue(now);
@@ -308,40 +314,36 @@ namespace viewer {
   void ViewerWindow::wordMarkers() { wordInks(m_wordBar.marker, false, true); }
 
   void ViewerWindow::wordInks(Node* button, bool inks, bool markers) {
-    enum : std::int32_t { kAuto = 1, kNoMarker, kInk = 100, kMarker = 200 };
-    const std::optional<std::uint32_t> now = m_wordEdit ? m_wordEdit->looks().color : std::nullopt;
-    std::vector<ContextMenuControlEntry> entries;
-    const auto dots = [&](std::int32_t first, std::span<const std::uint32_t> colors, std::int32_t from) {
-      ContextMenuControlEntry row;
-      for (std::size_t i = 0; i < colors.size(); ++i) {
-        row.dots.push_back({.id = first + from + static_cast<std::int32_t>(i), .color = fixedColorSpec(rgbHex(colors[i])),
-                            .selected = first == kInk && now == colors[i]});
-      }
-      entries.push_back(std::move(row));
+    const auto take = [this](std::string look) {
+      // The panel goes with what was pressed in it.
+      DeferredCall::callLaterIfAlive(m_alive, [this, look = std::move(look)] {
+        m_window.closePopover();
+        wordLook(look);
+      });
     };
+    std::vector<ColorChoice> choices;
+    const std::optional<std::uint32_t> now = m_wordEdit ? m_wordEdit->looks().color : std::nullopt;
     if (inks) {
-      entries.push_back({.label = i18n::tr("viewer.word.ink"), .header = true});
-      entries.push_back({.id = kAuto, .label = i18n::tr("viewer.word.automatic"), .radio = true, .toggleState = now ? 0 : 1});
-      dots(kInk, std::span(kInks).first(5), 0);
-      dots(kInk, std::span(kInks).subspan(5), 5);
-    }
-    if (inks && markers) {
-      entries.push_back({.separator = true});
+      choices.push_back({.title = i18n::tr("viewer.word.ink"), .none = i18n::tr("viewer.word.automatic"), .colors = kInks, .now = now,
+                         .pick = [take](std::optional<std::uint32_t> rgb) { take(rgb ? std::format("c{:06x}", *rgb) : "c-"); },
+                         .more = [this, now, take] {
+                           DeferredCall::callLaterIfAlive(m_alive, [this, now, take] {
+                             m_anyColor = true;
+                             const PanelSize size = anyColorSize();
+                             m_window.resizePopover(m_wordBar.color, size.width, size.height, AppPopover::Content::Replaced);
+                           });
+                         }});
     }
     if (markers) {
-      entries.push_back({.label = i18n::tr("viewer.word.marker"), .header = true});
-      dots(kMarker, kMarkers, 0);
-      entries.push_back({.id = kNoMarker, .label = i18n::tr("viewer.word.no-marker")});
+      choices.push_back({.title = i18n::tr("viewer.word.marker"), .none = i18n::tr("viewer.word.no-marker"), .colors = kMarkers,
+                         .known = false, // the engine doesn't say yet
+                         .pick = [take](std::optional<std::uint32_t> rgb) { take(rgb ? std::format("h{:06x}", *rgb) : "h-"); }});
     }
-    wordMenuAt(button, std::move(entries), [this](std::int32_t id) {
-      if (id == kAuto || id == kNoMarker) {
-        wordLook(id == kAuto ? "c-" : "h-");
-      } else if (id >= kMarker && static_cast<std::size_t>(id - kMarker) < kMarkers.size()) {
-        wordLook(std::format("h{:06x}", kMarkers[static_cast<std::size_t>(id - kMarker)]));
-      } else if (id >= kInk && static_cast<std::size_t>(id - kInk) < kInks.size()) {
-        wordLook(std::format("c{:06x}", kInks[static_cast<std::size_t>(id - kInk)]));
-      }
-    });
+    m_anyColor = false;
+    const PanelSize size = colorPanelSize(choices);
+    m_window.openPopover(button, size.width, size.height, [this, now, take, choices = std::move(choices)](float s) {
+      return m_anyColor ? anyColor(now.value_or(kInks[9]), s, [take](std::uint32_t rgb) { take(std::format("c{:06x}", rgb)); }) : colorPanel(choices, s);
+    }, m_officeBar == nullptr ? AppPopover::Side::Above : AppPopover::Side::Below);
   }
 
   void ViewerWindow::wordParagraph() {
@@ -361,7 +363,7 @@ namespace viewer {
   }
 
   void ViewerWindow::wordLines() {
-    wordMenuAt(m_wordBar.lines, lineEntries(), [this](std::int32_t id) { pickWordEntry(id); });
+    wordMenuAt(m_wordBar.lines != nullptr ? m_wordBar.lines : m_wordBar.paragraph, lineEntries(), [this](std::int32_t id) { pickWordEntry(id); });
   }
 
   // The menu of a place in the text.

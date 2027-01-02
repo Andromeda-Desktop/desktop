@@ -152,6 +152,7 @@ namespace viewer {
     // One page or two, the paper and the turns, as pictures under the toolbar button.
     void openPageView();
     void toggleOffice();
+    void findTool();
     [[nodiscard]] bool canPrint() const noexcept { return m_mode == Mode::Pdf; }
     // Opens the system print dialog with the pages as they show, unsaved annotations included.
     void print(desk::PrintDialog& dialog);
@@ -1163,10 +1164,15 @@ namespace viewer {
     Node* m_officeBar = nullptr;
     float m_officeHeight = 0.0F;
     Button* m_officeButton = nullptr;
+    Button* m_toolField = nullptr; // Find a tool, in the title line while the mode is on
+
     [[nodiscard]] bool office() const;
     [[nodiscard]] std::unique_ptr<Flex> buildOfficeTools(int fit);
     [[nodiscard]] std::unique_ptr<Node> buildOffice(Renderer& renderer);
     [[nodiscard]] std::unique_ptr<Button> buildOfficeButton();
+    [[nodiscard]] std::unique_ptr<Button> buildToolField();
+    void runTool(const std::string& id);
+    void insertPageBreak();
     void addOffice(Renderer& renderer, Node& root);
     void showWordLooks();
     void wordLook(const std::string& look);
@@ -1180,6 +1186,7 @@ namespace viewer {
     void wordColors();
     void wordMarkers();
     void wordInks(Node* button, bool inks, bool markers);
+    bool m_anyColor = false; // the panel of colors shows the one for any color
     void wordParagraph();
     void wordLines();
     void wordTextMenu(std::size_t page, const annot::Point& at, float x, float y);

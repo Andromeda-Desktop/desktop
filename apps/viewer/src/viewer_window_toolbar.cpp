@@ -2,7 +2,9 @@
 
 #include "app/app_window.h"
 #include "app/command_table.h"
+#include "app/app_popover.h"
 #include "bar_parts.h"
+#include "core/deferred_call.h"
 #include "i18n/i18n.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
@@ -11,9 +13,13 @@
 #include "ui/controls/input.h"
 #include "ui/controls/label.h"
 #include "ui/controls/scroll_view.h"
+#include "ui/controls/search_picker.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "tool_finder.h"
+#include "util/fuzzy_match.h"
 
+#include <array>
 #include <cmath>
 #include <utility>
 
@@ -149,12 +155,7 @@ namespace viewer {
     above = row();
     below = row();
     above->addChild(command("search", "viewer.commands.find", fit == 0, [this] { m_window.commands().run("edit.find"); }));
-    below->addChild(command("page-break", "viewer.word.page-break", fit == 0, [this] {
-      if (m_wordEdit) {
-        m_wordEdit->pageBreak();
-        m_wordEdit->focus();
-      }
-    }));
+    below->addChild(command("page-break", "viewer.word.page-break", fit == 0, [this] { insertPageBreak(); }));
     two(std::move(above), std::move(below));
     showWordLooks();
     return bar;
@@ -190,6 +191,10 @@ namespace viewer {
     if (m_officeButton != nullptr) {
       m_officeButton->setSelected(m_office);
     }
+    if (m_toolField != nullptr) {
+      m_toolField->setVisible(m_office);
+    }
+    syncFindButton();
     if (m_root == nullptr || m_scroll == nullptr || m_bars == nullptr) {
       rebuild(kPages);
       return;
@@ -209,6 +214,136 @@ namespace viewer {
       refillBars(renderer);
     });
     m_window.input().syncPointerHover();
+  }
+
+  void ViewerWindow::insertPageBreak() {
+    if (m_wordEdit) {
+      m_wordEdit->pageBreak();
+      m_wordEdit->focus();
+    }
+  }
+
+  namespace {
+    // What the Word bar has beside the tools of word_tools.h.
+    struct FurtherTool {
+      const char* id;
+      const char* glyph;
+      const char* name;
+      const char* place;
+    };
+    constexpr std::array kFurther{
+        FurtherTool{"word.font", "typography", "viewer.type.font", "viewer.office.letters"},
+        FurtherTool{"word.size", "text-size", "viewer.type.size", "viewer.office.letters"},
+        FurtherTool{"word.color", "palette", "viewer.word.ink", "viewer.office.letters"},
+        FurtherTool{"word.marker", "highlight", "viewer.word.marker", "viewer.office.letters"},
+        FurtherTool{"word.lines", "line-height", "viewer.word.line-space", "viewer.office.paragraph"},
+        FurtherTool{"word.page-break", "page-break", "viewer.word.page-break", "viewer.office.insert"},
+        FurtherTool{"word.cut", "scissors", "desk.edit.cut", "viewer.office.clipboard"},
+        FurtherTool{"word.paste", "clipboard", "desk.edit.paste", "viewer.office.clipboard"},
+    };
+    constexpr float kFindWide = 340.0F;
+    constexpr float kFindHigh = 380.0F;
+  } // namespace
+
+  // Every tool and command by what people call it; Enter does it.
+  void ViewerWindow::findTool() {
+    if (!isWord() || !m_wordEdit) {
+      return;
+    }
+    std::vector<SearchPickerOption> options;
+    const auto add = [&](std::string id, std::string name, const char* glyph, std::string place, const std::optional<KeyChord>& key) {
+      if (key && key->sym != 0) {
+        place += "  " + keyChordDisplayLabel(*key);
+      }
+      options.push_back({.value = std::move(id), .label = std::move(name), .description = std::move(place), .icon = glyph});
+    };
+    for (std::size_t i = 0; i < kWordToolCount; ++i) {
+      const WordToolInfo& info = infoOf(static_cast<WordTool>(i));
+      add(info.id, i18n::tr(info.name), info.glyph, i18n::tr(i < static_cast<std::size_t>(WordTool::Left) ? "viewer.office.letters" : "viewer.office.paragraph"), info.key);
+    }
+    for (const FurtherTool& tool : kFurther) {
+      add(tool.id, i18n::tr(tool.name), tool.glyph, i18n::tr(tool.place), std::nullopt);
+    }
+    for (const AppCommand& command : m_window.commands().commands()) {
+      const bool ours = command.group == "File" || command.group == "Edit" || command.group == "View";
+      if (ours && command.id != "view.find-tool" && (!command.enabled || command.enabled())) {
+        add(command.id, command.label, "chevron-right", m_window.commands().groupTitle(command.group), command.shortcut);
+      }
+    }
+    const Node* anchor = m_toolField != nullptr && m_toolField->visible() ? m_toolField : m_officeButton;
+    if (anchor == nullptr) {
+      return;
+    }
+    m_window.openPopover(anchor, kFindWide, kFindHigh, [this, options = std::move(options)](float s) {
+      auto picker = std::make_unique<SearchPicker>();
+      picker->setFill(colorSpecFromRole(ColorRole::Popover)); // the page lies under it
+      picker->setRadius(Style::scaledMenuRadius(s));
+      picker->clearBorder();
+      picker->setPlaceholder(i18n::tr("viewer.office.find"));
+      picker->setEmptyText(i18n::tr("viewer.office.find-none"));
+      picker->setScore([](const SearchPickerOption& option, std::string_view query) {
+        const double fit = tools::fits(query, option.label, tools::wordsFor(option.value));
+        return fit > 0.0 ? fit : FuzzyMatch::noMatchScore;
+      });
+      picker->setOptions(options);
+      picker->setSize(kFindWide * s, kFindHigh * s);
+      picker->filterInputArea()->setTabFocusKey(AppPopover::kFocusKey);
+      picker->setOnCancel([this] { m_window.closePopover(); });
+      picker->setOnActivated([this](const SearchPickerOption& option) {
+        DeferredCall::callLaterIfAlive(m_alive, [this, id = option.value] {
+          m_window.closePopover();
+          DeferredCall::callLaterIfAlive(m_alive, [this, id] { runTool(id); }); // it can open a list of its own
+        });
+      });
+      return picker;
+    });
+  }
+
+  void ViewerWindow::runTool(const std::string& id) {
+    if (!m_wordEdit) {
+      return;
+    }
+    for (std::size_t i = 0; i < kWordToolCount; ++i) {
+      if (id == infoOf(static_cast<WordTool>(i)).id) {
+        useWordTool(static_cast<WordTool>(i));
+        return;
+      }
+    }
+    if (id == "word.font") {
+      wordFonts();
+    } else if (id == "word.size") {
+      wordSizes();
+    } else if (id == "word.color") {
+      wordInks(m_wordBar.color, true, false);
+    } else if (id == "word.marker") {
+      wordInks(m_wordBar.marker != nullptr ? m_wordBar.marker : m_wordBar.color, false, true);
+    } else if (id == "word.lines") {
+      wordLines();
+    } else if (id == "word.page-break") {
+      insertPageBreak();
+    } else if (id == "word.cut") {
+      m_wordEdit->copy(true);
+    } else if (id == "word.paste") {
+      m_wordEdit->paste();
+      m_wordEdit->focus();
+    } else {
+      m_window.commands().run(id);
+    }
+  }
+
+  std::unique_ptr<Button> ViewerWindow::buildToolField() {
+    const float s = m_window.uiScale();
+    const float side = Tokens::sizeControlM * s;
+    const ColorSpec clear = clearColorSpec();
+    const Button::ButtonStateColors rest{.bg = colorSpecFromRole(ColorRole::Fill1), .border = clear, .label = colorSpecFromRole(ColorRole::Label2)};
+    Button::ButtonPalette look{.normal = rest, .hover = rest, .pressed = rest, .disabled = rest, .selected = rest};
+    look.hover.bg = look.pressed.bg = colorSpecFromRole(ColorRole::Fill2);
+    auto field = ui::button({.out = &m_toolField, .text = i18n::tr("viewer.office.find"), .glyph = std::string("search"), .glyphSize = Tokens::sizeSymbol * s,
+                             .contentAlign = ButtonContentAlign::Start, .variant = ButtonVariant::Ghost, .customPalette = look,
+                             .tooltip = i18n::tr("viewer.office.find-tip"), .radius = side / 2.0F, .width = 144.0F * s, .height = side,
+                             .onClick = [this] { m_window.commands().run("view.find-tool"); }});
+    field->setVisible(m_office);
+    return field;
   }
 
   std::unique_ptr<Button> ViewerWindow::buildOfficeButton() {
