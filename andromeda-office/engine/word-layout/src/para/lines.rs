@@ -582,6 +582,10 @@ impl<'e> Breaker<'e> {
         if sc.j >= self.n && sc.end != LineEnd::Wrap && !matches!(sc.end, LineEnd::LineBreak | LineEnd::PageBreak | LineEnd::ColumnBreak) {
             sc.end = LineEnd::Para;
         }
+        if sc.right_edge > 1e6 {
+            // A tab took the text out of the margin for good: nothing of the line is left to share.
+            sc.right_edge = sc.x;
+        }
         let (c1, j, hyphen) = self.settle_clusters(pl, &mut sc);
         let mut v = self.measure(pl, (sc.c0, c1));
         align_text(pl, (sc.c0, c1), &mut v, (self.top, self.mark_style, self.grid.as_ref()));
@@ -1239,6 +1243,21 @@ impl Scan {
                 }
                 self.x = stop.pos.max(self.x);
                 self.behind_float = Some(self.x);
+                self.last_break = Some(j);
+                self.j += 1;
+                return false;
+            }
+            // Before Word 2013 mode a stop of the paragraph's own outside the margin is still gone to,
+            // and the rest of the paragraph stays out there on this line (measured).
+            let own_far = bk.tabs_behind_floats
+                && !self.narrowed
+                && stop.pos > bk.width + 1.0
+                && has_content(pl, self.c0, j)
+                && matches!(rp.align, Align::Left | Align::Justify)
+                && rp.tabs.iter().any(|t| (t.pos - stop.pos).abs() < 0.01);
+            if own_far {
+                self.place_tab(pl, stop);
+                self.right_edge = f32::MAX / 4.0;
                 self.last_break = Some(j);
                 self.j += 1;
                 return false;
