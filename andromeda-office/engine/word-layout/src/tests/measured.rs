@@ -2,6 +2,7 @@
 
 use crate::{Arc, Block, Document, LayoutCache, LayoutOptions, ParaLayout, Placed, layout};
 use wordcraft_doc::props::{Border, CharProps, FitText, HeightRule, LineSpacing, TextAlignment};
+use wordcraft_doc::para::{Anchor, Float, Wrap};
 use wordcraft_doc::{Paragraph, Pos, Table, para_block};
 
 fn lay(d: &Document) -> crate::DocLayout {
@@ -184,4 +185,19 @@ fn a_page_break_before_a_heading_leaves_its_space_before_behind() {
         paras(&l, 1)[0].0
     };
     assert!((top(false) - top(true) - 24.0).abs() < 0.05, "{} {}", top(false), top(true));
+}
+
+#[test]
+fn closing_spaces_go_below_an_object_they_do_not_fit_beside() {
+    crate::test_fonts();
+    let top = |text: &str| {
+        let mut d = body(vec![with(text, |_| ()), with("below", |_| ())]);
+        let width = d.last_section.text_width();
+        let float = Float { wrap: Wrap::Square, v_rel: Anchor::Paragraph, ..Default::default() };
+        d.insert_object(&Pos::body(0, 0), crate::tests::rect_shape(width - 30.0, 60.0, float), &Default::default()).unwrap();
+        paras(&lay(&d), 0).iter().find(|(_, p)| p.text_len == 5).unwrap().0
+    };
+    // Spaces wider than the 30 points beside the object take the line below it, as a word does.
+    assert!((top(&" ".repeat(40)) - top("Unbreakable")).abs() < 0.05);
+    assert!(top("  ") < top(&" ".repeat(40)) - 10.0);
 }

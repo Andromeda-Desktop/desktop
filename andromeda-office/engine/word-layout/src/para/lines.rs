@@ -420,7 +420,11 @@ impl<'e> Breaker<'e> {
                             .exclusions
                             .iter()
                             .any(|e| e.table && e.bottom == below && e.top >= start && e.intersects_row(row.0, row.1, row.2, lo, self.base_right));
-                        self.top = if table && self.first && self.lines.is_empty() { below + self.space_before.max(0.0) } else { below };
+                        // So does one below an object that starts above it (measured in Word).
+                        let over = self.space_before.max(0.0);
+                        let object =
+                            self.exclusions.iter().any(|e| !e.table && e.bottom == below && e.top < -over && e.intersects_row(row.0, row.1, row.2, lo, self.base_right));
+                        self.top = if (table || object) && self.first && self.lines.is_empty() { below + self.space_before.max(0.0) } else { below };
                         guard += 1;
                     }
                     self.space_band = false;
