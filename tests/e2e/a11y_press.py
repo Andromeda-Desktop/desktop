@@ -2,7 +2,8 @@
 """Usage: a11y_press.py <name> [tree-file]: does the first action of the control called <name> in the shell's windows.
 
 $A11Y_APP names another program than the shell, $A11Y_ROLE the role the control must have ("list item").
---center prints the showing control’s center in window coordinates, without invoking it.
+--window restricts the search to a named top-level surface.
+--center prints the showing control center in window coordinates, without invoking it.
 --checked waits for the control to report CHECKED; neither option changes state.
 Waits up to 10 seconds for it to show; writes the last tree it saw to tree-file when it never does.
 """
@@ -32,6 +33,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("name")
     parser.add_argument("tree_file", nargs="?")
+    parser.add_argument("--window", help="only search this top-level surface")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--center", action="store_true")
     mode.add_argument("--checked", action="store_true")
@@ -49,7 +51,7 @@ def main():
             # The newest window first: a menu that is open wins over a bar widget of the same name.
             for window in reversed(range(app.get_child_count())):
                 top = app.get_child_at_index(window)
-                if top is not None:
+                if top is not None and (not args.window or top.get_name() == args.window):
                     walk(top, 0, rows)
         for node, _ in rows:
             if (

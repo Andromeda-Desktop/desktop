@@ -20,16 +20,27 @@ BEFORE_NOCTALIA=start_a11y_bus with_noctalia '
   at() { "$POINTER" 1280 720 move "$@" > /dev/null; }
   # Use the rendered control and the CURRENT Settings origin. After shell restart the bar
   # can map after Settings and move it, even on a fixed 1280x720 output.
-  control() { python3 -I "$A11Y_DIR/a11y_press.py" "$1" "$OUT/tree.txt" "${@:2}"; }
+  control() { python3 -I "$A11Y_DIR/a11y_press.py" "$1" "$OUT/tree.txt" --window Settings "${@:2}"; }
+  settings_box() {
+    "$ANDROMEDA" windows --json | jq -er "map(select(.app_id == \"dev.andromeda.Settings\" and .visible and .w > 0 and .h > 0)) |
+      if length == 1 then .[0] | [.x,.y,.w,.h] | @tsv else error(\"expected one visible Settings window\") end"
+  }
   click_control() {
     local pt win px py wx wy ww wh
     pt=$(control "$1" --center) || fail "no center for $1"
-    win=$("$ANDROMEDA" windows --json | jq -er ".[] | select(.app_id == \"dev.andromeda.Settings\") | [.x,.y,.w,.h] | @tsv") || fail "no Settings window"
+    win=$(settings_box) || fail "no unique visible Settings window"
     read -r px py <<< "$pt"
     read -r wx wy ww wh <<< "$win"
     ((px >= 0 && py >= 0 && px < ww && py < wh)) || fail "$1 outside Settings: $pt in $win"
     at "$((wx + px))" "$((wy + py))" pause 200 click 272
     settle_shell
+  }
+  scroll_page() {
+    local win wx wy ww wh
+    win=$(settings_box) || fail "no unique visible Settings window"
+    read -r wx wy ww wh <<< "$win"
+    # The page scrolls separately from the navigation sidebar on the left.
+    at "$((wx + ww * 3 / 4))" "$((wy + wh / 2))" notch 1 notch 1 notch 1 notch 1 notch 1 notch 1 notch 1 notch 1
   }
   feel() { A11Y_ROLE="radio button" click_control "$1"; A11Y_ROLE="radio button" control "$1" --checked || fail "$1 not selected"; }
   picture() { at 1270 400; sleep 1; settle_shell; grim "$OUT/$1.png"; }
@@ -57,6 +68,8 @@ BEFORE_NOCTALIA=start_a11y_bus with_noctalia '
   "$NOCTALIA" > "$OUT/noctalia-again.log" 2>&1 & shell=$!
   open_games() { "$NOCTALIA" msg settings-open games > /dev/null 2>&1; }
   poll_for 10 open_games || fail "the shell does not start again"
+  poll_for 10 bar_mapped || fail "the restarted shell did not map its bar"
+  settle_shell
   picture again-dark
   # Observe the restored selection before touching it; clicking Cool would reapply the cap.
   A11Y_ROLE="radio button" control Cool --checked || fail "Cool is not restored after shell restart"
@@ -69,11 +82,11 @@ BEFORE_NOCTALIA=start_a11y_bus with_noctalia '
   poll_for 5 limited 0.0 || fail "Smooth keeps the limit"
 
   poll_for 5 says "^[0-9]+fps" || fail "the bar does not show the frame rate"
-  at 756 400 notch 1 notch 1 notch 1 notch 1 notch 1 notch 1 notch 1 notch 1
+  scroll_page
   picture end
   click_control "In the system bar while a game is open"
   picture opened
-  at 756 400 notch 1 notch 1 notch 1 notch 1 notch 1 notch 1 notch 1 notch 1
+  scroll_page
   picture values
   click_control "Frame Rate"
   no_rate() { ! says "fps"; }

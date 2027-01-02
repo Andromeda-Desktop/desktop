@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: cf86ddad16891ede4b82ff9163332b6456fab2d9
+          ref: 1373b689f1d0b78a0fcbfb0fcdc96a12dfc56338
           submodules: true
       # Without a login the run builds everything itself.
       - name: Log in to ghcr.io
