@@ -86,6 +86,9 @@ namespace viewer {
       if (m_edit) {
         m_edit->changed();
       }
+      if (m_wordEdit) {
+        m_wordEdit->changed();
+      }
       kLog.info("change {} on {} pages, {} in the document", op, pages.size(), depth);
       if (op == preview::op::AnnotAdd) {
         kLog.info("annotated page {} kind {}", page + 1, kind);
@@ -246,6 +249,48 @@ namespace viewer {
     }
   }
 
+  void ViewerWindow::enterWord() {
+    m_wordEdit = std::make_unique<WordEdit>(WordEdit::Host{
+        .window = &m_window, .helper = [this] { return m_helper.get(); }, .zoom = [this] { return m_model.zoom(); },
+        .fromFile = [this](std::size_t page, const RectF& area) { return fromFile(page, area); },
+        .toFile = [this](std::size_t page, annot::Point at) { return toFile(page, at); },
+        .change =
+            [this](preview::HelperMsg msg, std::vector<std::uint8_t> body, std::function<void()> refused) {
+              change({.msg = msg, .body = std::move(body)}, {}, [refused = std::move(refused)](std::uint32_t) { refused(); });
+            },
+        .saved = [this] { return m_changing == 0 && m_savedDepth == m_depth; },
+        .history = [this](bool again) { again ? redo() : undo(); },
+        .reveal = [this](std::size_t page, const RectF& area) { keepInView(page, area); },
+        .follow =
+            [this](std::size_t page, annot::Point at) {
+              const PageLink* link = linkAt(page, at.x, at.y);
+              if (link == nullptr) {
+                return false;
+              }
+              follow(PageLink(*link));
+              return true;
+            },
+        .looks = [this] { syncWordBar(); }, .coming = [this](std::size_t page) { return m_swaps.contains(page); }});
+    if (!m_lost && m_helper) {
+      m_wordEdit->begin();
+    }
+  }
+
+  // Only as far as it takes: the page is not to jump under who writes on it.
+  void ViewerWindow::keepInView(std::size_t page, const RectF& area) {
+    if (m_scroll == nullptr || page >= m_model.pageCount()) {
+      return;
+    }
+    const float margin = Tokens::spaceP24 * m_window.uiScale();
+    const float from = Tokens::componentPagePadding * m_window.uiScale() + m_model.pageBox(page).y0; // in what scrolls
+    const float top = from + area.y0 * m_model.zoom() - margin;
+    const float bottom = from + area.y1 * m_model.zoom() + margin;
+    const float view = m_scroll->height() - barSpace();
+    if (const float at = m_scroll->scrollTarget(); bottom - top < view && (top < at || bottom > at + view)) {
+      m_scroll->glideTo(std::max(0.0F, top < at ? top : bottom - view));
+    }
+  }
+
   void ViewerWindow::enterEdit() {
     m_edit = std::make_unique<PageEdit>(PageEdit::Host{
         .window = &m_window, .helper = [this] { return m_helper.get(); },
@@ -264,21 +309,7 @@ namespace viewer {
                    std::function<void(std::span<const std::uint8_t>)> made, std::function<void(std::uint32_t)> refused) {
               change({.msg = msg, .body = std::move(body), .box = box, .made = std::move(made)}, {}, std::move(refused));
             },
-        .reveal =
-            [this](std::size_t page, const RectF& area) {
-              // Only as far as it takes: the page is not to jump under who writes on it.
-              if (m_scroll == nullptr) {
-                return;
-              }
-              const float margin = Tokens::spaceP24 * m_window.uiScale();
-              const float from = Tokens::componentPagePadding * m_window.uiScale() + m_model.pageBox(page).y0; // in what scrolls
-              const float top = from + area.y0 * m_model.zoom() - margin;
-              const float bottom = from + area.y1 * m_model.zoom() + margin;
-              const float view = m_scroll->height() - barSpace();
-              if (const float at = m_scroll->scrollTarget(); bottom - top < view && (top < at || bottom > at + view)) {
-                m_scroll->glideTo(std::max(0.0F, top < at ? top : bottom - view));
-              }
-            },
+        .reveal = [this](std::size_t page, const RectF& area) { keepInView(page, area); },
         .draw = [this](std::size_t page) { rerenderPage(page); }, .drop = [this](TextureHandle texture) { m_dropped.push_back(texture); },
         .changing = [this] { return m_changing > 0; }, .bars = [this] { refreshBars(); }, .history = [this] { syncHistory(); },
         .toast =

@@ -153,6 +153,9 @@
   view on a second capsule beside it (user, 2027-01-02). What the tool in hand can be set to is on a strip 8 above the bar.
   Words that are chosen get a bar of their own beside them. What a task finds or offers as a list (Hide) is a panel 264 wide
   at the right; the sidebar stays as it is.
+  A Word file has the same two capsules; the first says how the words at the caret look: font, size, bold, italic, underline,
+  color, alignment. Font and size are wells of a fixed width, so that nothing moves while the caret goes through the text.
+  The caret and what is chosen move in the same frame as the letters.
 - **Sidebars never collapse for good:** each has a toggle in the caption (F9) and a key that reopens it into its main
   task (Ctrl+F opens the Viewer sidebar with focus in search).
 - **Narrow windows keep a strip of the sidebar** (user, 2026-11-08 and 2026-12-28), in every app, from the shared window:

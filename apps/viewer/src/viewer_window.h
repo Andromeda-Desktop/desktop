@@ -23,6 +23,7 @@
 #include "image_loader.h"
 #include "page_text.h"
 #include "page_edit.h"
+#include "word_edit.h"
 #include "flow_view.h"
 #include "pages_view.h"
 #include "scan_pages.h"
@@ -200,7 +201,9 @@ namespace viewer {
     void fitCaption(Renderer& renderer, Node& caption, float available);
     // The sidebar's search capsule; null when the document cannot be searched.
     [[nodiscard]] std::unique_ptr<Node> buildSearch();
-    [[nodiscard]] bool isPdf() const noexcept { return m_mode == Mode::Pdf; }
+    [[nodiscard]] bool isPdf() const noexcept { return m_mode == Mode::Pdf && !m_word; }
+    // A Word file, which shows its pages as a PDF does.
+    [[nodiscard]] bool isWord() const noexcept { return m_mode == Mode::Pdf && m_word; }
     // Its file is a PDF, whether its pages are there yet or not.
     [[nodiscard]] bool holdsPdf() const;
     // The file opens when it is first shown: one of many must not cost what an open one does.
@@ -431,7 +434,7 @@ namespace viewer {
     [[nodiscard]] std::unique_ptr<Flex> buildToolBar(int fit);
     [[nodiscard]] std::unique_ptr<Flex> buildStrip(bool wide);
     [[nodiscard]] std::unique_ptr<Flex> buildToolStrip(bool wide);
-    [[nodiscard]] std::unique_ptr<Flex> buildPageBar(bool wide);
+    [[nodiscard]] std::unique_ptr<Flex> buildPageBar(int fit);
     [[nodiscard]] std::unique_ptr<Node> buildZoom(bool framed);
     void fillBars(Renderer& renderer);
     void takeTool(Tool tool); // one of the bar
@@ -624,7 +627,10 @@ namespace viewer {
     void changeLater(const Change& change); // for the next helper
     // Edit: the text and pictures of the pages (viewer_window_edit.cpp).
     void enterEdit();
+    void enterWord();
+    void keepInView(std::size_t page, const RectF& area); // scrolls as far as it takes
     std::unique_ptr<PageEdit> m_edit;
+    std::unique_ptr<WordEdit> m_wordEdit; // of a Word file
     // The Pages view (viewer_window_pages.cpp).
     [[nodiscard]] bool arranging() const { return m_mode == Mode::Pdf && m_tool == Tool::Arrange && m_pagesView; }
     void enterPages();
@@ -657,6 +663,7 @@ namespace viewer {
     bool m_noOffice = false; // what makes one is not here
     bool m_makeAgain = false; // though there is one
     bool m_unlocked = false;     // opened with a password
+    bool m_word = false;
     bool m_lockedOffice = false; // the password is for the Office file
     Button* m_makePdfButton = nullptr;
     std::function<void(const DocumentGroup&)> m_makePdf;
@@ -977,6 +984,8 @@ namespace viewer {
     [[nodiscard]] bool canUndo() const;
     [[nodiscard]] bool canRedo() const;
     void fileToShare(std::function<void(const std::filesystem::path&)> ready);
+    void writeTo(const std::filesystem::path& path, std::function<void(bool ok)> done); // the document with its changes
+    void saveWordCopy(desk::FileChooser* chooser);
     Button* m_printButton = nullptr; // a PDF's; these two hide with the share button
     Button* m_viewButton = nullptr;
     StateStore& m_state;
@@ -1123,6 +1132,33 @@ namespace viewer {
     bool m_chosenDue = false;
     bool m_barsDue = false;            // a refresh waits for the end of the event
     Segmented* m_toolSwitch = nullptr; // the kinds of the tool in hand
+    // The bar of a Word file (viewer_window_word.cpp); null while none is there.
+    struct WordBar {
+      Button* font = nullptr;
+      Input* size = nullptr;
+      Button* sizes = nullptr;
+      Button* bold = nullptr;
+      Button* italic = nullptr; // this and the next: null in little room
+      Button* under = nullptr;
+      Button* letters = nullptr;
+      Button* color = nullptr;
+      Box* ink = nullptr;
+      Button* align = nullptr;
+      bool few = false;
+    };
+    WordBar m_wordBar;
+    [[nodiscard]] std::unique_ptr<Flex> buildWordBar(int fit);
+    void syncWordBar();
+    void showWordLooks();
+    void wordLook(const std::string& look);
+    void takeWordSize(const std::string& text);
+    void wordMenuAt(Node* button, std::vector<ContextMenuControlEntry> entries, std::function<void(std::int32_t)> picked);
+    void wordFonts();
+    void wordSizes();
+    void wordLetters();
+    void wordColors();
+    void wordParagraph();
+    void wordTextMenu(std::size_t page, const annot::Point& at, float x, float y);
     Button* m_filledLabel = nullptr;
     void forgetTools(); // the bar that held them is going
     std::vector<Node*> m_colorRings; // of the mark tool's colours

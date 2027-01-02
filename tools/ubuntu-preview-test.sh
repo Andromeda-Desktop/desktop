@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# The tests of the Rust crates in andromeda-preview (the helper, the thumbnailer, the PDF engine) in the build image of
+# The tests of the Rust crates in andromeda-preview (the helper, the thumbnailer, the PDF engine) and of the engine for
+# Word files in andromeda-office, in the build image of
 # tools/ubuntu-build.sh. Nothing else on GitHub runs them: meson builds the crates and knows none of their tests.
 # Usage: tools/ubuntu-preview-test.sh [ubuntu-version]
 set -euo pipefail
@@ -14,12 +15,14 @@ RUN apt-get -o Acquire::Retries=5 update && apt-get install -y -qq --no-install-
   gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-libav
 EOF
 docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CARGO_TARGET_DIR=/tmp/target -e CARGO_PROFILE_DEV_DEBUG=0 \
-  -v "$ROOT:/src:ro" -w /src/andromeda-preview "$IMAGE" bash -c '
+  -v "$ROOT:/src:ro" -w /src "$IMAGE" bash -c '
     failed=0
-    for crate in */Cargo.toml; do
+    for crate in andromeda-preview/*/Cargo.toml; do
       crate=${crate%/*}
-      echo "== $crate"
+      echo "== ${crate#*/}"
       # Every suite runs, whatever the one before it said. A test that skips says why.
       (cd "$crate" && cargo test --locked --no-fail-fast -- --show-output) || failed=1
     done
+    echo "== office"
+    (cd andromeda-office && cargo test --locked --no-fail-fast --workspace --lib --tests -- --quiet) || failed=1
     exit "$failed"'

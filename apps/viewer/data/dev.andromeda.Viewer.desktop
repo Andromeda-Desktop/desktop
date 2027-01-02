@@ -1,12 +1,12 @@
 [Desktop Entry]
 Type=Application
 Name=Viewer
-Comment=Read, change and sign PDFs, and make them of other documents
+Comment=Read, change and sign PDFs, and read and write Word files
 Exec=andromeda-viewer %U
 Icon=dev.andromeda.Viewer
 Terminal=false
 DBusActivatable=true
 StartupNotify=true
 Categories=Graphics;Viewer;Office;
-Keywords=pdf;document;reader;
-MimeType=application/pdf;
+Keywords=pdf;document;reader;word;docx;
+MimeType=application/pdf;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.openxmlformats-officedocument.wordprocessingml.template;application/vnd.ms-word.document.macroEnabled.12;application/msword;

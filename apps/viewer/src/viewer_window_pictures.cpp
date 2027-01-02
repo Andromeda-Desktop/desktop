@@ -306,6 +306,9 @@ namespace viewer {
     }
     m_uploads.clear(page);
     m_swaps.erase(page);
+    if (m_wordEdit) {
+      m_wordEdit->arrived();
+    }
     dropOldTiles(page);
     // What was drawn after the helper took the ink has it.
     const auto at = m_drawnAt.find(page);

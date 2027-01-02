@@ -149,6 +149,8 @@
     "not-pdf": "The file is not a PDF.",
     "damaged": "The PDF is damaged.",
     "encryption": "This PDF uses unsupported encryption.",
+    "damaged-word": "The Word file is damaged.",
+    "encryption-word": "This Word file uses unsupported encryption.",
     "invalid-pdf": "The file is not a PDF or it is damaged.",
     "details": "{reason} ({detail})",
     "image-open": "This image cannot be opened."
@@ -227,6 +229,28 @@
     "more-with": "More",
     "note-hint": "Press where the note goes",
     "link-hint": "Choose the words that lead somewhere, or draw a box"
+  },
+  "word": {
+    "several": "Several",
+    "left": "Left",
+    "center": "Centered",
+    "right": "Right",
+    "both": "Both sides",
+    "paragraph": "Paragraph",
+    "letters": "More for letters",
+    "struck": "Strikethrough",
+    "above": "Superscript",
+    "below": "Subscript",
+    "plain": "Plain",
+    "ink": "Letters",
+    "automatic": "Automatic",
+    "marker": "Highlighter",
+    "no-marker": "No highlighter",
+    "further-in": "Further in",
+    "further-out": "Further out",
+    "line-space": "Space between lines",
+    "find-font": "Find a font",
+    "font-missing": "In this file, not on this computer"
   },
   "tools": {
     "highlight": "Highlight",

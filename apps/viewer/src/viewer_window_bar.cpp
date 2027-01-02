@@ -217,6 +217,7 @@ namespace viewer {
 
   void ViewerWindow::forgetTools() {
     m_toolSwitch = nullptr;
+    m_wordBar = {};
     m_filledLabel = nullptr;
     m_colorRings.clear();
     if (m_formMaker) {
@@ -260,9 +261,9 @@ namespace viewer {
     // moves when another is taken up.
     std::unique_ptr<Node> tools;
     std::unique_ptr<Node> page;
-    for (int fit = 0; fit < 4; ++fit) {
+    for (int fit = 0; fit < 5; ++fit) {
       tools = floatingBar(renderer, buildToolBar(fit), s);
-      page = floatingBar(renderer, buildPageBar(fit < 2), s);
+      page = floatingBar(renderer, buildPageBar(fit), s);
       if (tools->width() + gap + page->width() <= room) {
         break;
       }
@@ -315,11 +316,14 @@ namespace viewer {
     });
   }
 
-  // `fit`: 0 with the names, 3 in the least room.
+  // `fit`: 0 with the names, 4 in the least room.
   std::unique_ptr<Flex> ViewerWindow::buildToolBar(int fit) {
     const float s = m_window.uiScale();
     const float side = Tokens::sizeControlM * s;
     auto bar = barCapsule(s);
+    if (isWord()) {
+      return buildWordBar(fit);
+    }
     m_fewTools = fit >= 3;
     if (arranging()) {
       m_pagesView->addTools(*bar, fit == 0);
@@ -442,8 +446,9 @@ namespace viewer {
     return zoom;
   }
 
-  std::unique_ptr<Flex> ViewerWindow::buildPageBar(bool wide) {
+  std::unique_ptr<Flex> ViewerWindow::buildPageBar(int fit) {
     const float s = m_window.uiScale();
+    const bool wide = fit < 2;
     auto bar = barCapsule(s);
     if (arranging()) {
       m_pageInput = nullptr;
@@ -488,9 +493,13 @@ namespace viewer {
     if (wide) {
       bar->addChild(barDivider(s));
     }
-    bar->addChild(buildZoom(false));
-    m_zoomOut->setVisible(wide);
-    m_zoomIn->setVisible(wide);
+    if (fit < 4) {
+      bar->addChild(buildZoom(false));
+      m_zoomOut->setVisible(wide);
+      m_zoomIn->setVisible(wide);
+    } else { // the keys and the wheel zoom as ever
+      m_zoomLabel = m_zoomOut = m_zoomIn = nullptr;
+    }
     if (wide) {
       bar->addChild(barDivider(s));
       if (canReadAloud()) { // it stays while it reads, so that nothing beside it moves
