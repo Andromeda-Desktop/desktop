@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: edd213b886ccde9e252ad502094f2bbab9b0d92b
+          ref: f233f3785c4717e3093179d1dd1f556ccc382686
           submodules: true
       # Without a login the run builds everything itself.
       - name: Log in to ghcr.io
@@ -53,7 +53,7 @@ jobs:
       - name: Run the previously failing regression against the exact product head
         shell: bash
         run: |
-          test "$(git rev-parse HEAD)" = "edd213b886ccde9e252ad502094f2bbab9b0d92b"
+          test "$(git rev-parse HEAD)" = "f233f3785c4717e3093179d1dd1f556ccc382686"
           git fetch --no-tags --depth=1 origin "4f7761b63b2ac900dd23601d33413ce13efd61d0"
           git show 4f7761b63b2ac900dd23601d33413ce13efd61d0:tests/e2e/games_settings.sh > tests/e2e/games_settings.sh
           git show 4f7761b63b2ac900dd23601d33413ce13efd61d0:tests/e2e/a11y_press.py > tests/e2e/a11y_press.py
