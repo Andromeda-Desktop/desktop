@@ -17,7 +17,7 @@ use wordcraft_doc::section::SectionStart;
 use wordcraft_doc::{Block, Blocks, Path, StoryRef, TextBody};
 use wordcraft_geom::Rect;
 
-use crate::{BoxInput, Ctx, Placed, fit_box, layout_box};
+use crate::{BoxInput, Ctx, Placed, boxes::fit_box_with, fit_box, layout_box};
 
 /// Linked text boxes for one layout, worked out when a linked box is first laid out.
 #[derive(Default)]
@@ -128,9 +128,9 @@ pub(crate) fn box_items(ctx: &mut Ctx, id: u32, rect: Rect, depth: usize) -> Vec
             let blocks = ctx.doc.parts.get(&id).map(|p| p.blocks.clone()).unwrap_or_default();
             let inner = lay(ctx, id, &blocks, len, body.vert, depth);
             ctx.boxes.leave();
-            // Text that doesn't fit inside the margins is hidden, as in Word; a box that resizes
-            // to fit its text shows it all (#743).
-            if body.auto_fit { inner } else { fit_box(inner, across) }
+            // Text that doesn't fit inside the margins is hidden, as in Word, a line that crosses
+            // the lower one cut there; a box that resizes to fit its text shows it all (#743).
+            if body.auto_fit { inner } else { fit_box_with(inner, across, true) }
         }
     };
     place(items, &body, rect, (across, mark))

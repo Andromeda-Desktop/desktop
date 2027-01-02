@@ -12,6 +12,7 @@ use super::{
     Wrap, WrapText, display, para, table,
 };
 use wordcraft_doc::props::Rgb;
+use wordcraft_geom::Spin;
 
 /// Cell identity is independent of optional table-style formatting.
 pub(crate) enum BoxContext<'a> {
@@ -798,6 +799,12 @@ pub(crate) const BOX_INSET_Y: f32 = 3.6;
 /// dropped (whole lines; a line that only partly fits too) and so is anything starting below.
 /// The first line always stays, so even a tiny box shows the start of its text.
 pub(crate) fn fit_box(items: Vec<Placed>, height: f32) -> Vec<Placed> {
+    fit_box_with(items, height, false)
+}
+
+/// [`fit_box`], where the line that crosses the box's end is shown down to it (`cut`), as Word
+/// shows the text of a box of its own.
+pub(crate) fn fit_box_with(items: Vec<Placed>, height: f32, cut: bool) -> Vec<Placed> {
     let limit = height + 0.5;
     let mut out = Vec::with_capacity(items.len());
     let mut kept_line = false;
@@ -813,13 +820,21 @@ pub(crate) fn fit_box(items: Vec<Placed>, height: f32) -> Vec<Placed> {
             Placed::Lines { story, path, para, l0, l1, x, y, turn } => {
                 let Some(first) = para.lines.get(l0) else { continue };
                 let mut end = l0;
+                let mut crossing = None;
                 for k in l0..l1 {
                     let Some(l) = para.lines.get(k) else { break };
-                    if y + (l.top - first.top) + l.height > limit && kept_line {
+                    let top = y + (l.top - first.top);
+                    if top + l.height > limit && kept_line {
+                        crossing = (cut && top < height).then_some((k, top));
                         break;
                     }
                     end = k + 1;
                     kept_line = true;
+                }
+                if let Some((k, top)) = crossing {
+                    let wide = para.lines.get(k).map_or(0.0, |l| l.right.abs().max(l.left.abs())) + 2000.0;
+                    let line = Placed::Lines { story, path: path.clone(), para: para.clone(), l0: k, l1: k + 1, x, y: top, turn };
+                    out.push(Placed::Clip { rect: Rect::new(x - wide, 0.0, 2.0 * wide, height.max(0.0)), spin: Spin::default(), items: vec![line] });
                 }
                 if end > l0 {
                     out.push(Placed::Lines { story, path, para, l0, l1: end, x, y, turn });

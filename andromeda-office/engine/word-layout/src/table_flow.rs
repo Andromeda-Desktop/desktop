@@ -216,7 +216,7 @@ fn row_keeps_next(row: &table::RowLayout) -> bool {
         .unwrap_or(false)
 }
 
-/// The cut that leaves every row of a nested table marked "can't split" whole: just below the
+/// The cut that leaves every row of a nested table marked "can't split", or of an exact height, whole: just below the
 /// top of the highest such row the cut at `room` runs through, moved up again while it runs
 /// through another one (Word moves such a row on with the rest of the outer row, observed in the
 /// docxide-pdf `nested-first-row-*-cant1` cases). Like the split itself, a row "runs through"
@@ -245,9 +245,17 @@ fn nested_keep_cut(doc: &wordcraft_doc::Document, row: &table::RowLayout, room: 
             continue;
         }
         let rect = Rect { y: rect.y - dy, ..*rect };
+        // A floating table raised above its text goes on whole, the text before it stays
+        // (measured in Word).
+        let raised = || doc.table(*story, table).and_then(|t| t.props.float).filter(|f| f.v_rel == Anchor::Paragraph && f.y < 0.0 && f.y.is_finite());
+        let whole = bands.entry((*story, table.0.as_slice(), usize::MAX)).or_insert_with(|| raised().map(|f| (rect.y - f.y, rect.bottom())));
+        if let Some((_, bottom)) = whole {
+            *bottom = bottom.max(rect.bottom());
+            continue;
+        }
         let band = bands
             .entry((*story, table.0.as_slice(), *r))
-            .or_insert_with(|| doc.table(*story, table).and_then(|t| t.rows.get(*r)).filter(|r| r.props.cant_split).map(|_| (rect.y, rect.bottom())));
+            .or_insert_with(|| doc.table(*story, table).and_then(|t| t.rows.get(*r)).filter(|r| !can_split_body_row(r)).map(|_| (rect.y, rect.bottom())));
         if let Some((top, bottom)) = band {
             *top = top.min(rect.y);
             *bottom = bottom.min(rect.bottom());
