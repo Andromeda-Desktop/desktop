@@ -348,6 +348,11 @@ impl Catalogue {
         Self { apps, dir: PathBuf::new() }
     }
 
+    /// The apps that `keep` takes, with the same files.
+    pub fn only(&self, keep: impl Fn(&App) -> bool) -> Self {
+        Self { apps: self.apps.iter().filter(|app| keep(app)).cloned().collect(), dir: self.dir.clone() }
+    }
+
     pub fn get(&self, id: &str) -> Option<&App> {
         self.apps.binary_search_by(|a| a.id.as_str().cmp(id)).ok().and_then(|at| self.apps.get(at))
     }

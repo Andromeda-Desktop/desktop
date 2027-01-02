@@ -43,6 +43,11 @@ pub(super) fn source(apps: &Apps, offer: &Offer) -> Dict {
     dict
 }
 
+/// Whether Android apps run on this computer.
+pub(super) fn runs() -> bool {
+    Runner::find().is_some()
+}
+
 /// What the Android apps here are, and what is noted of them.
 struct Here {
     signed: Vec<Signed>,
@@ -158,9 +163,21 @@ impl Store {
         lock(&self.0.stock).android.clone()
     }
 
+    /// Those of the catalogues that are on.
+    pub(super) fn offered_android(&self) -> Arc<Apps> {
+        self.used();
+        lock(&self.0.stock).offered_android.clone()
+    }
+
+    /// The list to read `id` from: what is on offer, else everything, for an app that is here.
+    pub(super) fn android_with(&self, id: &str) -> Arc<Apps> {
+        let offered = self.offered_android();
+        if offered.offer(id).is_some() { offered } else { self.android() }
+    }
+
     /// Blocking.
     pub(super) fn android_page(&self, id: &str) -> anyhow::Result<Dict> {
-        let apps = self.android();
+        let apps = self.android_with(id);
         let dict = apps.catalogue.get(id).and_then(|app| describe(&apps, app));
         let mut dict = dict.with_context(|| format!("F-Droid has no {id}"))?;
         let details = apps.details(apps.first(id).context("no longer listed")?)?;
@@ -210,6 +227,7 @@ impl Store {
         let apps = found.reduce(Apps::join).unwrap_or_default();
         log::info!("{} Android apps of {} catalogues", apps.catalogue.apps.len(), apps.from.len());
         lock(&self.0.stock).android = Arc::new(apps);
+        self.sort_out();
     }
 
     pub(super) async fn keep_fdroid_fresh(&self, conn: &Connection) {
@@ -323,7 +341,9 @@ impl Store {
     ) -> anyhow::Result<()> {
         let runner = Runner::find().ok_or_else(|| Failure::error("runner", "no droiduin"))?;
         let here = runner.signed()?.into_iter().find(|app| id.strip_prefix(ANDROID) == Some(app.package.as_str()));
-        let offer = lock(&self.0.stock).android.over(id, here.as_ref()).map(|listed| listed.offer.clone());
+        // An update comes from any catalogue, and an install in line goes on when its place is turned off.
+        let apps = if here.is_some() { self.android() } else { self.android_with(id) };
+        let offer = apps.over(id, here.as_ref()).map(|listed| listed.offer.clone());
         let offer = offer.ok_or_else(|| Failure::error("gone", format!("F-Droid has no {id} for this computer")))?;
         let from = self.repositories().into_iter().find(|catalogue| catalogue.address() == offer.from);
         let from = from.ok_or_else(|| Failure::error("gone", format!("{} is no catalogue any more", offer.from)))?;

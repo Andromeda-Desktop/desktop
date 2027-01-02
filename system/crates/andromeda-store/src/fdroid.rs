@@ -27,7 +27,7 @@ use crate::flatpak::Failure;
 use crate::queue::ANDROID;
 use crate::web;
 
-const REPO: &str = "https://f-droid.org/repo";
+pub const REPO: &str = "https://f-droid.org/repo";
 /// The SHA-256 fingerprint of F-Droid's certificate, as its site gives it.
 const FINGERPRINT: &str = "43238d512c1e5eb2d6569f4a3afbf5523418b82e0a3ed1552770abb9a9c9ccab";
 /// The Android version droiduin is: Android 15.
@@ -210,7 +210,7 @@ pub struct Apps {
 }
 
 /// An app in one of the catalogues.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Listed {
     pub offer: Offer,
     /// Where the icon is, or "".
@@ -551,6 +551,20 @@ impl Apps {
         self.from.extend(other.from);
         self.languages = other.languages;
         self
+    }
+
+    /// What the catalogues but the one at `address` have.
+    pub fn without(&self, address: &str) -> Result<Self> {
+        let others = |all: &Vec<Listed>| all.iter().filter(|l| l.offer.from != address).cloned().collect::<Vec<_>>();
+        let listed: HashMap<_, _> = self.listed.iter().map(|(id, all)| (id.clone(), others(all))).collect();
+        let listed: HashMap<_, _> = listed.into_iter().filter(|(_, all)| !all.is_empty()).collect();
+        Ok(Self {
+            catalogue: self.catalogue.only(|app| listed.contains_key(&app.id)),
+            listed,
+            files: self.files.iter().map(File::try_clone).collect::<std::io::Result<_>>()?,
+            languages: self.languages.clone(),
+            from: self.from.iter().filter(|(from, ..)| from != address).cloned().collect(),
+        })
     }
 
     /// The app as the first catalogue that has it lists it.
@@ -1198,6 +1212,14 @@ mod tests {
         assert_eq!(from("apk/a.a", Some(&here)), Some((REPO, 1)));
         assert_eq!((from("apk/c.c", None), both.named(own)), (Some((own, 3)), "Mine"));
         assert!(both.has_file("https://a.b/repo/icon.png") && !both.has_file("https://a.b/repository/icon.png"));
+        let mine = both.without(REPO)?;
+        let ids: Vec<&str> = mine.catalogue.apps.iter().map(|a| a.id.as_str()).collect();
+        assert_eq!(ids, ["apk/a.a", "apk/c.c"]);
+        assert_eq!(
+            mine.first("apk/a.a").map(|l| l.offer.from.as_str()),
+            Some(own),
+            "the own catalogue's, with F-Droid off"
+        );
         Ok(())
     }
 }

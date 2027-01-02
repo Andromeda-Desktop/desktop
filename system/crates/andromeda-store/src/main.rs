@@ -16,6 +16,7 @@ mod offers;
 mod opinions;
 mod packages;
 mod pictures;
+mod places;
 mod queue;
 mod service;
 mod shelves;
