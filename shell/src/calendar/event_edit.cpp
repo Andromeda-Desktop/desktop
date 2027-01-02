@@ -381,7 +381,8 @@ namespace calendar {
       }
     }
 
-    // The zone named `tzid`, added to the calendar when it is not in there yet; null when nobody knows it.
+  } // namespace
+
     icaltimezone* zoneIn(icalcomponent* calendar, const std::string& tzid) {
       if (icaltimezone* zone = libical().icalcomponent_get_timezone(calendar, tzid.c_str()); zone != nullptr) {
         return zone;
@@ -402,6 +403,8 @@ namespace calendar {
       libical().icalcomponent_add_component(calendar, copy.release());
       return libical().icalcomponent_get_timezone(calendar, tzid.c_str());
     }
+
+  namespace {
 
     // The events of one id in a parsed file.
     class SeriesText {

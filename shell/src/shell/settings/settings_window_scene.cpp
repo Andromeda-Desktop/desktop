@@ -2709,13 +2709,13 @@ void SettingsWindow::refreshSettingsRegistry(const Config& cfg) {
                 .action = [this] { openCalendarAccountEditor(std::nullopt); },
                 .glyph = "plus",
             },
-        .searchText = "calendar add account icloud caldav ics ical subscription vdir vdirsyncer local",
+        .searchText = "calendar add account icloud caldav ics ical subscription vdir vdirsyncer local android",
     };
     it = m_settingsRegistry.insert(it, std::move(addBtn));
     ++it;
 
     for (const CalendarConfig::Account& account : calendarSettings(cfg).accounts) {
-      if (account.type != "google" && account.type != "caldav" && account.type != "ics" && account.type != "vdir") {
+      if (account.type != "google" && account.type != "caldav" && account.type != "ics" && !account.here()) {
         continue;
       }
       using Action = CalendarService::AccountStatus::Action;

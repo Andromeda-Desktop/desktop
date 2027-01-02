@@ -63,7 +63,7 @@ namespace {
               diag.error(joinPath(parentPath, "client_key_file"), "client_key_file is only valid for caldav");
             }
           }
-          if (out.type == "vdir") {
+          if (out.type == "vdir" || out.type == "android") {
             if (out.credentialSource != CalendarCredentialSource::SecretService) {
               diag.error(joinPath(parentPath, "credential_source"), "credential_source is only valid for caldav");
             }
@@ -77,7 +77,7 @@ namespace {
               diag.error(joinPath(parentPath, "provider"), "provider is only valid for caldav");
             }
             if (!out.serverUrl.empty()) {
-              diag.error(joinPath(parentPath, "server_url"), "server_url is not used for vdir accounts (use path)");
+              diag.error(joinPath(parentPath, "server_url"), "server_url is not used for calendars on this computer");
             }
             return;
           }

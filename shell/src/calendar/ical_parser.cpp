@@ -580,6 +580,17 @@ namespace calendar {
       return control.stopToken.stop_requested() ? ICalParseStatus::Cancelled : ICalParseStatus::Complete;
     }
 
+    // Some calendars name a zone of the time zone database without describing it; a time there would count as local.
+    void nameZone(icalcomponent* component) {
+      icalproperty* start = libical().icalcomponent_get_first_property(component, ICAL_DTSTART_PROPERTY);
+      const icalparameter* parameter =
+          start != nullptr ? libical().icalproperty_get_first_parameter(start, ICAL_TZID_PARAMETER) : nullptr;
+      const char* tzid = parameter != nullptr ? libical().icalparameter_get_tzid(parameter) : nullptr;
+      if (tzid != nullptr && isFloatingDateTime(libical().icalcomponent_get_dtstart(component))) {
+        (void)zoneIn(libical().icalcomponent_get_parent(component), tzid);
+      }
+    }
+
   } // namespace
 
   ICalParseResult parseICalEvents(
@@ -605,6 +616,10 @@ namespace calendar {
 
     std::vector<icalcomponent*> components;
     collectVEvents(root.get(), components);
+
+    for (icalcomponent* component : components) {
+      nameZone(component);
+    }
 
     std::unordered_map<std::string, std::vector<std::chrono::system_clock::time_point>> overrides;
     for (icalcomponent* component : components) {

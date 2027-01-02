@@ -3936,6 +3936,7 @@
         "google": "Google",
         "icloud": "iCloud",
         "ics": "ICS URL",
+        "android": "Android apps",
         "vdir": "Local (vdir)"
       },
       "provider-label": "Provider",

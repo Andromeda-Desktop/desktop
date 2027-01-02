@@ -444,6 +444,7 @@ _noctalia_source_paths = [
   'src/auth/fingerprint_authenticator.cpp',
   'src/auth/fingerprint_hold.cpp',
   'src/auth/pam_authenticator.cpp',
+  'src/calendar/android_calendars.cpp',
   'src/calendar/caldav_client.cpp',
   'src/calendar/caldav_discovery.cpp',
   'src/calendar/calendar_cache.cpp',
