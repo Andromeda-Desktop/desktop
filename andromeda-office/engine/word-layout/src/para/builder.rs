@@ -669,7 +669,11 @@ impl<'a> Builder<'a> {
                 wordcraft_fonts::shape_in(&st.face, shape_text, features, map, around)
             };
             let k = st.size / st.face.upem.max(1.0) as f32;
-            let hscale = rc.scale / 100.0 * st.stretch;
+            let scaled = (rc.scale - 100.0).abs() > 0.01;
+            let (letters, units) = wordcraft_fonts::office::letter_scale(&rc.font, &st.face, rc.bold, rc.scale);
+            // A scaled letter's width is a whole number of the font's units.
+            let whole = |em: f32| if scaled { (em * units).round() / units } else { em };
+            let hscale = letters * st.stretch;
             // Group glyphs by cluster byte offset; graphemes may span several shaper clusters.
             // Complex-script syllables the graphemes split (Myanmar vowel signs, stacked
             // consonants) stay one cluster: the caret never stops inside them.
@@ -694,7 +698,7 @@ impl<'a> Builder<'a> {
                         break;
                     }
                     self.glyphs.push(Glyph { gid: g.gid, dx: adv + g.x_offset as f32 * k * hscale, dy: g.y_offset as f32 * k });
-                    adv += g.x_advance as f32 * k * hscale;
+                    adv += if scaled { whole(g.x_advance as f32 * k / st.size.max(0.01) * hscale) * st.size } else { g.x_advance as f32 * k * hscale };
                     gi += 1;
                 }
                 let s = shape_text.get(gs..ge).unwrap_or("");
@@ -708,7 +712,7 @@ impl<'a> Builder<'a> {
                     }
                     adv = wanted;
                 } else if let Some(wanted) = st.office.filter(|_| gi > gi0 && adv > 0.0).and_then(|o| o.width(s)) {
-                    let wanted = wanted * st.size * rc.scale / 100.0;
+                    let wanted = whole(wanted * letters) * st.size;
                     if s == "_" && wanted > adv {
                         // A row of these is a line to write on: no gaps in it.
                         if let Some(g) = self.glyphs.last().cloned() {

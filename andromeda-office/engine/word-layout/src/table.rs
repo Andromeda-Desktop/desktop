@@ -1363,7 +1363,8 @@ struct EndMark<'a> {
 /// inside the cell (the caret and the end-of-cell marker stay off the next row), and says
 /// whether the cell drops it. A mark that shows something (a number, shading, a border) keeps
 /// its line.
-/// A table raised above text before it in the cell keeps the line in Word. One first in its
+/// A table raised above text before it in the cell keeps the line in Word; one raised over an
+/// empty paragraph doesn't. One first in its
 /// cell counts as not raised: Word keeps it at the cell's top (WordCraft still draws it a
 /// little above).
 fn hide_end_mark_below_float(blocks: &Blocks, items: &mut [Placed], at: EndMark<'_>) -> bool {
@@ -1374,8 +1375,10 @@ fn hide_end_mark_below_float(blocks: &Blocks, items: &mut [Placed], at: EndMark<
     }
     let Some(Block::Table(t)) = n.checked_sub(2).and_then(|i| blocks.get(i)).map(|b| &**b) else { return false };
     let (Some(f), Some(area)) = (t.props.float, areas.last()) else { return false };
-    // The table as placed (its area less its distance from the text) starts at the mark's top.
-    if (area.y + f.dist_from_text()[1]).max(0.0) < last_top - 0.01 {
+    // The table as placed (its area less its distance from the text) starts at the mark's top, or
+    // above it over an empty paragraph only.
+    let over_text = n.checked_sub(3).and_then(|i| blocks.get(i)).and_then(|b| b.as_para()).is_none_or(|p| !crate::flow::only_markers(p, 0..p.text.len()));
+    if over_text && (area.y + f.dist_from_text()[1]).max(0.0) < last_top - 0.01 {
         return false;
     }
     let last = u32::try_from(n.saturating_sub(1)).unwrap_or(u32::MAX);

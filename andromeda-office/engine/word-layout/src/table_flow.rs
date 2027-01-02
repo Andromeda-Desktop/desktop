@@ -823,7 +823,17 @@ fn place_floating_table(ctx: &mut Ctx, pb: &mut PageBuilder, tl: &table::TableLa
             pg.float_tables.push(Path::top(block));
         }
         let area = r.inset(-dl, -dt, -dr, -db);
-        pb.excl.push((area, false, None, WrapText::BothSides, AreaKind::Table));
+        let wrap = (area, false, None, WrapText::BothSides, AreaKind::Table);
+        // A table placed on the page keeps the text before it clear too: the page is laid out
+        // again with it known from the start, as with an object above its anchor.
+        let page = pb.pages.len().saturating_sub(1);
+        let above = f.v_rel != Anchor::Paragraph && !pb.at_top() && area.y < pb.y - 0.5;
+        ctx.floats_above.insert((block, usize::MAX), above.then(|| (page, wrap.clone())));
+        let seed = pb.early.get(&page).and_then(|v| v.iter().position(|(b, k, _)| (*b, *k) == (block, usize::MAX))).filter(|k| *k < pb.seeded);
+        match seed.and_then(|k| pb.excl.get_mut(k)) {
+            Some(slot) => *slot = wrap,
+            None => pb.excl.push(wrap),
+        }
         pb.float_tables.push(area);
         return;
     }

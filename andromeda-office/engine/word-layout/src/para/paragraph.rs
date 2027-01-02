@@ -114,9 +114,23 @@ fn paragraph_props(p: &Paragraph, env: &ParaEnv) -> ResolvedPara {
     if let Some(spacing) = env.read_line_spacing.filter(|s| s.is_finite() && (1.0..=2.0).contains(s)) {
         rp.line_spacing = wordcraft_doc::props::LineSpacing::Multiple(spacing);
     }
-    // Indents in characters are measured in the paragraph mark's font size.
+    // Indents in characters: the left and right ones count in the default paragraph style's size,
+    // the first line's in the first run's, as wide as its letters are made and with the spacing
+    // between them (measured in Word); a character of the document grid adds what it adds.
     if rp.indent_chars.iter().any(|c| *c != 0.0) {
-        rp.set_char_unit(doc.styles.resolve_char_in(p.props.style.as_deref(), env.table.map(|t| &t.chr), &p.mark).size);
+        let normal = doc.styles.resolve_char(Some("Normal"), &CharProps::default()).size;
+        let first = p.runs.iter().find(|r| r.len > 0).map_or(&p.mark, |r| &r.props);
+        let rc = doc.styles.resolve_char_in(p.props.style.as_deref(), env.table.map(|t| &t.chr), first);
+        let scale = if (rc.scale - 100.0).abs() > 0.01 {
+            let asian = p.text.chars().next().is_some_and(crate::kinsoku::is_east_asian);
+            let asked = super::chars::east_asian_font(doc, &rc).filter(|_| asian).unwrap_or(&rc.font);
+            let face = wordcraft_fonts::word::resolve_in(wordcraft_fonts::FontDb::global(), asked, rc.bold, rc.italic).face;
+            wordcraft_fonts::office::letter_scale(asked, &face, rc.bold, rc.scale).0
+        } else {
+            1.0
+        };
+        let grid = env.grid.chars.map_or(0.0, |c| c - env.grid.font_size);
+        rp.set_char_units(normal + grid, rc.size * scale + rc.spacing + grid);
     }
     // Spacing in lines: a line is the section's line pitch when it has a line grid.
     if rp.space_lines.iter().any(|l| *l != 0.0) {

@@ -181,6 +181,28 @@ fn tables() -> &'static Tables {
     })
 }
 
+/// By how much Word makes the letters of a run `percent` wide (`w:w`) wider in `family`: by the
+/// font's average width (`OS/2.xAvgCharWidth`) at that percentage, rounded down to whole font
+/// units. And the units of its em, which each letter's width is rounded to. Measured in Word.
+pub fn letter_scale(family: &str, face: &crate::FontFace, bold: bool, percent: f32) -> (f32, f32) {
+    let family = family.trim().to_lowercase();
+    // The fonts that stand in for these have the same letters, but another average.
+    let (average, upem) = match (family.as_str(), bold) {
+        ("arial", false) => (904.0, 2048.0),
+        ("arial", true) => (980.0, 2048.0),
+        ("times new roman", false) => (821.0, 2048.0),
+        ("calibri", _) => (1037.0, 2048.0),
+        ("ms mincho" | "ｍｓ 明朝" | "ms gothic" | "ｍｓ ゴシック", _) => (128.0, 256.0),
+        _ => (face.avg_char_width as f32, face.upem as f32),
+    };
+    let plain = (percent / 100.0, upem.max(1.0));
+    if !percent.is_finite() || !average.is_finite() || average < 1.0 || (percent - 100.0).abs() < 0.01 {
+        return plain;
+    }
+    let scaled = (percent.round() * average / 100.0 + 1e-3).floor();
+    if scaled < 1.0 { plain } else { (scaled / average, upem.max(1.0)) }
+}
+
 /// What is known of `family`, for text drawn in a face of `drawn`; nothing when that is the font itself.
 pub fn office(family: &str, drawn: &str, bold: bool, italic: bool) -> Option<&'static Office> {
     type Known = HashMap<(String, bool, bool), Option<&'static Office>>;

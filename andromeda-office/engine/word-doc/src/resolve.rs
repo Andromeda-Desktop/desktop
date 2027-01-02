@@ -236,7 +236,7 @@ pub struct ResolvedPara {
     /// Lines snap to the document grid, when the section has one.
     pub snap_to_grid: bool,
     /// Indents in characters (left, right, first line; 0 = in points), which win over the
-    /// point values; see [`ResolvedPara::set_char_unit`].
+    /// point values; see [`ResolvedPara::set_char_units`].
     #[serde(default)]
     pub indent_chars: [f32; 3],
     /// Space before and after in lines (0 = in points), which wins over the point values; see
@@ -255,12 +255,15 @@ impl ResolvedPara {
         if self.bidi { (self.indent_right, self.indent_left) } else { (self.indent_left, self.indent_right) }
     }
 
-    /// Turn the indents given in characters into points, one character being `size` points: the
-    /// size of the paragraph mark's font (as Word measures `w:firstLineChars` and friends).
-    pub fn set_char_unit(&mut self, size: f32) {
-        let size = if size.is_finite() { size.clamp(1.0, 1638.0) } else { 12.0 };
+    /// Turn the indents given in characters into points, one character being `side` points for the
+    /// left and right ones and `first` points for the first line's (as Word measures
+    /// `w:firstLineChars` and friends: see where layout calls this).
+    pub fn set_char_units(&mut self, side: f32, first: f32) {
+        let sane = |size: f32| if size.is_finite() { size.clamp(0.0, 1638.0) } else { 12.0 };
         let [l, r, f] = self.indent_chars;
-        for (chars, pts) in [(l, &mut self.indent_left), (r, &mut self.indent_right), (f, &mut self.indent_first)] {
+        for (chars, size, pts) in
+            [(l, sane(side), &mut self.indent_left), (r, sane(side), &mut self.indent_right), (f, sane(first), &mut self.indent_first)]
+        {
             if chars != 0.0 {
                 *pts = (chars * size).clamp(-MAX_INDENT, MAX_INDENT);
             }
@@ -445,9 +448,10 @@ impl StyleSheet {
         base.overlay(&direct);
         let mut rp = ResolvedPara::from(&base, &style);
         // Indents in characters: measured in the style's font size here; layout measures them in
-        // the paragraph mark's (`set_char_unit`), which direct formatting may change.
+        // the default style's and the first run's (`set_char_units`).
         if rp.indent_chars.iter().any(|c| *c != 0.0) {
-            rp.set_char_unit(self.resolve_char(Some(&style), &CharProps::default()).size);
+            let size = self.resolve_char(Some(&style), &CharProps::default()).size;
+            rp.set_char_units(size, size);
         }
         // Spacing in lines: 12 pt lines here; layout uses the section's line grid if it has one.
         if rp.space_lines.iter().any(|l| *l != 0.0) {

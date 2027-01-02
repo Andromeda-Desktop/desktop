@@ -523,6 +523,12 @@ pub(crate) fn layout_box(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                 prev_style = Some((pl.rp.style.clone(), ctxl));
             }
             Block::Table(t) => {
+                if in_cell
+                    && t.props.float.is_some_and(|f| f.v_rel == Anchor::Paragraph && f.v_align.is_none())
+                    && let Some(below) = sunk_anchor(ctx.doc, blocks.get(..i).unwrap_or(&[]), prefix.len(), &mut items, table_areas.last(), width)
+                {
+                    y = y.max(below);
+                }
                 if !layout_table_block(TableBlockContext {
                     ctx,
                     story,
@@ -551,6 +557,33 @@ pub(crate) fn layout_box(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
     ctx.hide_deleted = outer_hide;
     ctx.joined = outer_joined;
     BoxLayout { items, height: y.max(0.0), reach_above, floats_bottom, last_top: last_top.max(0.0), mark_top, table_areas, page_table_wraps }
+}
+
+/// Two floating tables in a cell placed from the same text, the first raised over the empty
+/// paragraph before it, with no room beside it: Word puts that paragraph below the first table
+/// (its line is moved there), and the second one's offset is counted from the paragraph's end,
+/// which is returned. From Word 2013 layout on only where its lines aren't spread out (measured).
+fn sunk_anchor(doc: &Document, before: &[Arc<Block>], depth: usize, items: &mut [Placed], area: Option<&Rect>, width: f32) -> Option<f32> {
+    const LEAST_ROOM: f32 = 20.0;
+    let [.., anchor, table] = before else { return None };
+    let (Block::Para(p), Block::Table(t)) = (&**anchor, &**table) else { return None };
+    let (float, area) = (t.props.float.filter(|f| f.v_rel == Anchor::Paragraph && f.v_align.is_none() && f.y < 0.0)?, area?);
+    if !crate::flow::only_markers(p, 0..p.text.len()) || area.x.max(width - area.right()) >= LEAST_ROOM {
+        return None;
+    }
+    let spread = matches!(doc.styles.resolve_para(&p.props).line_spacing, wordcraft_doc::props::LineSpacing::Multiple(m) if m > 1.0);
+    if spread && doc.settings.effective_compat_mode() >= 15 {
+        return None;
+    }
+    let at = u32::try_from(before.len().checked_sub(2)?).ok()?;
+    let bottom = area.bottom() - float.dist_from_text()[3];
+    items.iter_mut().find_map(|it| match it {
+        Placed::Lines { path, para, y, .. } if path.0.len() == depth + 1 && path.0.last() == Some(&at) => {
+            *y = y.max(bottom);
+            Some(*y + para.height)
+        }
+        _ => None,
+    })
 }
 
 /// Where the paragraph's last line starts (the paragraph placed at `top`) when that line holds
