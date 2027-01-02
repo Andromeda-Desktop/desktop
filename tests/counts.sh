@@ -37,9 +37,11 @@ session_body() {
   }
   # The frame log writes a frame three builds later: a difference of line counts is still the frames drawn between.
   scene() { # NAME: what was drawn since the snapshot
-    local draws
+    local draws frames
     quiet
-    result "${1}_frames" "$(($(lines "$OUT/frames.log") - frames0))"
+    frames=$(($(lines "$OUT/frames.log") - frames0))
+    ((frames > 0)) || fail "$1 drew nothing: the scene ended before it was there"
+    result "${1}_frames" "$frames"
     result "${1}_shell_frames" "$(($(shell_frames) - shell0))"
     draws=$(grep 'frame-stats ' "$OUT/noctalia.log" | tail -n +"$((shell0 + 1))" |
       sed -nE 's/.* batched=[0-9]+\/([0-9]+) .*/\1/p' | sort -n | tail -n 1)
@@ -77,6 +79,16 @@ session_body() {
   # the search field's caret blinks: open right after the beat. The rest window before this has no other repaint.
   local panel stats_at
   stats_at=$(grep 'frame-stats 1280x' "$OUT/noctalia.log" | tail -n 1 | cut -c7-8,10-12)
+  # Without a GPU a panel's first frame builds its programs for longer than QUIET_US, and the scene ended before the
+  # panel was there: each opens once before it is counted.
+  for panel in launcher control-center; do
+    shell0=$(shell_frames)
+    msg panel-open "$panel" > /dev/null
+    wait_for "$panel did not open" opened "$panel"
+    "$ANDROMEDA" settle > /dev/null
+    msg panel-close > /dev/null
+    wait_for "$panel did not close" closed
+  done
   for panel in launcher control-center; do
     sleep "$(awk -v last="$stats_at" -v now="$(date +%S%3N)" 'BEGIN { printf "%.3f", ((last + 300 - now) % 4000 + 4000) % 4000 / 1000 }')"
     snapshot
