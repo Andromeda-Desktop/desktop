@@ -8,6 +8,7 @@
 #include "page_words.h"
 #include "render/core/texture_handle.h"
 #include "ui/controls/multi_click.h"
+#include "upload_retry.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -113,6 +114,11 @@ namespace viewer {
       RectF box;
       TextureHandle texture;
     };
+    struct Drawn { // of the words as they are now
+      std::vector<std::pair<RectF, preview::HelperReply>> tiles;
+      WordPlaces places;
+      std::optional<std::size_t> caret;
+    };
     struct Patch {
       std::size_t page = 0;
       std::vector<Piece> pieces;
@@ -165,6 +171,7 @@ namespace viewer {
     void moved();  // the caret did
     void write(const std::shared_ptr<Open>& open);
     void show(const std::shared_ptr<Open>& open, WordPlaces places, std::optional<std::size_t> caret);
+    void wear(const std::shared_ptr<Open>& open, const std::shared_ptr<Drawn>& drawn);
     void close(const std::shared_ptr<Open>& open);
     void refuse(std::uint32_t error);
     void key(std::uint32_t sym, std::uint32_t utf32, std::uint32_t modifiers, bool preedit);
@@ -211,6 +218,8 @@ namespace viewer {
     std::vector<Node*> m_layers; // on the sheets, by page; the patches and then the marks
     Box* m_caret = nullptr;
     Timer m_blink;
+    UploadRetry m_uploads;
+    Timer m_again;
     bool m_caretShown = true;
     std::unique_ptr<Keys> m_keys;
     Bar m_bar;
