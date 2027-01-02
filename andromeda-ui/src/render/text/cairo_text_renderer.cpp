@@ -1822,7 +1822,20 @@ void CairoTextRenderer::measureCursorStopsWrapped(
 
   // Same layout parameters as the draw path for a wrapping maxLines=0 text
   // node, so caret geometry matches rendered pixels.
-  const Shaped shaped = shape(contentScale, text, fontSize, font, maxWidth * contentScale, 0, TextAlign::Start);
+  const ShapedFrame* held = nullptr;
+  if (m_caching) {
+    MetricsKey key;
+    key.text.assign(text);
+    key.font = font;
+    key.sizeBits = sizeKey(fontSize);
+    key.maxWidthBits = sizeKey(std::max(0.0F, maxWidth));
+    key.scaleBits = scaleKey(contentScale);
+    held = m_shaped.peek(key); // a measure of the same text just before
+  }
+  const Shaped own = held != nullptr
+      ? Shaped{}
+      : shape(contentScale, text, fontSize, font, maxWidth * contentScale, 0, TextAlign::Start);
+  const Shaped& shaped = held != nullptr ? held->shaped : own;
   const float toLogical = 1.0F / (contentScale * static_cast<float>(PANGO_SCALE));
   for (const PangoRectangle& caret : strongCarets(shaped, byteOffsets)) {
     outStops.push_back(
