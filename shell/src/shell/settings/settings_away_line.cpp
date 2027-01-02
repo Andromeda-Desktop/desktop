@@ -36,7 +36,7 @@ namespace settings {
     };
 
     std::unique_ptr<Flex> stopColumn(Stop stop, bool last, float scale) {
-      auto column = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * scale, .flexGrow = 1.0F});
+      auto column = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * scale, .flexGrow = last ? 0.0F : 1.0F});
       column->addChild(
           ui::label({
               .text = std::move(stop.name),

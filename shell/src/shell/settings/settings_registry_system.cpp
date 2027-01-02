@@ -25,6 +25,7 @@
 #include "i18n/i18n.h"
 #include "idle/idle_settings_schema.h"
 #include "launcher/panel_catalog.h"
+#include "lockscreen/lockscreen_settings.h"
 #include "notification/notification_settings_schema.h"
 #include "pipewire/sound_player.h"
 #include "session/session_settings.h"
@@ -356,11 +357,15 @@ namespace settings {
           now.push_back(idle_times::read(rules, kind, source));
         }
         const bool mixed = std::ranges::adjacent_find(now, std::ranges::not_equal_to{}) != now.end();
+        const std::string never = tr(
+            kind == Kind::Lock && shouldLockAfterScreenOff(ctx.cfg) ? "settings.idle.lock-with-screen"
+                                                                    : "settings.idle.never"
+        );
         std::vector<SelectOption> options;
         for (const double seconds : choiceValues(kTimes, mixed ? 0.0 : now.front())) {
           options.push_back(SelectOption{
               StringUtils::formatDotDecimal(seconds),
-              seconds > 0.0 ? durationLabel(std::llround(seconds)) : tr("settings.idle.never"),
+              seconds > 0.0 ? durationLabel(std::llround(seconds)) : never,
           });
         }
         if (mixed) {

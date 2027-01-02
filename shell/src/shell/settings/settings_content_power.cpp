@@ -576,9 +576,9 @@ namespace settings {
                                                                               : ColorRole::Success;
     }
 
-    // A tile for each power mode, its symbol over its name; null where there is none.
-    std::unique_ptr<Flex> modeTiles(PowerProfilesService& profiles, float scale) {
-      auto tiles = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale});
+    // Equal tiles across the card, each with what its power mode does; null where there is none.
+    std::unique_ptr<Node> modeTiles(PowerProfilesService& profiles, float scale) {
+      auto tiles = std::make_unique<pieces::Grid>(3, Tokens::spaceP8 * scale, metrics::kModeTileWidth * scale);
       for (const std::string_view id : powerProfileOrder()) {
         if (!std::ranges::contains(profiles.profiles(), id)) {
           continue;
@@ -594,39 +594,54 @@ namespace settings {
             state->border = colorSpecFromRole(ColorRole::Accent);
           }
         }
-        std::string name = profileLabel(id);
+        const std::string name = profileLabel(id);
+        const std::string does = text(
+            id == "power-saver" ? "mode-saver-does" : id == "performance" ? "mode-performance-does" : "mode-balanced-does"
+        );
         tiles->addChild(
             ui::button({
                 .variant = ButtonVariant::Ghost,
                 .customPalette = palette,
-                .minWidth = metrics::kModeTileWidth * scale,
                 .minHeight = metrics::kModeTileHeight * scale,
-                .paddingV = 0.0F,
-                .paddingH = Tokens::spaceP8 * scale,
+                .paddingV = Tokens::spaceP12 * scale,
+                .paddingH = Tokens::spaceP12 * scale,
                 .gap = Tokens::spaceP4 * scale,
                 .radius = Style::scaledRadiusMd(scale),
                 .onClick = [&profiles, profile = std::string(id)] { (void)profiles.setActiveProfile(profile); },
                 .configure = [&](Button& button) {
                   button.setDirection(FlexDirection::Vertical);
-                  button.setAlign(FlexAlign::Center);
+                  button.setAlign(FlexAlign::Start);
                   button.setJustify(FlexJustify::Center);
                   button.setAccessible(
-                      {.role = AccessibleRole::RadioButton, .name = name, .checked = chosen, .actionName = "press"}
+                      {.role = AccessibleRole::RadioButton,
+                       .name = name + ", " + does,
+                       .checked = chosen,
+                       .actionName = "press"}
                   );
-                  button.addChild(
+                  auto title = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale});
+                  title->addChild(
                       ui::glyph({
                           .glyph = std::string(profileGlyphName(id)),
                           .glyphSize = Tokens::sizeSymbol * scale,
                           .color = colorSpecFromRole(chosen ? ColorRole::Label1 : ColorRole::Label2),
                       })
                   );
-                  button.addChild(
+                  title->addChild(
                       ui::label({
                           .text = name,
-                          .fontSize = Style::fontSizeCaption * scale,
+                          .fontSize = Style::fontSizeBody * scale,
                           .fontWeight = FontWeight::SemiBold,
-                          .color = colorSpecFromRole(chosen ? ColorRole::Label1 : ColorRole::Label2),
+                          .color = colorSpecFromRole(ColorRole::Label1),
                           .maxLines = 1,
+                      })
+                  );
+                  button.addChild(std::move(title));
+                  button.addChild(
+                      ui::label({
+                          .text = does,
+                          .fontSize = Style::fontSizeCaption * scale,
+                          .color = colorSpecFromRole(ColorRole::Label2),
+                          .maxLines = 2,
                       })
                   );
                 },
@@ -655,7 +670,7 @@ namespace settings {
       return nullptr;
     }
 
-    // The level, how long it lasts, the power modes, the figures that are known and the meter.
+    // The level, how long it lasts, the meter, the figures that are known and the power modes.
     std::unique_ptr<Flex> batteryCard(
         const SettingsPowerContext& ctx, const UPowerDeviceInfo& battery, PowerProfilesService* profiles
     ) {
@@ -670,7 +685,7 @@ namespace settings {
       card->setPadding(Tokens::spaceP24 * scale);
       card->setGap(Tokens::spaceP20 * scale);
 
-      auto lead = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP20 * scale, .flexGrow = 1.0F});
+      auto lead = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP20 * scale, .fillWidth = true});
       lead->addChild(
           ui::label({
               .text = std::format("{:.0f}%", state.percentage),
@@ -702,20 +717,7 @@ namespace settings {
       }
       lead->addChild(std::move(words));
 
-      auto top = narrow ? ui::column({.align = FlexAlign::Start, .gap = Tokens::spaceP16 * scale})
-                        : ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP16 * scale});
-      top->addChild(std::move(lead));
-      std::unique_ptr<Flex> note;
-      if (profiles != nullptr) {
-        if (auto modes = modeTiles(*profiles, scale); modes != nullptr) {
-          top->addChild(std::move(modes));
-          note = modeNote(*profiles, ctx.health, scale);
-        }
-      }
-      card->addChild(std::move(top));
-      if (note != nullptr) {
-        card->addChild(std::move(note));
-      }
+      card->addChild(std::move(lead));
 
       const UPowerChargeLimitState& limit = battery.chargeLimit;
       const bool stops = limit.supported && limit.enabled && limit.configuredEnd.has_value();
@@ -758,31 +760,36 @@ namespace settings {
       if (std::string full = power_use::lastFullCharge(); !full.empty()) {
         figures.emplace_back(std::move(full), i18n::tr("settings.power.last-full-charge"));
       }
-      if (figures.empty()) {
-        return card;
-      }
-      if (narrow) {
+      if (narrow && !figures.empty()) {
         auto grid = pieces::quarters(scale);
         for (auto& [value, caption] : figures) {
           grid->addChild(pieces::figure(std::move(value), std::move(caption), scale));
         }
         card->addChild(std::move(grid));
-        return card;
-      }
-      auto row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP16 * scale, .fillWidth = true});
-      for (auto& [value, caption] : figures) {
-        if (!row->children().empty()) {
-          row->addChild(
-              ui::box({
-                  .fill = colorSpecFromRole(ColorRole::Stroke),
-                  .width = metrics::kSidebarRuleWidth * scale,
-                  .height = metrics::kFigureRuleHeight * scale,
-              })
-          );
+      } else if (!figures.empty()) {
+        auto row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP16 * scale, .fillWidth = true});
+        for (auto& [value, caption] : figures) {
+          if (!row->children().empty()) {
+            row->addChild(
+                ui::box({
+                    .fill = colorSpecFromRole(ColorRole::Stroke),
+                    .width = metrics::kSidebarRuleWidth * scale,
+                    .height = metrics::kFigureRuleHeight * scale,
+                })
+            );
+          }
+          row->addChild(pieces::figure(std::move(value), std::move(caption), scale));
         }
-        row->addChild(pieces::figure(std::move(value), std::move(caption), scale));
+        card->addChild(std::move(row));
       }
-      card->addChild(std::move(row));
+      if (profiles != nullptr) {
+        if (auto modes = modeTiles(*profiles, scale); modes != nullptr) {
+          card->addChild(std::move(modes));
+          if (auto note = modeNote(*profiles, ctx.health, scale); note != nullptr) {
+            card->addChild(std::move(note));
+          }
+        }
+      }
       return card;
     }
 
@@ -987,11 +994,11 @@ namespace settings {
     if (battery != nullptr) {
       power_use::fetch(ctx, *battery);
       stack->addChild(batteryCard(ctx, *battery, profiles));
-      power_use::addUse(*stack, ctx, *battery);
+      power_use::addHistory(*stack, ctx, *battery);
     } else if (profiles != nullptr) {
       if (auto modes = modeTiles(*profiles, scale); modes != nullptr) {
         section(text("mode"), [&](Flex& card) {
-          auto block = ui::column({.align = FlexAlign::Start, .gap = Tokens::spaceP8 * scale});
+          auto block = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * scale});
           block->setPadding(Tokens::spaceP16 * scale, 0.0F);
           block->addChild(std::move(modes));
           if (auto note = modeNote(*profiles, ctx.health, scale); note != nullptr) {
@@ -1006,7 +1013,7 @@ namespace settings {
     addAway(*stack, ctx, page);
 
     if (battery != nullptr) {
-      power_use::addHistory(*stack, ctx, *battery);
+      power_use::addUse(*stack, ctx);
       section(text("health"), [&](Flex& card) {
         addHealth(card, *ctx.upower, *battery, scale);
         entryRow(card, page.row("battery.warning_threshold"), text("warn-below"));

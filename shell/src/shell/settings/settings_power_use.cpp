@@ -356,7 +356,7 @@ namespace settings::power_use {
       return card;
     }
 
-    void addLevel(Flex& content, bool tenDays, float scale, std::unique_ptr<Node> range) {
+    Flex& addLevel(Flex& content, bool tenDays, float scale, std::unique_ptr<Node> range) {
       const std::int64_t now = unixNow();
       const std::uint32_t span = tenDays ? 10 * kDay : kDay;
       BatteryLevelSeries level =
@@ -364,7 +364,7 @@ namespace settings::power_use {
       Flex& card = addBlock(content, text("battery-level"), scale, std::move(range));
       if (level.level.empty()) {
         card.addChild(pieces::note(text("no-history"), scale));
-        return;
+        return card;
       }
       const auto draw = [level = std::move(level), times = timeLabels(now, span, tenDays),
                          scale](Node& root, float width) {
@@ -391,6 +391,7 @@ namespace settings::power_use {
         putTimes(root, times, left, plot, height, scale);
       };
       card.addChild(std::make_unique<Chart>((kLevelHeight + Tokens::spaceP20) * scale, draw));
+      return card;
     }
 
     // A colour, what it stands for, and how long.
@@ -492,7 +493,7 @@ namespace settings::power_use {
       put(root, std::move(column), x, 0.0F);
     }
 
-    void addScreen(Flex& content, bool tenDays, float scale) {
+    void addScreen(Flex& body, bool tenDays, float scale) {
       std::vector<Bar> bars = screenBars(tenDays);
       std::int64_t on = 0;
       std::int64_t idle = 0;
@@ -518,8 +519,16 @@ namespace settings::power_use {
         }
         putTimes(root, times, left, width - left, height, scale);
       };
-      Flex& body = addBlock(content, text("screen-on"), scale);
       body.setGap(Tokens::spaceP12 * scale);
+      body.addChild(
+          ui::label({
+              .text = text("screen-on"),
+              .fontSize = Style::fontSizeCaption * scale,
+              .fontWeight = FontWeight::SemiBold,
+              .color = colorSpecFromRole(ColorRole::Label1),
+              .maxLines = 1,
+          })
+      );
       body.addChild(std::make_unique<Chart>((kBarsHeight + Tokens::spaceP20) * scale, draw));
       auto keys =
           ui::row({.align = FlexAlign::Center, .wrap = true, .gap = Tokens::spaceP16 * scale, .fillWidth = true});
@@ -897,9 +906,9 @@ namespace settings::power_use {
     return ScreenHours{.on = sot.onSeconds, .idle = sot.idleSeconds};
   }
 
-  void addUse(Flex& content, const SettingsPowerContext& ctx, const UPowerDeviceInfo& battery) {
+  void addHistory(Flex& content, const SettingsPowerContext& ctx, const UPowerDeviceInfo& battery) {
     const bool tenDays = historyCache().tenDays;
-    addLevel(
+    Flex& card = addLevel(
         content, tenDays, ctx.scale,
         picker(
             {text("range-day"), text("range-days")}, tenDays ? 1 : 0, ctx.scale,
@@ -909,12 +918,10 @@ namespace settings::power_use {
             }
         )
     );
-    addApps(content, ctx, tenDays);
-  }
-
-  void addHistory(Flex& content, const SettingsPowerContext& ctx, const UPowerDeviceInfo& battery) {
-    addScreen(content, historyCache().tenDays, ctx.scale);
+    addScreen(card, tenDays, ctx.scale);
     addSince(content, ctx, battery.state);
   }
+
+  void addUse(Flex& content, const SettingsPowerContext& ctx) { addApps(content, ctx, historyCache().tenDays); }
 
 } // namespace settings::power_use
