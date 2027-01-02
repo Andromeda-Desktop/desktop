@@ -53,10 +53,10 @@ impl Kind {
     /// types WordCraft doesn't draw.
     pub(super) fn of(name: &str) -> Option<Kind> {
         Some(match name {
-            "c:barChart" => Kind::Bar,
-            "c:lineChart" => Kind::Line,
-            "c:areaChart" => Kind::Area,
-            "c:pieChart" => Kind::Pie,
+            "c:barChart" | "c:bar3DChart" => Kind::Bar,
+            "c:lineChart" | "c:line3DChart" => Kind::Line,
+            "c:areaChart" | "c:area3DChart" => Kind::Area,
+            "c:pieChart" | "c:pie3DChart" => Kind::Pie,
             "c:doughnutChart" => Kind::Doughnut,
             "c:scatterChart" => Kind::Scatter,
             "c:radarChart" => Kind::Radar,
@@ -104,6 +104,10 @@ pub(crate) struct Axis {
     pub(crate) deleted: bool,
     pub(crate) grid: bool,
     pub(crate) line: bool,
+    /// The file gives the axis line, or its gridlines, a look of their own; without one Word draws
+    /// them black in a 3-D chart.
+    pub(super) line_styled: bool,
+    pub(super) grid_styled: bool,
     /// `c:crossBetween val="midCat"`: categories sit on the tick marks, not between them.
     pub(super) mid: bool,
     pub(crate) min: Option<f64>,

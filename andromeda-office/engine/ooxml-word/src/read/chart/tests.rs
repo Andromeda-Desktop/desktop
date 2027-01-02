@@ -457,7 +457,7 @@ fn side_legend_keeps_only_the_entries_that_fit() {
         r#"<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>{sers}<c:axId val="1"/><c:axId val="2"/></c:barChart><c:catAx><c:axId val="1"/></c:catAx><c:valAx><c:axId val="2"/></c:valAx>"#
     );
     let items = with_legend(&plot, "r", 300.0, 60.0);
-    let swatches = items.iter().filter(|it| matches!(it, GraphicItem::Shape { rect, .. } if rect[2] == 7.0)).count();
+    let swatches = items.iter().filter(|it| matches!(it, GraphicItem::Shape { rect, .. } if rect[2] == SWATCH)).count();
     assert!(swatches > 0 && swatches < 10, "{swatches} swatches");
     let bottom =
         items.iter().filter_map(|it| if let GraphicItem::Text { rect, .. } = it { Some(rect[1] + rect[3]) } else { None }).fold(0.0, f32::max);
@@ -2102,4 +2102,98 @@ fn a_cut_bubbles_label_wider_than_the_plot_is_cut_short() {
     let (text, rect) = label;
     assert!(text.ends_with('…'), "cut short: {text}");
     assert!(rect[0] >= p[0] - 0.01 && rect[0] + rect[2] <= p[2] + 0.01, "{text} {rect:?} in plot {p:?}");
+}
+
+/// A 3-D chart of `ty` (its element's name) with `more` in the type and `view` in `c:view3D`.
+fn solid_chart(ty: &str, more: &str, view: &str, plot: &str) -> Vec<GraphicItem> {
+    let sers = ser(0, "North", Some("4080C0"), &["Q1", "Q2", "Q3"], &["12", "24", "7"]) + &ser(1, "South", Some("C08040"), &["Q1", "Q2", "Q3"], &["8", "11", "15"]);
+    let x = format!(
+        r#"<c:chartSpace {NS}><c:chart><c:view3D>{view}</c:view3D><c:plotArea><c:{ty}>{more}{sers}<c:axId val="1"/><c:axId val="2"/></c:{ty}><c:catAx><c:axId val="1"/></c:catAx><c:valAx><c:axId val="2"/><c:majorGridlines/></c:valAx>{plot}</c:plotArea></c:chart></c:chartSpace>"#
+    );
+    chart_items(&crate::xml::parse(x.as_bytes()).unwrap(), &theme(), 400.0, 250.0)
+}
+
+/// Every point of every path, in the chart and a number.
+fn inside(items: &[GraphicItem], what: &str) {
+    for it in items {
+        let GraphicItem::Path { segs, .. } = it else { continue };
+        for s in segs {
+            if let PathSeg::Move(x, y) | PathSeg::Line(x, y) = s {
+                assert!((-1.0..=401.0).contains(x) && (-1.0..=251.0).contains(y), "{what}: {x}, {y}");
+            }
+        }
+    }
+}
+
+const COLUMNS: &str = r#"<c:barDir val="col"/><c:grouping val="clustered"/>"#;
+
+#[test]
+fn solid_columns_show_a_front_a_side_and_a_top() {
+    let items = solid_chart("bar3DChart", COLUMNS, r#"<c:rotX val="15"/><c:rotY val="20"/><c:rAngAx val="1"/>"#, "");
+    let faces = filled(&items);
+    // Three faces a bar: the front in the series' colour, its side and top darker (Word's shades).
+    assert_eq!(faces.len(), 18);
+    let count = |c: Rgb| faces.iter().filter(|f| f.0 == c).count();
+    assert_eq!((count(Rgb(0x40, 0x80, 0xC0)), count(Rgb(40, 81, 121)), count(Rgb(49, 97, 146))), (3, 3, 3));
+    // The axis ends at the first step the data reaches: 25 for 24, with no room beyond it.
+    assert!(texts(&items).contains(&"25") && !texts(&items).contains(&"30"), "{:?}", texts(&items));
+    inside(&items, "columns");
+}
+
+#[test]
+fn solid_charts_of_every_kind_and_view_stay_in_their_frame() {
+    let views = [
+        r#"<c:rotX val="15"/><c:rotY val="20"/><c:rAngAx val="1"/>"#,
+        r#"<c:rotX val="15"/><c:rotY val="20"/><c:rAngAx val="0"/><c:perspective val="30"/>"#,
+        r#"<c:rotX val="-90"/><c:rotY val="360"/><c:rAngAx val="0"/><c:perspective val="240"/>"#,
+        r#"<c:rotX val="99999999999"/><c:rotY val="NaN"/><c:depthPercent val="2000"/><c:hPercent val="-1"/>"#,
+        "",
+    ];
+    for view in views {
+        for shape in ["box", "cylinder", "cone", "coneToMax", "pyramid", "pyramidToMax"] {
+            for (dir, grouping) in [("col", "clustered"), ("col", "stacked"), ("col", "standard"), ("bar", "clustered"), ("bar", "percentStacked")] {
+                let more = format!(r#"<c:barDir val="{dir}"/><c:grouping val="{grouping}"/><c:shape val="{shape}"/>"#);
+                let items = solid_chart("bar3DChart", &more, view, "");
+                inside(&items, &format!("{shape} {dir} {grouping} {view}"));
+                assert!(!filled(&items).is_empty(), "{shape} {dir} {grouping} {view}");
+            }
+        }
+        for ty in ["line3DChart", "area3DChart", "pie3DChart"] {
+            let items = solid_chart(ty, r#"<c:grouping val="standard"/>"#, view, "");
+            inside(&items, &format!("{ty} {view}"));
+            assert!(!filled(&items).is_empty() && !texts(&items).iter().any(|t| t.contains("not supported")), "{ty} {view}");
+        }
+    }
+}
+
+#[test]
+fn a_solid_charts_data_table_holds_its_names_and_values() {
+    let view = r#"<c:rAngAx val="1"/>"#;
+    let items = solid_chart("bar3DChart", COLUMNS, view, "<c:dTable/>");
+    let t = texts(&items);
+    for s in ["North", "South", "Q1", "Q3", "12", "24", "11"] {
+        assert!(t.contains(&s), "{s} in {t:?}");
+    }
+    assert!(!texts(&solid_chart("bar3DChart", COLUMNS, view, "")).contains(&"North"));
+}
+
+#[test]
+fn a_title_is_written_as_it_says_or_as_word_writes_one_that_says_nothing() {
+    let look = |title: &str| {
+        let plot = format!(r#"<c:barChart><c:barDir val="col"/>{}</c:barChart>"#, ser(0, "Sales", None, &["Q1"], &["4"]));
+        let x = format!(r#"<c:chartSpace {NS}><c:chart><c:title>{title}</c:title><c:plotArea>{plot}</c:plotArea></c:chart></c:chartSpace>"#);
+        let items = chart_items(&crate::xml::parse(x.as_bytes()).unwrap(), &theme(), 300.0, 200.0);
+        items
+            .iter()
+            .find_map(|i| match i {
+                GraphicItem::Text { text, size, bold, font, color, .. } if text == "Sales" => Some((*size, *bold, font.clone(), *color)),
+                _ => None,
+            })
+            .unwrap()
+    };
+    let rich = |props: &str| format!(r#"<c:tx><c:rich><a:bodyPr/><a:p>{props}<a:r><a:t>Sales</a:t></a:r></a:p></c:rich></c:tx>"#);
+    assert_eq!(look(&rich("")), (18.0, false, Some("Arial".to_string()), Rgb::BLACK));
+    assert_eq!(look(""), (18.0, true, None, Rgb::BLACK), "Word's own title, from the series' name");
+    let said = r#"<a:pPr><a:defRPr sz="1400" b="1"><a:solidFill><a:srgbClr val="595959"/></a:solidFill><a:latin typeface="+mn-lt"/></a:defRPr></a:pPr>"#;
+    assert_eq!(look(&rich(said)), (14.0, true, None, Rgb(0x59, 0x59, 0x59)));
 }

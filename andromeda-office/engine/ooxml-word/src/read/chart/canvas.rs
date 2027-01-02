@@ -146,7 +146,7 @@ pub(super) fn wrap(s: &str, width: f32, size: f32) -> Vec<String> {
     lines
 }
 
-pub(super) const SWATCH: f32 = 7.0;
+pub(super) const SWATCH: f32 = 5.5;
 
 /// Space between legend entries in a row, points.
 const SEP: f32 = 10.0;

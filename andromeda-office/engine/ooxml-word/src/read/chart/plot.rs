@@ -1,6 +1,6 @@
 use super::canvas::{Rect, clip_text, fill, point_segments, rect_segs, runs, seg, stroke, text, text_angle, text_at, text_w, widest, wrap};
 use super::format::format_value;
-use super::model::{DataLabel, Grouping, Kind, LabelPos, Series, Symbol};
+use super::model::{DataLabel, Kind, LabelPos, Series, Symbol};
 use super::parse::category_text;
 use super::polar::{draw_data_labels, label_of};
 use super::{
@@ -9,6 +9,8 @@ use super::{
 
 /// Line width of the stroked marker symbols (x, plus, star), points.
 const MARKER_STROKE: f32 = 1.5;
+/// The outline of a chart without a look of its own.
+const OUTLINE: Rgb = Rgb(0x85, 0x85, 0x85);
 
 pub(super) fn label(s: &str) -> String {
     s.chars().take(MAX_LABEL).collect()
@@ -23,7 +25,8 @@ pub(super) fn backdrop(out: &mut Vec<GraphicItem>, space: &El, theme: &[Rgb], w:
         None => Some(Rgb::WHITE),
     };
     let ln = sp.and_then(|p| p.child("a:ln"));
-    let stroke = ln.and_then(|l| fill_colour(l, theme));
+    // A chart that says nothing of how it looks has a grey outline in Word.
+    let stroke = if sp.is_none() { Some(OUTLINE) } else { ln.and_then(|l| fill_colour(l, theme)) };
     let stroke_width = ln.and_then(|l| l.attr("w")).and_then(|v| measure(v, 12_700.0)).unwrap_or(0.75).clamp(0.0, 20.0);
     if fill.is_some() || stroke.is_some() {
         out.push(GraphicItem::Shape { rect: [0.0, 0.0, w, h], kind: ShapeKind::Rectangle, fill, stroke, stroke_width, alpha: 1.0 });
@@ -50,12 +53,22 @@ impl Scale {
 /// out to a step of 1, 2, 2.5, 5 or 10 times a power of ten (about seven steps). `min`/`max`
 /// from the file replace the ends.
 pub(super) fn nice_scale(dlo: f64, dhi: f64, zero: bool, min: Option<f64>, max: Option<f64>) -> Scale {
+    scale_with(dlo, dhi, zero, min, max, 0.05)
+}
+
+/// The scale of a 3-D chart, which Word ends at the first step the data reaches (24 gets 25) with
+/// no room beyond it.
+pub(super) fn full_scale(dlo: f64, dhi: f64, min: Option<f64>, max: Option<f64>) -> Scale {
+    scale_with(dlo, dhi, true, min, max, 0.0)
+}
+
+fn scale_with(dlo: f64, dhi: f64, zero: bool, min: Option<f64>, max: Option<f64>, room: f64) -> Scale {
     let (dlo, dhi) = if dhi > dlo { (dlo, dhi) } else { (dlo, dlo + 1.0) };
     let span = dhi - dlo;
     // With zero, the ends reach it: all-negative data still starts its bars at zero.
     let (ends_lo, ends_hi) = if zero { (dlo.min(0.0), dhi.max(0.0)) } else { (dlo, dhi) };
-    let auto_lo = if ends_lo < 0.0 { ends_lo - 0.05 * span } else { ends_lo };
-    let auto_hi = if ends_hi > 0.0 { ends_hi + 0.05 * span } else { ends_hi };
+    let auto_lo = if ends_lo < 0.0 { ends_lo - room * span } else { ends_lo };
+    let auto_hi = if ends_hi > 0.0 { ends_hi + room * span } else { ends_hi };
     let (mut lo, mut hi) = (min.unwrap_or(auto_lo), max.unwrap_or(auto_hi));
     // A fixed end past all the data keeps its place: the automatic end moves to the data's width
     // beyond it, so the axis shows the fixed range and the points outside it aren't drawn.
@@ -128,6 +141,9 @@ impl Frame {
     }
 }
 
+/// The scale of shares of 100%, in Word's steps.
+pub(super) const PERCENT: Scale = Scale { lo: 0.0, hi: 1.0, step: 0.1 };
+
 /// The value scale and, for scatter charts, the x scale, with their ticks and tick texts.
 pub(super) struct Axes {
     pub(super) vs: Scale,
@@ -148,7 +164,7 @@ impl Axes {
     /// 432 x 252 gets 0..3.5, and data 1..10 with the largest bubble at the top gets y -2..12).
     fn fitting(c: &Chart, bubbles: &[Bubble], w: f32, h: f32) -> Axes {
         let (dlo, dhi) = extent(c);
-        let (vmin, vmax) = if c.grouping == Grouping::Percent { (Some(0.0), Some(1.0)) } else { (c.val.min, c.val.max) };
+        let (vmin, vmax) = (c.val.min, c.val.max);
         // Lines, scatters and bubbles don't need zero for a narrow range: 1000..1050 stays on its
         // own scale, on both axes of a bubble chart too (Word). Otherwise Word's bubble charts
         // take zero on both axes, and for a single value too (x = 3 gets 0..3.5).
@@ -157,7 +173,7 @@ impl Axes {
         let zero = !(c.kind == Kind::Line || c.kind.xy()) || zero_for(dlo, dhi);
         let radius = |b: &Bubble| f64::from(b.d) / 2.0;
         let ys: Vec<(f64, f64)> = bubbles.iter().map(|b| (b.y, radius(b))).collect();
-        let vs = fit_scale((dlo, dhi), zero, (vmin, vmax), &ys, f64::from(h));
+        let vs = if c.percent() { PERCENT } else { fit_scale((dlo, dhi), zero, (vmin, vmax), &ys, f64::from(h)) };
         let vticks = vs.ticks().into_iter().map(|t| (t, format_value(t, &c.val_fmt, vs.step))).collect();
         let xs = c.kind.xy().then(|| {
             let (xl, xh) = x_extent(c);
@@ -488,7 +504,7 @@ pub(super) fn narrow(lo: f64, hi: f64) -> bool {
 }
 
 /// Lowest and highest value of the plot; stacked series add up per category.
-fn extent(c: &Chart) -> (f64, f64) {
+pub(super) fn extent(c: &Chart) -> (f64, f64) {
     let mut pts: Vec<f64> = Vec::new();
     if c.stacked() {
         for i in 0..c.n {
@@ -992,7 +1008,7 @@ fn circle(cx: f32, cy: f32, r: f32) -> Vec<(f32, f32)> {
 }
 
 /// The part of the convex polygon `poly` inside `rect` (Sutherland-Hodgman).
-fn clip_polygon(poly: &[(f32, f32)], rect: Rect) -> Vec<(f32, f32)> {
+pub(super) fn clip_polygon(poly: &[(f32, f32)], rect: Rect) -> Vec<(f32, f32)> {
     // How far a point is inside each edge (negative: outside).
     let edges: [fn((f32, f32), Rect) -> f32; 4] = [|p, r| p.0 - r.x, |p, r| r.right() - p.0, |p, r| p.1 - r.y, |p, r| r.bottom() - p.1];
     let mut pts = poly.to_vec();
@@ -1057,7 +1073,7 @@ fn clip_segment(p: (f32, f32), q: (f32, f32), rect: Rect) -> Option<((f32, f32),
 }
 
 /// A filled polygon.
-fn fill_poly(out: &mut Vec<GraphicItem>, pts: &[(f32, f32)], color: Rgb) {
+pub(super) fn fill_poly(out: &mut Vec<GraphicItem>, pts: &[(f32, f32)], color: Rgb) {
     let mut segs: Vec<PathSeg> = pts.iter().enumerate().map(|(k, &(x, y))| if k == 0 { PathSeg::Move(x, y) } else { PathSeg::Line(x, y) }).collect();
     segs.push(PathSeg::Close);
     fill(out, segs, color);

@@ -1,6 +1,7 @@
 use super::format::{date_text, excel_stamp, format_value, is_date_code};
 use super::model::{Axis, BubbleOpts, Grouping, Kind, LabelPos, PointFmt, Pos, Series, Symbol};
 use super::plot::label;
+use super::solid::View;
 use super::{Chart, El, FONT, MAX_CELLS, MAX_POINTS, MAX_RADAR_SERIES, MAX_SERIES, MAX_SPOKES, Rgb, fill_colour, int, measure, slot};
 
 impl Chart {
@@ -90,6 +91,7 @@ impl Chart {
             series_n,
             cats,
             title: title_of(chart, &series),
+            title_look: TitleLook::of(chart, theme),
             series,
             accents: (4..10).map(|i| slot(theme, i)).collect(),
             legend: legend_pos(chart),
@@ -100,7 +102,14 @@ impl Chart {
             date1904,
             plot_border: plot.child("c:spPr").and_then(|p| p.child("a:ln")).and_then(|l| fill_colour(l, theme)),
             bubble: (kind == Kind::Bubble).then(|| bubble_opts(ty)),
+            view: View::parse(chart, plot, ty),
+            table: plot.child("c:dTable").is_some(),
+            text_colour: text_colour(space, theme),
         })
+    }
+
+    pub(super) fn percent(&self) -> bool {
+        self.grouping == Grouping::Percent
     }
 
     pub(super) fn stacked(&self) -> bool {
@@ -362,6 +371,44 @@ pub(super) fn text_size(space: &El) -> f32 {
         .map_or(FONT, |v| (v as f32 / 100.0).clamp(6.0, 24.0))
 }
 
+/// The colour of the chart's texts (its `c:txPr`), black when it says nothing, as in Word.
+fn text_colour(space: &El, theme: &[Rgb]) -> Rgb {
+    space.child("c:txPr").and_then(|t| t.find("a:defRPr")).and_then(|d| fill_colour(d, theme)).unwrap_or(Rgb::BLACK)
+}
+
+/// How a chart's title is written.
+#[derive(Clone, Debug)]
+pub(super) struct TitleLook {
+    pub(super) size: f32,
+    pub(super) bold: bool,
+    pub(super) colour: Rgb,
+    pub(super) font: Option<String>,
+}
+
+impl TitleLook {
+    /// The look the title's first run or its defaults give it. A title that says nothing is 18
+    /// points: in Arial when it has words of its own, bold in the chart's font when Word makes it
+    /// of the series' name.
+    pub(super) fn of(chart: &El, theme: &[Rgb]) -> TitleLook {
+        let title = chart.child("c:title");
+        let rich = title.and_then(|t| t.child("c:tx")).and_then(|t| t.child("c:rich"));
+        let from = rich.or_else(|| title.and_then(|t| t.child("c:txPr")));
+        let props = [from.and_then(|r| r.find("a:rPr")), from.and_then(|r| r.find("a:defRPr"))];
+        let attr = |name: &str| props.iter().flatten().find_map(|p| p.attr(name));
+        let bare = !props.iter().flatten().any(|p| p.attr("sz").is_some() || p.attr("b").is_some() || p.els().next().is_some());
+        let latin = props.iter().flatten().find_map(|p| p.child("a:latin")).and_then(|l| l.attr("typeface"));
+        TitleLook {
+            size: attr("sz").and_then(int).map_or(18.0, |v| (v as f32 / 100.0).clamp(6.0, 48.0)),
+            bold: attr("b").map_or(rich.is_none(), truthy),
+            colour: props.iter().flatten().find_map(|p| fill_colour(p, theme)).unwrap_or(Rgb::BLACK),
+            font: match latin {
+                Some(f) => (!f.starts_with('+') && !f.is_empty()).then(|| f.chars().take(64).collect()),
+                None => (bare && rich.is_some()).then(|| "Arial".to_string()),
+            },
+        }
+    }
+}
+
 impl Series {
     /// One `c:ser`: its name, colours, line, values (`c:val`; for scatter and bubble charts
     /// `c:yVal`, `c:xVal` and `c:bubbleSize`), point colours and outlines from `c:dPt`, and whether
@@ -521,6 +568,8 @@ pub(super) fn axis(a: Option<&El>) -> Axis {
         deleted: a.child("c:delete").and_then(|d| d.attr("val")).is_some_and(truthy),
         grid: a.child("c:majorGridlines").is_some(),
         line: a.child("c:spPr").and_then(|p| p.child("a:ln")).and_then(|l| l.child("a:noFill")).is_none(),
+        line_styled: a.child("c:spPr").is_some_and(|p| p.child("a:ln").is_some()),
+        grid_styled: a.child("c:majorGridlines").is_some_and(|g| g.child("c:spPr").is_some()),
         mid: a.child("c:crossBetween").and_then(|c| c.attr("val")) == Some("midCat"),
         min: num("c:min"),
         max: num("c:max"),

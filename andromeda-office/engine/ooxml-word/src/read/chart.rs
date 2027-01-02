@@ -22,6 +22,7 @@ mod model;
 mod parse;
 mod plot;
 mod polar;
+mod solid;
 
 #[cfg(test)]
 use canvas::SWATCH;
@@ -34,7 +35,7 @@ use model::{BubbleOpts, Grouping, Kind, Pos, Series};
 pub(crate) use parse::chart_axes;
 #[cfg(test)]
 use parse::{axis, category_text, labels, numbers};
-use parse::{read_series, text_size, title_of};
+use parse::{TitleLook, read_series, text_size, title_of};
 #[cfg(test)]
 use plot::{BUBBLE_COVER, Scale, narrow, nice_scale};
 use plot::{backdrop, cartesian, label};
@@ -54,15 +55,14 @@ const MAX_SPOKES: usize = 100;
 const MAX_RADAR_SERIES: usize = 50;
 /// Most axis ticks drawn.
 const MAX_TICKS: usize = 20;
-/// Default text size, points.
-const FONT: f32 = 9.0;
+/// Text size of a chart that gives none, points (as in Word).
+const FONT: f32 = 10.0;
 /// Average character width estimate, em (charts and diagrams measure text before shaping).
 pub(super) const CHAR_W: f32 = 0.55;
 /// Widest share of the chart a legend entry's text takes.
 const LEGEND_SHARE: f32 = 0.4;
 /// Most rows of a legend above or below the plot.
 const MAX_LEGEND_ROWS: usize = 3;
-const TITLE_SIZE: f32 = 14.0;
 /// Space between the frame and the content, points.
 const PAD: f32 = 6.0;
 /// Line height as a multiple of the font size.
@@ -89,31 +89,57 @@ pub(crate) fn chart_items(space: &El, theme: &[Rgb], w: f32, h: f32) -> Vec<Grap
     backdrop(&mut out, space, theme, w, h);
     let mut area = Rect { x: PAD, y: PAD, w: (w - 2.0 * PAD).max(1.0), h: (h - 2.0 * PAD).max(1.0) };
     if let Some(t) = &chart.title {
-        area = title_block(&mut out, t, area);
+        area = title_block(&mut out, t, &chart.title_look, area);
+    }
+    let coloured = out.len();
+    let title = if chart.title.is_some() { area.y - 2.0 * PAD + 1.0 } else { 0.0 };
+    if chart.view.is_some() {
+        // A 3-D chart's legend stands where Word has it: the names on a line 12 points from the edge.
+        area.h -= 2.4;
     }
     if let Some(pos) = chart.legend {
         // Word lists bar series in the order they are drawn: reversed for clustered horizontal bars
         // and for stacked columns with a vertical legend. A legend of categories keeps their order.
         let vertical = matches!(pos, Pos::Left | Pos::Right);
-        let reverse = chart.kind == Kind::Bar && !chart.point_legend && if chart.horizontal { !chart.stacked() } else { chart.stacked() && vertical };
+        let reverse = chart.kind == Kind::Bar && !chart.point_legend && if chart.horizontal { !chart.stacked() } else { chart.stacked() && vertical && chart.view.is_none() };
         let mut entries = chart.legend_entries();
         if reverse {
             entries.reverse();
         }
         area = legend(&mut out, &entries, pos, area, chart.text_size);
     }
-    match chart.kind {
-        Kind::Pie | Kind::Doughnut => pie(&mut out, &chart, area),
-        Kind::Radar => radar(&mut out, &chart, area),
-        _ => cartesian(&mut out, &chart, area),
+    match (chart.kind, chart.view) {
+        (Kind::Pie, Some(view)) => solid::pie(&mut out, &chart, view, w, h, title),
+        (_, Some(view)) => solid::cartesian(&mut out, &chart, view, w, h, title),
+        _ => flat(&mut out, &chart, area),
+    }
+    // Texts are written in one grey; a chart's own colour, or Word's black, takes its place. The
+    // title has its own.
+    for item in out.iter_mut().skip(coloured) {
+        if let GraphicItem::Text { color, .. } = item
+            && *color == TEXT
+        {
+            *color = chart.text_colour;
+        }
     }
     out
 }
 
+/// A flat chart in `area`.
+fn flat(out: &mut Vec<GraphicItem>, chart: &Chart, area: Rect) {
+    match chart.kind {
+        Kind::Pie | Kind::Doughnut => pie(out, chart, area),
+        Kind::Radar => radar(out, chart, area),
+        _ => cartesian(out, chart, area),
+    }
+}
+
 /// The title at the top of `area`; returns the room left under it.
-fn title_block(out: &mut Vec<GraphicItem>, t: &str, area: Rect) -> Rect {
-    let lh = TITLE_SIZE * LINE;
-    text(out, Rect { x: area.x, y: area.y, w: area.w, h: lh }, t, TITLE_SIZE, TextAlign::Center, true);
+fn title_block(out: &mut Vec<GraphicItem>, t: &str, look: &TitleLook, area: Rect) -> Rect {
+    let lh = look.size * LINE;
+    let rect = [area.x, area.y, area.w, lh];
+    let align = TextAlign::Center;
+    out.push(GraphicItem::Text { rect, text: t.to_string(), size: look.size, color: look.colour, bold: look.bold, align, font: look.font.clone(), angle: 0.0 });
     Rect { y: area.y + lh + PAD, h: (area.h - lh - PAD).max(1.0), ..area }
 }
 
@@ -139,7 +165,7 @@ fn placeholder(out: &mut Vec<GraphicItem>, space: &El, theme: &[Rgb], w: f32, h:
     });
     let mut area = Rect { x: PAD, y: PAD, w: (w - 2.0 * PAD).max(1.0), h: (h - 2.0 * PAD).max(1.0) };
     if let Some(t) = title_of(chart, &read_series(ty, false, theme)) {
-        area = title_block(out, &t, area);
+        area = title_block(out, &t, &TitleLook::of(chart, theme), area);
     }
     let size = text_size(space);
     let lh = size * LINE;
@@ -174,7 +200,7 @@ pub(crate) fn chartex_items(space: Option<&El>, w: f32, h: f32) -> Vec<GraphicIt
         (!s.is_empty()).then_some(s)
     });
     if let Some(t) = title {
-        area = title_block(&mut out, &t, area);
+        area = title_block(&mut out, &t, &TitleLook { size: 14.0, bold: false, colour: TEXT, font: None }, area);
     }
     let kind = chart.and_then(|c| c.find("cx:series")).and_then(|s| s.attr("layoutId")).unwrap_or("");
     let size = FONT;
@@ -206,10 +232,6 @@ fn unsupported_name(name: &str) -> &'static str {
         "c:stockChart" => "Stock chart",
         "c:surfaceChart" | "c:surface3DChart" => "Surface chart",
         "c:ofPieChart" => "Pie of pie chart",
-        "c:bar3DChart" => "3-D bar chart",
-        "c:line3DChart" => "3-D line chart",
-        "c:area3DChart" => "3-D area chart",
-        "c:pie3DChart" => "3-D pie chart",
         _ => "Chart",
     }
 }
@@ -243,6 +265,13 @@ struct Chart {
     series: Vec<Series>,
     accents: Vec<Rgb>,
     title: Option<String>,
+    title_look: TitleLook,
+    /// The colour of every text but the title and labels on a fill.
+    text_colour: Rgb,
+    /// How a 3-D chart is seen; `None` for a flat one.
+    view: Option<solid::View>,
+    /// A data table stands under the plot (drawn for 3-D charts).
+    table: bool,
     legend: Option<Pos>,
     /// Category axis (scatter: the x axis).
     cat: Axis,
