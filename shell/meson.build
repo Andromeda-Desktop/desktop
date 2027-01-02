@@ -663,6 +663,7 @@ _noctalia_source_paths = [
   'src/shell/editor/picture_colours.cpp',
   'src/shell/editor/picture_list.cpp',
   'src/shell/editor/picture_shelf.cpp',
+  'src/shell/editor/screen_look.cpp',
   'src/shell/editor/text_tools.cpp',
   'src/shell/editor/shape_pad.cpp',
   'src/shell/editor/widget_gallery.cpp',

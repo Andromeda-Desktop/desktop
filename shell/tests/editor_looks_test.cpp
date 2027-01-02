@@ -7,6 +7,7 @@
 #include "shell/desktop/clock_model.h"
 #include "shell/editor/clock_samples.h"
 #include "shell/editor/picture_colours.h"
+#include "shell/editor/screen_look.h"
 #include "tests/test_check.h"
 #include "tests/test_main.h"
 #include "tokens/desktop_clock.h"
@@ -128,6 +129,100 @@ namespace {
     TEST_CHECK(editor::sampleOf(desktop_clock::faceById("devanagari")).lines.front() == "१०:०९");
   }
 
+  editor::ScreenLook lockLook() {
+    LockscreenConfig lock;
+    lock.clockStyle = "flex";
+    lock.clockWeight = 640;
+    lock.clockPlace = "300,250";
+    lock.clockStacked = true;
+    lock.clockDepth = false;
+    lock.widgets = {"weather", "battery"};
+    return editor::lockScreenLook(
+        lock, "/a \"b\"\n.png",
+        {{.id = "a", .type = "weather", .outputName = "DP-1", .spot = FreeSpot{0.25F, 0.5F, 170.0F, 120.0F}},
+         {.id = "b", .type = "notes", .settings = {{"show_locked", true}}, .spot = FreeSpot{0.75F, 0.5F, 200.0F, 200.0F}}}
+    );
+  }
+
+  void testAScreenComesBackFromItsText() {
+    const editor::ScreenLook lock = lockLook();
+    const auto back = editor::lookFrom(editor::textOf(lock));
+    TEST_CHECK(back.has_value() && *back == lock);
+    const editor::ScreenLook desktop = editor::desktopLook(
+        std::nullopt, {{.id = "c", .type = "clock", .settings = {{"face", std::string("serif")}}, .spot = FreeSpot{}}}
+    );
+    const auto desktopBack = editor::lookFrom(editor::textOf(desktop));
+    TEST_CHECK(desktopBack.has_value() && *desktopBack == desktop);
+    // One kept before looks held the screen changes the clock alone.
+    const auto old = editor::lookFrom("flex;640;88;40;0;tint;25;#ffcc88;178");
+    TEST_CHECK(old.has_value() && old->holds == editor::ScreenLook::Holds::Clock);
+    LockscreenConfig config;
+    config.layout = "split";
+    config.clockPlace = "100,100";
+    editor::wear(*old, config);
+    TEST_CHECK(config.layout == "split" && config.clockPlace == "100,100" && config.clockWeight == 640);
+    std::string newer = editor::textOf(lock);
+    newer.replace(newer.find("version = 1"), 11, "version = 9");
+    for (const std::string& bad : {std::string(), std::string("x = ["), std::string("version = 1"), newer}) {
+      TEST_CHECK(!editor::lookFrom(bad).has_value());
+    }
+  }
+
+  void testAScreenIsWornWhole() {
+    const editor::ScreenLook look = lockLook();
+    LockscreenConfig config;
+    config.theme = "ryoku";
+    editor::wear(look, config);
+    TEST_CHECK(editor::sameScreen(
+        editor::lockScreenLook(config, look.picture, editor::widgetsOf(look, "DP-2")), look
+    ));
+    TEST_CHECK(editor::widgetsOf(look, "DP-2").front().outputName == "DP-2");
+    TEST_CHECK(editor::widgetsOf(look, "DP-2")[0].id != editor::widgetsOf(look, "DP-2")[1].id);
+    config.clockPlace = "301,400";
+    TEST_CHECK(!editor::sameScreen(editor::lockScreenLook(config, look.picture, look.widgets), look));
+  }
+
+  void testALookGoesToTheOtherSide() {
+    const editor::ScreenLook desktop = editor::onSide(lockLook(), editor::Side::Desktop);
+    TEST_CHECK(desktop.widgets.size() == 3 && desktop.widgets.front().type == "clock");
+    TEST_CHECK(std::get<FreeSpot>(desktop.widgets.front().spot).x == 0.3F);
+    const editor::ScreenLook back = editor::onSide(desktop, editor::Side::LockScreen);
+    TEST_CHECK(back.place == "300,250" && back.stacked && !back.depth && back.widgets.size() == 2);
+    // What the user did not allow on a locked screen does not get there by a look.
+    editor::ScreenLook hidden = desktop;
+    hidden.widgets.back().settings.clear();
+    TEST_CHECK(editor::onSide(hidden, editor::Side::LockScreen).widgets.size() == 1);
+  }
+
+  void testReadyScreensFitTheirScreen() {
+    const PictureColours inks = editor::pictureColours({});
+    const auto check = [&](float width, float height) {
+      std::size_t placed = 0;
+      for (std::size_t i = 0; i < editor::looks().size(); ++i) {
+        const editor::ScreenLook look = editor::readyLook(i, inks, {width, height});
+        TEST_CHECK(!look.picture.has_value() && clockPlaceFor(look.place).has_value());
+        TEST_CHECK(editor::lookFrom(editor::textOf(look)) == look);
+        TEST_CHECK(editor::sameScreen(
+            editor::onSide(look, editor::Side::LockScreen), editor::onSide(look, editor::Side::LockScreen)
+        ));
+        TEST_CHECK(editor::onSide(editor::onSide(look, editor::Side::Desktop), editor::Side::LockScreen).widgets.size()
+                   == look.widgets.size());
+        float right = 0.0F;
+        for (const GridWidgetState& widget : look.widgets) {
+          const auto& spot = std::get<FreeSpot>(widget.spot);
+          TEST_CHECK(spot.x * width - spot.width * 0.5F >= right);
+          right = spot.x * width + spot.width * 0.5F;
+          TEST_CHECK(right <= width && spot.y * height + spot.height * 0.5F < height * 0.75F);
+          ++placed;
+        }
+      }
+      return placed;
+    };
+    TEST_CHECK(check(1920.0F, 1080.0F) == 7);
+    TEST_CHECK(check(1280.0F, 720.0F) == 7);
+    TEST_CHECK(check(320.0F, 480.0F) == 0);
+  }
+
 } // namespace
 
 TEST_MAIN(editor_looks) {
@@ -135,6 +230,10 @@ TEST_MAIN(editor_looks) {
   testInksComeFromThePicture();
   testAKeptLookComesBack();
   testReadyLooksWorkOnBothSides();
+  testAScreenComesBackFromItsText();
+  testAScreenIsWornWhole();
+  testALookGoesToTheOtherSide();
+  testReadyScreensFitTheirScreen();
   testSizesAreNamedOrNumbers();
   testEveryFontHasASample();
   return 0;

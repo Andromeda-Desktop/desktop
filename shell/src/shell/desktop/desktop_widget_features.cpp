@@ -60,6 +60,8 @@ namespace desktop_settings {
 
   } // namespace
 
+  const widgets::PlacedKind& lockscreenWidgetsKind() noexcept { return kLockscreen; }
+
   const andromeda::config::FeatureSettings& desktopWidgetsFeature() {
     static const andromeda::config::FeatureSettings feature = widgets::declarePlacedSection<DesktopWidgetsConfig>(
         kDesktop, widgets::desktopWidgetsSchema, restoreDesktopWidget
