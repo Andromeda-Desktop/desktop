@@ -211,7 +211,7 @@ impl Ctx {
 
     pub(super) fn run_atoms(&self, r: &MRun, st: St, u0: usize, path: &[(usize, usize)]) -> Vec<RunPart> {
         let mut out = Vec::new();
-        let size = r.size.filter(|s| s.is_finite()).unwrap_or(self.base).clamp(1.0, 1638.0) * self.scale(st.level);
+        let size = self.script_size(r.size.filter(|s| s.is_finite()).unwrap_or(self.base).clamp(1.0, 1638.0), st.level);
         let color = r.color.unwrap_or(self.color);
         if r.nor {
             // Normal text: the text font, upright unless asked.
@@ -285,7 +285,9 @@ impl Ctx {
             };
             let mapped = math_alnum(c, bold, italic, r.scr);
             // Fall back to the plain letter (slanted) when the face lacks the math alphabet.
-            let (ch, slant) = if mapped != c && !self.face.covers(mapped) { (c, italic) } else { (mapped, false) };
+            // (Another face's own bold letter is better than a plain one.)
+            let other = || bold && FontDb::global().fallback_for(mapped, self.face.id()).is_some();
+            let (ch, slant) = if mapped != c && !self.face.covers(mapped) && !other() { (c, italic) } else { (mapped, false) };
             let face = if self.face.covers(ch) || ch.is_whitespace() {
                 None
             } else {
@@ -294,8 +296,8 @@ impl Ctx {
             let cls = if r.lit { Cls::Ord } else { class_of(ch) };
             if ch == ' ' || ch == '\u{2061}' || ch == '\u{2062}' || ch == '\u{2063}' || ch == '\u{200B}' {
                 flush(&mut cur, cur_k0, cur_face, synth_italic, &mut out);
-                // Word sets a typed space in an equation about 0.4 em wide.
-                out.push(RunPart::Atom(blank(if ch == ' ' { size * 0.4 } else { 0.0 }, k)));
+                // A typed space is as wide as Cambria Math's.
+                out.push(RunPart::Atom(blank(if ch == ' ' { size * 0.22 } else { 0.0 }, k)));
                 continue;
             }
             let same_face = cur_face.map(|f| f.id()) == face.map(|f| f.id());

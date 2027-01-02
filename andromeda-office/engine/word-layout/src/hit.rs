@@ -1186,9 +1186,10 @@ impl DocLayout {
                 let Some(c) = l.para.clusters.get(k) else { continue };
                 let crate::para::ClKind::Object(oi) = c.kind else { continue };
                 let Some((_, ml)) = l.para.maths.iter().find(|(o, _)| *o == oi) else { continue };
-                let x0 = l.x + line.cl_left(k).unwrap_or(0.0);
+                let (from, to) = l.para.math_part(k).unwrap_or((0.0, ml.width));
+                let x0 = l.x + line.cl_left(k).unwrap_or(0.0) - from;
                 let pad = 2.0;
-                if x < x0 - pad || x > x0 + ml.width + pad || y < base - ml.ascent - pad || y > base + ml.descent + pad {
+                if x < x0 + from - pad || x > x0 + to + pad || y < base - ml.ascent - pad || y > base + ml.descent + pad {
                     continue;
                 }
                 let slot = ml.hit(x - x0, base - y)?;

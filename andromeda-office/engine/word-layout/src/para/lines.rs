@@ -1558,7 +1558,7 @@ impl Scan {
 /// fit on their own, without the pair).
 fn line_end_kern(pl: &ParaLayout, j: usize) -> f32 {
     match (pl.clusters.get(j), pl.clusters.get(j + 1)) {
-        (Some(c), Some(next)) if next.kind == ClKind::Text => c.kern,
+        (Some(c), Some(next)) if next.kind == ClKind::Text || (matches!(c.kind, ClKind::Object(_)) && next.start == next.end) => c.kern,
         _ => 0.0,
     }
 }

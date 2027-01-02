@@ -880,7 +880,14 @@ fn inline_objects(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
             }
             Some(InlineObject::Equation { .. }) => {
                 if let Some((_, ml)) = pl.maths.iter().find(|(k, _)| *k == oi) {
-                    equation(&ml.items, cx, base, alpha, opts.placeholders, out);
+                    match pl.math_part(k) {
+                        // The signs and letters that stand in this piece.
+                        Some((x0, x1)) => {
+                            let own: Vec<MItem> = ml.items.iter().filter(|i| i.left().is_some_and(|x| x >= x0 - 0.5 && x < x1 - 0.01)).cloned().collect();
+                            equation(&own, cx - x0, base, alpha, opts.placeholders, out);
+                        }
+                        None => equation(&ml.items, cx, base, alpha, opts.placeholders, out),
+                    }
                 }
             }
             Some(o @ InlineObject::Field { .. }) => {

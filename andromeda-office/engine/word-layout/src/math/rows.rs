@@ -42,12 +42,14 @@ impl Ctx {
         // Each row: segments split at `&`.
         let mut segs_rows: Vec<Vec<Bx>> = Vec::new();
         let mut row_paths = Vec::new();
+        let mut marked = Vec::new();
         for (ri, r) in rows.iter().take(1000).enumerate() {
             self.path.push((me, ri));
             row_paths.push(self.path.clone());
             let atoms = if r.is_empty() { vec![(self.placeholder(st), 0)] } else { self.row(r, st, d, 0) };
             self.path.pop();
             let n = atoms.iter().map(|(_, s)| *s + 1).max().unwrap_or(1).min(64);
+            marked.push(n > 1);
             let all: Vec<Bx> = atoms.iter().map(|(b, _)| b.clone()).collect();
             let gaps = gaps_between(&all, st, em);
             let mut segs: Vec<Vec<Bx>> = vec![Vec::new(); n];
@@ -98,9 +100,14 @@ impl Ctx {
             }
             let rx = (total - if single { row.w } else { cols }) / 2.0;
             finalize(&mut row, &path, em);
+            // A row's `&` isn't drawn, but the row stands as tall as one (measured in Word).
+            if marked.get(placed.len()) == Some(&true) {
+                (row.a, row.d) = (row.a.max(em * 0.69), row.d.max(em * 0.01));
+            }
             placed.push((row, rx.max(0.0)));
         }
-        let (mut out, bases) = self.stack_rows(placed, st, em * 0.1, em * 1.1);
+        // Rows step like the math font's lines; a taller one keeps this far from the next (measured in Word).
+        let (mut out, bases) = self.stack_rows(placed, st, em * 0.31, em * 1.22);
         out.w = out.w.max(total);
         (out, bases)
     }

@@ -22,6 +22,8 @@ use wordcraft_fonts::{FaceRef, FontDb};
 
 mod bx;
 mod glyphs;
+mod cambria;
+mod drawn;
 mod nodes;
 mod rows;
 mod state;
@@ -67,6 +69,16 @@ pub enum MItem {
 }
 
 impl MItem {
+    /// Its left end.
+    pub(crate) fn left(&self) -> Option<f32> {
+        match self {
+            MItem::Glyphs { glyphs, .. } => glyphs.iter().map(|g| g.1).reduce(f32::min),
+            MItem::Rect { x, .. } => Some(*x),
+            MItem::Line { x0, x1, .. } => Some(x0.min(*x1)),
+            MItem::ScreenOnly(i) => i.left(),
+        }
+    }
+
     fn shift(&mut self, dx: f32, dy: f32) {
         match self {
             MItem::Glyphs { glyphs, .. } => {
@@ -102,6 +114,17 @@ pub struct Slot {
     pub d: f32,
 }
 
+/// A piece of an equation that a line may end after: what is drawn from `x0` to `x1`, the next one
+/// starting at `next`, and how far it reaches above and below the baseline.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Part {
+    pub x0: f32,
+    pub x1: f32,
+    pub next: f32,
+    pub ascent: f32,
+    pub descent: f32,
+}
+
 /// A laid-out equation.
 #[derive(Clone, Debug, Default)]
 pub struct MathLayout {
@@ -109,7 +132,12 @@ pub struct MathLayout {
     /// Extent above and below the baseline, points.
     pub ascent: f32,
     pub descent: f32,
+    /// The room a line keeps above an equation as tall as it is.
+    pub leading: f32,
     pub items: Vec<MItem>,
+    /// Where an equation in a line of text may go on in the next line: after a sign of its own
+    /// (none inside a fraction or brackets, as in Word). Empty when it stays whole.
+    pub parts: Vec<Part>,
     /// Every caret position, for drawing the caret and hit testing.
     pub slots: Vec<Slot>,
 }
@@ -268,11 +296,19 @@ pub fn layout_equation(
     };
     let st = St { level: 0, display, cramped: false, upright: false };
     let avail = if avail.is_finite() { avail.clamp(0.0, 1e5) } else { 0.0 };
+    let mut parts = Vec::new();
     let b = match nodes.as_slice() {
         [] => cx.hint(st),
         [MNode::EqArr { rows }] if display && rows.iter().any(|r| split_number(r).is_some()) => cx.numbered(rows, st, avail, counter),
         _ if display => cx.wrapped(nodes, st, avail, props),
-        _ => cx.arg(nodes, st, 0),
+        _ => {
+            let atoms: Vec<_> = cx.row(nodes, st, 0, 0).into_iter().map(|(b, _)| b).collect();
+            let em = cx.em(st);
+            parts = bx::parts(&atoms, st, em);
+            let mut b = bx::compose(atoms, st, em);
+            bx::finalize(&mut b, &[], em);
+            b
+        }
     };
     let mut slots = b.slots;
     let em = base;
@@ -282,7 +318,7 @@ pub fn layout_equation(
             s.d = em * 0.25;
         }
     }
-    MathLayout { width: b.w.max(0.0), ascent: b.a.max(0.0), descent: b.d.max(0.0), items: b.items, slots }
+    MathLayout { width: b.w.max(0.0), ascent: b.a.max(0.0), descent: b.d.max(0.0), leading: cx.k(C::MathLeading, st), items: b.items, parts, slots }
 }
 
 #[cfg(test)]

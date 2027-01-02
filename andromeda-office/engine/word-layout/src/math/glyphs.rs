@@ -17,7 +17,7 @@ impl Ctx {
     pub(super) fn scale(&self, level: u8) -> f32 {
         let (s1, s2) = match &self.t {
             Some(t) => (t.script_percent, t.script_script_percent),
-            None => (70.0, 50.0),
+            None => (73.0, 60.0),
         };
         let s1 = if (30.0..=100.0).contains(&s1) { s1 } else { 70.0 };
         let s2 = if (20.0..=100.0).contains(&s2) { s2 } else { 50.0 };
@@ -29,7 +29,12 @@ impl Ctx {
     }
 
     pub(super) fn size(&self, st: St) -> f32 {
-        self.base * self.scale(st.level)
+        self.script_size(self.base, st.level)
+    }
+
+    /// `size` at script level `level`: Word rounds it down to half a point.
+    pub(super) fn script_size(&self, size: f32, level: u8) -> f32 {
+        if level == 0 { size } else { ((size * self.scale(level) * 2.0 + 0.01).floor() / 2.0).max(0.5) }
     }
 
     /// A constant in points at the style's size.
@@ -37,7 +42,7 @@ impl Ctx {
         let size = self.size(st);
         match &self.t {
             Some(t) => t.get(c) * size / self.upem,
-            None => fallback(c) * size,
+            None => super::cambria::constant(c).unwrap_or_else(|| fallback(c)) * size,
         }
     }
 
@@ -54,20 +59,32 @@ impl Ctx {
         let feats = if level > 0 { vec![wordcraft_fonts::feature_value(b"ssty", level as u32)] } else { Vec::new() };
         let shaped = wordcraft_fonts::shape(&face, text, &feats, |c| c);
         let k = size / face.upem.max(1.0) as f32;
+        // A text face's signs are smaller than a math font's: drawn larger, around the axis.
+        let signs = self.t.is_none() && matches!(text, "+" | "−" | "=" | "±" | "<" | ">" | "≤" | "≥" | "≠" | "×");
+        let wide = shaped.first().map_or(0.0, |g| g.x_advance as f32 / face.upem.max(1.0) as f32);
+        let larger = if signs && wide > 0.0 { (0.747 / wide).clamp(1.0, 1.5) } else { 1.0 };
+        let (k, drawn, down) = (k * larger, size * larger, size * (larger - 1.0) * super::cambria::SIGN_AXIS);
         let mut x = 0.0f32;
         let mut b = Bx::default();
         let mut glyphs = Vec::with_capacity(shaped.len());
         let mut last_gid = None;
+        // Without a math font each letter takes the width it has in Cambria Math, in the middle of it.
+        let italic = synth.1 || face.italic;
+        let measured = |g: &wordcraft_fonts::ShapedGlyph| {
+            let c = text.get(g.cluster..).and_then(|t| t.chars().next()).filter(|_| self.t.is_none() && shaped.len() == text.chars().count());
+            c.and_then(|c| super::cambria::width(c, italic, level)).map_or(g.x_advance as f32 * k, |w| w * size)
+        };
         for g in &shaped {
-            let gx = x + g.x_offset as f32 * k;
-            let gy = g.y_offset as f32 * k;
+            let own = g.x_advance as f32 * k;
+            let gx = x + g.x_offset as f32 * k + (measured(g) - own) / 2.0;
+            let gy = g.y_offset as f32 * k - down;
             if let Some((x0, y0, x1, y1)) = glyph_bounds(&face, g.gid) {
                 b.a = b.a.max(y1 * k + gy);
                 b.d = b.d.max(-y0 * k - gy);
                 let _ = (x0, x1);
             }
             glyphs.push((g.gid, gx, gy));
-            x += g.x_advance as f32 * k;
+            x += measured(g);
             last_gid = Some(g.gid);
         }
         b.w = x;
@@ -80,7 +97,7 @@ impl Ctx {
                 && g.cluster < cb
             {
                 crate::work::steps(1);
-                gx += g.x_advance as f32 * k;
+                gx += measured(g);
                 j += 1;
             }
             cuts.push(if j < shaped.len() { gx } else { x });
@@ -91,6 +108,9 @@ impl Ctx {
             && face.id() == self.face.id()
         {
             b.ic = t.italics.get(&g).copied().unwrap_or(0.0) * k;
+        }
+        if self.t.is_none() && italic && text.chars().next_back().is_some_and(char::is_alphabetic) {
+            b.slant = size;
         }
         if shaped.len() == 1
             && let Some(g) = last_gid
@@ -105,7 +125,7 @@ impl Ctx {
         if !glyphs.is_empty() {
             b.items.push(MItem::Glyphs {
                 face,
-                size,
+                size: drawn,
                 color,
                 synth_bold: synth.0,
                 synth_italic: synth.1,
@@ -274,7 +294,8 @@ impl Ctx {
             return glyph;
         }
         let gid = self.face.glyph_for(c);
-        let Some(big) = (if gid != 0 { self.stretch_v(gid, target, size) } else { None }) else { return glyph };
+        let big = if gid != 0 { self.stretch_v(gid, target, size) } else { None };
+        let Some(big) = big.or_else(|| super::drawn::bracket(c, target, size, self.color)) else { return glyph };
         let dy = if exact { (a - d) / 2.0 - (big.a - big.d) / 2.0 } else { axis - (big.a - big.d) / 2.0 };
         let mut out = Bx { w: big.w, ..Default::default() };
         out.put(big, 0.0, dy);

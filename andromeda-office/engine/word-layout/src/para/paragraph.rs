@@ -80,6 +80,7 @@ struct Shaped<'a> {
     drop_cap_w: f32,
     clears: Vec<(usize, BreakClear)>,
     maths: Vec<(usize, Arc<crate::math::MathLayout>)>,
+    math_parts: Vec<(usize, f32, f32)>,
     check_boxes: Vec<usize>,
     enclosures: Vec<(usize, Enclosed)>,
     rubies: Vec<RubyLayout>,
@@ -221,6 +222,7 @@ impl<'a> Shaped<'a> {
             drop_cap_w: 0.0,
             clears: Vec::new(),
             maths: Vec::new(),
+            math_parts: Vec::new(),
             check_boxes: Vec::new(),
             enclosures: Vec::new(),
             rubies: Vec::new(),
@@ -537,7 +539,24 @@ impl<'a> Shaped<'a> {
         let ml = crate::math::layout_equation(math, linear, rc, display, avail, &cx.math_props, &mut self.eq_counter);
         // The line is at least as tall as the text around it.
         let (a, d) = self.b.styles.get(slot.style as usize).map(|s| (s.ascent, s.descent)).unwrap_or((0.0, 0.0));
-        self.b.clusters.push(slot.cluster(ClKind::Object(k), ml.width, (ml.ascent.max(a).max(0.01), ml.descent.max(d))));
+        // Beside tabs it stays whole: what a tab centres moves as one.
+        if !display && !ml.parts.is_empty() && ml.parts.len() < 1000 && !cx.p.text.contains('\t') {
+            // A cluster for each piece: the first holds the equation's place in the text.
+            for (i, part) in ml.parts.iter().enumerate() {
+                let adv = part.next - part.x0;
+                let mut c = slot.cluster(ClKind::Object(k), adv, ((part.ascent + ml.leading).max(a).max(0.01), part.descent.max(d)));
+                if i > 0 {
+                    c.start = c.end;
+                }
+                // The room after its sign goes at the end of a line.
+                c.kern = part.next - part.x1;
+                self.math_parts.push((self.b.clusters.len(), part.x0, part.x1));
+                self.b.clusters.push(c);
+            }
+            self.maths.push((k, Arc::new(ml)));
+            return;
+        }
+        self.b.clusters.push(slot.cluster(ClKind::Object(k), ml.width, ((ml.ascent + ml.leading).max(a).max(0.01), ml.descent.max(d))));
         if display {
             self.displays.push((self.b.clusters.len() - 1, math.jc));
         }
@@ -819,6 +838,16 @@ pub(crate) fn layout_para_in(p: &Paragraph, env: &ParaEnv, db: &wordcraft_fonts:
     skip.extend(sh.bare.iter().cloned());
     let bt = BreakText::new(&p.text, skip);
     mark_break_opportunities(&mut sh.b.clusters, &bt, &rp, &p.text, &sh.b.styles);
+    for w in sh.math_parts.windows(2) {
+        // A piece and the next one of the same equation, which starts where that ends.
+        if let [(k, ..), (next, ..)] = w
+            && *next == k + 1
+            && sh.b.clusters.get(*next).is_some_and(|c| c.start == c.end)
+            && let Some(c) = sh.b.clusters.get_mut(*k)
+        {
+            c.break_after = true;
+        }
+    }
     super::squeeze::break_at_spaces(&mut sh.b.clusters, doc, &p.text);
     let label = list_label(&cx, &mut sh.b, mark_style);
     let joined_cluster_starts = joined_cluster_starts(p, &sh.b.clusters);
@@ -830,6 +859,7 @@ pub(crate) fn layout_para_in(p: &Paragraph, env: &ParaEnv, db: &wordcraft_fonts:
         drop_cap_w,
         clears,
         maths,
+        math_parts,
         check_boxes,
         enclosures,
         rubies,
@@ -861,6 +891,7 @@ pub(crate) fn layout_para_in(p: &Paragraph, env: &ParaEnv, db: &wordcraft_fonts:
         drop_cap_w,
         clears,
         maths,
+        math_parts,
         check_boxes,
         rubies,
         displays,

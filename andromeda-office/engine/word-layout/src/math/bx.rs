@@ -71,6 +71,8 @@ pub(super) struct Bx {
     pub(super) items: Vec<MItem>,
     /// Italic correction after the box (superscripts move right by it).
     pub(super) ic: f32,
+    /// The size of the italic letter it ends with, set without a math font (0: it ends otherwise).
+    pub(super) slant: f32,
     pub(super) first: Cls,
     pub(super) last: Cls,
     /// The box is one glyph: (face, glyph, top-accent attachment x).
@@ -146,6 +148,10 @@ pub(super) fn gaps_between(atoms: &[Bx], st: St, em: f32) -> Vec<f32> {
         let (Some(l), Some(r)) = (cls.get(p), cls.get(i)) else { continue };
         if let Some(g) = gaps.get_mut(i) {
             *g = spacing_mu(l.1, r.0, st) * em / 18.0;
+            // A slanted letter leans into the room before an upright sign.
+            if matches!(r.0, Cls::Bin | Cls::Rel) {
+                *g += atoms.get(p).map_or(0.0, |b| b.slant * super::cambria::ITALIC_ROOM);
+            }
         }
     }
     gaps
@@ -175,6 +181,30 @@ pub(super) fn classes(atoms: &[Bx]) -> Vec<(Cls, Cls)> {
         }
     }
     cls
+}
+
+/// The pieces of a row that lines may end after: each ends with a binary sign or a relation.
+pub(super) fn parts(atoms: &[Bx], st: St, em: f32) -> Vec<super::Part> {
+    let (cls, gaps) = (classes(atoms), gaps_between(atoms, st, em));
+    let mut out: Vec<super::Part> = Vec::new();
+    let mut open: Option<super::Part> = None;
+    let mut x = 0.0f32;
+    for (i, b) in atoms.iter().enumerate() {
+        x += gaps.get(i).copied().unwrap_or(0.0);
+        let part = open.get_or_insert_with(|| {
+            if let Some(last) = out.last_mut() {
+                last.next = x;
+            }
+            super::Part { x0: x, x1: x, next: x, ascent: 0.0, descent: 0.0 }
+        });
+        x += b.w;
+        (part.x1, part.next, part.ascent, part.descent) = (x, x, part.ascent.max(b.a), part.descent.max(b.d));
+        if !b.transparent && cls.get(i).is_some_and(|c| matches!(c.1, Cls::Bin | Cls::Rel)) {
+            out.extend(open.take());
+        }
+    }
+    out.extend(open);
+    if out.len() > 1 { out } else { Vec::new() }
 }
 
 /// Atoms side by side with inter-atom spacing.

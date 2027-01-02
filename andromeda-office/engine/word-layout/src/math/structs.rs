@@ -52,7 +52,8 @@ impl Ctx {
 
     /// Sub/superscripts after `base`. `char_base`: the base is a single character (no baseline drop).
     pub(super) fn attach(&self, base: Bx, sub: Option<Bx>, sup: Option<Bx>, st: St, char_base: bool) -> Bx {
-        let (bw, ba, bd, ic) = (base.w, base.a, base.d, base.ic);
+        let (bw, ba, bd) = (base.w, base.a, base.d);
+        let (ic, tuck) = (base.ic + base.slant * super::cambria::SUPERSCRIPT_OUT, base.slant * super::cambria::SUBSCRIPT_IN);
         let (first, last) = (base.first, base.last);
         let mut out = Bx { w: bw, ..Default::default() };
         out.put(base, 0.0, 0.0);
@@ -91,7 +92,7 @@ impl Ctx {
             out.put(p, x, u);
         }
         if let Some(b) = sub {
-            let x = bw;
+            let x = bw - tuck;
             w = w.max(x + b.w);
             out.put(b, x, -v);
         }
@@ -186,7 +187,8 @@ impl Ctx {
         let mut gap = if st.display { self.k(C::RadicalDisplayStyleVerticalGap, st) } else { self.k(C::RadicalVerticalGap, st) };
         let target = b.a + b.d + gap + t;
         let gid = self.face.glyph_for('√');
-        let g = self.stretch_v(gid, target, size).unwrap_or_else(|| {
+        let tall = self.stretch_v(gid, target, size).or_else(|| super::drawn::root(target, size, t, self.color));
+        let g = tall.unwrap_or_else(|| {
             let mut g = self.glyphs(self.face, "√", size, 0, self.color, (false, false));
             g.glyph = None;
             g

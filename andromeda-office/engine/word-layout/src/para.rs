@@ -100,6 +100,8 @@ pub struct ParaLayout {
     pub clears: Vec<(usize, BreakClear)>,
     /// Laid-out equations by object index.
     pub maths: Vec<(usize, Arc<crate::math::MathLayout>)>,
+    /// The clusters that hold one piece of an equation each, and where in it that starts and ends.
+    pub math_parts: Vec<(usize, f32, f32)>,
     /// The legacy check boxes among its objects (inline objects' indexes).
     pub check_boxes: Vec<usize>,
     /// Ruby (Phonetic Guide) text over base-text clusters, in cluster order.
@@ -149,6 +151,11 @@ impl ParaLayout {
 
     /// Returns whether `off` is a legal caret and edit boundary, that is, not the interior start of a
     /// joined grapheme cluster.
+    /// The piece of an equation cluster `k` holds, when it holds no whole one.
+    pub fn math_part(&self, k: usize) -> Option<(f32, f32)> {
+        self.math_parts.binary_search_by_key(&k, |p| p.0).ok().and_then(|i| self.math_parts.get(i)).map(|p| (p.1, p.2))
+    }
+
     fn is_edit_boundary(&self, off: usize) -> bool {
         self.joined_cluster_starts.binary_search(&off).is_err()
     }
