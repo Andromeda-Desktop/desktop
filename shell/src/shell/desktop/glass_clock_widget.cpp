@@ -154,28 +154,92 @@ namespace {
     return std::string(widest);
   }
 
+  constexpr std::chrono::sys_days kReference =
+      std::chrono::year(2024) / std::chrono::January / std::chrono::day(1);
+
+  // What a clock may say, whatever its font and size: writing it takes longer than a frame, and a slider asks at each
+  // step.
+  struct SaidTexts {
+    std::string face;
+    std::string format;
+    std::string timezone;
+    bool hour24 = false;
+    bool stacked = false;
+    // Another language writes these another way.
+    std::string morning;
+    std::string evening;
+    std::string date;
+
+    // Every minute of a day, line by line.
+    std::vector<std::vector<std::string>> lines;
+    // Every weekday in every month, with a day of two digits.
+    std::vector<std::string> dates;
+  };
+
+  // Main thread only.
+  const SaidTexts& saidTexts(const Settings& settings, bool hour24) {
+    using namespace std::chrono;
+    static std::vector<SaidTexts> known;
+    Settings all = settings;
+    all.date = true;
+    const ClockState first = stateAt(all, kReference, hour24);
+    Settings timeOnly = settings;
+    timeOnly.date = false;
+    SaidTexts said{
+        .face = settings.face,
+        .format = settings.format,
+        .timezone = settings.timezone,
+        .hour24 = hour24,
+        .stacked = settings.stacked,
+        .morning = first.time,
+        .evening = stateAt(timeOnly, kReference + hours(13), hour24).time,
+        .date = first.date,
+        .lines = {},
+        .dates = {}
+    };
+    const auto it = std::ranges::find_if(known, [&said](const SaidTexts& kept) {
+      return kept.face == said.face
+          && kept.format == said.format
+          && kept.timezone == said.timezone
+          && kept.hour24 == said.hour24
+          && kept.stacked == said.stacked
+          && kept.morning == said.morning
+          && kept.evening == said.evening
+          && kept.date == said.date;
+    });
+    if (it != known.end()) {
+      return *it;
+    }
+    for (int minute = 0; minute < 24 * 60; ++minute) {
+      ClockState state = stateAt(timeOnly, kReference + minutes(minute), hour24);
+      said.lines.resize(std::max(said.lines.size(), state.clockLines.size()));
+      for (std::size_t i = 0; i < state.clockLines.size(); ++i) {
+        said.lines[i].push_back(std::move(state.clockLines[i]));
+      }
+    }
+    for (unsigned month = 1; month <= 12; ++month) {
+      for (unsigned day = 22; day <= 28; ++day) {
+        const sys_days date = 2024y / std::chrono::month(month) / std::chrono::day(day);
+        said.dates.push_back(stateAt(all, date + hours(12), hour24).date);
+      }
+    }
+    constexpr std::size_t kKept = 4;
+    if (known.size() >= kKept) {
+      known.erase(known.begin());
+    }
+    return known.emplace_back(std::move(said));
+  }
+
   // What the clock says with its widest time of day and its widest date.
   ClockState widestState(Renderer& renderer, const Settings& settings, bool hour24, float scale) {
-    using namespace std::chrono;
     if (settings.words) {
       return stateAt(settings, {}, hour24);
     }
-    const sys_days reference = 2024y / January / 1d;
-    ClockState widest = stateAt(settings, reference, hour24);
-    // Every minute of a day, line by line; the date is measured apart.
-    Settings timeOnly = settings;
-    timeOnly.date = false;
-    std::vector<std::vector<std::string>> lines(widest.clockLines.size());
-    for (int minute = 0; minute < 24 * 60; ++minute) {
-      const ClockState state = stateAt(timeOnly, reference + minutes(minute), hour24);
-      lines.resize(std::max(lines.size(), state.clockLines.size()));
-      for (std::size_t i = 0; i < state.clockLines.size(); ++i) {
-        lines[i].push_back(state.clockLines[i]);
-      }
-    }
+    ClockState widest = stateAt(settings, kReference, hour24);
+    const SaidTexts& said = saidTexts(settings, hour24);
     const TextFont digits = digitsFont(widest);
     widest.clockLines.clear();
-    for (const std::vector<std::string>& line : lines) {
+    for (const std::vector<std::string>& line : said.lines) {
       widest.clockLines.push_back(widestOf(renderer, line, digits));
     }
     widest.time = widest.clockLines.front();
@@ -184,16 +248,11 @@ namespace {
     }
     const TextFont font{.weight = FontWeight::Medium};
     float width = 0.0F;
-    for (unsigned month = 1; month <= 12; ++month) {
-      // Every weekday, with a day of two digits.
-      for (unsigned day = 22; day <= 28; ++day) {
-        const sys_days date = 2024y / std::chrono::month(month) / std::chrono::day(day);
-        const ClockState state = stateAt(settings, date + hours(12), hour24);
-        const float measured = renderer.measureText(state.date, Tokens::typeTitle2.size * scale, font).width;
-        if (measured > width) {
-          width = measured;
-          widest.date = state.date;
-        }
+    for (const std::string& date : said.dates) {
+      const float measured = renderer.measureText(date, Tokens::typeTitle2.size * scale, font).width;
+      if (measured > width) {
+        width = measured;
+        widest.date = date;
       }
     }
     return widest;
