@@ -1333,7 +1333,6 @@ void SettingsWindow::addBarContent(
           .more = &m_barMore,
           .rebuild = [this] { requestContentRebuild(); },
           .renderer = &m_surface->renderTarget().renderer(),
-          .wallpaper = pictureWallpaper(),
           .removed = &m_barRemoval,
       }
   );

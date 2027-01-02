@@ -165,6 +165,12 @@
   a window's commands (Files), the palette covers the content and lists all of them; one that cannot run now is dimmed and says so.
 - **The More menu ("…") is short:** up to six commands people open it for, then one submenu per group with something
   to run now. A menu past ten rows is a list to search: the palette, and the shortcut sheet on F1, hold the rest.
+- **Settings, System bar:** what the bar shows stands in one group, a row for each part with its name first and its
+  items after it in columns of one width (at least 192), on fill_1 and never over the wallpaper. An item is its symbol
+  and its name. Under the pointer or the keyboard it alone gets a plate (fill_2, r 8) and its ×; adding is a + at the end
+  of each row. A group goes by what it holds ("Network, Volume, Battery"), and what is turned off says "Off" at half strength.
+  A dragged item leaves the card (E3) and the others make room for it; the hint under the group becomes "Removed …" with
+  Undo, so nothing jumps (user, 2027-01-02).
 - **Settings, Games:** three pictures say how games feel on every display: Smooth (whole pictures), Fast (each frame at
   once, which can tear) and Cool (60 frames a second at most). Under them the key of the game tools, the games that were
   played with a frame limit each, and what the stats pill shows while a game is open, in the rows of the Bar page. The

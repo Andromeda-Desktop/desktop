@@ -160,8 +160,13 @@ namespace desk::text {
         return p->left->bytes + locate(p->right, n - left, lines);
       }
       const auto bytes = p->span();
+      if (lines) {
+        auto pos = bytes.find('\n');
+        while (--n != 0) pos = bytes.find('\n', pos + 1);
+        return pos + 1;
+      }
       for (std::size_t pos = 0; pos < bytes.size(); ++pos) {
-        if (lines ? bytes[pos] == '\n' : pos + 1 == bytes.size() || lead(bytes[pos + 1])) {
+        if (pos + 1 == bytes.size() || lead(bytes[pos + 1])) {
           if (--n == 0) return pos + 1;
         }
       }

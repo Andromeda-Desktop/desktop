@@ -87,6 +87,8 @@ namespace viewer {
     constexpr float kStampMinWidth = 24.0F; // points
     constexpr std::uint32_t kMaxPageHeight = 16384;
     constexpr std::uint32_t kImageBox = 8192;
+    constexpr float kMaxLeftPixels = 25.0e6F; // 100 MB
+    constexpr auto kLeftRest = std::chrono::seconds(30);
     constexpr std::uint32_t kTextBox = 8000; // a picture for the text reader: at most picture_text::kMaxPixels
     // proto MAX_PAYLOAD: a longer request ends the helper.
     constexpr std::size_t kMaxQuery = 256;
@@ -342,6 +344,9 @@ namespace viewer {
   void ViewerWindow::unloadTextures() {
     std::vector<TextureHandle> textures = std::move(m_dropped);
     textures.push_back(m_photo.texture);
+    if (m_photoLeft) {
+      textures.push_back(m_photoLeft->texture);
+    }
     for (const auto* pages : {&m_pages, &m_thumbs}) {
       std::ranges::transform(*pages, std::back_inserter(textures), &Page::texture);
     }
@@ -440,6 +445,7 @@ namespace viewer {
     m_pendingInk.clear();
     m_comment.reset();
     dropPhoto();
+    dropPhotoLeft();
     m_photoAhead.reset();
     m_selection.reset();
     // The answers these wait for belong to the helper before.
@@ -735,9 +741,11 @@ namespace viewer {
   }
 
   void ViewerWindow::openImage() {
-    if (m_photoAhead && m_photoAhead->path == m_path && m_photoAhead->version == FileId::read(m_path)) {
-      showPhoto(*std::exchange(m_photoAhead, std::nullopt));
-      return;
+    for (auto* ready : {&m_photoAhead, &m_photoLeft}) {
+      if (*ready && (*ready)->path == m_path && (*ready)->version == FileId::read(m_path)) {
+        showPhoto(*std::exchange(*ready, std::nullopt));
+        return;
+      }
     }
     if (m_mode != Mode::Image) {
       m_mode = Mode::Loading;
@@ -778,6 +786,19 @@ namespace viewer {
   }
 
   void ViewerWindow::showPhoto(Photo photo, ZoomPan::Place place) {
+    if (m_mode == Mode::Image && !m_photo.path.empty() && m_photo.path != photo.path) {
+      dropPhotoLeft();
+      if (m_photo.width * m_photo.height <= kMaxLeftPixels) {
+        m_photoLeft = std::exchange(m_photo, {});
+        m_photoLeftRest.start(kLeftRest, [this] {
+          // No node shows it, so it goes without a frame.
+          if (m_photoLeft && m_photoLeft->texture.valid() && m_loop.renderContext().glReady()) {
+            m_loop.renderContext().textureManager().unload(m_photoLeft->texture);
+          }
+          m_photoLeft.reset();
+        });
+      }
+    }
     dropPhoto();
     m_photo = std::move(photo);
     m_photoPlace = place;
@@ -793,10 +814,20 @@ namespace viewer {
           m_folder[static_cast<std::size_t>((static_cast<long>(m_folderIndex) + m_photoDirection + n) % n)];
       if (!m_photoAhead || m_photoAhead->path != next) {
         m_photoAhead.reset();
-        decodePhoto(next);
+        if (!m_photoLeft || m_photoLeft->path != next) {
+          decodePhoto(next);
+        }
       }
     }
     checkFile(); // what was written while it was decoded
+  }
+
+  void ViewerWindow::dropPhotoLeft() {
+    m_photoLeftRest.stop();
+    if (m_photoLeft && m_photoLeft->texture.valid()) {
+      m_dropped.push_back(m_photoLeft->texture);
+    }
+    m_photoLeft.reset();
   }
 
   void ViewerWindow::dropPhoto() {

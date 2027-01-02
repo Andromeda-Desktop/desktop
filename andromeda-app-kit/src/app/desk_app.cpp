@@ -279,7 +279,7 @@ std::optional<int> DeskApp::start(int argc, char* argv[], std::chrono::seconds s
       m_state.flush();
     }
   });
-  if (!m_loop.initialize(m_info.sharedGl, m_info.id)) {
+  if (!m_loop.initialize(m_info.id)) {
     return 1;
   }
   if (quitting()) {

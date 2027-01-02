@@ -1,7 +1,7 @@
 #pragma once
 
 #include "shell/settings/settings_bar_management.h"
-#include "shell/settings/settings_bar_picture.h"
+#include "shell/settings/settings_bar_items.h"
 #include "shell/settings/settings_registry.h"
 
 #include <functional>
@@ -24,9 +24,7 @@ namespace settings {
     // Whether the rare rows show; the window clears it on leaving.
     bool* more = nullptr;
     std::function<void()> rebuild;
-    // For the drawing of the bar.
     Renderer* renderer = nullptr;
-    std::string wallpaper;
     std::optional<BarRemoval>* removed = nullptr; // the window clears it on leaving
   };
 

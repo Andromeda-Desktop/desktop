@@ -31,7 +31,7 @@ namespace markup_app {
 
   } // namespace
 
-  MarkupApp::MarkupApp() : DeskApp({.id = markup_wire::kApp, .name = "Mark-up", .sharedGl = false}) {
+  MarkupApp::MarkupApp() : DeskApp({.id = markup_wire::kApp, .name = "Mark-up"}) {
     i18n::Service::instance().addDomain("markup", ANDROMEDA_TRANSLATIONS_DIR);
   }
 

@@ -1248,12 +1248,15 @@ namespace viewer {
     std::filesystem::path m_decoding;  // the file it works on; empty = none
     Photo m_photo;                     // on screen; the one before stays until the next is decoded
     std::optional<Photo> m_photoAhead; // the next one in the direction of the last step
+    std::optional<Photo> m_photoLeft;  // the one on screen before, for a step back
+    Timer m_photoLeftRest;
     int m_photoDirection = 1;
     ZoomPan::Place m_photoPlace{.fits = true};
     // `again`: the version of a file read once more; a failed decode then leaves the shown photo.
     void decodePhoto(const std::filesystem::path& path, std::optional<FileId> again = {});
     void showPhoto(Photo photo, ZoomPan::Place place = {.fits = true});
     void dropPhoto();
+    void dropPhotoLeft();
     void layoutPhoto();
     [[nodiscard]] TextureHandle photoTexture(Renderer& renderer);
     Image* m_photoNode = nullptr;

@@ -8839,6 +8839,8 @@
         "network-tx": "Network TX",
         "output-volume": "Output Volume",
         "ram": "RAM",
+        "search": "Search",
+        "task-view": "Task View",
         "temp": "Temperature"
       },
       "map-placeholders": {

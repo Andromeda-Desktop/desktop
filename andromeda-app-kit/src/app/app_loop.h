@@ -30,7 +30,7 @@ public:
 
   // Connects Wayland, starts GL and the render context. False when no compositor answers.
   // appId names the GL program preload list; empty: no preload.
-  bool initialize(bool sharedGl, const std::string& appId = {});
+  bool initialize(const std::string& appId = {});
 
   // Wayland builds only; apps that still call Wayland directly (files, viewer, player).
   [[nodiscard]] WaylandConnection& wayland() noexcept;
@@ -62,8 +62,6 @@ public:
   void quit(int code = 0);
 
 private:
-  void attachTextures();
-
   std::unique_ptr<Display> m_display;
   GlSharedContext m_gl;
   RenderContext m_render;
@@ -73,5 +71,4 @@ private:
   KeyRepeatPollSource m_keyRepeat;
   PollLoop m_loop;
   std::function<bool()> m_onDisconnect;
-  bool m_sharedGl = true;
 };
