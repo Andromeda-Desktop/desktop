@@ -189,6 +189,8 @@ pub(crate) enum AreaKind {
     Object,
     /// A floating object wrapped Tight or Through, with or without an outline.
     Tight,
+    /// A text frame: lines beside it count with their whole spacing.
+    Frame,
     /// A floating table.
     Table,
     /// A paragraph continuing after a hidden paragraph mark (`Joint::fit`).
@@ -274,6 +276,11 @@ pub(crate) fn merge_early(early: &mut EarlyFloats, found: EarlyFloats) {
     }
 }
 
+/// The wrap area of a text frame at `r`.
+pub(crate) fn frame_area(r: Rect, float: &Float) -> Option<WrapArea> {
+    wrap_area(r, float, None).map(|(r, tb, c, side, _)| (r, tb, c, side, AreaKind::Frame))
+}
+
 /// The area text keeps clear of around a floating object at `r` (its rectangle grown by the
 /// distances from text and, for Square and Top-and-Bottom, the stored effect extents;
 /// Tight and Through: around `outline`, unit coordinates across `r`, when
@@ -325,6 +332,7 @@ pub(crate) fn rel_exclusions(excl: &[WrapArea], x0: f32, y0: f32, space_before: 
             contour: c.clone(),
             side: *side,
             table: *kind == AreaKind::Table,
+            whole: *kind == AreaKind::Frame,
             tight: *kind == AreaKind::Tight,
             joint: *kind == AreaKind::Joint,
         })

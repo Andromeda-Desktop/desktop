@@ -1,9 +1,9 @@
-use super::boxes::{Band, BoxInput, BoxLayout, Edges, Joint, frame_float, joined, layout_box, natural_width, push_para};
+use super::boxes::{Band, BoxInput, BoxLayout, Edges, Joint, Meet, border_room, frame_float, layout_box, natural_width, push_para};
 use super::cache::has_page_number_fields;
 use super::ctx::{Ctx, Joining};
 use super::floats::{
     AnchoredFloat, AreaKind, FloatAnchor, LateFloats, ObjFrame, ObjectPlacement, WrapArea, anchor_floats, body_wraps, continued_exclusions,
-    drawing_wrap, drawn_size, fitting, float_rect, floating, late_floats, left_out_objects, place_late, place_objects, rel_exclusions, wrap_area,
+    drawing_wrap, drawn_size, fitting, float_rect, floating, late_floats, left_out_objects, place_late, place_objects, rel_exclusions, frame_area, wrap_area,
 };
 use super::notes::{DECOR_STORY, NoteBox, para_notes};
 use super::page::{FrameColumn, PageBuilder, PageFrame, item_bottom};
@@ -212,7 +212,7 @@ fn place_page_text_frame(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, blo
     add_items(pb, behind, items, raised);
     // The body text after the frame wraps around it as its wrap mode says, and around its
     // floating objects as theirs say.
-    if let Some(area) = wrap_area(rect, &float, None) {
+    if let Some(area) = frame_area(rect, &float) {
         pb.framed.push(area.0);
         pb.excl.push(area);
     }
@@ -295,7 +295,7 @@ fn place_text_frame(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, fr: &Tex
     items.extend(front);
     add_items(pb, behind, items, raised);
     let mut area = open.and_then(|o| o.area);
-    if let Some(new) = wrap_area(rect, float, None) {
+    if let Some(new) = frame_area(rect, float) {
         match area {
             Some((e, f)) if e < pb.excl.len() && f < pb.framed.len() => {
                 pb.framed[f] = new.0;
@@ -507,19 +507,20 @@ fn with_page_map<T>(ctx: &mut Ctx, map: &mut Vec<(usize, u32)>, f: impl FnOnce(&
 /// drawn by its first and last paragraph.
 #[derive(Clone, Copy)]
 struct Rooms {
-    /// Joined to the paragraph above, and to the one below.
-    above: bool,
-    below: bool,
+    /// How it meets the paragraph above and the one below, when it goes on from or into that one.
+    above: Option<Meet>,
+    below: Option<Meet>,
     top: f32,
     bottom: f32,
 }
 
 impl Rooms {
     fn of(ctx: &Ctx, block: usize, pl: &ParaLayout) -> Self {
-        let above = joined(ctx.doc, &ctx.doc.body, block, block.checked_sub(1), None);
-        let below = joined(ctx.doc, &ctx.doc.body, block, Some(block + 1), None);
+        let above = Meet::of(ctx.doc, &ctx.doc.body, block.checked_sub(1), None);
+        let below = Meet::of(ctx.doc, &ctx.doc.body, Some(block), None);
         let own = Edges::own(pl, 0, pl.lines.len()).sharing(pl);
-        Rooms { above, below, top: if above { 0.0 } else { own.top }, bottom: if below { 0.0 } else { own.bottom } }
+        let top = above.map_or(own.top, |m| if pl.shares_line() { 0.0 } else { m.under });
+        Rooms { above, below, top, bottom: below.map_or(own.bottom, |m| m.over) }
     }
 }
 
@@ -901,13 +902,15 @@ impl<'a> Flow<'a> {
         let (pl, n, l0) = (&self.pl, self.n(), self.l0);
         let first_top = pl.lines.get(l0).map_or(0.0, |f| f.top);
         let mut fit = Fit { l1: l0, forced: None, mark_with_break: false, mark_over: false, notes: Vec::new() };
+        // A page ends above the room of the paragraph's bottom border, also where the paragraph goes on (measured in Word).
+        let border = if pb.web { 0.0 } else { border_room(pl.rp.borders.and_then(|b| b.bottom)) };
         // Worked out only for a last line on a page with notes.
         let mut after_on_page: Option<f32> = None;
         while let Some(l) = pl.lines.get(fit.l1) {
             let line_notes = notes_on_line(ctx, pb, l, notes, &fit.notes);
             let limit = notes_limit(pb, &fit.notes, &line_notes);
             let free = pb.notes.is_empty() && fit.notes.is_empty() && line_notes.is_empty();
-            let bottom = pb.y + lead + (l.top + fit_height(pb, l, &pl.rp, free) - first_top);
+            let bottom = pb.y + lead + (l.top + fit_height(pb, l, &pl.rp, free) - first_top) + border;
             // On a page with footnotes the paragraph's last line keeps its space after clear of
             // the separator (Word): if the space doesn't fit, the line goes to the next page (and,
             // with widow control, one more with it). Without notes the space after may run past
@@ -1098,17 +1101,18 @@ impl<'a> Flow<'a> {
             top: if l0 == 0 { rooms.top } else { 0.0 },
             bottom: if l1 >= n { rooms.bottom } else { 0.0 },
             up: 0.0,
-            joined: [l0 == 0 && rooms.above, l1 >= n && rooms.below],
+            joined: [l0 == 0 && rooms.above.is_some(), l1 >= n && rooms.below.is_some()],
+            between: rooms.below.filter(|_| l1 >= n).and_then(|m| m.line),
             more: 0.0,
         };
         if l0 == 0
-            && rooms.above
+            && let Some(meet) = rooms.above
             && let Some((page, col, end, above)) = pb.para_end
             && page == pb.pages.len()
             && col == pb.col
             && Band::reaches_up(above, &self.pl, x, self.width, None)
         {
-            edges.up = (y - end).max(0.0);
+            edges.up = (y - edges.top - end - meet.over).max(0.0);
         }
         let end = push_para(&mut items, (StoryRef::Body, &[self.block as u32]), &self.pl, (l0, l1), (x, y), self.width, edges);
         // What follows joins the fill that is drawn.
@@ -1808,7 +1812,7 @@ fn chain_room(
                 };
                 // Its border room, unless it joins the paragraph before (or after) in one box.
                 let own = Edges::own(&pl, 0, pl.lines.len());
-                let top = if joined(ctx.doc, &ctx.doc.body, block, block.checked_sub(1), None) { 0.0 } else { own.top };
+                let top = Meet::of(ctx.doc, &ctx.doc.body, block.checked_sub(1), None).map_or(own.top, |m| m.under);
                 // The paragraph closing the section, when the next section starts a new page, keeps
                 // with nothing on this page (Word ignores its Keep with next).
                 let keeps = pl.rp.keep_next && !(new_page && p.section.is_some());
@@ -1819,7 +1823,7 @@ fn chain_room(
                 }
                 // One holding a page or column break isn't kept with the next (#6919).
                 let kept = keeps && (web_view(ctx) || !holds_break(&pl));
-                let bottom = if joined(ctx.doc, &ctx.doc.body, block, Some(block + 1), None) { 0.0 } else { own.bottom };
+                let bottom = Meet::of(ctx.doc, &ctx.doc.body, Some(block), None).map_or(own.bottom, |m| m.over);
                 if kept && n < MAX_CHAIN {
                     total += gap + top + pl.height + bottom;
                     if total > limit {

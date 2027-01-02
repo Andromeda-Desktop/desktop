@@ -173,6 +173,8 @@ pub struct Exclusion {
     pub side: WrapText,
     /// A floating table counts a line touching its top as overlapping; shapes do not (#3977).
     pub table: bool,
+    /// A text frame: a line stays above it only if its spacing clears it too, not its letters alone.
+    pub whole: bool,
     /// Tight and Through wrapping: before Word 2013 layout text goes in a narrower gap beside
     /// it (#6316).
     pub tight: bool,
@@ -184,7 +186,10 @@ pub struct Exclusion {
 impl Exclusion {
     /// Whether this area keeps text out of the row, including exact top contact for tables.
     pub(super) fn intersects_row(&self, top: f32, h: f32, table_h: f32, lo: f32, hi: f32) -> bool {
-        let reaches = if self.table { self.top <= top + table_h } else { self.top < top + h };
+        let reaches = match (self.table, self.whole) {
+            (true, _) => self.top <= top + table_h,
+            (_, whole) => self.top < top + if whole { table_h } else { h },
+        };
         self.bottom > top && reaches && self.right > lo && self.left < hi
     }
 }

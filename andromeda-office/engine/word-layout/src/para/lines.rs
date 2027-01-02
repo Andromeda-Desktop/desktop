@@ -58,6 +58,9 @@ struct Breaker<'e> {
     grid: Option<Grid>,
     bidi: bool,
     est_h: f32,
+    /// The same without what a multiple adds: a line stays above an object that its letters clear, though its spacing
+    /// does not (measured in Word: a 12 pt line at 1.16 times single above a shape 15 pt further down).
+    bare_h: f32,
     table_h: f32,
     first_x0: Option<f32>,
     hcache: Vec<(u32, u32, f32)>,
@@ -231,7 +234,12 @@ impl<'e> Breaker<'e> {
             .map(|st| (st.ascent + st.descent) * if let LineSpacing::Multiple(m) = rp.line_spacing { m } else { 1.0 })
             .unwrap_or(14.0)
             .max(1.0);
+        let bare_h = match rp.line_spacing {
+            LineSpacing::Multiple(m) if m > 1.0 => (est_h / m).max(1.0),
+            _ => est_h,
+        };
         Breaker {
+            bare_h,
             aksara_gaps: mark_aksara_gaps(pl, text),
             level,
             mark_style,
@@ -320,7 +328,7 @@ impl<'e> Breaker<'e> {
             // the span above `self.top` was cleared past a side-wrapping object (#8614).
             if self.first && self.space_band && self.space_before > 0.0 {
                 let before = self.space_before;
-                let row = (self.top - before, self.est_h + before, self.table_h + before);
+                let row = (self.top - before, self.bare_h + before, self.table_h + before);
                 if let Some(below) = self
                     .exclusions
                     .iter()
@@ -336,7 +344,7 @@ impl<'e> Breaker<'e> {
                     continue;
                 }
             }
-            let row = (self.top, self.est_h, self.table_h);
+            let row = (self.top, self.bare_h, self.table_h);
             // The column provides the wrap-gap minimum. A drop cap or the preceding text
             // on a joined line takes real room, unlike a paragraph's left indent.
             let indent = if self.first { self.first_indent() } else { self.rp.indent_left };
@@ -471,7 +479,7 @@ impl<'e> Breaker<'e> {
             let below = self
                 .exclusions
                 .iter()
-                .filter(|e| e.intersects_row(self.top, self.est_h, self.table_h, sc.row_lo, self.base_right))
+                .filter(|e| e.intersects_row(self.top, self.bare_h, self.table_h, sc.row_lo, self.base_right))
                 .map(|e| e.bottom)
                 .reduce(f32::min);
             match below {
@@ -509,7 +517,7 @@ impl<'e> Breaker<'e> {
         if !(pitch > 0.0 && pitch.is_finite()) {
             return None;
         }
-        let mut hit = self.exclusions.iter().filter(|e| e.intersects_row(self.top, self.est_h, self.table_h, lo, self.base_right)).peekable();
+        let mut hit = self.exclusions.iter().filter(|e| e.intersects_row(self.top, self.bare_h, self.table_h, lo, self.base_right)).peekable();
         if hit.peek().is_none() || !hit.all(|e| e.tight && !e.top_bottom && !e.table) {
             return None;
         }
@@ -1665,6 +1673,7 @@ mod tests {
             table,
             tight,
             joint: false,
+            whole: false,
         }
     }
 

@@ -1,7 +1,7 @@
 use super::ctx::{Ctx, Joining, page_anchored};
 use super::floats::{
     AnchoredFloat, AreaKind, ObjFrame, ObjectPlacement, WrapArea, align_in, drawing_wrap, drawn_size, float_rect, floating, left_out_objects,
-    place_objects, rel_exclusions, wrap_area,
+    place_objects, rel_exclusions, frame_area, wrap_area,
 };
 use super::flow::again;
 use super::page::{PageFrame, margin_y};
@@ -358,7 +358,7 @@ pub(crate) fn layout_box(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                     let float = frame_float(&fr);
                     let r = float_rect(frame, (0.0, width), y, fw, h, &float);
                     push_para(&mut items, (story, &path), &pf, (0, pf.lines.len()), (r.x, r.y), fw, Edges::own(&pf, 0, pf.lines.len()));
-                    excl.extend(wrap_area(r, &float, None));
+                    excl.extend(frame_area(r, &float));
                     float_tables.push(r);
                     continue;
                 }
@@ -439,18 +439,20 @@ pub(crate) fn layout_box(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                 TakenUp::clear(taken.as_ref(), &mut excl);
                 // Bordered paragraphs: room for their borders, those of a group joined in one box.
                 let cell = table.map(|t| &t.para);
-                let (above, below) = (joined(ctx.doc, blocks, i, i.checked_sub(1), cell), joined(ctx.doc, blocks, i, Some(i + 1), cell));
+                let (above, below) = (Meet::of(ctx.doc, blocks, i.checked_sub(1), cell), Meet::of(ctx.doc, blocks, Some(i), cell));
                 let mut edges = Edges::own(&pl, 0, pl.lines.len()).sharing(&pl);
-                if above {
-                    edges.top = 0.0;
+                if let Some(m) = above {
+                    edges.top = if pl.shares_line() { 0.0 } else { m.under };
                 }
-                if below {
-                    edges.bottom = 0.0;
+                if let Some(m) = below {
+                    (edges.bottom, edges.between) = (m.over, m.line);
                 }
-                edges.joined = [above, below];
+                edges.joined = [above.is_some(), below.is_some()];
                 let lead = pl.lines.first().map_or(0.0, |l| l.top.max(0.0)) + edges.top;
-                if above && Band::reaches_up(prev_band, &pl, 0.0, width, cell_edges) {
-                    edges.up = (y + lead - prev_end).max(0.0);
+                if let Some(m) = above
+                    && Band::reaches_up(prev_band, &pl, 0.0, width, cell_edges)
+                {
+                    edges.up = (y + lead - edges.top - prev_end - m.over).max(0.0);
                 }
                 let pushed = items.len();
                 let end = push_para(&mut items, (story, &path), &pl, (0, pl.lines.len()), (0.0, y + lead), width, edges);
@@ -811,22 +813,45 @@ fn border_group(doc: &Document, a: &Paragraph, b: &Paragraph, table: Option<&wor
         return false;
     }
     let (a, b) = (doc.styles.resolve_para_in(&a.props, table), doc.styles.resolve_para_in(&b.props, table));
-    let same_borders = a.borders.is_some() && a.borders == b.borders && a.indent_left == b.indent_left && a.indent_right == b.indent_right;
+    // The line between them may differ: each draws its own.
+    let box_of = |b: Option<wordcraft_doc::props::Borders>| b.map(|b| wordcraft_doc::props::Borders { between: None, ..b });
+    let same_borders = a.borders.is_some() && box_of(a.borders) == box_of(b.borders) && a.indent_left == b.indent_left && a.indent_right == b.indent_right;
     let same_shading = a.borders.is_none() && b.borders.is_none() && a.shading.is_some() && a.shading == b.shading;
     same_borders || same_shading
 }
 
-/// Whether paragraph `i` of `blocks` and the one at `j` are of one border group.
-pub(crate) fn joined(doc: &Document, blocks: &Blocks, i: usize, j: Option<usize>, table: Option<&wordcraft_doc::props::ParaProps>) -> bool {
-    match (blocks.get(i).map(|b| &**b), j.and_then(|j| blocks.get(j)).map(|b| &**b)) {
-        (Some(Block::Para(a)), Some(Block::Para(b))) => border_group(doc, a, b, table),
-        _ => false,
+/// Where a paragraph goes on into the next one of its border group: the line between them. Word leaves the lower one's
+/// distance under the upper one's text, draws the upper one's line, and leaves the upper one's distance under that
+/// (measured). One without such a line leaves no distance of its own.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Meet {
+    /// The room under the upper paragraph's lines, its line's width with it; shaded as that paragraph.
+    pub(crate) over: f32,
+    /// The room above the lower one's lines; shaded as that paragraph.
+    pub(crate) under: f32,
+    /// The line, `space` under the text.
+    pub(crate) line: Option<Border>,
+}
+
+impl Meet {
+    /// Where paragraph `i` of `blocks` meets the one after it, when the two are of one border group.
+    pub(crate) fn of(doc: &Document, blocks: &Blocks, i: Option<usize>, table: Option<&wordcraft_doc::props::ParaProps>) -> Option<Meet> {
+        let i = i?;
+        let (Block::Para(a), Block::Para(b)) = (&**blocks.get(i)?, &**blocks.get(i + 1)?) else { return None };
+        if !border_group(doc, a, b, table) {
+            return None;
+        }
+        let line = |p: &Paragraph| doc.styles.resolve_para_in(&p.props, table).borders?.between.filter(Border::is_visible);
+        let space = |b: Option<Border>| b.map_or(0.0, |b| if b.space.is_finite() { b.space.clamp(0.0, 1584.0) } else { 0.0 });
+        let (own, next) = (line(a), line(b));
+        let line = own.map(|b| Border { space: space(next), ..b });
+        Some(Meet { over: space(next) + line.map_or(0.0, |b| border_room(Some(Border { space: 0.0, ..b }))), under: space(own), line })
     }
 }
 
 /// The room a paragraph's top or bottom border takes in the text flow: its distance from the
 /// text plus its width (Word).
-fn border_room(b: Option<Border>) -> f32 {
+pub(crate) fn border_room(b: Option<Border>) -> f32 {
     b.filter(Border::is_visible).map_or(0.0, |b| {
         let extent = b.space + b.width;
         if extent.is_finite() { extent.max(0.0) } else { 0.0 }
@@ -844,6 +869,8 @@ pub(crate) struct Edges {
     pub(crate) bottom: f32,
     pub(crate) up: f32,
     pub(crate) joined: [bool; 2],
+    /// The line under it where it goes on into the one below.
+    pub(crate) between: Option<Border>,
     /// How much further down its shading and borders go than its lines: a text frame taller than its text.
     pub(crate) more: f32,
 }
@@ -857,6 +884,7 @@ impl Edges {
             bottom: if l1 >= pl.lines.len() { border_room(b.bottom) } else { 0.0 },
             up: 0.0,
             joined: [false; 2],
+            between: None,
             more: 0.0,
         }
     }
@@ -1168,8 +1196,8 @@ pub(crate) fn push_para(
         // outer edges); `box_rules` runs the top and bottom over the side lines to those edges.
         let half = |o: Option<Border>| o.filter(Border::is_visible).map_or(0.0, |t| t.width / 2.0);
         let (cl, cr) = (lx + half(b.left), rx - half(b.right));
-        let tb = b.top.filter(|t| e.top > 0.0 && t.is_visible());
-        let bb = b.bottom.filter(|t| e.bottom > 0.0 && t.is_visible());
+        let tb = b.top.filter(|t| e.top > 0.0 && !e.joined[0] && t.is_visible());
+        let bb = if e.joined[1] { e.between } else { b.bottom.filter(|t| e.bottom > 0.0 && t.is_visible()) };
         let ty = tb.map_or(top, |t| y_own - t.space - t.width / 2.0);
         let by = bb.map_or(bottom, |t| y + h + e.more + t.space + t.width / 2.0);
         // Open at the top where it goes on over the shared line.
