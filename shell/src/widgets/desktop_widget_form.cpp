@@ -87,10 +87,9 @@ namespace widgets {
     void writeFreeSpot(toml::table& widget, const FreeSpot& spot) {
       widget.insert_or_assign("x", static_cast<double>(spot.x));
       widget.insert_or_assign("y", static_cast<double>(spot.y));
-      if (spot.width > 0.0F && spot.height > 0.0F) {
-        widget.insert_or_assign("width", static_cast<double>(spot.width));
-        widget.insert_or_assign("height", static_cast<double>(spot.height));
-      }
+      // Written at 0 too: a key left out shows what config.toml has under it.
+      widget.insert_or_assign("width", static_cast<double>(spot.width));
+      widget.insert_or_assign("height", static_cast<double>(spot.height));
     }
 
     void writeOldPlace(toml::table& widget, const OldPlace& old) {
