@@ -122,7 +122,8 @@ int main(int argc, char** argv) {
 
   wp_security_context_v1* context =
       wp_security_context_manager_v1_create_listener(state.manager, listenFd, closePipe[0]);
-  wp_security_context_v1_set_sandbox_engine(context, "org.andromeda.harness");
+  const char* engine = std::getenv("SECURITY_CONTEXT_ENGINE");
+  wp_security_context_v1_set_sandbox_engine(context, engine != nullptr ? engine : "org.andromeda.harness");
   wp_security_context_v1_set_app_id(context, appId);
   wp_security_context_v1_set_instance_id(context, socketName.c_str());
   wp_security_context_v1_commit(context);

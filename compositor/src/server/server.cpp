@@ -257,6 +257,13 @@ namespace andromeda {
       return std::ranges::find(kAllowedSecurityContextGlobals, interface) != kAllowedSecurityContextGlobals.end();
     }
 
+    // An Android app's screen opened by another app sits on that app's window, as in one Android task. Importing takes
+    // the other window's random handle, which only its own app can give away.
+    bool androidRuntimeGlobal(const wlr_security_context_v1_state& context, std::string_view interface) {
+      return interface == "zxdg_importer_v2" && context.sandbox_engine != nullptr
+          && std::string_view(context.sandbox_engine) == "Droiduin";
+    }
+
     struct ClientGlobalPolicy {
       wl_listener destroy{};
       bool advertiseDecorationManagers = true;
@@ -433,7 +440,9 @@ namespace andromeda {
         return server->clientSecurityContext(client) == nullptr && grantAllows(clientGrant(*server, client, *policy), interfaceName);
       }
       if (const wlr_security_context_v1_state* context = server->clientSecurityContext(client);
-          context != nullptr && !isAllowedSecurityContextGlobal(interfaceName)) {
+          context != nullptr
+          && !isAllowedSecurityContextGlobal(interfaceName)
+          && !androidRuntimeGlobal(*context, interfaceName)) {
         // Nested contexts stay blocked unconditionally: per-app grants are only
         // trustworthy while labels originate from unrestricted clients.
         if (interfaceName == "wp_security_context_manager_v1") {
