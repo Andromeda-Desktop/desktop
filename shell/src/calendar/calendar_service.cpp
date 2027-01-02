@@ -1181,7 +1181,10 @@ void CalendarService::keepFolder(const std::string& accountId, FolderRead& read)
     m_eventsByAccount[accountId].clear();
   }
   m_localCalendars[accountId] = std::move(read.calendars);
-  m_discoveredVdirPathsByAccount[accountId] = std::move(read.watchedPaths);
+  // A read that failed names no folders; the old ones tell when to read again.
+  if (!read.watchedPaths.empty() || read.failure == calendar::SyncFailure::None) {
+    m_discoveredVdirPathsByAccount[accountId] = std::move(read.watchedPaths);
+  }
   updateVdirWatches();
 }
 
@@ -1195,7 +1198,7 @@ void CalendarService::fetchVdir(const CalendarConfig::Account& account) {
   }
 }
 
-void CalendarService::refreshFolders(std::function<void()> done) {
+void CalendarService::refreshFolders(std::function<void()> done, Changed changed) {
   if (!m_activeConfig.enabled) {
     if (done) {
       done();
@@ -1215,7 +1218,7 @@ void CalendarService::refreshFolders(std::function<void()> done) {
     }
   });
   for (const CalendarConfig::Account& account : m_activeConfig.accounts) {
-    if (!account.here()) {
+    if (!account.here() || (changed == Changed::Files && account.type != "vdir")) {
       continue;
     }
     (void)readFolder(account, [this, account, finished](FolderRead read) {
@@ -1338,7 +1341,7 @@ void CalendarService::editEvent(calendar::EventEdit edit, EditCallback done) {
         if (m_undo.size() > kMaxUndo) {
           m_undo.erase(m_undo.begin());
         }
-        refreshFolders([done = std::move(done), result = std::move(result)] { done(result); });
+        refreshFolders([done = std::move(done), result = std::move(result)] { done(result); }, Changed::Files);
       }
   );
 }
@@ -1373,7 +1376,9 @@ void CalendarService::replayEdit(
           return;
         }
         to.push_back(changes);
-        refreshFolders([done = std::move(done), changes = std::move(changes)] { done({.changes = changes}); });
+        refreshFolders(
+            [done = std::move(done), changes = std::move(changes)] { done({.changes = changes}); }, Changed::Files
+        );
       }
   );
 }

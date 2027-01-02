@@ -202,7 +202,9 @@ private:
   bool readFolder(const CalendarConfig::Account& account, std::function<void(FolderRead read)> done);
   void keepFolder(const std::string& accountId, FolderRead& read);
   // Reads the calendars on this computer again without asking any server, then calls `done`.
-  void refreshFolders(std::function<void()> done = {});
+  // Files: an edit here, which never changes what Android apps share.
+  enum class Changed : std::uint8_t { Anything, Files };
+  void refreshFolders(std::function<void()> done = {}, Changed changed = Changed::Anything);
   // Applies `changes` and moves them from one history to the other.
   void replayEdit(
       std::vector<std::vector<calendar::FileChange>>& from, std::vector<std::vector<calendar::FileChange>>& to,
