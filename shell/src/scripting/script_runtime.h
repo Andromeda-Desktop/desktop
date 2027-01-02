@@ -101,4 +101,7 @@ namespace scripting {
     std::shared_ptr<State> m_state;
   };
 
+  // Whether an entry of this plugin ("author/plugin") updates less often now, as its processor time is spent.
+  [[nodiscard]] bool pluginSlowed(std::string_view pluginId);
+
 } // namespace scripting

@@ -2047,6 +2047,7 @@ if build_tests
     'plugins': [
       'plugin_bindings',
       'plugin_catalog',
+      'plugin_cpu_allowance',
       'plugin_file_privacy',
       'plugin_git_export',
       'plugin_i18n',

@@ -3197,6 +3197,10 @@
       "body-timeout": "{plugin} took too long to install.",
       "title": "Plugin not enabled"
     },
+    "slowed": {
+      "body": "{plugin} uses a lot of processor time by itself, so it now updates less often.",
+      "title": "Plugin slowed down"
+    },
     "wants-permissions": {
       "body-new": "It has not started. Switch it on in Settings to see what it asks for and allow it.",
       "body": "It runs without them until you allow them. Open its page in Settings to see what it asks for.",
@@ -5731,6 +5735,7 @@
         "requires": "Requires: {dependencies}",
         "search-empty": "No plugins match \"{query}\".",
         "search-placeholder": "Search installed plugins",
+        "slowed": "slowed down, uses a lot of processor time",
         "title": "Plugins",
         "update-all": "Update all ({count})",
         "update-available": "update available",

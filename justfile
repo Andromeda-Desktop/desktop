@@ -263,14 +263,19 @@ check-all: shell-layers include-loops modules core-check registry-check map-chec
 # Incremental: pkg/src and its build dirs stay; the PKGBUILD wipes them when a meson file changes. `just package -C` builds clean.
 package *flags:
     # flock: runs share pkg/src, so a second session's run waits, outside tools/build.sh so that it holds no build slot.
+    flock /tmp/andromeda-package.lock tools/build.sh just _package {{flags}}
+
+_package *flags:
     # One makepkg per release unit, as CI: each package takes its own unit's version, so a local build sorts above that
     # unit's last release and below its next one (one run would give every app the core version).
     # makepkg writes the resolved pkgver into the script it runs: it runs a copy, made under the lock, so edits in the
     # PKGBUILD stay and a killed run leaves at most this one file.
-    cd pkg && for unit in core libdesk; do \
+    # Both share pkg/src: only the first one cleans it (-C).
+    cd pkg && flags="{{flags}}" && for unit in core libdesk; do \
       if [ "$unit" = core ]; then sel=ANDROMEDA_CORE=1; else sel=ANDROMEDA_APP=$unit; fi; \
-      env "$sel" ANDROMEDA_SOURCE="file://$(dirname "$(pwd -P)")#branch=$(git branch --show-current)" flock /tmp/andromeda-package.lock \
-        sh -c 'cp PKGBUILD .PKGBUILD.run && ../tools/build.sh makepkg -f -p .PKGBUILD.run "$@"; s=$?; rm -f .PKGBUILD.run; exit $s' sh {{flags}} || exit; \
+      env "$sel" ANDROMEDA_SOURCE="file://$(dirname "$(pwd -P)")#branch=$(git branch --show-current)" \
+        sh -c 'cp PKGBUILD .PKGBUILD.run && makepkg -f -p .PKGBUILD.run "$@"; s=$?; rm -f .PKGBUILD.run; exit $s' sh $flags || exit; \
+      flags=$(echo " $flags " | sed 's/ -C / /'); \
     done
     tools/model-packages.sh arch pkg
 

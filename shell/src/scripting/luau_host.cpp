@@ -185,18 +185,7 @@ namespace {
     return std::chrono::milliseconds(static_cast<int>(bounded));
   }
 
-  // CPU time consumed by the calling thread. Callback budgets meter against this, so
-  // a worker thread descheduled by a system-wide stall stays within budget. The
-  // interrupt hook runs only between VM instructions, so a callback blocked in a
-  // syscall is not interruptible at all.
-  std::chrono::nanoseconds threadCpuTime() {
-    timespec ts{};
-    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) != 0) {
-      return std::chrono::nanoseconds::zero();
-    }
-    return std::chrono::seconds(ts.tv_sec) + std::chrono::nanoseconds(ts.tv_nsec);
-  }
-
+  // Runs only between VM instructions, so a callback blocked in a syscall is not interruptible at all.
   void budgetInterrupt(lua_State* L, int /*gc*/) {
     auto* host = static_cast<LuauHost*>(lua_callbacks(L)->userdata);
     if (host != nullptr) {
@@ -2196,6 +2185,14 @@ namespace {
     lua_pop(L, 1);
   }
 } // namespace
+
+std::chrono::nanoseconds threadCpuTime() {
+  timespec ts{};
+  if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) != 0) {
+    return std::chrono::nanoseconds::zero();
+  }
+  return std::chrono::seconds(ts.tv_sec) + std::chrono::nanoseconds(ts.tv_nsec);
+}
 
 void* LuauHost::allocate(void* ud, void* ptr, std::size_t osize, std::size_t nsize) {
   auto* host = static_cast<LuauHost*>(ud);

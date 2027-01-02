@@ -52,7 +52,7 @@ void DockPillMotion::attach(
 }
 
 void DockPillMotion::drive(
-    AnimationManager::Id& id, float from, float to, const Tokens::Spring& spring, Unit unit, bool spatial,
+    AnimationManager::Id& id, float from, float to, const Tokens::Spring& spring, Threshold unit, bool spatial,
     std::function<void(float)> set
 ) {
   if (m_animations == nullptr) {
@@ -102,7 +102,8 @@ void DockPillMotion::setPlaces(std::vector<Place> places, float width, const Met
       state.glide = 0.0F;
     } else if (added && !first) {
       state.enter = 0.0F;
-      drive(state.enterId, 0.0F, 1.0F, Tokens::springMove, Unit::Opacity, false, [this, &state](float v) {
+      const Threshold grown = MotionService::instance().reduced() ? Threshold(Unit::Opacity) : Threshold::px(m_metrics.place);
+      drive(state.enterId, 0.0F, 1.0F, Tokens::springMove, grown, false, [this, &state](float v) {
         state.enter = v;
         drawTile(state);
       });
@@ -406,7 +407,7 @@ void DockPillMotion::setMark(const std::string& name, const Mark& mark) {
     return;
   }
   m_animations->cancel(std::exchange(state.markId, 0));
-  drive(state.markId, 0.0F, 1.0F, Tokens::springSnap, Unit::Scale, true, [this, &state](float t) {
+  drive(state.markId, 0.0F, 1.0F, Tokens::springSnap, Threshold::px(m_metrics.icon), true, [this, &state](float t) {
     const auto mix = [t](float from, float to) { return std::max(0.0F, from + (to - from) * t); };
     state.mark = {
         .width = mix(state.markFrom.width, state.markTo.width),
