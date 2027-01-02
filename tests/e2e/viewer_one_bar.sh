@@ -3,10 +3,10 @@
 # Fails when:
 #   - a tool stands elsewhere, or the page and the zoom do, once another tool was taken up,
 #   - a second press on a tool does not put it down,
-#   - Highlight with words chosen does not mark them and go on reading, or the bar beside the words does not,
+#   - Highlight with words chosen does not mark them and go on reading, or the bar beside the words does not, or its Note opens no card,
 #   - Hide takes the sidebar's pages away,
 #   - a small page that is dragged in the sidebar does not move the page, or Undo does not bring it back.
-# Writes viewer.log and the pictures 1-tool.png, 2-chosen.png, 3-hide.png and 4-moved.png to $OUT (default ./artifacts/viewer-one-bar).
+# Writes viewer.log and the pictures 1-tool.png, 2-chosen.png, 3-hide.png, 4-moved.png and 5-note.png to $OUT (default ./artifacts/viewer-one-bar).
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/viewer-one-bar}
 source "$(dirname "$0")/lib.sh"
@@ -123,6 +123,19 @@ PY
 ) || fail "no colours beside the chosen words"
 click "$gx" "$gy"
 wait_for "a colour beside the chosen words did not mark them" marks 2
+
+# Note is on that bar too: the words get a mark, and the card to write on opens.
+choose $((LINE + 150))
+click $((gx + 130)) $((gy + 60))
+wait_for "Note beside the chosen words did not mark them" marks 3
+wait_for "Note beside the chosen words opened no card" logged "page 1: mark [0-9]* says 0 bytes"
+sleep 0.6
+run wtype "Ask Priya"
+run wtype -k Return
+sleep 0.6
+run grim "$OUT/5-note.png"
+run wtype -k Escape
+sleep 0.4
 
 # The widths of its pages, in points.
 widths() {

@@ -146,7 +146,10 @@ namespace viewer {
 
   // A note on words is a highlight that says something.
   void ViewerWindow::noteChosen() {
-    markSelection(preview::kAnnotHighlight, [this](std::size_t page, std::uint32_t id) { openRemark(page, id, true); });
+    markSelection(preview::kAnnotHighlight, [this](std::size_t page, std::uint32_t id) {
+      // Once the list of notes knows that there is another mark.
+      DeferredCall::callLaterIfAlive(m_alive, [this, page, id] { openRemark(page, id, true); });
+    });
   }
 
   void ViewerWindow::changeChosen() {
