@@ -8,12 +8,12 @@ files	hidden_frames	0
 files	memory_mib	27
 files	memory_no_gpu_mib	54
 files	scroll_ms	770
-files	scroll_no_gpu_ms	2430
+files	scroll_no_gpu_ms	1600
 files	again_ms	820
-files	again_no_gpu_ms	2370
+files	again_no_gpu_ms	1560
 files	type_ms	560
 files	drag_ms	320
-files	drag_no_gpu_ms	900
+files	drag_no_gpu_ms	520
 files	after_wakes	30
 files	after_ms	40
 files	after_frames	0
@@ -28,13 +28,13 @@ viewer	hidden_frames	0
 viewer	memory_mib	56
 viewer	memory_no_gpu_mib	140
 viewer	scroll_ms	230
-viewer	scroll_no_gpu_ms	5650
+viewer	scroll_no_gpu_ms	3760
 viewer	again_ms	260
-viewer	again_no_gpu_ms	5340
+viewer	again_no_gpu_ms	3660
 viewer	type_ms	6000
-viewer	type_no_gpu_ms	9360
+viewer	type_no_gpu_ms	6630
 viewer	drag_ms	80
-viewer	drag_no_gpu_ms	230
+viewer	drag_no_gpu_ms	140
 viewer	after_wakes	30
 viewer	after_ms	40
 viewer	after_frames	0
@@ -49,13 +49,13 @@ player	hidden_frames	0
 player	memory_mib	30
 player	memory_no_gpu_mib	50	1000 songs in it
 player	scroll_ms	400
-player	scroll_no_gpu_ms	1350
+player	scroll_no_gpu_ms	890
 player	again_ms	430
-player	again_no_gpu_ms	1370
+player	again_no_gpu_ms	870
 player	type_ms	190
-player	type_no_gpu_ms	500
+player	type_no_gpu_ms	320
 player	drag_ms	700	the press starts the first song: libmpv loads
-player	drag_no_gpu_ms	2000	the press starts the first song: libmpv loads
+player	drag_no_gpu_ms	690	the press starts the first song: libmpv loads
 player	after_wakes	40
 player	after_ms	40
 player	after_frames	0
@@ -72,7 +72,7 @@ calculator	memory_no_gpu_mib	40
 calculator	scroll_ms	110
 calculator	again_ms	80
 calculator	type_ms	400
-calculator	type_no_gpu_ms	1130
+calculator	type_no_gpu_ms	750
 calculator	drag_ms	70
 calculator	after_wakes	30
 calculator	after_ms	40
@@ -88,13 +88,13 @@ editor	hidden_frames	0
 editor	memory_mib	55
 editor	memory_no_gpu_mib	89
 editor	scroll_ms	450
-editor	scroll_no_gpu_ms	1820
+editor	scroll_no_gpu_ms	1200
 editor	again_ms	430
-editor	again_no_gpu_ms	1850
+editor	again_no_gpu_ms	1200
 editor	type_ms	1200
-editor	type_no_gpu_ms	3650
+editor	type_no_gpu_ms	2370
 editor	drag_ms	320
-editor	drag_no_gpu_ms	1440
+editor	drag_no_gpu_ms	920
 editor	after_wakes	30
 editor	after_ms	40
 editor	after_frames	0
@@ -109,13 +109,13 @@ time	hidden_ms	40
 time	memory_mib	25
 time	memory_no_gpu_mib	43
 time	scroll_ms	210
-time	scroll_no_gpu_ms	3490
+time	scroll_no_gpu_ms	2440
 time	again_ms	210
-time	again_no_gpu_ms	3630
+time	again_no_gpu_ms	2370
 time	type_ms	50
 time	type_no_gpu_ms	90
 time	drag_ms	130
-time	drag_no_gpu_ms	2990
+time	drag_no_gpu_ms	2020
 time	after_wakes	80	the clock moves to the next minute
 time	after_no_gpu_wakes	1000	the clock moves to the next minute, and each of its frames wakes every drawing thread
 time	after_ms	60	the clock moves to the next minute
@@ -131,13 +131,13 @@ store	hidden_frames	0
 store	memory_mib	28	a full catalogue in it
 store	memory_no_gpu_mib	64	a full catalogue in it
 store	scroll_ms	400
-store	scroll_no_gpu_ms	4100
+store	scroll_no_gpu_ms	2750
 store	again_ms	260
-store	again_no_gpu_ms	4070
+store	again_no_gpu_ms	2660
 store	type_ms	70
-store	type_no_gpu_ms	100
+store	type_no_gpu_ms	70
 store	drag_ms	130
-store	drag_no_gpu_ms	3380
+store	drag_no_gpu_ms	2360
 store	after_wakes	30
 store	after_ms	40
 store	after_frames	0
@@ -152,11 +152,11 @@ notes	hidden_frames	0
 notes	memory_mib	25	1000 notes in it
 notes	memory_no_gpu_mib	52	1000 notes in it
 notes	scroll_ms	180
-notes	scroll_no_gpu_ms	810
+notes	scroll_no_gpu_ms	520
 notes	again_ms	180
-notes	again_no_gpu_ms	740
+notes	again_no_gpu_ms	450
 notes	type_ms	350
-notes	type_no_gpu_ms	1170
+notes	type_no_gpu_ms	740
 notes	drag_ms	110
 notes	after_wakes	30
 notes	after_ms	40
@@ -175,7 +175,7 @@ markup	scroll_ms	70
 markup	again_ms	50
 markup	type_ms	50
 markup	drag_ms	320
-markup	drag_no_gpu_ms	2140
+markup	drag_no_gpu_ms	1370
 markup	after_wakes	30
 markup	after_ms	40
 markup	after_frames	0
@@ -188,13 +188,13 @@ wallpaper	hidden_ms	40
 wallpaper	memory_mib	19
 wallpaper	memory_no_gpu_mib	42	100 pictures in it
 wallpaper	scroll_ms	2480
-wallpaper	scroll_no_gpu_ms	6170
+wallpaper	scroll_no_gpu_ms	4200
 wallpaper	again_ms	270
-wallpaper	again_no_gpu_ms	3240
+wallpaper	again_no_gpu_ms	2090
 wallpaper	type_ms	430
-wallpaper	type_no_gpu_ms	3530
+wallpaper	type_no_gpu_ms	2250
 wallpaper	drag_ms	110
-wallpaper	drag_no_gpu_ms	300
+wallpaper	drag_no_gpu_ms	210
 wallpaper	after_wakes	30
 wallpaper	after_ms	40
 wallpaper	after_memory_mib	23
@@ -208,13 +208,13 @@ terminal	hidden_frames	0
 terminal	memory_mib	24
 terminal	memory_no_gpu_mib	53
 terminal	scroll_ms	130
-terminal	scroll_no_gpu_ms	1510
+terminal	scroll_no_gpu_ms	990
 terminal	again_ms	180
-terminal	again_no_gpu_ms	2450
+terminal	again_no_gpu_ms	1650
 terminal	type_ms	490
-terminal	type_no_gpu_ms	600
+terminal	type_no_gpu_ms	270
 terminal	drag_ms	370
-terminal	drag_no_gpu_ms	450
+terminal	drag_no_gpu_ms	160
 terminal	after_wakes	30
 terminal	after_ms	40
 terminal	after_frames	0

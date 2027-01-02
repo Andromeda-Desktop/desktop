@@ -83,6 +83,9 @@ namespace scripting {
       if (result.patch.updateIntervalMs.has_value()) {
         svc->updateTimer.setInterval(*result.patch.updateIntervalMs);
       }
+      if (result.patch.minUpdateIntervalMs.has_value()) {
+        svc->updateTimer.setLeastInterval(*result.patch.minUpdateIntervalMs);
+      }
     });
     service.updateTimer.start();
   }

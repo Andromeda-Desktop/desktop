@@ -6,6 +6,7 @@
 #include "notification/notifications.h"
 #include "scripting/luau_host.h"
 #include "scripting/plugin_bindings.h"
+#include "scripting/plugin_cpu_allowance.h"
 #include "scripting/plugin_registry.h"
 #include "scripting/plugin_state_store.h"
 #include "scripting/script_api_context.h"
@@ -20,6 +21,7 @@
 #include <deque>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
@@ -51,6 +53,20 @@ namespace scripting {
     // A host call that blocks (a pipe, a dead network mount) is outside every CPU budget. The main thread waits this
     // long for a script to stop, then leaves it to end on its own.
     constexpr auto kStopWait = std::chrono::seconds(2);
+
+    // The entries whose update interval is stretched now, for Settings.
+    std::mutex g_slowedMutex;
+    std::set<std::string, std::less<>> g_slowed;
+
+    void markSlowed(const std::string& runtimeName, bool slowed) {
+      std::scoped_lock lock(g_slowedMutex);
+      if (slowed) {
+        g_slowed.insert(runtimeName);
+      } else {
+        g_slowed.erase(runtimeName);
+      }
+    }
+
     std::mutex g_pluginExitReasonsMutex;
     std::unordered_map<std::string, ScriptExitReason> g_pluginExitReasons;
 
@@ -94,6 +110,9 @@ namespace scripting {
       }
       if (src.updateIntervalMs.has_value()) {
         dest.updateIntervalMs = src.updateIntervalMs;
+      }
+      if (src.minUpdateIntervalMs.has_value()) {
+        dest.minUpdateIntervalMs = src.minUpdateIntervalMs;
       }
       if (src.label.has_value()) {
         dest.label = src.label;
@@ -228,12 +247,17 @@ namespace scripting {
       const std::string_view id = std::string_view(runtimeName).substr(0, runtimeName.find(':'));
       if (const PluginManifest* manifest = PluginRegistry::instance().findManifest(id); manifest != nullptr) {
         permissions = PluginGrants::instance().effective(id, manifest->permissions);
+        if (!manifest->name.empty()) {
+          pluginName = manifest->name;
+        }
       }
     }
 
     mutable std::mutex mutex;
     std::condition_variable stopCv;
     std::string runtimeName;
+    // What messages to the user call it.
+    std::string pluginName = runtimeName;
     ScriptSettings settings;
     ScriptApiContext& scriptApi;
     std::filesystem::path pluginDir;
@@ -250,6 +274,9 @@ namespace scripting {
     std::uint64_t generation = 0;
     std::chrono::milliseconds updateInterval{250};
     std::chrono::steady_clock::time_point lastUpdateAccepted;
+    PluginCpuAllowance allowance;
+    // What the update clock was last told to keep to; 0 for the script's own interval.
+    std::chrono::milliseconds minUpdateInterval{0};
     std::vector<std::chrono::steady_clock::time_point> timeoutHistory;
     std::vector<std::chrono::steady_clock::time_point> errorHistory;
     // Modules already published to subscribers; a fresh host resets it to 0.
@@ -383,6 +410,9 @@ namespace scripting {
             && event.kind != ScriptEventKind::Stop) {
           return false;
         }
+        if (event.frame && allowance.spent(std::chrono::steady_clock::now())) {
+          return true;
+        }
 
         // Supersede an already-queued coalescing CallArgs on the same stream
         // with the newer payload instead of appending. Bounds the queue to a
@@ -410,7 +440,10 @@ namespace scripting {
           }
           if (lastUpdateAccepted.time_since_epoch().count() != 0
               && now - lastUpdateAccepted
-                  < std::max(updateInterval - std::chrono::milliseconds(5), std::chrono::milliseconds(1))) {
+                  < std::max(
+                      std::max(updateInterval, minUpdateInterval) - std::chrono::milliseconds(5),
+                      std::chrono::milliseconds(1)
+                  )) {
             return true;
           }
           updateQueued = true;
@@ -449,6 +482,7 @@ namespace scripting {
           updateQueued = false;
           updateRunning = false;
           lastUpdateAccepted = {};
+          allowance = {};
           replayState = {};
           replayStateReady = false;
           unhealthy = false;
@@ -609,22 +643,86 @@ namespace scripting {
             stopped = true;
             scheduled = false;
           }
+          markSlowed(runtimeName, false);
           stopCv.notify_all();
           return;
         }
 
+        const auto cpuBefore = threadCpuTime();
         auto result = processEvent(event);
+        const auto cost = threadCpuTime() - cpuBefore;
 
         {
           std::scoped_lock lock(mutex);
           if (event.kind == ScriptEventKind::Update) {
             updateRunning = false;
           }
+          if (event.generation == generation) {
+            chargeCpu(event, cost, result);
+          }
         }
 
         if (result.has_value()) {
           postResult(std::move(*result));
         }
+      }
+    }
+
+    // Whether the script runs by itself here, and not for a click, a key, a setting or a load.
+    [[nodiscard]] static bool selfCaused(const ScriptEvent& event) {
+      switch (event.kind) {
+      case ScriptEventKind::Update:
+      case ScriptEventKind::AsyncCommandResult:
+      case ScriptEventKind::AsyncFileResult:
+      case ScriptEventKind::AsyncProcessMatchResult:
+      case ScriptEventKind::AsyncHttpResult:
+      case ScriptEventKind::StateWatchResult:
+      case ScriptEventKind::IdleWatchResult:
+      case ScriptEventKind::StreamLine:
+      case ScriptEventKind::HttpStreamLine:
+      case ScriptEventKind::HttpStreamClosed:
+        return true;
+      case ScriptEventKind::CallArgs:
+        return event.frame;
+      case ScriptEventKind::Load:
+      case ScriptEventKind::Reload:
+      case ScriptEventKind::Call:
+      case ScriptEventKind::SoundLoadResult:
+      case ScriptEventKind::ColorPickerResult:
+      case ScriptEventKind::SettingsChanged:
+      case ScriptEventKind::Stop:
+        return false;
+      }
+      return false;
+    }
+
+    // Needs `mutex`. Tells the update clock through `result` when the interval the script may keep changes.
+    void chargeCpu(const ScriptEvent& event, std::chrono::nanoseconds cost, std::optional<ScriptResult>& result) {
+      const auto now = std::chrono::steady_clock::now();
+      if (selfCaused(event)) {
+        allowance.charge(cost, event.kind == ScriptEventKind::Update, now);
+      }
+      if (!result.has_value()) {
+        return;
+      }
+      const auto allowed = allowance.interval(updateInterval);
+      const auto least = allowed > updateInterval ? allowed : std::chrono::milliseconds(0);
+      // Each update costs a little more or less: small steps would only rearm the clock.
+      const bool step = least == std::chrono::milliseconds(0) || minUpdateInterval == std::chrono::milliseconds(0)
+          || std::chrono::abs(least - minUpdateInterval) * 4 > minUpdateInterval;
+      if (least != minUpdateInterval && step) {
+        minUpdateInterval = least;
+        result->patch.minUpdateIntervalMs = static_cast<int>(least.count());
+        markSlowed(runtimeName, least != std::chrono::milliseconds(0));
+      }
+      if (allowance.takeNotice(now)) {
+        kLog.warn("'{}' keeps using processor time by itself and now updates less often", runtimeName);
+        DeferredCall::callLater([name = pluginName] {
+          notify::info(
+              kShellNotificationAppName, i18n::tr("plugins.slowed.title"), i18n::tr("plugins.slowed.body", "plugin", name),
+              NoticeTarget::SettingsPage{"plugins"}
+          );
+        });
       }
     }
 
@@ -1021,8 +1119,7 @@ namespace scripting {
     // Surface the auto-disable to the user. Runs on the main thread (notify is not
     // worker-thread safe); fired once per unhealthy episode.
     void notifyUnhealthy(std::string reason) {
-      const std::string name = runtimeName;
-      DeferredCall::callLater([name, reason = std::move(reason)] {
+      DeferredCall::callLater([name = pluginName, reason = std::move(reason)] {
         const std::string bodyKey =
             reason == "timeouts" ? "plugins.auto-disabled.body-timeouts" : "plugins.auto-disabled.body-errors";
         notify::error(
@@ -1207,6 +1304,7 @@ namespace scripting {
     event.args = std::move(args);
     event.snapshot = std::move(snapshot);
     event.budget = kCallBudget;
+    event.frame = options.frame;
     event.coalesce = options.coalesce;
     event.coalesceKey = options.coalesceKey.empty() ? event.functionName : std::move(options.coalesceKey);
     event.droppable = options.droppable;
@@ -1292,6 +1390,13 @@ namespace scripting {
     }
     std::scoped_lock lock(m_state->mutex);
     return m_state->unhealthy;
+  }
+
+  bool pluginSlowed(std::string_view pluginId) {
+    const std::string prefix = std::string(pluginId) + ':';
+    std::scoped_lock lock(g_slowedMutex);
+    const auto entry = g_slowed.lower_bound(prefix);
+    return entry != g_slowed.end() && entry->starts_with(prefix);
   }
 
 } // namespace scripting

@@ -1099,9 +1099,9 @@ build = "shell"
 
 [[feature]]
 name = "plugins: Luau runtime and manager"
-keywords = ["plugin", "plugins", "luau", "mod", "script", "plugin manager", "extension"]
+keywords = ["plugin", "plugins", "luau", "mod", "script", "plugin manager", "extension", "add-on limit"]
 module = "shell"
-entry = ["shell/src/scripting/plugin_manager.cpp", "shell/src/scripting/luau_host.cpp", "shell/src/scripting/plugin_manifest.cpp"]
+entry = ["shell/src/scripting/plugin_manager.cpp", "shell/src/scripting/luau_host.cpp", "shell/src/scripting/plugin_manifest.cpp", "shell/src/scripting/plugin_cpu_allowance.h", "tests/e2e/addon_limit.sh"]
 test = "shell/tests"
 build = "shell"
 
