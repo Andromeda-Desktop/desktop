@@ -18,7 +18,7 @@ use gridcraft_model::{Anchor, HAlign, Orientation, PageOrder, PrintSettings, She
 use serde_json::{Value as Json, json};
 
 use super::{
-    CommandSpec, EngineError, Result, Session, bad, bool_param, cmd, edit, f64_param, has_doc, split_sheet, str_param, target_sheet, u32_param,
+    CommandSpec, Result, Session, bad, bool_param, cmd, edit, f64_param, has_doc, split_sheet, str_param, target_sheet, u32_param,
 };
 
 mod header_footer;
@@ -33,7 +33,6 @@ pub use header_footer::{
 use layout::bands;
 pub(crate) use layout::split_bands;
 pub use layout::{PrintOptions, SheetLayout, layout_sheet, layouts, page_break_bands, paper_size, print_range};
-use layout::{seg_size, segments};
 pub use look::cell_print_text_override;
 
 pub(super) struct PaperCommandParams {
@@ -84,10 +83,6 @@ pub struct RenderedPdf {
 }
 
 // No usable face was found, or the face found lacks a character or a readable outline.
-const MISSING_ARABIC_FONT: &str = "Some Arabic text in this PDF shows as missing characters because no available font could draw it.";
-const MISSING_INDIC_FONT: &str = "Some Devanagari or Gujarati text in this PDF shows as missing characters because no available font could draw it.";
-const MISSING_SCRIPT_FONTS: &str =
-    "Some Arabic, Devanagari or Gujarati text in this PDF shows as missing characters because no available font could draw it.";
 
 /// The pages a print would print, each with its number in the whole job: a page range lists only
 /// the pages in it, under their own numbers.

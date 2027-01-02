@@ -23,6 +23,7 @@
 #include "image_loader.h"
 #include "page_text.h"
 #include "page_edit.h"
+#include "sheet_view.h"
 #include "word_edit.h"
 #include "flow_view.h"
 #include "pages_view.h"
@@ -203,6 +204,7 @@ namespace viewer {
     [[nodiscard]] bool isPdf() const noexcept { return m_mode == Mode::Pdf && !m_word; }
     // A Word file, which shows its pages as a PDF does.
     [[nodiscard]] bool isWord() const noexcept { return m_mode == Mode::Pdf && m_word; }
+    [[nodiscard]] bool isSheet() const noexcept { return m_mode == Mode::Sheet; }
     // Its file is a PDF, whether its pages are there yet or not.
     [[nodiscard]] bool holdsPdf() const;
     // The file opens when it is first shown: one of many must not cost what an open one does.
@@ -296,7 +298,7 @@ namespace viewer {
     void askSaveBeforeClose(std::function<void()> close);
 
   private:
-    enum class Mode : std::uint8_t { Empty, Loading, Locked, Pdf, Image, Error };
+    enum class Mode : std::uint8_t { Empty, Loading, Locked, Pdf, Sheet, Image, Error };
     struct Page {
       std::shared_ptr<preview::MappedFd> pixels;
       std::uint32_t width = 0;
@@ -598,9 +600,13 @@ namespace viewer {
     // Edit: the text and pictures of the pages (viewer_window_edit.cpp).
     void enterEdit();
     void enterWord();
+    void enterSheet();
+    // The file is open, after Info or after its changes were made again.
+    void opened(const preview::HelperMsg& info);
     void keepInView(std::size_t page, const RectF& area); // scrolls as far as it takes
     std::unique_ptr<PageEdit> m_edit;
     std::unique_ptr<WordEdit> m_wordEdit; // of a Word file
+    std::unique_ptr<SheetView> m_sheetView; // of an Excel file
     // The Pages view (viewer_window_pages.cpp).
     [[nodiscard]] bool arranging() const { return m_mode == Mode::Pdf && m_tool == Tool::Arrange && m_pagesView; }
     void enterPages();
@@ -634,6 +640,7 @@ namespace viewer {
     bool m_makeAgain = false; // though there is one
     bool m_unlocked = false;     // opened with a password
     bool m_word = false;
+    bool m_isSheet = false;
     bool m_lockedOffice = false; // the password is for the Office file
     Button* m_makePdfButton = nullptr;
     std::function<void(const DocumentGroup&)> m_makePdf;

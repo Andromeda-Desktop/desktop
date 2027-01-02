@@ -76,6 +76,11 @@ namespace viewer {
           }
         }
       }
+      if (m_sheetView) {
+        done ? done(reply.msg.b) : m_sheetView->changedBy();
+        updateTitle();
+        return;
+      }
       if (made) {
         const auto bytes = reply.data != nullptr ? reply.data->bytes() : std::span<const std::uint8_t>{};
         made(bytes.subspan(std::min<std::size_t>(bytes.size(), static_cast<std::size_t>(reply.msg.a) * 4)));
@@ -243,7 +248,7 @@ namespace viewer {
     if (m_edit && m_edit->redo()) {
       return;
     }
-    if (m_mode == Mode::Pdf) {
+    if (m_mode == Mode::Pdf || isSheet()) {
       history(preview::op::Redo);
     }
   }

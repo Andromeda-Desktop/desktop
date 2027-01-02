@@ -162,10 +162,6 @@ struct Item {
 }
 
 impl Item {
-    fn width(&self, from: usize, to: usize) -> f32 {
-        self.glyphs.iter().filter(|g| g.at >= from && g.at < to).map(|g| g.wide).sum()
-    }
-
     fn piece(&self, text: &str, from: usize, to: usize, x: f32) -> Option<Piece> {
         let (from, to) = (from.max(self.from), to.min(self.to));
         if from >= to {

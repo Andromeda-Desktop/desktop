@@ -12,7 +12,6 @@ pub mod chart_data;
 mod clip_html;
 pub mod cmd;
 pub mod display;
-pub mod file_access;
 pub mod fill;
 pub mod io;
 pub mod links;
@@ -385,7 +384,8 @@ impl DocState {
         calc.rebuild(&wb);
         Self::with_calc(wb, calc, path, title, trust)
     }
-    fn with_calc(mut wb: Workbook, calc: Calc, path: Option<String>, title: String, trust: Trust) -> DocState {
+    /// One whose formulas were read by `calc`, or not yet: then its [`Calc::rebuild`] comes before the first change.
+    pub fn with_calc(mut wb: Workbook, calc: Calc, path: Option<String>, title: String, trust: Trust) -> DocState {
         // Equations arrive without a layout (files never store one); painting reads only the cache.
         wb.refresh_equations();
         let scripts_trusted = !cmd::extra::has_scripts(&wb);

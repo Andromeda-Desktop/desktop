@@ -37,7 +37,7 @@ namespace viewer {
     }
     m_helper->refuse(std::move(refused));
     m_helper->setLost([this, generation = m_generation](const preview::HelperMsg& during) {
-      if (generation != m_generation || (!m_lost && m_pages.empty())) {
+      if (generation != m_generation || (!m_lost && m_pages.empty() && !m_sheetView)) {
         return; // it never opened the document: the answer to Info says so
       }
       if (during.op == preview::op::Save) {
@@ -121,7 +121,7 @@ namespace viewer {
     if (done == m_again.size()) {
       m_helper->request({.op = preview::op::Info}, [this, generation = m_generation](const preview::HelperReply& reply) {
         if (generation == m_generation && reply.msg.op == preview::op::InfoReply) {
-          layOutPages(reply.msg);
+          opened(reply.msg);
         }
       });
       return;
@@ -170,6 +170,9 @@ namespace viewer {
     }
     if (m_wordEdit) {
       m_wordEdit->goOn();
+    }
+    if (m_sheetView) {
+      m_sheetView->start();
     }
     keepUnsaved();
     updateTitle();

@@ -54,4 +54,9 @@ namespace preview {
         || contentType.starts_with("application/vnd.ms-word.");
   }
 
+  bool isSheetType(std::string_view contentType) {
+    return contentType == "application/vnd.ms-excel" || contentType.starts_with("application/vnd.openxmlformats-officedocument.spreadsheetml.")
+        || contentType.starts_with("application/vnd.ms-excel.sheet.") || contentType.starts_with("application/vnd.ms-excel.template.");
+  }
+
 } // namespace preview

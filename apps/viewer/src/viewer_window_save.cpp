@@ -47,7 +47,7 @@ namespace viewer {
 
   std::unique_ptr<Node> ViewerWindow::buildHistory() {
     m_undoButton = m_redoButton = nullptr;
-    if (m_mode != Mode::Pdf || captionFit(m_window.contentSize().first) == CaptionFit::SaveAlone) {
+    if ((m_mode != Mode::Pdf && !isSheet()) || captionFit(m_window.contentSize().first) == CaptionFit::SaveAlone) {
       return nullptr;
     }
     const float s = m_window.uiScale();

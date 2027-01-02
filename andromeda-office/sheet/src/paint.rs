@@ -628,10 +628,12 @@ impl Painter {
         };
 
         let mut size = 1.0;
+        // A number may fill the margins too before it turns into signs.
+        let most = (width - before - after).max(1.0);
         if number && !turned && !stacked {
-            if block.width > room && a.shrink {
+            if block.width > most && a.shrink {
                 size = room / block.width;
-            } else if block.width > room {
+            } else if block.width > most {
                 // General gives up digits before it gives up.
                 let mut fits = None;
                 if let (Value::Number(n), "General" | "@") = (value, code) {
@@ -640,7 +642,7 @@ impl Painter {
                         count -= 1;
                         let Some(less) = gridcraft_numfmt::format_general_fit_in(*n, count, wb.region) else { break };
                         let b = self.kept.plain(&less, &face, rtl);
-                        if b.width <= room && less.chars().any(|c| c.is_ascii_digit()) {
+                        if b.width <= most && less.chars().any(|c| c.is_ascii_digit()) {
                             fits = Some(b);
                         }
                     }

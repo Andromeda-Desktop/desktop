@@ -96,7 +96,7 @@ namespace preview {
       return nullptr;
     }
     const std::string helper = helperPath();
-    const std::string kindArg = kind == HelperKind::Pdf ? "pdf" : kind == HelperKind::Word ? "word" : kind == HelperKind::Media ? "media"
+    const std::string kindArg = kind == HelperKind::Pdf ? "pdf" : kind == HelperKind::Word ? "word" : kind == HelperKind::Sheet ? "sheet" : kind == HelperKind::Media ? "media"
         : kind == HelperKind::MediaSoftware                         ? "media-sw"
         : kind == HelperKind::Font                                  ? "font"
         : kind == HelperKind::Compare                               ? "compare"
@@ -220,12 +220,16 @@ namespace preview {
     case op::PicturePlace:
     case op::PictureSwap:
     case op::PictureAdd:
-    case op::PenChange: return true;
+    case op::PenChange:
+    case op::SheetChange: return true;
     default: return false;
     }
   }
 
   HelperClient::About HelperClient::about(const HelperMsg& msg) {
+    if (msg.op == op::SheetTile) {
+      return {msg.op, (msg.a * 0x9E3779B1U) ^ (msg.b * 0x85EBCA77U) ^ (msg.c * 0xC2B2AE3DU)}; // one part of a sheet, not the sheet
+    }
     // The top bits of a page to draw are its turn.
     const bool drawn = msg.op == op::Render || msg.op == op::RenderTile;
     return {msg.op, drawn ? msg.a & ((1U << kTurnShift) - 1) : msg.a};

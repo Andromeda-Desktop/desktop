@@ -12,5 +12,7 @@ namespace preview {
 
   // A Word file that our own engine opens.
   [[nodiscard]] bool isWordType(std::string_view contentType);
+  // A workbook our own engine opens.
+  [[nodiscard]] bool isSheetType(std::string_view contentType);
 
 } // namespace preview

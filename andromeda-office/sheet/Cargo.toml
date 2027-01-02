@@ -18,6 +18,7 @@ gridcraft-formula = { workspace = true }
 gridcraft-model = { workspace = true }
 gridcraft-numfmt = { workspace = true }
 gridcraft-xlsx = { workspace = true }
+serde_json = { workspace = true }
 unicode-bidi = { workspace = true }
 unicode-linebreak = { workspace = true }
 wordcraft-doc = { workspace = true }

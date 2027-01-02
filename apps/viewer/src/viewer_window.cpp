@@ -335,6 +335,7 @@ namespace viewer {
     }
     m_edit.reset(); // its textures go with the others
     m_wordEdit.reset();
+    m_sheetView.reset();
     m_aloud.reset();
     m_reader.reset();
     m_decoder.cancel();
@@ -430,8 +431,11 @@ namespace viewer {
     m_edit.reset();
     if (!m_lost) {
       m_wordEdit.reset();
+      m_sheetView.reset();
     } else if (m_wordEdit) {
       m_wordEdit->forget(); // what is typed meanwhile waits in it
+    } else if (m_sheetView) {
+      m_sheetView->forget();
     }
     m_formMaker.reset();
     if (m_tool == Tool::Form) {
@@ -489,8 +493,9 @@ namespace viewer {
     m_asleep.reset();
     m_identity = file;
     clearDocument();
-    m_word = false;
+    m_word = m_isSheet = false;
     m_wordEdit.reset();
+    m_sheetView.reset();
     ++m_document;
     m_saving = false;
     m_file.reset();
@@ -522,6 +527,9 @@ namespace viewer {
     } else if (preview::isWordType(type)) {
       m_word = true;
       openPdf();
+    } else if (preview::isSheetType(type)) {
+      m_isSheet = true;
+      openPdf();
     } else if (kind == preview::FileKind::Image) {
       setPhotoSet(group);
       openImage();
@@ -549,7 +557,7 @@ namespace viewer {
   }
 
   bool ViewerWindow::holdsPdf() const {
-    return isPdf() || (m_mode == Mode::Locked && !m_lockedOffice && !m_word) || (m_asleep && g_ascii_strcasecmp(m_path.extension().c_str(), ".pdf") == 0);
+    return isPdf() || (m_mode == Mode::Locked && !m_lockedOffice && !m_word && !m_isSheet) || (m_asleep && g_ascii_strcasecmp(m_path.extension().c_str(), ".pdf") == 0);
   }
 
   void ViewerWindow::fail(std::string reason) {
@@ -590,7 +598,9 @@ namespace viewer {
       m_file = OpenedFile::open(m_path);
     }
     // Without a file the helper says what is wrong with its name.
-    m_helper = preview::HelperClient::start(m_word ? preview::HelperKind::Word : preview::HelperKind::Pdf, m_file ? m_file->path() : m_path.string());
+    const auto kind = m_isSheet ? preview::HelperKind::Sheet : m_word ? preview::HelperKind::Word : preview::HelperKind::Pdf;
+    m_helper = preview::HelperClient::start(kind, m_file ? m_file->path() : m_path.string(),
+                                            m_isSheet ? preview::HelperClient::kSheetTimeout : preview::HelperClient::kRequestTimeout);
     m_paper = Paper::White; // a new helper draws on white
     if (!m_helper) {
       m_lost ? tellNotRepaired(false) : fail(i18n::tr("viewer.errors.helper"));
@@ -634,7 +644,7 @@ namespace viewer {
         } else if (m_lost) {
           tellNotRepaired(false);
         } else {
-          fail(pdfFailure(reply, m_word));
+          fail(pdfFailure(reply, m_word || m_isSheet));
         }
         return;
       }
@@ -644,11 +654,19 @@ namespace viewer {
       if (m_lost) {
         changeAgain();
       } else {
-        layOutPages(reply.msg);
+        opened(reply.msg);
       }
     });
     if (!bytes.empty()) {
       util::secureWipe(bytes.data(), bytes.size());
+    }
+  }
+
+  void ViewerWindow::opened(const preview::HelperMsg& info) {
+    if (m_isSheet) {
+      enterSheet();
+    } else {
+      layOutPages(info);
     }
   }
 
@@ -2647,6 +2665,10 @@ namespace viewer {
   }
 
   void ViewerWindow::selectAll() {
+    if (m_sheetView) {
+      m_sheetView->selectAll();
+      return;
+    }
     if (m_wordEdit) {
       m_wordEdit->selectAll();
       return;
@@ -2688,6 +2710,10 @@ namespace viewer {
   }
 
   void ViewerWindow::copySelection() {
+    if (m_sheetView) {
+      m_sheetView->copy();
+      return;
+    }
     if (m_wordEdit) {
       m_wordEdit->copy();
       return;
@@ -2769,6 +2795,10 @@ namespace viewer {
   }
 
   void ViewerWindow::zoomIn() {
+    if (m_sheetView) {
+      m_sheetView->zoomBy(1);
+      return;
+    }
     if (arranging()) {
       m_pagesView->resize(1);
       return;
@@ -2787,6 +2817,10 @@ namespace viewer {
   }
 
   void ViewerWindow::zoomOut() {
+    if (m_sheetView) {
+      m_sheetView->zoomBy(-1);
+      return;
+    }
     if (arranging()) {
       m_pagesView->resize(-1);
       return;
@@ -2805,6 +2839,10 @@ namespace viewer {
   }
 
   void ViewerWindow::zoomFit() {
+    if (m_sheetView) {
+      m_sheetView->setZoom(1.0F);
+      return;
+    }
     if (flows()) {
       setFlowSize(0);
       return;
@@ -2820,6 +2858,10 @@ namespace viewer {
   }
 
   void ViewerWindow::zoomActual() {
+    if (m_sheetView) {
+      m_sheetView->setZoom(1.0F);
+      return;
+    }
     if (flows()) {
       setFlowSize(0);
       return;
@@ -3044,6 +3086,9 @@ namespace viewer {
     if (!event.pressed) {
       return false;
     }
+    if (m_sheetView) {
+      return m_sheetView->onKey(event);
+    }
     const bool shift = (event.modifiers & KeyMod::Shift) != 0;
     if (m_chapters && m_chapters->onKey(event)) {
       return true;
@@ -3171,6 +3216,9 @@ namespace viewer {
     if (m_wordEdit) {
       m_wordEdit->forget();
     }
+    if (m_sheetView) {
+      m_sheetView->forget();
+    }
     m_ghost.reset();
     m_root = nullptr;
     m_bars = nullptr;
@@ -3290,6 +3338,9 @@ namespace viewer {
       break;
     case Mode::Image:
       root->addChild(buildPhoto(renderer));
+      break;
+    case Mode::Sheet:
+      root->addChild(m_sheetView->build(width, height));
       break;
     case Mode::Pdf:
       root->addChild(arranging() ? m_pagesView->build(renderer, width, height, barSpace()) : flows() ? buildFlow() : buildPages(renderer));
@@ -3508,7 +3559,7 @@ namespace viewer {
 
   void ViewerWindow::zoomMenu() {
     // Of the caption, what had no room there. Full screen has none, and the keys.
-    const bool steps = !m_window.fullscreen() && m_mode == Mode::Pdf && (m_undoButton == nullptr || !m_undoButton->parent()->visible());
+    const bool steps = !m_window.fullscreen() && (m_mode == Mode::Pdf || isSheet()) && (m_undoButton == nullptr || !m_undoButton->parent()->visible());
     const bool send = !m_window.fullscreen() && (m_shareButton == nullptr || !m_shareButton->visible());
     if (!m_zoomLabel || !m_zoomOut || (m_zoomOut->visible() && !steps && !send)) {
       zoomFit();
@@ -3567,7 +3618,7 @@ namespace viewer {
   }
 
   void ViewerWindow::fitWords(float width) {
-    if (m_mode == Mode::Pdf && m_captionFit != captionFit(width)) {
+    if ((m_mode == Mode::Pdf || isSheet()) && m_captionFit != captionFit(width)) {
       rebuild(kCaption);
     }
   }
@@ -3625,7 +3676,7 @@ namespace viewer {
                                 .height = Tokens::sizeControlM * s,
                                 .onClick = [this] { m_window.commands().run("file.share"); }}));
     };
-    if (m_mode != Mode::Pdf && m_mode != Mode::Image) {
+    if (m_mode != Mode::Pdf && m_mode != Mode::Image && !isSheet()) {
       return bar;
     }
     if (m_mode == Mode::Image) {
@@ -3643,6 +3694,10 @@ namespace viewer {
     bar->addChild(ui::row({.flexGrow = 1.0F}));
     // A split pane and a narrow window have room for one button: it says the word in hand and opens the others as a menu.
     m_captionFit = captionFit(m_window.contentSize().first);
+    if (isSheet()) {
+      addShare(*bar);
+      return bar;
+    }
     if (m_word) {
       // The tools work on a PDF.
     } else if (m_captionFit >= CaptionFit::OneWord) {

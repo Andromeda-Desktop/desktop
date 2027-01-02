@@ -5,8 +5,6 @@ use super::{
     Visibility, Workbook, bad, bool_param, split_sheet, str_param,
 };
 
-/// Cells in a page block above which only stored cells are visited (not every grid position).
-pub(super) const DENSE_BLOCK: u64 = 60_000;
 
 // ---------------------------------------------------------------- paper
 
@@ -488,22 +486,6 @@ pub fn layouts(wb: &Workbook, opts: &PrintOptions) -> Vec<SheetLayout> {
         out.extend(layout_sheet(wb, fallback, opts, None));
     }
     out
-}
-
-/// Segments of a page along one axis: repeated titles (before the band) then the band.
-pub(super) fn segments(titles: Option<(u32, u32)>, band: (u32, u32)) -> Vec<(u32, u32)> {
-    let mut v = Vec::new();
-    if let Some((a, b)) = titles
-        && a < band.0
-    {
-        v.push((a, b.min(band.0 - 1)));
-    }
-    v.push(band);
-    v
-}
-
-pub(super) fn seg_size(sh: &Sheet, seg: (u32, u32), rows: bool) -> f32 {
-    if rows { (seg.0..=seg.1).map(|r| sh.row_height(r)).sum() } else { (seg.0..=seg.1).map(|c| sh.col_width(c)).sum() }
 }
 
 #[cfg(test)]

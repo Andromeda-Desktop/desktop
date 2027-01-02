@@ -220,6 +220,19 @@ namespace preview {
     // last PenReply or nothing for where the last change ended, a line break, looks with a tab after each, a line break,
     // the text -> EditReply.
     inline constexpr std::uint32_t PenChange = 97;
+    // An Excel file: fd = JSON, one of the engine's commands or several ({"do": its name, "with": {...}}); none asks only
+    // what is so now -> SheetReply.
+    inline constexpr std::uint32_t Sheet = 104;
+    // A part of a sheet: a = sheet, b = x, c = y, d = width << 16 | height in pixels of the scale, e = the scale in
+    // thousandths -> Page.
+    inline constexpr std::uint32_t SheetTile = 105;
+    // a = sheet: where its rows and columns stand -> SheetLinesReply.
+    inline constexpr std::uint32_t SheetLines = 106;
+    // Works out what the first change needs, when there is nothing else to do -> SheetReply without data.
+    inline constexpr std::uint32_t SheetReady = 107;
+    // A change, or several that are one step: fd = JSON as for Sheet, and in the first "at", what was chosen then
+    // -> EditReply with c = the changes the workbook holds, or Error: the next SheetReply says why.
+    inline constexpr std::uint32_t SheetChange = 108;
     inline constexpr std::uint32_t InfoReply = 0x81;
     inline constexpr std::uint32_t Page = 0x82;
     inline constexpr std::uint32_t TextReply = 0x83;
@@ -297,6 +310,10 @@ namespace preview {
     inline constexpr std::uint32_t CopyOfficed = 0xc0;
     // a = pages looked at, b = those that are a picture without words.
     inline constexpr std::uint32_t CopyWorded = 0xc1;
+    // a = bytes; fd = JSON: "state", and "answer", or "refused" with the reason.
+    inline constexpr std::uint32_t SheetReply = 0xc4;
+    // a = sheet; fd = its lines (apps/viewer/src/sheet_lines.h).
+    inline constexpr std::uint32_t SheetLinesReply = 0xc5;
     // a = changes, b = lines both have, c = pairs of pages; fd = what CompareList::read() takes.
     inline constexpr std::uint32_t Compared = 0xa2;
     // a = the pair, b = places; fd = per place its box on the older and on the newer page.
@@ -380,7 +397,7 @@ namespace preview {
   inline constexpr std::uint32_t kHiddenFiles = 16;
   inline constexpr std::uint32_t kHiddenScripts = 32;
 
-  enum class HelperKind : std::uint8_t { Text, Pdf, Word, Media, MediaSoftware, Font, Copy, Compare };
+  enum class HelperKind : std::uint8_t { Text, Pdf, Word, Sheet, Media, MediaSoftware, Font, Copy, Compare };
 
   // Closes the fd when the last copy goes away.
   class SharedFd {
@@ -435,6 +452,8 @@ namespace preview {
     static constexpr std::chrono::seconds kRequestTimeout{10};
     // A large document on a slow drive takes minutes to write.
     static constexpr std::chrono::minutes kSaveTimeout{10};
+    // A workbook of a million rows is read whole before it shows.
+    static constexpr std::chrono::minutes kSheetTimeout{2};
 
     // Starts the helper on `path` (Copy and Compare: "-"); nullptr when it cannot start.
     static std::unique_ptr<HelperClient> start(HelperKind kind, const std::string& path,

@@ -705,6 +705,11 @@
     "split-done": "{count} files are in {name}",
     "split-failed": "The files could not be saved"
   },
+  "sheet": {
+    "average": "Average {value}",
+    "count": "Count {value}",
+    "sum": "Sum {value}"
+  },
   "scans": {
     "clean": "Clean up scans",
     "working": "Cleaning page {done} of {all}",

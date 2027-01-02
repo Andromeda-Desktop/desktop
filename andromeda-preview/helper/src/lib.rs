@@ -23,6 +23,7 @@ mod remarks;
 pub mod scans;
 mod seal;
 pub mod select;
+pub mod sheet;
 pub mod turn;
 pub mod word;
 pub mod words;
@@ -47,6 +48,9 @@ pub enum Source {
     /// A Word file, before the first request and after.
     OpeningWord(File),
     Word(Box<word::WordFile>),
+    /// An Excel file with its name, before the first request and after.
+    OpeningSheet(String, File),
+    Sheet(Box<sheet::SheetFile>),
     Media(media::Media),
     Font(font::Font),
 }
@@ -86,6 +90,18 @@ pub fn serve(sock: BorrowedFd<'_>, mut source: Source) -> std::io::Result<()> {
                 }
             }
         }
+        if let Source::OpeningSheet(name, file) = source {
+            let opened = sheet::SheetFile::open(&name, file, if req.op == OP_INFO { &payload } else { &[] });
+            payload.fill(0);
+            std::hint::black_box(&payload);
+            match opened {
+                Ok(sheet) => source = Source::Sheet(Box::new(sheet)),
+                Err(code) => {
+                    proto::send(sock, &Msg::error(code), None)?;
+                    return Ok(());
+                }
+            }
+        }
         // No reply: the window asks for its pages again after it.
         if let (Source::Pdf(pdf), proto::OP_PAPER) = (&mut source, req.op) {
             pdf.set_paper(paper::Paper::from_wire(req.a));
@@ -98,6 +114,17 @@ pub fn serve(sock: BorrowedFd<'_>, mut source: Source) -> std::io::Result<()> {
             }
             let writes = matches!(req.op, proto::OP_SAVE | proto::OP_UNDO | proto::OP_REDO | proto::OP_PEN_CHANGE);
             match if writes { word.change(&req, req_fd) } else { word.answer(&req, &payload) } {
+                Ok((msg, fd)) => proto::send(sock, &msg, fd.as_ref().map(AsFd::as_fd))?,
+                Err(code) => proto::send(sock, &Msg::error(code), None)?,
+            }
+            continue;
+        }
+        if let Source::Sheet(sheet) = &mut source {
+            if req.op == proto::OP_PAPER {
+                sheet.set_paper(paper::Paper::from_wire(req.a));
+                continue;
+            }
+            match sheet.answer(&req, req_fd) {
                 Ok((msg, fd)) => proto::send(sock, &msg, fd.as_ref().map(AsFd::as_fd))?,
                 Err(code) => proto::send(sock, &Msg::error(code), None)?,
             }

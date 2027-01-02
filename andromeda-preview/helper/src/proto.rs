@@ -277,6 +277,24 @@ pub const PEN_LOOK: u32 = 3;
 /// colour), f32 its size or 0, u32 that colour, u32 bytes of its font and of its style, then u32 page and 4 f32 for each
 /// rectangle, then the place, the font and the style.
 pub const OP_PEN_REPLY: u32 = 0xac;
+/// An Excel file. fd = JSON, one of the engine's commands or several: `{"do": its name, "with": {…}}`; without one only
+/// what is so now. Reply `OP_SHEET_REPLY`.
+pub const OP_SHEET: u32 = 104;
+/// A part of a sheet: a = sheet, b = x, c = y, d = width << 16 | height, in pixels of the scale, e = the scale in
+/// thousandths. Reply `OP_PAGE`.
+pub const OP_SHEET_TILE: u32 = 105;
+/// a = sheet: where its rows and columns stand. Reply `OP_SHEET_LINES_REPLY`.
+pub const OP_SHEET_LINES: u32 = 106;
+/// Gets it ready for the first change, when there is nothing else to do. Reply `OP_SHEET_REPLY` without data.
+pub const OP_SHEET_READY: u32 = 107;
+/// A change, or several that are one step: fd = JSON as for `OP_SHEET`, and in the first `"at": {"sheet", "range", "active"}`,
+/// what was chosen then, so that the changes alone make the workbook again. Reply `OP_EDIT_REPLY` with c = the changes it
+/// holds, or `ERR_VALUE`: the next `OP_SHEET_REPLY` says why.
+pub const OP_SHEET_CHANGE: u32 = 108;
+/// a = bytes; fd = JSON: `state` (`andromeda_sheet::book::Book::state`), and `answer`, or `refused` with the reason.
+pub const OP_SHEET_REPLY: u32 = 0xc4;
+/// a = sheet; fd = `andromeda_sheet::book::Book::lines`.
+pub const OP_SHEET_LINES_REPLY: u32 = 0xc5;
 pub const OP_INFO_REPLY: u32 = 0x81;
 /// a = page, b = width, c = height, d = stride; fd = ARGB32 premultiplied pixels (cairo layout).
 pub const OP_PAGE: u32 = 0x82;
@@ -404,6 +422,8 @@ pub const KIND_TEXT: u32 = 1;
 pub const KIND_PDF: u32 = 2;
 /// A Word file: the info reply is as for a PDF.
 pub const KIND_WORD: u32 = 4;
+/// An Excel file: b = its sheets.
+pub const KIND_SHEET: u32 = 5;
 /// Info reply for media: b = width, c = height, d = duration in ms, e = FLAG_* bits.
 pub const KIND_MEDIA: u32 = 3;
 pub const FLAG_VIDEO: u32 = 1;

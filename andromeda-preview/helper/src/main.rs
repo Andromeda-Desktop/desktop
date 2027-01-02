@@ -1,4 +1,4 @@
-//! `andromeda-preview-helper <pdf|word|copy|compare|text|font|media|media-sw> <path>`, started by `andromeda-preview` with a `SOCK_SEQPACKET` socket
+//! `andromeda-preview-helper <pdf|word|sheet|copy|compare|text|font|media|media-sw> <path>`, started by `andromeda-preview` with a `SOCK_SEQPACKET` socket
 //! on fd 3, an empty environment apart from HOME and `XDG_CACHE_HOME`, and no other fds.
 //! `andromeda-preview-helper thumbnail[-video|-font] <size> <input> <output.png>`: freedesktop thumbnailers for PDFs,
 //! videos (a frame at 10 %) and fonts (data/andromeda-{pdf,video,font}.thumbnailer), sandboxed the same way once both
@@ -93,7 +93,7 @@ fn main() -> ExitCode {
         }
     }
     let [_, kind, path] = args.as_slice() else {
-        eprintln!("usage: andromeda-preview-helper <pdf|word|copy|compare|text|font|media|media-sw> <path>");
+        eprintln!("usage: andromeda-preview-helper <pdf|word|sheet|copy|compare|text|font|media|media-sw> <path>");
         return ExitCode::from(2);
     };
     let sock = socket();
@@ -121,7 +121,7 @@ fn main() -> ExitCode {
     let mut file = match std::fs::File::open(path) {
         Ok(file) => file,
         Err(e) => {
-            if kind == "pdf" || kind == "word" {
+            if kind == "pdf" || kind == "word" || kind == "sheet" {
                 use andromeda_preview_helper::proto;
                 use std::os::fd::AsFd;
                 let code = match e.kind() {
@@ -142,7 +142,7 @@ fn main() -> ExitCode {
     if kind == "pdf" {
         andromeda_preview_helper::system_fonts::load();
     }
-    if kind == "word" {
+    if kind == "word" || kind == "sheet" {
         andromeda_preview_helper::word::load_fonts();
     }
     let profile = if kind == "media" || kind == "media-sw" { sandbox::Profile::Media } else { sandbox::Profile::Document };
@@ -169,6 +169,19 @@ fn main() -> ExitCode {
         },
         "pdf" => Source::OpeningPdf(file),
         "word" => Source::OpeningWord(file),
+        "sheet" => {
+            let name = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            // A formula inside a formula goes as deep as Excel lets it, which is deeper than the stack this starts with.
+            let room = std::thread::Builder::new().stack_size(256 << 20).spawn(move || serve(rustix::fd::AsFd::as_fd(&sock), Source::OpeningSheet(name, file)));
+            return match room.map(std::thread::JoinHandle::join) {
+                Ok(Ok(Ok(()))) => ExitCode::SUCCESS,
+                Ok(Ok(Err(e))) | Err(e) => {
+                    eprintln!("andromeda-preview-helper: {e}");
+                    ExitCode::from(1)
+                }
+                Ok(Err(_)) => ExitCode::from(1),
+            };
+        }
         "media" | "media-sw" => match pipeline.map(|p| andromeda_preview_helper::media::Media::open(p, file)).unwrap_or(Err(0)) {
             Ok(media) => Source::Media(media),
             Err(_) => {
