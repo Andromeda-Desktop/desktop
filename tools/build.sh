@@ -46,12 +46,45 @@ room_mb() {
   fi
   echo "$room"
 }
+# at_work: the processes of the pool's builds that have no children, each thread of a rustc for itself. A job in use has
+# one or more of them, so there are never more jobs in use than this.
+at_work() {
+  ps -e -o pid=,ppid=,nlwp=,comm= | awk -v users="$(tr '\n' ' ' < "$pool.users")" -v keepers="$(tr '\n' ' ' < "$pool.keepers")" '
+    BEGIN { split(users, u, " "); for (i in u) ours[u[i]] = 1; split(keepers, k, " "); for (i in k) keeper[k[i]] = 1 }
+    { parent[$1] = $2; threads[$1] = $4 == "rustc" ? $3 : 1; if (!($1 in keeper)) child[$2] = 1 }
+    END {
+      for (p in parent) {
+        if (p in child || p in ours) continue
+        for (q = p; q in parent && !(q in ours) && !(q in keeper); q = parent[q]) {}
+        if (q in ours) n += threads[p]
+      }
+      print n + 0
+    }'
+}
+# find_lost: a build that was killed took its jobs along. Jobs that are neither free, held nor at work in three looks
+# are lost: new ones take their place. Needs the lock of the pool, and sets seen and lost for the next look.
+find_lost() {
+  local size free=0 missing
+  size=$(cat "$pool.size" 2> /dev/null) || return 0
+  while read -r -N 1 -t 0.01 -u 8 _; do ((++free)); done
+  ((free == 0)) || printf '%*s' "$free" '' | tr ' ' + >&8
+  missing=$((size - free - $(cat "$pool.held") - $(at_work)))
+  if ((missing <= 0)); then
+    seen=0
+    return
+  fi
+  ((seen > 0 && lost < missing)) || lost=$missing
+  ((++seen < 3)) && return
+  printf '%*s' "$lost" '' | tr ' ' + >&8
+  seen=0
+}
 # keep_pool BUILD: while BUILD lives and there is no room, holds back every job that ends, and gives one back a second
 # once there is room for it again. Jobs that run go on.
 # One build does it for all. What it holds stands in $pool.held, so the next one goes on from there, and every build
 # keeps the one job that needs no pool.
 keep_pool() {
-  local build=$1 room held taken until
+  local build=$1 room held taken until seen=0 lost=0 pass=0
+  echo "$BASHPID" >> "$pool.keepers"
   exec 9> "$pool.keeper" 8<> "$pool"
   until flock -w 1 9; do kill -0 "$build" 2> /dev/null || return 0; done
   while kill -0 "$build" 2> /dev/null; do
@@ -75,11 +108,12 @@ keep_pool() {
       printf + >&8
     fi
     echo "$held" > "$pool.held"
+    ((++pass % 3)) || find_lost
     flock -u 7
   done
 }
-# Last stage, in its slot: joins the pool and becomes the command. A build that was killed took its jobs along, so the
-# first one in a pool that no live build uses fills it anew. ninja, cargo and make run one job each without asking.
+# Last stage, in its slot: joins the pool and becomes the command. The first one in a pool that no live build uses fills
+# it anew. ninja, cargo and make run one job each without asking.
 if [ -n "${DESKTOP_BUILD_POOL:-}" ]; then
   pool=$DESKTOP_BUILD_POOL
   unset DESKTOP_BUILD_POOL
@@ -96,7 +130,12 @@ if [ -n "${DESKTOP_BUILD_POOL:-}" ]; then
     while read -r -N 1 -t 0.01 -u 8 _; do :; done
     for ((i = 1; i < jobs; i++)); do printf + >&8; done
     echo 0 > "$pool.held"
+    echo $((jobs - 1)) > "$pool.size"
+    : > "$pool.keepers"
   fi
+  touch "$pool.keepers"
+  # A pool that an older copy of this script made has no size yet.
+  [ -s "$pool.size" ] || echo $((jobs - 1)) > "$pool.size"
   printf '%s\n' "${live[@]}" $$ | sed '/^$/d' > "$pool.users"
   flock -u 7
   keep_pool $$ < /dev/null > /dev/null 2>&1 &

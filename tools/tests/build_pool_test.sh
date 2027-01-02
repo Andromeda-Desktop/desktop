@@ -50,6 +50,21 @@ killed() {
   ((got == 12)) || { echo "FAIL: after a killed build only $got jobs run at once"; return 1; }
 }
 
+killed_beside() { # a killed build's jobs come back while another one goes on
+  machine 16 32000 20000
+  mkdir own
+  (cd own && project f 700)
+  project c 200
+  run c & sleep 0.6
+  DESKTOP_BUILD_POOL=$PWD/pool "$build" ninja -C own/f > f.out 2>&1 & going=$!
+  sleep 0.6
+  kill -9 "$(head -n 1 pool.users)"
+  sleep 13
+  got=$(awk '{ n += $1 } END { print n }' own/log)
+  kill "$going" && wait "$going" || true
+  ((got >= 11 && got <= 13)) || { echo "FAIL: beside a killed build $got jobs run at once, not 12"; return 1; }
+}
+
 sized() { # <cores> <total MB> <jobs>
   machine "$1" "$2" "$(($2 / 2))"
   project a 30
@@ -117,6 +132,7 @@ part() { # <name> <function> [arg...]
 }
 part shared shared
 part killed killed
+part killed_beside killed_beside
 part small sized 4 8000 2
 part middle sized 16 16000 6
 part little_memory sized 16 8000 2
