@@ -136,7 +136,7 @@ void VirtualListView::notifyItemChanged(std::size_t index) {
   for (auto& boundIndex : m_slotBoundIndex) {
     if (boundIndex.has_value() && *boundIndex == index) {
       boundIndex.reset();
-      markLayoutDirty();
+      markLocalLayoutDirty(); // the view's own size comes from its parent alone
     }
   }
 }
