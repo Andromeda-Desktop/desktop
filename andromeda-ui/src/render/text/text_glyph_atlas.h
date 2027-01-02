@@ -5,9 +5,10 @@
 
 #include <cairo.h>
 #include <cstdint>
-#include <pango/pango.h>
 #include <unordered_map>
 #include <vector>
+
+using PangoFont = struct _PangoFont;
 
 // Glyphs of UI text: each (scaled font, glyph, x subpixel phase) is rasterized once into one texture page,
 // and labels draw quads from it. An Alpha page holds coverage tinted in the shader; an Rgba page holds premultiplied

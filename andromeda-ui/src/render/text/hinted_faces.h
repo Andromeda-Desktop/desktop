@@ -6,11 +6,12 @@
 #include <map>
 #include <memory>
 #include <optional>
-#include <pango/pangocairo.h>
 #include <string>
 #include <tuple>
 #include <unordered_map>
 #include <vector>
+
+using PangoFont = struct _PangoFont;
 
 // The number a scaled font is known by: unlike its address, never given to another one.
 std::uint64_t scaledFontId(cairo_scaled_font_t* font) noexcept;

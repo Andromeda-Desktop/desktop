@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fontconfig/fontconfig.h>
+#include <pango/pangocairo.h>
 #include <string>
 
 // A variable font drawn from its own faces has the pixels Cairo gives it, whatever size or weight came before, and a
