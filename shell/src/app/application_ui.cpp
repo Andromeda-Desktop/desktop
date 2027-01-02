@@ -1642,6 +1642,7 @@ void Application::initDockAndWidgetControllers() {
     });
   }
   m_dock.setLiveActivities(&m_liveActivities);
+  m_dock.setLinkProvider([this] { return m_linkService.get(); });
   m_dock.setFileOps(m_desktopIcons.fileOps(), &m_desktopIcons.watcher());
   m_configService.addReloadCallback(
       // The icons keep clear of the bar and the dock.

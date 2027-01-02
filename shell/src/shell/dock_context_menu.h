@@ -5,6 +5,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -40,6 +41,9 @@ namespace shell::dock {
     std::optional<bool> alwaysFastGraphics;
     std::function<void()> openOnFastGraphics;
     std::function<void(bool fast)> setAlwaysFastGraphics;
+    // The connected phone that can go on with what the app shows; empty hides the row.
+    std::string phone;
+    std::function<void()> continueOnPhone;
     std::function<void()> closeMenu;
     std::function<void()> onFirstPresent;
   };

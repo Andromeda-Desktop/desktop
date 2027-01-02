@@ -22,6 +22,9 @@
 #include "render/scene/node.h"
 #include "shell/chrome_motion.h"
 #include "dbus/desktop_file_ops.h"
+#include "dbus/link/link_service.h"
+#include "phone/phone_state.h"
+#include "system/app_handoff.h"
 #include "shell/dock_context_menu.h"
 #include "dock/dock_drop.h"
 #include "render/scene/input_area.h"
@@ -2177,6 +2180,17 @@ void Dock::openItemMenu(shell::dock::DockInstance& instance, const shell::dock::
       .closeMenu = [this] { closeItemMenu(); },
       .onFirstPresent = [this] { finishPreviewHandoff(); },
   };
+  LinkService* link = m_link ? m_link() : nullptr;
+  const LinkDevice* phone = link != nullptr ? phone::primary(*link) : nullptr;
+  const std::string package{app_handoff::androidPackage(entryId)};
+  if (phone != nullptr && phone->connected && !package.empty() && !windows.empty()) {
+    callbacks.phone = phone->name;
+    callbacks.continueOnPhone = [this, id = phone->id, package, name = action.entry.name] {
+      if (LinkService* target = m_link(); target != nullptr) {
+        target->continueOnPhone(id, package, name);
+      }
+    };
+  }
 
   const auto& models = instance.snapshot.items;
   const auto model = std::ranges::find(models, action.idLower, &shell::dock::DockItemModel::idLower);

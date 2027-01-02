@@ -23,6 +23,7 @@
 #include <unordered_map>
 #include <vector>
 
+struct DesktopEntry;
 class ClipboardService;
 class IpcService;
 class NotificationManager;
@@ -166,6 +167,8 @@ public:
   void share(const std::string& deviceId, const std::string& kind, const std::string& text);
   // The clipboard's text, as a link when it is one.
   void shareClipboard(const std::string& deviceId);
+  // Sends the phone what the running Android app shows, as a link; says so when the app gives no address.
+  void continueOnPhone(const std::string& deviceId, const std::string& package, const std::string& appName);
   /// Opens the phone's folder under ~/Phone, which andromeda-link-mount serves while the phone allows browsing.
   void browse(const std::string& deviceId);
   /// Opens the Link app on its Mirror page, which shows the current phone's screen.
@@ -258,6 +261,11 @@ private:
   void detach();
   void notify();
   void onReceived(const std::string& deviceId, const std::string& kind, const std::string& text);
+  // `here` opens the link; without one, `phoneApp` is the name of the phone's app for it, or empty.
+  void showReceivedLink(
+      const std::string& device, const std::string& url, const std::optional<DesktopEntry>& here,
+      const std::string& phoneApp
+  );
   void answerHotspot(std::uint32_t notification, const std::string& deviceId, bool allow, bool always);
   void onOffered(
       const std::string& transferId, const std::string& deviceId,
@@ -361,5 +369,8 @@ private:
   std::optional<LinkPairingOutcome> m_outcome;
   bool m_available = false;
   // Last member: expires first, so a worker reply never reaches a dying service.
+  // The last LinkApp: a link on its way in, and the phone's app that opens it.
+  std::string m_appLink;
+  std::string m_appLabel;
   std::shared_ptr<int> m_alive = std::make_shared<int>(0);
 };

@@ -474,6 +474,7 @@ _noctalia_source_paths = [
   'src/dbus/notification/notification_portal.cpp',
   'src/dbus/notification/notification_service.cpp',
   'src/dbus/link/link_service.cpp',
+  'src/system/app_handoff.cpp',
   'src/dbus/link/link_device_state.cpp',
   'src/dbus/link/quickshare_service.cpp',
   'src/dbus/andromeda/lock_notice_client.cpp',

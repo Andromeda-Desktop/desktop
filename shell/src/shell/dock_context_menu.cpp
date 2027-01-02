@@ -37,6 +37,7 @@ namespace shell::dock {
     constexpr std::int32_t kMenuDockSettingsId = -7;
     constexpr std::int32_t kMenuOpenFastGraphicsId = -8;
     constexpr std::int32_t kMenuAlwaysFastGraphicsId = -9;
+    constexpr std::int32_t kMenuContinueOnPhoneId = -10;
 
     bool isWindowClosable(const ToplevelInfo& window) {
       if (window.handle != nullptr) {
@@ -133,7 +134,7 @@ namespace shell::dock {
 
     // An app that is already open stays on its card, so opening it on the other one shows only before that.
     const bool offerOpenFast = alwaysFast == false && windows.empty();
-    const bool hasActionEntries = !entry.actions.empty() || offerOpenFast;
+    const bool hasActionEntries = !entry.actions.empty() || offerOpenFast || !callbacks.phone.empty();
     std::vector<std::size_t> closableWindowIndices;
     closableWindowIndices.reserve(menu->windows.size());
     for (std::size_t i = 0; i < menu->windows.size(); ++i) {
@@ -157,6 +158,12 @@ namespace shell::dock {
 
     if (offerOpenFast) {
       bodyEntries.push_back({.id = kMenuOpenFastGraphicsId, .label = i18n::tr("app-graphics.open-fast")});
+    }
+
+    if (!callbacks.phone.empty()) {
+      bodyEntries.push_back({.id = kMenuContinueOnPhoneId,
+                             .label = i18n::tr("dock.actions.continue-on", "device", callbacks.phone),
+                             .glyph = "device-mobile"});
     }
 
     if (closableCount > 0) {
@@ -212,6 +219,8 @@ namespace shell::dock {
         }
       } else if (id == kMenuOpenFastGraphicsId) {
         callbacks.openOnFastGraphics();
+      } else if (id == kMenuContinueOnPhoneId) {
+        callbacks.continueOnPhone();
       } else if (id == kMenuAlwaysFastGraphicsId) {
         callbacks.setAlwaysFastGraphics(!callbacks.alwaysFastGraphics.value_or(false));
       } else if (id >= 0) {

@@ -1,6 +1,8 @@
 #include "dbus/link/link_service.h"
 
+#include "app_catalog/desktop_entry.h"
 #include "core/log.h"
+#include "system/app_handoff.h"
 #include "core/process/process.h"
 #include "dbus/session_bus.h"
 #include "i18n/i18n.h"
@@ -137,6 +139,13 @@ LinkService::LinkService(
     m_outcome = LinkPairingOutcome{.paired = false, .detail = reason};
     notify();
   });
+  m_link->uponSignal("LinkApp")
+      .onInterface(kLinkInterface)
+      .call([this](const std::string& /*deviceId*/, const std::string& url, const std::string& /*package*/,
+                   const std::string& label) {
+        m_appLink = url;
+        m_appLabel = label;
+      });
   m_link->uponSignal("Received")
       .onInterface(kLinkInterface)
       .call([this](const std::string& deviceId, const std::string& kind, const std::string& text) {
@@ -514,30 +523,93 @@ void LinkService::onReceived(const std::string& deviceId, const std::string& kin
     kLog.warn("Received with unknown kind {}", kind);
     return;
   }
-  const bool link = kind == "link" && event_link::isWebLink(text);
   const auto device = std::ranges::find(m_devices, deviceId, &LinkDevice::id);
   const std::string name = device != m_devices.end() ? device->name : deviceId;
+  if (kind == "link" && event_link::isWebLink(text)) {
+    const std::string phoneApp = text == m_appLink ? m_appLabel : std::string{};
+    app_handoff::findApp(
+        text, [this, name, text, phoneApp, alive = std::weak_ptr<int>(m_alive)](std::optional<DesktopEntry> here) {
+          if (!alive.expired()) {
+            showReceivedLink(name, text, here, phoneApp);
+          }
+        }
+    );
+    return;
+  }
+  const NoticeCode copy = [this, text](std::uint32_t, const std::string&) { (void)m_clipboard.copyText(text); };
+  const std::string label = i18n::tr("notifications.internal.link-copy");
+  (void)m_notifications.addInternal(
+      {.appName = i18n::tr("notifications.internal.link"),
+       .summary = i18n::tr("notifications.internal.link-received-text", "device", name),
+       .body = text,
+       .target = NoticeTarget::Nothing{},
+       // "default" makes a click on the toast do the same as the button.
+       .buttons = {{"default", label, copy}, {"copy", label, copy}},
+       .icon = "andromeda-glyph:device-mobile"}
+  );
+}
+
+// An address that one of the Android apps here opens goes on in that app; any other is the browser's.
+void LinkService::showReceivedLink(
+    const std::string& device, const std::string& url, const std::optional<DesktopEntry>& here,
+    const std::string& phoneApp
+) {
   ShellNotice notice{
       .appName = i18n::tr("notifications.internal.link"),
-      .summary = i18n::tr(
-          link ? "notifications.internal.link-received-link" : "notifications.internal.link-received-text", "device",
-          name
-      ),
-      .body = text,
-      .target = NoticeTarget::Nothing{},
+      .summary = i18n::tr("notifications.internal.link-received-link", "device", device),
+      .body = url,
+      .target = NoticeTarget::Link{url},
+      .persistInHistory = true,
       .icon = "andromeda-glyph:device-mobile",
   };
-  if (link) {
-    notice.target = NoticeTarget::Link{text};
-    notice.buttons = {{"open", i18n::tr("notifications.internal.link-open"), notice.target}};
-    notice.persistInHistory = true;
+  const std::string browser = i18n::tr("notifications.internal.link-open-browser");
+  if (here.has_value()) {
+    const NoticeCode open = [entry = *here, url](std::uint32_t, const std::string& token) {
+      if (!app_handoff::openIn(entry, url, token)) {
+        kLog.warn("{} did not start with an address", entry.id);
+      }
+    };
+    notice.summary = i18n::tr("notifications.internal.link-continue", "app", here->name, "device", device);
+    notice.icon = here->icon;
+    notice.buttons = {
+        {"default", {}, open},
+        {"browser", browser, notice.target},
+        {"continue", i18n::tr("notifications.internal.link-continue-here"), open},
+    };
+  } else if (!phoneApp.empty()) {
+    notice.summary = i18n::tr("notifications.internal.link-continue", "app", phoneApp, "device", device);
+    notice.body = i18n::tr("notifications.internal.link-app-missing", "app", phoneApp) + "\n" + url;
+    // The Store's search also offers the phone as the source of an app that no catalog has.
+    notice.buttons = {
+        {"browser", browser, notice.target},
+        {"get", i18n::tr("notifications.internal.link-get-app"),
+         NoticeTarget::AppAction{"dev.andromeda.AppStore", "search", {phoneApp}}},
+    };
   } else {
-    const NoticeCode copy = [this, text](std::uint32_t, const std::string&) { (void)m_clipboard.copyText(text); };
-    // "default" makes a click on the toast do the same as the button.
-    const std::string label = i18n::tr("notifications.internal.link-copy");
-    notice.buttons = {{"default", label, copy}, {"copy", label, copy}};
+    notice.buttons = {{"open", i18n::tr("notifications.internal.link-open"), notice.target}};
   }
   (void)m_notifications.addInternal(std::move(notice));
+}
+
+void LinkService::continueOnPhone(
+    const std::string& deviceId, const std::string& package, const std::string& appName
+) {
+  app_handoff::askAddress(package, [this, deviceId, appName, alive = std::weak_ptr<int>(m_alive)](const std::string& url) {
+    if (alive.expired()) {
+      return;
+    }
+    if (!url.empty()) {
+      share(deviceId, "link", url);
+      return;
+    }
+    (void)m_notifications.addInternal(
+        {.appName = i18n::tr("notifications.internal.link"),
+         .summary = i18n::tr("notifications.internal.link-no-address", "app", appName),
+         .body = i18n::tr("notifications.internal.link-no-address-body"),
+         .target = NoticeTarget::Nothing{},
+         .icon = "andromeda-glyph:device-mobile"}
+    );
+  });
 }
 
 std::vector<std::string> LinkService::sendFiles(const std::string& deviceId, const std::vector<std::string>& paths) {
