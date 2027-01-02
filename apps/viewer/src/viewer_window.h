@@ -1113,6 +1113,33 @@ namespace viewer {
     bool m_chosenDue = false;
     bool m_barsDue = false;            // a refresh waits for the end of the event
     Segmented* m_toolSwitch = nullptr; // the kinds of the tool in hand
+    // The bar of a Word file (viewer_window_word.cpp); null while none is there.
+    struct WordBar {
+      Button* font = nullptr;
+      Input* size = nullptr;
+      Button* sizes = nullptr;
+      Button* bold = nullptr;
+      Button* italic = nullptr; // this and the next: null in little room
+      Button* under = nullptr;
+      Button* letters = nullptr;
+      Button* color = nullptr;
+      Box* ink = nullptr;
+      Button* align = nullptr;
+      bool few = false;
+    };
+    WordBar m_wordBar;
+    [[nodiscard]] std::unique_ptr<Flex> buildWordBar(int fit);
+    void syncWordBar();
+    void showWordLooks();
+    void wordLook(const std::string& look);
+    void takeWordSize(const std::string& text);
+    void wordMenuAt(Node* button, std::vector<ContextMenuControlEntry> entries, std::function<void(std::int32_t)> picked);
+    void wordFonts();
+    void wordSizes();
+    void wordLetters();
+    void wordColors();
+    void wordParagraph();
+    void wordTextMenu(std::size_t page, const annot::Point& at, float x, float y);
     Button* m_filledLabel = nullptr;
     void forgetTools(); // the bar that held them is going
     std::vector<Node*> m_colorRings; // of the mark tool's colours

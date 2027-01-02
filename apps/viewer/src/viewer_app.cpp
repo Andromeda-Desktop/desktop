@@ -78,12 +78,20 @@ namespace viewer {
     addCommands();
   }
 
+  namespace {
+    // What a Word file has no use for; some of the keys do something else in it, as Ctrl+L and Ctrl+R.
+    bool worksOnPdf(std::string_view id) {
+      return id.starts_with("tool.") || id.starts_with("pages.") || id.starts_with("hide.") || id.starts_with("form.") || id.starts_with("sign.")
+          || id.starts_with("links.") || id.starts_with("chapters.") || id.starts_with("view.turn-") || id == "view.text" || id == "file.make-pdf";
+    }
+  } // namespace
+
   void ViewerApp::addCommands() {
     const auto add = [this](const char* id, const std::string& label, const char* group, std::uint32_t sym,
                             std::uint32_t mods, void (ViewerWindow::*run)(), std::uint32_t altSym = 0) {
       commands().add({.id = id, .label = label, .group = group,
                       .shortcut = sym != 0 ? std::optional<KeyChord>(KeyChord{sym, mods}) : std::nullopt,
-                      .enabled = [this] { return active() != nullptr; },
+                      .enabled = [this, pdf = worksOnPdf(id)] { return active() != nullptr && !(pdf && active()->isWord()); },
                       .run = [this, run] {
                         if (ViewerWindow* w = active(); w != nullptr) {
                           (w->*run)();

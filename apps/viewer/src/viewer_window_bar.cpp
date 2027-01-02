@@ -217,6 +217,7 @@ namespace viewer {
 
   void ViewerWindow::forgetTools() {
     m_toolSwitch = nullptr;
+    m_wordBar = {};
     m_filledLabel = nullptr;
     m_colorRings.clear();
     if (m_formMaker) {
@@ -320,6 +321,9 @@ namespace viewer {
     const float s = m_window.uiScale();
     const float side = Tokens::sizeControlM * s;
     auto bar = barCapsule(s);
+    if (isWord()) {
+      return buildWordBar(fit);
+    }
     m_fewTools = fit >= 3;
     if (arranging()) {
       m_pagesView->addTools(*bar, fit == 0);

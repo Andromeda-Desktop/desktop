@@ -270,7 +270,10 @@ namespace viewer {
               follow(PageLink(*link));
               return true;
             },
-        .looks = [this] { refreshBars(); }});
+        .looks = [this] { syncWordBar(); }, .coming = [this](std::size_t page) { return m_swaps.contains(page); }});
+    if (!m_lost && m_helper) {
+      m_wordEdit->begin();
+    }
   }
 
   // Only as far as it takes: the page is not to jump under who writes on it.

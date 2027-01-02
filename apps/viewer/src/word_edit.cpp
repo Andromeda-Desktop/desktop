@@ -184,6 +184,15 @@ namespace viewer {
     changed();
   }
 
+  void WordEdit::begin() {
+    m_focused = true;
+    m_host.helper()->request({.op = preview::op::Pen, .a = preview::kPenWhere}, [this, alive = std::weak_ptr<bool>(m_alive)](const preview::HelperReply& reply) {
+      if (!alive.expired()) {
+        take(reply, false); // a file opens where it was left
+      }
+    });
+  }
+
   void WordEdit::take(const preview::HelperReply& reply, bool follow) {
     constexpr std::size_t kHead = 36;
     constexpr std::size_t kBox = 20;
@@ -224,15 +233,32 @@ namespace viewer {
       m_looks = std::move(looks);
       m_host.looks();
     }
+    m_due = true;
+    m_dueShow = follow;
+    arrived();
+  }
+
+  void WordEdit::arrived() {
+    if (!m_due || (m_page && m_host.coming(*m_page)) || std::ranges::any_of(m_boxes, [this](const auto& box) { return m_host.coming(box.first); })) {
+      return;
+    }
+    m_due = false;
     paintAll();
     blink(m_focused);
     m_keys->tell();
-    if (follow && m_page && m_focused) {
+    if (m_dueShow && m_page && m_focused) {
       m_host.reveal(*m_page, m_at);
     }
   }
 
   // The pointer.
+
+  bool WordEdit::covers(std::size_t page, annot::Point at) const {
+    return std::ranges::any_of(m_boxes, [&](const auto& box) {
+      const RectF& r = box.second;
+      return box.first == page && at.x >= r.x0 && at.x <= r.x1 && at.y >= r.y0 && at.y <= r.y1;
+    });
+  }
 
   void WordEdit::press(std::size_t page, annot::Point at, bool pressed, std::uint32_t time, bool shift, bool ctrl) {
     if (!pressed) {
@@ -438,7 +464,7 @@ namespace viewer {
   void WordEdit::blink(bool rest) {
     m_caretShown = true;
     if (m_caret != nullptr) {
-      m_caret->setOpacity(m_focused ? 1.0F : 0.0F);
+      m_caret->setOpacity(m_focused && m_boxes.empty() ? 1.0F : 0.0F);
     }
     if (!rest) {
       m_blink.stop();
@@ -448,7 +474,7 @@ namespace viewer {
       m_blink.startRepeating(std::chrono::milliseconds(static_cast<int>(Tokens::motionCaretBlinkMs)), [this] {
         m_caretShown = !m_caretShown;
         if (m_caret != nullptr) {
-          m_caret->setOpacity(m_caretShown ? 1.0F : 0.0F);
+          m_caret->setOpacity(m_caretShown && m_boxes.empty() ? 1.0F : 0.0F);
           m_host.window->invalidate();
         }
       });
@@ -521,7 +547,7 @@ namespace viewer {
         Node* shown = place(std::move(label), {x, y, x + tall * 0.6F * static_cast<float>(m_preedit.size()), y + tall});
         along = x + shown->width();
       }
-      m_caret = static_cast<Box*>(place(ui::box({.fill = colorSpecFromRole(ColorRole::Accent), .opacity = m_focused && m_caretShown ? 1.0F : 0.0F}),
+      m_caret = static_cast<Box*>(place(ui::box({.fill = colorSpecFromRole(ColorRole::Accent), .opacity = m_focused && m_caretShown && m_boxes.empty() ? 1.0F : 0.0F}),
                                         {along, y, along + wide, y + tall}));
       if (m_keys->area == nullptr || m_keys->page != page) {
         if (m_keys->area != nullptr && m_keys->page < m_layers.size() && m_layers[m_keys->page] != nullptr) {

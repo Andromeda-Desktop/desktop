@@ -2549,6 +2549,10 @@ namespace viewer {
   }
 
   void ViewerWindow::pageMenu(std::size_t page, const annot::Point& at, float x, float y) {
+    if (m_wordEdit) {
+      wordTextMenu(page, at, x, y);
+      return;
+    }
     std::optional<PageLink> link;
     if (const PageLink* found = linkAt(page, at.x, at.y)) {
       link = *found;

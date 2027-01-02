@@ -53,6 +53,7 @@ namespace viewer {
       std::function<void(std::size_t page, const RectF&)> reveal; // scrolls when it is out of view
       std::function<bool(std::size_t page, annot::Point at)> follow; // a link there
       std::function<void()> looks;                         // they changed
+      std::function<bool(std::size_t page)> coming;        // its new picture is not there yet
     };
     explicit WordEdit(Host host);
     ~WordEdit();
@@ -63,8 +64,12 @@ namespace viewer {
     void motion(std::size_t page, annot::Point at);
     [[nodiscard]] bool selecting() const { return m_selecting; }
     [[nodiscard]] bool selected() const { return !m_boxes.empty(); }
+    [[nodiscard]] bool covers(std::size_t page, annot::Point at) const; // what is selected is there
+    [[nodiscard]] bool writable() const { return m_writable; }
     void changed(); // the document did, in whatever way
     void goOn();    // where the last change ended: the helper is another one than before
+    void begin();   // the file is open: what is typed goes to its start until a press puts the caret elsewhere
+    void arrived(); // a page shows its new picture
 
     void selectAll();
     void copy(bool cut = false);
@@ -114,6 +119,8 @@ namespace viewer {
     std::string m_preedit;
     bool m_selecting = false;
     bool m_writable = false;
+    bool m_due = false;    // the caret and what is selected move together with the letters
+    bool m_dueShow = false; // and the view goes along then
     MultiClick m_clicks;
     std::vector<Node*> m_layers; // on the sheets, by page
     Box* m_caret = nullptr;

@@ -111,6 +111,7 @@ namespace {
       }
       if (m_title != nullptr) {
         m_title->setText(option.label);
+        m_title->setFontFamily(option.face);
         m_title->setFontWeight(hasDetail ? FontWeight::Bold : FontWeight::Normal);
         m_title->setColor(foreground);
       }

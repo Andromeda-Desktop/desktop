@@ -22,6 +22,7 @@ struct SearchPickerOption {
   bool enabled = true;
   std::string icon;
   ColorSwatchPreview preview = {};
+  std::string face = {}; // the font its label is written in; empty: the app's own
 };
 
 class SearchPicker : public Flex, private VirtualListAdapter {
