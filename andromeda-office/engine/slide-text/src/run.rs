@@ -29,6 +29,8 @@ pub struct GlyphRun {
     /// back about the centre of its em box ([`GlyphRun::upright_centre`]) inside text that is
     /// laid out turned a quarter turn.
     pub upright: bool,
+    /// Signs of a formula: they all stand on the first place of their piece.
+    pub formula: bool,
 }
 
 /// Share of the size the ideographic em box's centre sits above the baseline (CJK fonts put the

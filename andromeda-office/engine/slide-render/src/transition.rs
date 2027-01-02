@@ -110,6 +110,7 @@ fn copy_opts<'a>(o: &RenderOpts<'a>) -> RenderOpts<'a> {
         gif_times: o.gif_times,
         threads: o.threads,
         offset: o.offset,
+        place: o.place,
         size: o.size,
         clear: o.clear,
         date_text: o.date_text.clone(),

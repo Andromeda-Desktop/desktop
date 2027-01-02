@@ -380,7 +380,7 @@ namespace preview {
   inline constexpr std::uint32_t kHiddenFiles = 16;
   inline constexpr std::uint32_t kHiddenScripts = 32;
 
-  enum class HelperKind : std::uint8_t { Text, Pdf, Word, Media, MediaSoftware, Font, Copy, Compare };
+  enum class HelperKind : std::uint8_t { Text, Pdf, Word, Slides, Media, MediaSoftware, Font, Copy, Compare };
 
   // Closes the fd when the last copy goes away.
   class SharedFd {

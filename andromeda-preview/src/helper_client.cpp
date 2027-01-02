@@ -96,7 +96,7 @@ namespace preview {
       return nullptr;
     }
     const std::string helper = helperPath();
-    const std::string kindArg = kind == HelperKind::Pdf ? "pdf" : kind == HelperKind::Word ? "word" : kind == HelperKind::Media ? "media"
+    const std::string kindArg = kind == HelperKind::Pdf ? "pdf" : kind == HelperKind::Word ? "word" : kind == HelperKind::Slides ? "slides" : kind == HelperKind::Media ? "media"
         : kind == HelperKind::MediaSoftware                         ? "media-sw"
         : kind == HelperKind::Font                                  ? "font"
         : kind == HelperKind::Compare                               ? "compare"

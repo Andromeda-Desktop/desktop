@@ -731,6 +731,7 @@ fn emit_bullet(out: &mut TextLayout, p: &ParaShaped, pl: &PlacedLine, shift_x: f
         gradient: None,
         effects: None,
         upright: false,
+        formula: false,
     };
     if to_empty {
         out.empty_bullets.push(run);
@@ -768,6 +769,7 @@ fn new_run(cell: &Cell, st: &Style, face: &Arc<FontFace>, para: usize, pos: &Cel
         gradient: st.gradient.clone(),
         effects: st.effects,
         upright: cell.upright,
+        formula: false,
     }
 }
 

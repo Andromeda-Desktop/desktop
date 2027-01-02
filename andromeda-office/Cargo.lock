@@ -47,6 +47,7 @@ dependencies = [
 name = "andromeda-slides"
 version = "0.1.0"
 dependencies = [
+ "craft-offcrypto",
  "deckcraft-fonts",
  "deckcraft-model",
  "deckcraft-ppt",

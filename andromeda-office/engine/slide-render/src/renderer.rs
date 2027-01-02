@@ -125,7 +125,7 @@ impl Renderer {
             ctx.set_paint(color(c, 1.0));
             ctx.fill_rect(&Rect::new(0.0, 0.0, w as f64, h as f64));
         }
-        let view = Affine::translate((opts.offset.0, opts.offset.1)) * Affine::scale(opts.scale);
+        let view = opts.place.unwrap_or_else(|| Affine::translate((opts.offset.0, opts.offset.1)) * Affine::scale(opts.scale));
         (ctx, w, h, view)
     }
 
@@ -274,7 +274,7 @@ impl Renderer {
         self.in_shadow_pass = false;
         let (w, h) = output_size(pres, opts);
         let mut ctx = RenderContext::new_with(w, h, vello_cpu::RenderSettings { num_threads: 0, ..Default::default() });
-        let view = Affine::translate((opts.offset.0, opts.offset.1)) * Affine::scale(opts.scale);
+        let view = opts.place.unwrap_or_else(|| Affine::translate((opts.offset.0, opts.offset.1)) * Affine::scale(opts.scale));
         let f = Frame { pres, opts, fields: SlideFields::new(1, String::new(), opts) };
         if let Some(m) = pres.masters.get(mi) {
             match li.and_then(|i| m.layouts.get(i)) {

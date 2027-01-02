@@ -93,18 +93,21 @@ namespace viewer {
     constexpr std::uint32_t kTextBox = 8000; // a picture for the text reader: at most picture_text::kMaxPixels
     // proto MAX_PAYLOAD: a longer request ends the helper.
     constexpr std::size_t kMaxQuery = 256;
-    std::string pdfFailure(const preview::HelperReply& reply, bool word) {
+    std::string pdfFailure(const preview::HelperReply& reply, const char* office) {
       if (reply.msg.op != preview::op::Error) {
         return i18n::tr("viewer.errors.helper");
       }
+      const auto said = [office](const char* pdf, const char* other) {
+        return i18n::tr(std::string("viewer.errors.") + (office != nullptr ? std::string(other) + "-" + office : std::string(pdf)));
+      };
       const auto reason = [&] {
         switch (reply.msg.a) {
-        case preview::kNotPdf: return i18n::tr(word ? "viewer.errors.damaged-word" : "viewer.errors.not-pdf");
-        case preview::kDamaged: return i18n::tr(word ? "viewer.errors.damaged-word" : "viewer.errors.damaged");
-        case preview::kEncryption: return i18n::tr(word ? "viewer.errors.encryption-word" : "viewer.errors.encryption");
+        case preview::kNotPdf: return said("not-pdf", "damaged");
+        case preview::kDamaged: return said("damaged", "damaged");
+        case preview::kEncryption: return said("encryption", "encryption");
         case preview::kPermission: return i18n::tr("viewer.errors.permission");
         case preview::kMissing: return i18n::tr("viewer.errors.missing");
-        default: return i18n::tr(word ? "viewer.errors.damaged-word" : "viewer.errors.invalid-pdf");
+        default: return said("invalid-pdf", "damaged");
         }
       }();
       const std::string detail(reply.payload.begin(), reply.payload.end());
@@ -489,7 +492,7 @@ namespace viewer {
     m_asleep.reset();
     m_identity = file;
     clearDocument();
-    m_word = false;
+    m_word = m_slides = false;
     m_wordEdit.reset();
     ++m_document;
     m_saving = false;
@@ -522,6 +525,9 @@ namespace viewer {
     } else if (preview::isWordType(type)) {
       m_word = true;
       openPdf();
+    } else if (preview::isSlidesType(type)) {
+      m_slides = true;
+      openPdf();
     } else if (kind == preview::FileKind::Image) {
       setPhotoSet(group);
       openImage();
@@ -549,7 +555,7 @@ namespace viewer {
   }
 
   bool ViewerWindow::holdsPdf() const {
-    return isPdf() || (m_mode == Mode::Locked && !m_lockedOffice && !m_word) || (m_asleep && g_ascii_strcasecmp(m_path.extension().c_str(), ".pdf") == 0);
+    return isPdf() || (m_mode == Mode::Locked && !m_lockedOffice && !m_word && !m_slides) || (m_asleep && g_ascii_strcasecmp(m_path.extension().c_str(), ".pdf") == 0);
   }
 
   void ViewerWindow::fail(std::string reason) {
@@ -590,7 +596,7 @@ namespace viewer {
       m_file = OpenedFile::open(m_path);
     }
     // Without a file the helper says what is wrong with its name.
-    m_helper = preview::HelperClient::start(m_word ? preview::HelperKind::Word : preview::HelperKind::Pdf, m_file ? m_file->path() : m_path.string());
+    m_helper = preview::HelperClient::start(m_word ? preview::HelperKind::Word : m_slides ? preview::HelperKind::Slides : preview::HelperKind::Pdf, m_file ? m_file->path() : m_path.string());
     m_paper = Paper::White; // a new helper draws on white
     if (!m_helper) {
       m_lost ? tellNotRepaired(false) : fail(i18n::tr("viewer.errors.helper"));
@@ -634,7 +640,7 @@ namespace viewer {
         } else if (m_lost) {
           tellNotRepaired(false);
         } else {
-          fail(pdfFailure(reply, m_word));
+          fail(pdfFailure(reply, m_word ? "word" : m_slides ? "slides" : nullptr));
         }
         return;
       }
@@ -2583,7 +2589,7 @@ namespace viewer {
         label += "…";
       }
       add(kCopy, "edit.copy");
-      if (!m_word) {
+      if (!m_word && !m_slides) {
         entries.push_back({.id = kHighlight, .label = i18n::tr("viewer.tools.highlight"), .enabled = !m_selection->rects.empty()});
         if (!mark && !m_selection->rects.empty()) {
           entries.push_back(colorRow(kColors, preview::kAnnotHighlight, markColor(preview::kAnnotHighlight).rgb));
@@ -2711,7 +2717,7 @@ namespace viewer {
       return;
     }
     finishTyping();
-    if (m_word) {
+    if (m_word || m_slides) {
       saveWordCopy(chooser);
       return;
     }
@@ -3643,7 +3649,7 @@ namespace viewer {
     bar->addChild(ui::row({.flexGrow = 1.0F}));
     // A split pane and a narrow window have room for one button: it says the word in hand and opens the others as a menu.
     m_captionFit = captionFit(m_window.contentSize().first);
-    if (m_word) {
+    if (m_word || m_slides) {
       // The tools work on a PDF.
     } else if (m_captionFit >= CaptionFit::OneWord) {
       bar->addChild(ui::button({.out = &m_wordButton, .text = wordName(wordOf(m_tool)), .glyph = std::string("chevron-down"),
@@ -4366,7 +4372,7 @@ namespace viewer {
   }
 
   void ViewerWindow::setTool(Tool tool) {
-    if (m_word && tool != Tool::Select) {
+    if ((m_word || m_slides) && tool != Tool::Select) {
       return; // the tools work on a PDF
     }
     const Word before = wordOf(m_tool);

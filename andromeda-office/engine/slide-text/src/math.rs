@@ -182,6 +182,7 @@ pub(crate) fn emit(p: &ParaShaped, piece: &Piece, st: &Style, para: usize, x: f6
                 gradient: None,
                 effects: st.effects,
                 upright: false,
+                formula: true,
             }),
             MItem::Rect { x, y, w, h, color } => {
                 let (x, y, w, h) = (f64::from(*x), f64::from(*y), f64::from(*w), f64::from(*h));

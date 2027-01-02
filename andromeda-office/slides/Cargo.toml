@@ -18,3 +18,4 @@ deckcraft-ppt = { workspace = true }
 deckcraft-render = { workspace = true }
 deckcraft-text = { workspace = true }
 kurbo = { workspace = true }
+craft-offcrypto = { workspace = true }

@@ -54,4 +54,9 @@ namespace preview {
         || contentType.starts_with("application/vnd.ms-word.");
   }
 
+  bool isSlidesType(std::string_view contentType) {
+    return contentType == "application/vnd.ms-powerpoint" || contentType.starts_with("application/vnd.openxmlformats-officedocument.presentationml.")
+        || contentType.starts_with("application/vnd.ms-powerpoint.");
+  }
+
 } // namespace preview

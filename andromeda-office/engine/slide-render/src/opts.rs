@@ -105,6 +105,8 @@ pub struct RenderOpts<'a> {
     /// Translate the slide within the output (pixels) and output size override.
     pub offset: (f64, f64),
     pub size: Option<(u32, u32)>,
+    /// Andromeda's own: where the points of the slide go, in place of `scale` and `offset` (a slide turned a quarter).
+    pub place: Option<kurbo::Affine>,
     /// Draw a background colour outside the slide (output larger than slide).
     pub clear: Option<Rgba>,
     /// Show this text in every date field instead of the date.
@@ -132,6 +134,7 @@ impl Default for RenderOpts<'_> {
             threads: 0,
             offset: (0.0, 0.0),
             size: None,
+            place: None,
             clear: None,
             date_text: None,
             now: None,

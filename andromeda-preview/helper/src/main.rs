@@ -1,4 +1,4 @@
-//! `andromeda-preview-helper <pdf|word|copy|compare|text|font|media|media-sw> <path>`, started by `andromeda-preview` with a `SOCK_SEQPACKET` socket
+//! `andromeda-preview-helper <pdf|word|slides|copy|compare|text|font|media|media-sw> <path>`, started by `andromeda-preview` with a `SOCK_SEQPACKET` socket
 //! on fd 3, an empty environment apart from HOME and `XDG_CACHE_HOME`, and no other fds.
 //! `andromeda-preview-helper thumbnail[-video|-font] <size> <input> <output.png>`: freedesktop thumbnailers for PDFs,
 //! videos (a frame at 10 %) and fonts (data/andromeda-{pdf,video,font}.thumbnailer), sandboxed the same way once both
@@ -93,7 +93,7 @@ fn main() -> ExitCode {
         }
     }
     let [_, kind, path] = args.as_slice() else {
-        eprintln!("usage: andromeda-preview-helper <pdf|word|copy|compare|text|font|media|media-sw> <path>");
+        eprintln!("usage: andromeda-preview-helper <pdf|word|slides|copy|compare|text|font|media|media-sw> <path>");
         return ExitCode::from(2);
     };
     let sock = socket();
@@ -121,7 +121,7 @@ fn main() -> ExitCode {
     let mut file = match std::fs::File::open(path) {
         Ok(file) => file,
         Err(e) => {
-            if kind == "pdf" || kind == "word" {
+            if kind == "pdf" || kind == "word" || kind == "slides" {
                 use andromeda_preview_helper::proto;
                 use std::os::fd::AsFd;
                 let code = match e.kind() {
@@ -144,6 +144,9 @@ fn main() -> ExitCode {
     }
     if kind == "word" {
         andromeda_preview_helper::word::load_fonts();
+    }
+    if kind == "slides" {
+        andromeda_preview_helper::slides::load_fonts();
     }
     let profile = if kind == "media" || kind == "media-sw" { sandbox::Profile::Media } else { sandbox::Profile::Document };
     let mut pipeline = None;
@@ -169,6 +172,7 @@ fn main() -> ExitCode {
         },
         "pdf" => Source::OpeningPdf(file),
         "word" => Source::OpeningWord(file),
+        "slides" => Source::OpeningSlides(file),
         "media" | "media-sw" => match pipeline.map(|p| andromeda_preview_helper::media::Media::open(p, file)).unwrap_or(Err(0)) {
             Ok(media) => Source::Media(media),
             Err(_) => {

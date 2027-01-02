@@ -63,3 +63,55 @@ fn words_of(layout: &deckcraft_text::TextLayout, to_slide: Affine, out: &mut Vec
     }
     out.extend(open.map(|o| o.0));
 }
+
+/// A slide's characters in reading order with a box for each; a line end between lines has an empty one.
+#[derive(Default)]
+pub struct Letters {
+    pub text: String,
+    pub boxes: Vec<super::Area>,
+}
+
+impl super::Slides {
+    #[must_use]
+    pub fn letters(&self, slide: usize) -> Letters {
+        let mut out = Letters::default();
+        for placed in deckcraft_render::place_slide(&self.deck, slide).texts {
+            letters_of(&placed.layout, placed.transform, &mut out);
+        }
+        out
+    }
+}
+
+/// The letters line by line from what is laid out, in the order they were typed.
+fn letters_of(layout: &deckcraft_text::TextLayout, to_slide: Affine, out: &mut Letters) {
+    // What the text says, by paragraph and place in it. Formulas stand on their first place.
+    let mut said: std::collections::BTreeMap<(usize, usize), Vec<char>> = std::collections::BTreeMap::new();
+    for run in &layout.runs {
+        for &(at, c) in &run.cells {
+            let held = said.entry((run.para, at)).or_default();
+            if held.is_empty() || run.formula {
+                held.push(c);
+            }
+        }
+    }
+    for line in &layout.lines {
+        if line.start == line.end {
+            continue;
+        }
+        for (k, &(x0, x1)) in line.edges.iter().enumerate() {
+            let held = said.get(&(line.para, line.start + k));
+            let chars: &[char] = held.map_or(&[' '], |h| h.as_slice());
+            if held.is_none() && x1 - x0 < 1e-6 {
+                continue;
+            }
+            let step = (x1 - x0) / chars.len() as f64;
+            for (n, c) in chars.iter().enumerate() {
+                let r = to_slide.transform_rect_bbox(kurbo::Rect::new(x0 + step * n as f64, line.top, x0 + step * (n + 1) as f64, line.bottom));
+                out.text.push(*c);
+                out.boxes.push([r.x0, r.y0, r.x1, r.y1]);
+            }
+        }
+        out.text.push('\n');
+        out.boxes.push([0.0; 4]);
+    }
+}

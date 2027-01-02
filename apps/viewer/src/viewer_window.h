@@ -200,9 +200,11 @@ namespace viewer {
     void fitCaption(Renderer& renderer, Node& caption, float available);
     // The sidebar's search capsule; null when the document cannot be searched.
     [[nodiscard]] std::unique_ptr<Node> buildSearch();
-    [[nodiscard]] bool isPdf() const noexcept { return m_mode == Mode::Pdf && !m_word; }
+    [[nodiscard]] bool isPdf() const noexcept { return m_mode == Mode::Pdf && !m_word && !m_slides; }
     // A Word file, which shows its pages as a PDF does.
     [[nodiscard]] bool isWord() const noexcept { return m_mode == Mode::Pdf && m_word; }
+    // A PowerPoint file, which shows its slides as a PDF does its pages.
+    [[nodiscard]] bool isSlides() const noexcept { return m_mode == Mode::Pdf && m_slides; }
     // Its file is a PDF, whether its pages are there yet or not.
     [[nodiscard]] bool holdsPdf() const;
     // The file opens when it is first shown: one of many must not cost what an open one does.
@@ -634,6 +636,7 @@ namespace viewer {
     bool m_makeAgain = false; // though there is one
     bool m_unlocked = false;     // opened with a password
     bool m_word = false;
+    bool m_slides = false;
     bool m_lockedOffice = false; // the password is for the Office file
     Button* m_makePdfButton = nullptr;
     std::function<void(const DocumentGroup&)> m_makePdf;

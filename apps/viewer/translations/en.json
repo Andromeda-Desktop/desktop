@@ -151,6 +151,8 @@
     "encryption": "This PDF uses unsupported encryption.",
     "damaged-word": "The Word file is damaged.",
     "encryption-word": "This Word file uses unsupported encryption.",
+    "damaged-slides": "The PowerPoint file is damaged.",
+    "encryption-slides": "This PowerPoint file uses unsupported encryption.",
     "invalid-pdf": "The file is not a PDF or it is damaged.",
     "details": "{reason} ({detail})",
     "image-open": "This image cannot be opened."
