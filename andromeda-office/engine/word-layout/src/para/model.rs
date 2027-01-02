@@ -81,6 +81,10 @@ pub struct StyleRun {
     /// Line ascent/descent at this size, points.
     pub ascent: f32,
     pub descent: f32,
+    /// How much of the ascent is the font's gap between lines, above its letters.
+    pub gap: f32,
+    /// An East Asian font's line: 1.3 times its letters' height, half of the rest on each side.
+    pub asian_line: bool,
     /// Baseline shift (superscript etc.), points, positive up.
     pub shift: f32,
 }
@@ -93,9 +97,7 @@ impl StyleRun {
     /// The shift moves both edges: a wholly shifted line is no taller than plain text while the
     /// lowering stays within the text's ascent and the raise within its descent, and only unshifted
     /// text beside it keeps the room the shift leaves (docxide-pdf `shifted-text-position`).
-    /// shortcut: on a `w:textAlignment="top"` line Word grows by the drop less the font's external
-    /// leading (docxide-pdf `czech_municipal_grant_form`); add that once layout uses the text
-    /// alignment DOCX now keeps (`ParaProps::text_alignment`, #5498; laid out by #4864).
+    /// On a `w:textAlignment="top"` line it grows by less (see `text_align`).
     pub fn line_extent(&self) -> (f32, f32) {
         let draw = self.rc.draw_size();
         let k = if draw > 0.0 { self.rc.size / draw } else { 1.0 };

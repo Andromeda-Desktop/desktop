@@ -11,6 +11,9 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 pub struct Office {
     /// The line: how far above the baseline, the gap included, and how far below.
     pub line: Option<(f64, f64)>,
+    /// How much of it is the gap above the letters, and whether it is an East Asian font's.
+    pub gap: f64,
+    pub asian: bool,
     widths: Option<&'static Widths>,
     /// How much wider than what stands in for it.
     wider: f32,
@@ -124,6 +127,7 @@ impl Office {
 
 struct Tables {
     lines: HashMap<&'static str, ((f64, f64), f32)>,
+    gaps: HashMap<&'static str, f64>,
     bold_lines: HashMap<&'static str, (f64, f64)>,
     /// By name and by bold + 2 * italic.
     widths: HashMap<&'static str, [Option<(&'static Widths, (f64, f64))>; 4]>,
@@ -134,7 +138,7 @@ struct Tables {
 fn tables() -> &'static Tables {
     static TABLES: OnceLock<Tables> = OnceLock::new();
     TABLES.get_or_init(|| {
-        let mut t = Tables { lines: HashMap::new(), bold_lines: HashMap::new(), widths: HashMap::new(), arabic: HashMap::new(), asian: HashSet::new() };
+        let mut t = Tables { lines: HashMap::new(), gaps: HashMap::new(), bold_lines: HashMap::new(), widths: HashMap::new(), arabic: HashMap::new(), asian: HashSet::new() };
         for line in include_str!("office_fonts.txt").lines().chain(include_str!("word_fonts.txt").lines()) {
             let part: Vec<&'static str> = line.split('|').collect();
             let number = |i: usize| part.get(i).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
@@ -150,6 +154,7 @@ fn tables() -> &'static Tables {
                         if number(6) > 0.0 {
                             t.asian.insert(name);
                         }
+                        t.gaps.insert(name, held.0);
                         if kind == "T" {
                             t.lines.insert(name, (m, number(7) as f32));
                         } else {
@@ -174,6 +179,9 @@ fn tables() -> &'static Tables {
                     others.sort_unstable();
                     let widths: &'static Widths = Box::leak(Box::new(Widths { full: ascii.iter().filter(|w| **w > 0).count() >= 45, ascii, others }));
                     let m = ((number(3) + number(5)) / 1000.0, -number(4) / 1000.0);
+                    if let Some(name) = part.get(1) {
+                        t.gaps.entry(name).or_insert(number(5) / 1000.0);
+                    }
                     if let Some(slot) = part.get(1).and_then(|n| t.widths.entry(n).or_default().get_mut(style)) {
                         *slot = Some((widths, m));
                     }
@@ -253,7 +261,7 @@ pub fn office(family: &str, drawn: &str, bold: bool, italic: bool) -> Option<&'s
         let m = bold_line.copied().or(line.map(|l| l.0)).or(widths.map(|w| w.1));
         let arabic = t.arabic.get(name.as_str()).copied().unwrap_or(ARIAL);
         let arabic = if bold { arabic.1 } else { arabic.0 };
-        Some(Box::leak(Box::new(Office { line: m, widths: widths.map(|w| w.0), wider: line.map_or(1.0, |l| l.1), arabic })))
+        Some(Box::leak(Box::new(Office { line: m, gap: t.gaps.get(name.as_str()).copied().unwrap_or(0.0), asian: t.asian.contains(name.as_str()), widths: widths.map(|w| w.0), wider: line.map_or(1.0, |l| l.1), arabic })))
     })
 }
 

@@ -27,6 +27,7 @@ mod paragraph;
 mod proof;
 mod squeeze;
 mod tabs;
+mod text_align;
 
 pub use bidi::{bidi_levels, visual_order};
 #[cfg(test)]

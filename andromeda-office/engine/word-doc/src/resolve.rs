@@ -191,6 +191,8 @@ pub struct ResolvedPara {
     pub after_auto: bool,
     pub line_spacing: LineSpacing,
     pub contextual_spacing: bool,
+    /// What the line's texts and pictures are lined up on (`w:textAlignment`).
+    pub text_alignment: Option<crate::props::TextAlignment>,
     /// Left/right indents are inside/outside: they swap on even pages.
     pub mirror_indents: bool,
     /// Automatically adjust the right indent for the document grid when enabled; keep the specified right indent when disabled.
@@ -312,6 +314,7 @@ impl ResolvedPara {
                 LineSpacing::Exactly(v) => LineSpacing::Exactly(if v.is_finite() { v.clamp(0.7, 1584.0) } else { 12.0 }),
             },
             contextual_spacing: p.contextual_spacing.unwrap_or(false),
+            text_alignment: p.text_alignment,
             mirror_indents: p.mirror_indents.unwrap_or(false),
             adjust_right_indent: p.adjust_right_indent.unwrap_or(true),
             keep_next: p.keep_next.unwrap_or(false),

@@ -363,6 +363,8 @@ impl<'a> Builder<'a> {
             rc: rc.clone(),
             ascent: (a * k) as f32,
             descent: (d * k) as f32,
+            gap: (office.map_or_else(|| wordcraft_fonts::word::line_gap(&face) / face.upem.max(1.0), |o| o.gap) * face.upem * k) as f32,
+            asian_line: office.is_some_and(|o| o.asian) || (office.is_none() && face.is_east_asian()),
             shift: rc.baseline_shift(),
         };
         // A `u32` index (like the glyph ranges) counts more distinct formats than a paragraph can

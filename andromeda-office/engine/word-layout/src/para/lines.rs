@@ -4,6 +4,7 @@ use super::justify::{HYPHENATION_ZONE, hyphen_glyph, shrink_line_spaces, space_r
 use super::model::{ClKind, Cluster, Line, LineEnd, ParaEnv};
 use super::paragraph::word_widths;
 use super::squeeze::{Squeeze, keep_word};
+use super::text_align::align_text;
 use super::tabs::{next_tab, pl_text_at, ptab_stop, resolve_tab};
 use super::{Align, Arc, BreakClear, Level, LevelSuffix, LineSpacing, MathJc, ParaLayout, TabAlign, TabLeader, TabStop, VecDeque, WrapText};
 
@@ -582,7 +583,8 @@ impl<'e> Breaker<'e> {
             sc.end = LineEnd::Para;
         }
         let (c1, j, hyphen) = self.settle_clusters(pl, &mut sc);
-        let v = self.measure(pl, (sc.c0, c1));
+        let mut v = self.measure(pl, (sc.c0, c1));
+        align_text(pl, (sc.c0, c1), &mut v, (self.top, self.mark_style, self.grid.as_ref()));
         self.align(pl, &mut sc, c1);
         let start = pl.clusters.get(sc.c0).map(|c| c.start).unwrap_or(pl.text_len);
         let stop = if c1 > sc.c0 { pl.clusters.get(c1 - 1).map(|c| c.end).unwrap_or(pl.text_len) } else { start };
@@ -1048,13 +1050,13 @@ struct Extents {
 }
 
 /// A line's height and baseline, and the extent of its text.
-struct Measure {
-    height: f32,
-    baseline: f32,
-    text_asc: f32,
-    text_desc: f32,
+pub(super) struct Measure {
+    pub(super) height: f32,
+    pub(super) baseline: f32,
+    pub(super) text_asc: f32,
+    pub(super) text_desc: f32,
     /// Room at the bottom of the line below its text or picture (see `Line::leading`).
-    leading: f32,
+    pub(super) leading: f32,
 }
 
 /// Where the line's content ends: trailing spaces and markers hang.

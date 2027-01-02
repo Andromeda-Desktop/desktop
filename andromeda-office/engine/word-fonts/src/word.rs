@@ -971,6 +971,11 @@ pub fn line_metrics(face: &crate::FontFace) -> (f64, f64) {
     v
 }
 
+/// How much of a face's ascent in [`line_metrics`] is its line gap, in font units.
+pub fn line_gap(face: &crate::FontFace) -> f64 {
+    face.skrifa().and_then(|f| f.hhea().ok()).map_or(0.0, |h| f64::from(h.line_gap().to_i16().max(0)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
