@@ -1326,6 +1326,7 @@ fn layout_table_rows(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], av
                 VMerge::None => {
                     rh = rh.max(h);
                     row_inner = row_inner.max(h - band_t);
+                    merged_band = merged_band.max(band_t);
                 }
             }
             row_insets = row_insets.max(insets);
