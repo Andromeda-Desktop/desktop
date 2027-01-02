@@ -125,6 +125,17 @@ pub struct Installed {
     pub own: u64,
 }
 
+/// What decides whether a file can take the place of an app that is here.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Signed {
+    pub package: String,
+    /// Android's own number of the version.
+    pub code: i64,
+    pub running: bool,
+    /// SHA-256 of the certificates it is signed with.
+    pub signers: Vec<String>,
+}
+
 /// Android's rule for a package's name. It becomes a part of paths and arguments here.
 pub fn valid_package(name: &str) -> bool {
     let part = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
@@ -134,6 +145,14 @@ pub fn valid_package(name: &str) -> bool {
 /// The desktop file that droiduin writes for an app, without ".desktop"; its icon has the same name.
 pub fn launch(package: &str) -> String {
     format!("{NAME}-{package}")
+}
+
+/// The icon that droiduin wrote for an app that is here, the largest.
+pub fn icon(package: &str) -> Option<PathBuf> {
+    let (data, name) = (data_home()?, launch(package));
+    let sizes = ["512x512", "192x192", "96x96", "48x48"];
+    let icons = sizes.map(|size| data.join(format!("icons/hicolor/{size}/apps/{name}.png")));
+    icons.into_iter().find(|icon| icon.is_file())
 }
 
 /// The droiduin of this computer.
@@ -220,6 +239,23 @@ impl Runner {
         Ok(read_list(&self.ask(&["list"], &[], ANSWER)?))
     }
 
+    /// How each app here is signed; a droiduin that can't tell knows of none. Blocking.
+    pub fn signed(&self) -> Vec<Signed> {
+        let said = self.ask(&["list", "--signers"], &[], ANSWER);
+        match said {
+            Ok(said) => read_signed(&said),
+            Err(e) => {
+                log::warn!("who signed the Android apps: {e:#}");
+                Vec::new()
+            }
+        }
+    }
+
+    /// The name of each app's version, by package. Blocking.
+    pub fn versions(&self) -> Result<HashMap<String, String>> {
+        Ok(self.list()?.into_iter().map(|app| (app.package, app.version)).collect())
+    }
+
     /// The apps here with all that is known about them. Blocking.
     pub fn installed(&self) -> Result<Vec<Installed>> {
         // Another droiduin may not know the second question: then the sizes are missing.
@@ -232,9 +268,7 @@ impl Runner {
             (app.bytes, app.own) = sizes.get(&app.package).copied().unwrap_or_default();
             let Some(data) = &data else { continue };
             let name = launch(&app.package);
-            let icons = ["512x512", "192x192", "96x96", "48x48"]
-                .map(|size| data.join(format!("icons/hicolor/{size}/apps/{name}.png")));
-            app.icon = icons.into_iter().find(|icon| icon.is_file()).unwrap_or_default();
+            app.icon = icon(&app.package).unwrap_or_default();
             if data.join(format!("applications/{name}.desktop")).is_file() {
                 app.launch = name;
             }
@@ -282,6 +316,22 @@ impl Named {
         symlink(std::fs::canonicalize(file)?, &path)?;
         Ok(Self { path, _dir: dir })
     }
+}
+
+/// "package<tab>number<tab>running or -<tab>certificates, by commas" for each app.
+fn read_signed(text: &str) -> Vec<Signed> {
+    let app = |line: &str| {
+        let mut parts = line.split('\t');
+        let (package, code, state) = (parts.next()?, parts.next()?.parse().ok()?, parts.next()?);
+        let signers = parts.next()?.split(',').filter(|s| !s.is_empty()).map(str::to_owned).collect();
+        valid_package(package).then(|| Signed {
+            package: package.to_owned(),
+            code,
+            running: state == "running",
+            signers,
+        })
+    };
+    text.lines().filter_map(app).collect()
 }
 
 /// "package<tab>version (number)<tab>name" for each app.
@@ -381,5 +431,18 @@ mod tests {
         assert_eq!(why("W/droiduin: hm\ndroiduin: /tmp/.tmpX/app.apk: not a zip\n\n", &[file]), "not a zip");
         assert_eq!(why("droiduin: can't read /tmp/.tmpX/app.apk\n", &[file]), "can't read ");
         assert_eq!(why("", &[file]), "");
+    }
+
+    #[test]
+    fn who_signed_an_app_is_read() {
+        let found = read_signed("org.a\t12\trunning\taa,bb\norg.b\t3\t-\t\n../x\t1\t-\taa\norg.c\tx\t-\taa\n");
+        let signers = |list: &[&str]| list.iter().map(ToString::to_string).collect::<Vec<_>>();
+        assert_eq!(
+            found,
+            [
+                Signed { package: "org.a".into(), code: 12, running: true, signers: signers(&["aa", "bb"]) },
+                Signed { package: "org.b".into(), code: 3, running: false, signers: Vec::new() },
+            ]
+        );
     }
 }

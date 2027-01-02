@@ -550,7 +550,8 @@ void StoreBusService::updated(std::function<void(std::vector<StoreUpdated>)> don
   ask<std::vector<VariantMap>>("Updated", kSearchTimeout, [done](const auto& /*error*/, const std::vector<VariantMap>& rows) {
     std::vector<StoreUpdated> apps;
     for (const VariantMap& row : rows) {
-      apps.push_back({.app = appFrom(row), .before = field<std::string>(row, "before"), .at = field<std::int64_t>(row, "at"),
+      apps.push_back({.app = appFrom(row), .before = field<std::string>(row, "before"),
+                      .back = !row.contains("back") || field<bool>(row, "back"), .at = field<std::int64_t>(row, "at"),
                       .news = field<std::vector<std::string>>(row, "news")});
     }
     done(std::move(apps));

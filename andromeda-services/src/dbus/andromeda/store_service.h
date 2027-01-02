@@ -124,6 +124,7 @@ struct StoreUpdates {
 struct StoreUpdated {
   StoreApp app;
   std::string before;
+  bool back = true; // whether goBack() can bring it
   std::int64_t at = 0;
   std::vector<std::string> news;
 };

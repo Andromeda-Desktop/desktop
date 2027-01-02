@@ -31,7 +31,7 @@ use crate::data;
 use crate::flatpak::{self, Installed};
 use crate::offers::Offers;
 use crate::packages::{self, Distribution, Shelf};
-use crate::queue::{Cancel, Job, Kind, Queue, Row, Source, State};
+use crate::queue::{ANDROID, Cancel, Job, Kind, Queue, Row, Source, State};
 use crate::snap::{self, Snap};
 use crate::trials::{self, Step, Terms, Told, Trial, Trials};
 use crate::{access, fdroid, opinions, pictures, shelves, stand_ins, updates};
@@ -445,6 +445,18 @@ impl Store {
 
     /// Puts a job for an app that is here in line.
     async fn change(&self, kind: Kind, id: &str, accepted: Vec<String>, conn: &Connection) -> Result<u32, Error> {
+        if id.starts_with(ANDROID) {
+            let (apps, app) = (self.android(), id.to_owned());
+            let newer = kind == Kind::Update
+                && blocking(move || Ok(android::has_update(&apps, &app))).await.map_err(|e| failed(&e))?;
+            if !newer {
+                return Err(Error::NotInstalled(format!("{id} has no such version")));
+            }
+            let number = lock(&self.0.queue).add_from(Source::FDroid, kind, id, "");
+            self.0.added.notify_one();
+            self.emit_jobs(conn).await;
+            return Ok(number);
+        }
         if !valid_id(id) || !self.installed().await?.iter().any(|app| app.0 == id) {
             return Err(Error::NotInstalled(format!("{id} is not installed")));
         }
@@ -1253,11 +1265,25 @@ impl Store {
     /// Asks the sources of the installed apps for newer versions: (the apps, how many parts that apps share are old,
     /// bytes to download for those). An app has the keys of `Search`, with "version" the new one where the catalogue
     /// knows it, and: here (the version installed), download, wants (permissions the version here does not have), open
-    /// (it runs), kept (the person said no to this version), news (what changed, paragraphs).
+    /// (it runs; an Android app is closed by its update), kept (the person said no to this version), news (what changed,
+    /// paragraphs).
     async fn updates(&self) -> Result<(Vec<Dict>, u32, u64), Error> {
-        let (catalogue, languages) = (self.catalogue(), self.0.languages.clone());
+        let (catalogue, languages, phone) = (self.catalogue(), self.0.languages.clone(), self.android());
         blocking(move || {
-            let found = updates::find(&updates::Notes::file()?, now())?;
+            let notes = updates::Notes::file()?;
+            let (found, phone) = std::thread::scope(|scope| {
+                let phone = scope.spawn(|| android::updates(&phone));
+                (updates::find(&notes, now()), phone.join())
+            });
+            let phone = phone.unwrap_or_else(|_| Ok(Vec::new())).logged("updates of Android apps").unwrap_or_default();
+            let found = match found {
+                // One source that does not answer never hides the updates of another.
+                Err(e) if !phone.is_empty() => {
+                    log::warn!("updates: {e:#}");
+                    updates::Found::default()
+                }
+                found => found?,
+            };
             let ids: Vec<&str> = found.apps.iter().map(|u| u.id.as_str()).collect();
             let mut news = catalogue.news(&ids, &languages);
             let mut apps: Vec<Dict> = Vec::new();
@@ -1271,6 +1297,7 @@ impl Store {
                 put(&mut dict, "kept", update.kept);
                 apps.push(dict);
             }
+            apps.extend(phone);
             Ok((apps, found.shared.0, found.shared.1))
         })
         .await
@@ -1278,10 +1305,12 @@ impl Store {
     }
 
     /// The apps that got another version in the last 30 days, the latest first, also when another program updated them:
-    /// the keys of `Search`, with "version" the one here, and before (the version before), at (unix seconds), news.
+    /// the keys of `Search`, with "version" the one here, and before (the version before), back (false when there is no
+    /// way to it), at (unix seconds), news.
     async fn updated(&self) -> Result<Vec<Dict>, Error> {
-        let (catalogue, languages) = (self.catalogue(), self.0.languages.clone());
+        let (catalogue, languages, phone) = (self.catalogue(), self.0.languages.clone(), self.android());
         blocking(move || {
+            let phone = android::updated(&phone).logged("updated Android apps").unwrap_or_default();
             let past = updates::past(&updates::Notes::file()?, now())?;
             let ids: Vec<&str> = past.iter().map(|p| p.id.as_str()).collect();
             let mut news = catalogue.news(&ids, &languages);
@@ -1291,9 +1320,11 @@ impl Store {
                 put(&mut dict, "version", past.version);
                 put(&mut dict, "before", past.before);
                 put(&mut dict, "at", past.at);
-                dict
+                (past.at, dict)
             };
-            Ok(past.into_iter().map(row).collect())
+            let mut rows: Vec<(i64, Dict)> = past.into_iter().map(row).chain(phone).collect();
+            rows.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
+            Ok(rows.into_iter().map(|(_, dict)| dict).collect())
         })
         .await
         .map_err(|e| failed(&e))
@@ -1327,8 +1358,15 @@ impl Store {
     /// Says no to the version `Updates` offers of an app, or takes the no back.
     async fn keep(&self, id: &str, keep: bool) -> Result<(), Error> {
         self.used();
-        let id = id.to_owned();
-        blocking(move || updates::keep(&id, &updates::Notes::file()?, keep)).await.map_err(|e| failed(&e))
+        let (id, phone) = (id.to_owned(), self.android());
+        blocking(move || {
+            if id.starts_with(ANDROID) {
+                return android::keep(&phone, &id, keep);
+            }
+            updates::keep(&id, &updates::Notes::file()?, keep)
+        })
+        .await
+        .map_err(|e| failed(&e))
     }
 
     /// Puts removals in line that wait `seconds`, at most a minute, before they start: `Cancel` takes one back as if

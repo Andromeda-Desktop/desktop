@@ -20,6 +20,7 @@ use sha2::{Digest as _, Sha256};
 
 use andromeda_rt::proxy;
 
+use crate::android::Signed;
 use crate::android::valid_package;
 use crate::catalogue::{App, Catalogue, fit};
 use crate::flatpak::Failure;
@@ -154,6 +155,21 @@ pub struct Offer {
     pub phone_only: bool,
     /// What F-Droid warns of, as `Tracking` or `NonFreeNet`.
     pub warnings: Vec<String>,
+}
+
+impl Offer {
+    /// Whether it is a newer version of the app here that Android lets take its place.
+    pub fn updates(&self, here: &Signed) -> bool {
+        let sorted = |signers: &[String]| {
+            let mut signers: Vec<_> = signers.iter().map(|s| s.to_ascii_lowercase()).collect();
+            signers.sort();
+            signers
+        };
+        self.package == here.package
+            && self.code > here.code
+            && !here.signers.is_empty()
+            && sorted(&self.signers) == sorted(&here.signers)
+    }
 }
 
 /// What the app's own page shows beside the keys of `App`.
@@ -893,5 +909,24 @@ mod tests {
             assert!(fetch(false).is_err(), "{} bytes", body.len());
         }
         Ok(())
+    }
+
+    #[test]
+    fn only_a_newer_version_by_the_same_signers_updates() {
+        let here = Signed { package: "org.a".into(), code: 7, running: false, signers: vec!["aa".into(), "bb".into()] };
+        let offer = |code: i64, signers: &[&str]| Offer {
+            package: "org.a".into(),
+            version: "1".into(),
+            code,
+            file: Remote { name: "/a.apk".into(), sha256: String::new(), size: 1 },
+            signers: signers.iter().map(ToString::to_string).collect(),
+            phone_only: false,
+            warnings: Vec::new(),
+        };
+        assert!(offer(8, &["BB", "aa"]).updates(&here));
+        assert!(!offer(7, &["aa", "bb"]).updates(&here), "the same version");
+        assert!(!offer(8, &["aa"]).updates(&here), "another maker");
+        assert!(!offer(8, &[]).updates(&Signed { signers: Vec::new(), ..here.clone() }), "nobody signed either");
+        assert!(!offer(8, &["aa", "bb"]).updates(&Signed { package: "org.b".into(), ..here }));
     }
 }

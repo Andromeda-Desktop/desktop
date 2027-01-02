@@ -172,8 +172,10 @@ std::unique_ptr<Flex> StorePages::lately(const StoreUpdated& app) {
   const std::string news = firstOf(app.news);
   const bool named = !app.before.empty() && app.before != app.app.version;
   std::vector<std::unique_ptr<Node>> buttons;
-  buttons.push_back(smallButton(named ? i18n::tr("store.updates.back-to", "version", app.before) : tr("back"),
-                                [this, app] { m_actions.goBack(app); }, "history"));
+  if (app.back) {
+    buttons.push_back(smallButton(named ? i18n::tr("store.updates.back-to", "version", app.before) : tr("back"),
+                                  [this, app] { m_actions.goBack(app); }, "history"));
+  }
   auto art = ui::column({.align = FlexAlign::Stretch, .onClick = [this, id] { m_parts.actions().show(id); }});
   art->addChild(m_parts.icon(app.app, Tokens::sizeControlL));
   return updateRow({.art = std::move(art),

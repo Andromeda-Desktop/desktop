@@ -1,14 +1,18 @@
 //! What the service does with F-Droid's Android apps: finds them beside the others, tells what they are, and has
 //! droiduin install them.
 
+use std::collections::HashMap;
+
 use super::{Arc, Connection, Dict, Duration, FRESH, Source, Store, blocking, lock, metered, now, put};
 
 use anyhow::{Context, ensure};
 
-use crate::android::Runner;
+use crate::android::{Runner, Signed};
 use crate::catalogue::App;
 use crate::fdroid::{Apps, Offer};
 use crate::flatpak::Failure;
+use crate::queue::ANDROID;
+use crate::updates::{self, Notes};
 
 /// The keys of `Search` of one of F-Droid's apps, and: fits ("" it runs here, "phone" only with droiduin's part for a
 /// phone's code), icon-address (where its icon is, for `Picture`), warnings (F-Droid's words, as "Tracking"). `None` for
@@ -30,6 +34,100 @@ pub(super) fn source(offer: &Offer) -> Dict {
     put(&mut dict, "version", offer.version.as_str());
     put(&mut dict, "download", offer.file.size);
     dict
+}
+
+/// What the Android apps here are, and what is noted of them.
+struct Here {
+    signed: Vec<Signed>,
+    versions: HashMap<String, String>,
+    notes: Notes,
+}
+
+impl Here {
+    /// `None` without droiduin. Blocking.
+    fn look() -> anyhow::Result<Option<Self>> {
+        let Some(runner) = Runner::find() else { return Ok(None) };
+        let (signed, versions) = (runner.signed(), runner.versions()?);
+        let row = |app: &Signed| {
+            let version = versions.get(&app.package).cloned().unwrap_or_default();
+            (format!("{ANDROID}{}", app.package), app.code.to_string(), version)
+        };
+        let rows: Vec<_> = signed.iter().map(row).collect();
+        let notes = updates::android(&Notes::file()?, &rows, now())?;
+        Ok(Some(Self { signed, versions, notes }))
+    }
+}
+
+/// The icon on disk of an app that is here.
+fn put_icon(dict: &mut Dict, package: &str) {
+    if let Some(icon) = crate::android::icon(package) {
+        put(dict, "icon", icon.to_string_lossy().into_owned());
+    }
+}
+
+fn paragraphs(text: &str) -> Vec<String> {
+    text.lines().map(str::trim).filter(|line| !line.is_empty()).map(str::to_owned).collect()
+}
+
+/// The rows of `Updates` for the apps here that F-Droid has a newer version of. Blocking.
+pub(super) fn updates(apps: &Apps) -> anyhow::Result<Vec<Dict>> {
+    let Some(here) = Here::look()? else { return Ok(Vec::new()) };
+    let row = |app: &Signed| {
+        let id = format!("{ANDROID}{}", app.package);
+        let offer = apps.offer(&id).filter(|offer| offer.updates(app))?;
+        let mut dict = describe(apps, apps.catalogue.get(&id)?)?;
+        let news = apps.details(&id).map(|details| paragraphs(&details.news)).unwrap_or_default();
+        put(&mut dict, "version", offer.version.as_str());
+        put_icon(&mut dict, &app.package);
+        put(&mut dict, "news", news);
+        put(&mut dict, "here", here.versions.get(&app.package).cloned().unwrap_or_default());
+        put(&mut dict, "download", offer.file.size);
+        put(&mut dict, "wants", Vec::<String>::new());
+        put(&mut dict, "open", app.running);
+        put(&mut dict, "kept", here.notes.kept(&id, &offer.code.to_string()));
+        Some(dict)
+    };
+    Ok(here.signed.iter().filter_map(row).collect())
+}
+
+/// The rows of `Updated`: (when, the row). There is no way back: Android takes no older version. Blocking.
+pub(super) fn updated(apps: &Apps) -> anyhow::Result<Vec<(i64, Dict)>> {
+    let Some(here) = Here::look()? else { return Ok(Vec::new()) };
+    let row = |past: updates::Past| {
+        let mut dict = apps.catalogue.get(&past.id).and_then(|app| describe(apps, app));
+        let dict = dict.get_or_insert_with(|| {
+            let name = past.id.trim_start_matches(ANDROID).to_owned();
+            super::describe(&App { id: past.id.clone(), name, ..App::default() }, None)
+        });
+        // F-Droid's news are of its newest version, which the one here may not be.
+        let newest = apps.offer(&past.id).is_some_and(|offer| offer.version == past.version);
+        let news = apps.details(&past.id).ok().filter(|_| newest).map(|details| paragraphs(&details.news));
+        put(dict, "news", news.unwrap_or_default());
+        put(dict, "version", past.version);
+        put_icon(dict, past.id.trim_start_matches(ANDROID));
+        put(dict, "before", "");
+        put(dict, "back", false);
+        put(dict, "at", past.at);
+        (past.at, std::mem::take(dict))
+    };
+    Ok(here.notes.past(now()).into_iter().map(row).collect())
+}
+
+/// Says no to the version F-Droid has of the app, or takes the no back. Blocking.
+pub(super) fn keep(apps: &Apps, id: &str, keep: bool) -> anyhow::Result<()> {
+    let here = Here::look()?.context("no droiduin")?;
+    let code = if keep {
+        apps.offer(id).with_context(|| format!("there is no update of {id}"))?.code.to_string()
+    } else {
+        String::new()
+    };
+    here.notes.answer(id, &code)
+}
+
+/// Whether F-Droid has a newer version for the app here. Blocking.
+pub(super) fn has_update(apps: &Apps, id: &str) -> bool {
+    let signed = Runner::find().map(|runner| runner.signed()).unwrap_or_default();
+    apps.offer(id).is_some_and(|offer| signed.iter().any(|here| offer.updates(here)))
 }
 
 impl Store {
