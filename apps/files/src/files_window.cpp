@@ -5741,11 +5741,8 @@ app_launch::NativeOpen FilesWindow::nativePlayerOpen() {
 }
 
 void FilesWindow::openSelection() {
-  if (inTrash()) {
-    return;
-  }
   // One item opens as a click would: folders, archives, rows of an archive listing, the picker.
-  if (m_browser->activateSelection()) {
+  if (m_browser->activateSelection() || inTrash()) {
     return;
   }
   const auto paths = selectedPaths();
