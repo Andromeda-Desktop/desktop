@@ -81,7 +81,7 @@ namespace viewer {
       const float pad = Tokens::spaceP12 * s;
       const float gap = Tokens::spaceP4 * s;
       const float name = wide * s - 2.0F * pad - gap - Tokens::sizeSymbolInline * s;
-      auto button = ui::button({.out = out, .text = std::string{}, .glyph = std::string("chevron-down"), .glyphSize = Tokens::sizeSymbolInline * s,
+      auto button = ui::button({.out = out, .text = i18n::tr("viewer.word.several"), .glyph = std::string("chevron-down"), .glyphSize = Tokens::sizeSymbolInline * s,
                                 .contentAlign = ButtonContentAlign::Start, .variant = ButtonVariant::Ghost, .tooltip = i18n::tr(tip), .paddingH = pad,
                                 .gap = gap, .radius = side / 2.0F, .width = wide * s, .height = side, .onClick = std::move(run),
                                 .configure = [name](Button& b) {
