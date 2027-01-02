@@ -478,8 +478,18 @@ impl Reader<'_> {
                 a.explicit_levels = explicit_levels;
             }
         }
-        Arc::make_mut(&mut self.doc.numbering).abstracts = abstracts;
-        Arc::make_mut(&mut self.doc.numbering).nums = nums;
+        let numbering = Arc::make_mut(&mut self.doc.numbering);
+        numbering.abstracts = abstracts;
+        numbering.nums = nums;
+        // A style takes the level of its list that names it, whatever level it gives itself.
+        let numbering = self.doc.numbering.clone();
+        for st in Arc::make_mut(&mut self.doc.styles).styles.iter_mut().filter(|s| s.kind == StyleKind::Paragraph) {
+            let Some(n) = st.para.numbering.as_mut() else { continue };
+            let named = |l: &u8| numbering.level(n.num, *l).is_some_and(|v| v.style.as_deref() == Some(st.id.as_str()));
+            if let Some(level) = (0..9u8).find(named) {
+                n.level = level;
+            }
+        }
         Ok(())
     }
 

@@ -539,8 +539,7 @@ pub struct ParaProps {
     /// `w:snapToGrid`: lines snap to the section's document grid. Unset = on.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub snap_to_grid: Option<bool>,
-    /// `w:textAlignment`: how characters of different sizes line up on a line. Kept for the
-    /// file (not laid out yet); Word sizes a line by it, so dropping it changes Word's pages.
+    /// `w:textAlignment`: how characters of different sizes line up on a line.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text_alignment: Option<TextAlignment>,
     /// A list item's paragraph after its first (or a list header's), with no number of its own,
@@ -560,7 +559,16 @@ impl ParaProps {
     fn overlay_layout(&mut self, patch: &ParaProps) {
         overlay_fields!(self, patch; style, align, indent_left, indent_right, indent_first, indent_left_chars, indent_right_chars, indent_first_chars,
             space_before, space_after, space_before_lines, space_after_lines, space_before_auto, space_after_auto, line_spacing, contextual_spacing, mirror_indents,
-            adjust_right_indent, tabs, shading, borders);
+            adjust_right_indent, tabs, shading);
+        // A style's or paragraph's borders take the place of those inherited edge by edge, as in
+        // Word; none at all clears them (an editor's, files have no such thing).
+        self.borders = match (self.borders, patch.borders) {
+            (Some(mut own), Some(b)) if b != Borders::default() => {
+                own.overlay(&b);
+                Some(own)
+            }
+            (own, b) => b.or(own),
+        };
     }
 
     fn overlay_pagination(&mut self, patch: &ParaProps) {

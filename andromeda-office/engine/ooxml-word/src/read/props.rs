@@ -421,7 +421,7 @@ impl PropCtx {
                         }
                     }
                 }
-                "w:pBdr" => p.borders = Some(self.borders(k)),
+                "w:pBdr" => p.borders = Some(self.borders(k)).filter(|b| *b != Borders::default()),
                 "w:shd" => p.shading = self.shd_fill(k),
                 "w:tabs" => {
                     let tabs: Vec<TabStop> = k.children("w:tab").take(64).filter_map(tab_stop).collect();

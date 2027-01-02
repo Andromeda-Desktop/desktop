@@ -9,27 +9,24 @@ pub(super) const HYPHENATION_ZONE: f32 = wordcraft_doc::DEFAULT_HYPHENATION_ZONE
 /// 2013+, compatibility mode 15).
 const MAX_SPACE_SHRINK: f32 = 0.25;
 
-/// How far a word (with the space before it) may overrun a justified line and still be fitted
-/// onto it by shrinking the line's spaces, as a share of its own width: a little over a third,
-/// more on a line of few spaces ([`word_share`]).
-const WORD_SHARE: f32 = 0.3337;
-const WORD_SHARE_PER_SPACE: f32 = 0.215;
-
 /// The share of a word's width (with the space before it) that may overrun a justified line of
-/// `spaces` spaces, the one before the word included.
+/// `spaces` spaces, the one before the word included: a third of them may stick out once that space
+/// gave up its own part of the overflow.
 fn word_share(spaces: u32) -> f32 {
-    WORD_SHARE + WORD_SHARE_PER_SPACE / spaces.max(1) as f32
+    1.0 / (3.0 - 2.0 / spaces.max(1) as f32)
 }
+
+/// Word keeps a word a hair past that; by how much was measured at 0.0007 to 0.022 pt.
+const WORD_SLACK: f32 = 0.0005;
 
 /// How far a justified line's text may run past its right edge, its spaces (`spaces` wide in
 /// all, `n` of them, the one before the word included) shrinking to make room, when the word now
-/// ending the line is `word` wide with the space before it. Measured in Word for Mac 16.114.4
-/// (compatibility mode 15; Georgia 11 and 20 pt, Times New Roman 12 pt, Arial 11 and 20 pt; words
-/// of 8 to 123 pt on lines of 14 to 51 spaces, the right indent stepped a twip at a time): at most
-/// a quarter of the spaces' width, and at most 0.3337 + 0.215 / n of the word's own (0.350 with 13
-/// spaces, 0.338 with 50; all 23 sweeps within 0.0002 of the word's width).
+/// ending the line is `word` wide with the space before it. Measured in Word (compatibility mode
+/// 15; several fonts and sizes, words of 8 to 123 pt on lines of 10 to 51 spaces, the right indent
+/// stepped a twip at a time): at most a quarter of the spaces' width, and at most [`word_share`]
+/// of the word's own (0.357 with 10 spaces, 0.338 with 50).
 pub(super) fn space_room(spaces: f32, n: u32, word: f32) -> f32 {
-    (spaces * MAX_SPACE_SHRINK).min(word.max(0.0) * word_share(n))
+    (spaces * MAX_SPACE_SHRINK).min(word.max(0.0) * word_share(n) + WORD_SLACK)
 }
 
 /// Take `-slack` (an overflow) out of the line's inner spaces from `from` on (after the line's last
