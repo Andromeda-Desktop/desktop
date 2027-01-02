@@ -44,8 +44,8 @@ namespace fs = std::filesystem;
 namespace {
   constexpr Logger kLog("files");
 
-  // Print (mockup system-dialogs §3): preview left, 420 wide choices column right.
   constexpr int kAppIconPixels = 128; // the largest place shows at 44, on a screen of scale 2 or more
+  // Print (mockup system-dialogs §3): preview left, 420 wide choices column right.
   constexpr std::uint32_t kPrintWidth = 960;
   constexpr std::uint32_t kPrintHeight = 560;
   constexpr std::uint32_t kPrintMinWidth = 760;

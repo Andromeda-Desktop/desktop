@@ -383,7 +383,7 @@ public:
   void focusSearch(); // Ctrl+F
   void focusList();
   void reload();
-  void showEmptyAgain() { rebindPages(); } // Host::emptyPage may answer differently now
+  void showEmptyAgain() { refreshRows(); } // Host::emptyPage may answer differently now
 
   [[nodiscard]] const std::filesystem::path& location() const noexcept { return m_location; }
   [[nodiscard]] const std::string& listingId() const noexcept { return m_listingId; }
