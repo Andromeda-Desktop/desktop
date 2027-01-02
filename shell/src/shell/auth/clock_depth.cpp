@@ -4,6 +4,7 @@
 #include "core/files/wallpaper_library.h"
 #include "core/log.h"
 #include "render/core/image_file_loader.h"
+#include "render/core/texture_manager.h"
 #include "render/live/live_art.h"
 #include "wallpaper/wallpaper_depth.h"
 
@@ -113,6 +114,31 @@ public:
   [[nodiscard]] std::uint64_t version() const noexcept { return m_version; }
   [[nodiscard]] Signal<>& changed() noexcept { return m_changed; }
 
+  // found() as an alpha texture, made for the first who asks; null when nothing stands in front.
+  [[nodiscard]] std::shared_ptr<const TextureHandle> texture(TextureManager& textures) {
+    if (!m_found || m_found->screen.front.empty()) {
+      return nullptr;
+    }
+    if (auto made = m_texture.lock();
+        made != nullptr && m_textureVersion == m_version && made->generation == textures.generation()) {
+      return made;
+    }
+    const DepthScreen& screen = m_found->screen;
+    const TextureHandle handle =
+        textures.loadFromPixels(screen.front.data(), screen.width, screen.height, TextureDataFormat::Alpha);
+    if (!handle.valid()) {
+      return nullptr;
+    }
+    const std::shared_ptr<const TextureHandle> made(new TextureHandle(handle), [&textures](const TextureHandle* gone) {
+      TextureHandle unloaded = *gone;
+      textures.unload(unloaded);
+      delete gone;
+    });
+    m_texture = made;
+    m_textureVersion = m_version;
+    return made;
+  }
+
   // Looks at the disk again, and reads a mask that is not the one shown.
   void load() {
     if (m_loading) {
@@ -177,6 +203,8 @@ private:
   const float m_scale;
   std::optional<Found> m_found;
   std::uint64_t m_version = 0;
+  std::weak_ptr<const TextureHandle> m_texture;
+  std::uint64_t m_textureVersion = 0;
   bool m_loading = false;
   bool m_again = false;
   Signal<> m_changed;
@@ -213,21 +241,42 @@ void ClockDepth::onSheet() {
   }
 }
 
-std::optional<std::vector<std::uint8_t>>
-ClockDepth::front(const ClockBackdrop& backdrop, const GlassCoverage& coverage) {
+void ClockDepth::standOver(const ClockBackdrop& backdrop) {
   if (backdrop.wallpaper.empty()) {
     if (m_sheet != nullptr) {
       take(nullptr);
     }
+  } else if (m_sheet == nullptr || !m_sheet->shows(backdrop)) {
+    take(Sheet::of(m_cacheDir, backdrop));
+  }
+}
+
+std::shared_ptr<const TextureHandle>
+ClockDepth::screenFront(TextureManager& textures, const ClockBackdrop& backdrop, DepthBox box) {
+  standOver(backdrop);
+  const Sheet::Found* found = m_sheet != nullptr ? m_sheet->found() : nullptr;
+  if (found == nullptr) {
+    return nullptr;
+  }
+  box.x += backdrop.originX;
+  box.y += backdrop.originY;
+  if (!m_cut || m_cut->box != box || m_cut->version != m_sheet->version()) {
+    m_cut = Cut{.box = box, .version = m_sheet->version(), .front = {}, .hidden = found->screen.hidden(box)};
+  }
+  return m_sheet->texture(textures);
+}
+
+std::optional<std::vector<std::uint8_t>>
+ClockDepth::front(const ClockBackdrop& backdrop, const GlassCoverage& coverage) {
+  if (backdrop.wallpaper.empty()) {
+    standOver(backdrop);
     return std::vector<std::uint8_t>{};
   }
   // No glass for now (the password card): what was found stays for when it returns.
   if (coverage.alpha.empty()) {
     return std::vector<std::uint8_t>{};
   }
-  if (m_sheet == nullptr || !m_sheet->shows(backdrop)) {
-    take(Sheet::of(m_cacheDir, backdrop));
-  }
+  standOver(backdrop);
   const Sheet::Found* found = m_sheet->found();
   if (found == nullptr) {
     return std::nullopt;

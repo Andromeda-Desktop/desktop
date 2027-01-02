@@ -1429,6 +1429,7 @@ void RenderContext::drawNodeSelf(
               .scrim = img->scrim(),
               .uvRect = img->uvRect(),
               .premultiplied = img->premultiplied(),
+              .cutout = img->cutout(),
           }
       );
     }

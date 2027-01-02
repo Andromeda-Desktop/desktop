@@ -95,17 +95,18 @@ namespace desktop_edit {
       return {};
     }
     // An older widget has no sample look of its own: it shows as it would start.
-    auto settings = entry->still ? entry->newSettings : entry->previewSettings;
-    if (variant != nullptr) {
-      for (const auto& [setting, value] : variant->settings) {
-        settings.insert_or_assign(setting, value);
-      }
-    }
-    return settings;
+    return offered(entry->still ? entry->newSettings : entry->previewSettings);
   }
 
   std::unordered_map<std::string, WidgetSettingValue> Offer::newSettings() const {
-    auto settings = entry != nullptr ? entry->newSettings : std::unordered_map<std::string, WidgetSettingValue>{};
+    return entry != nullptr ? offered(entry->newSettings) : std::unordered_map<std::string, WidgetSettingValue>{};
+  }
+
+  std::unordered_map<std::string, WidgetSettingValue>
+  Offer::offered(std::unordered_map<std::string, WidgetSettingValue> settings) const {
+    if (!entry->textKey.empty()) {
+      settings.insert_or_assign("text", i18n::tr(entry->textKey));
+    }
     if (variant != nullptr) {
       for (const auto& [setting, value] : variant->settings) {
         settings.insert_or_assign(setting, value);

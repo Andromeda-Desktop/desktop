@@ -80,6 +80,9 @@ uniform vec4 u_scrim_color3;
 uniform int u_premultiplied;
 uniform vec4 u_fade;
 uniform vec2 u_fade_axis;
+uniform int u_cutout_enabled;
+uniform sampler2D u_cutout;
+uniform vec4 u_cutout_rect;
 varying vec2 v_texcoord;
 varying vec2 v_local;
 
@@ -132,6 +135,9 @@ void main() {
     vec2 centered = v_local - u_size * 0.5;
     float outer_distance = rounded_rect_distance(centered, u_size * 0.5, radius);
     float outer_coverage = coverage_for(outer_distance);
+    if (u_cutout_enabled != 0) {
+        outer_coverage *= 1.0 - texture2D(u_cutout, u_cutout_rect.xy + v_local / u_size * u_cutout_rect.zw).a;
+    }
     if (outer_coverage <= 0.0) {
         discard;
     }
@@ -218,8 +224,11 @@ void ImageProgram::ensureInitialized() {
   m_premultipliedLocation = glGetUniformLocation(m_program.id(), "u_premultiplied");
   m_fadeLocation = glGetUniformLocation(m_program.id(), "u_fade");
   m_fadeAxisLocation = glGetUniformLocation(m_program.id(), "u_fade_axis");
+  m_cutoutEnabledLocation = glGetUniformLocation(m_program.id(), "u_cutout_enabled");
+  m_cutoutLocation = glGetUniformLocation(m_program.id(), "u_cutout");
+  m_cutoutRectLocation = glGetUniformLocation(m_program.id(), "u_cutout_rect");
 
-  if (m_premultipliedLocation < 0 || m_fadeLocation < 0 || m_fadeAxisLocation < 0 || m_positionLocation < 0
+  if (m_cutoutEnabledLocation < 0 || m_cutoutLocation < 0 || m_cutoutRectLocation < 0 || m_premultipliedLocation < 0 || m_fadeLocation < 0 || m_fadeAxisLocation < 0 || m_positionLocation < 0
       || m_texCoordLocation < 0
       || m_surfaceSizeLocation < 0
       || m_rectLocation < 0
@@ -273,6 +282,9 @@ void ImageProgram::destroy() {
   m_premultipliedLocation = -1;
   m_fadeLocation = -1;
   m_fadeAxisLocation = -1;
+  m_cutoutEnabledLocation = -1;
+  m_cutoutLocation = -1;
+  m_cutoutRectLocation = -1;
 }
 
 void ImageProgram::abandon() noexcept { m_program.abandon(); }
@@ -281,7 +293,7 @@ void ImageProgram::draw(
     TextureId texture, float surfaceWidth, float surfaceHeight, float width, float height, const Color& tint,
     bool monochromeTint, bool alphaMaskTint, float opacity, float radius, const Color& borderColor, float borderWidth,
     int fitMode, float textureWidth, float textureHeight, const Mat3& transform, const ImageScrim& scrim,
-    const std::array<float, 4>& uvRect, bool premultiplied, const ImageFade& fade
+    const std::array<float, 4>& uvRect, bool premultiplied, const ImageFade& fade, const ImageCutout& cutout
 ) const {
   if (!m_program.isValid() || texture == 0 || width <= 0.0F || height <= 0.0F) {
     return;
@@ -326,6 +338,13 @@ void ImageProgram::draw(
   glUniform1i(m_premultipliedLocation, premultiplied ? 1 : 0);
   glUniform4f(m_fadeLocation, fade.stops[0], fade.stops[1], fade.stops[2], fade.stops[3]);
   glUniform2f(m_fadeAxisLocation, fade.horizontal ? 1.0F : 0.0F, fade.horizontal ? 0.0F : 1.0F);
+  glUniform1i(m_cutoutEnabledLocation, cutout.texture.valid() ? 1 : 0);
+  glUniform1i(m_cutoutLocation, 1);
+  glUniform4f(m_cutoutRectLocation, cutout.rect[0], cutout.rect[1], cutout.rect[2], cutout.rect[3]);
+  if (cutout.texture.valid()) {
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(cutout.texture.value()));
+  }
   glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture.value()));
   glUniform1i(m_samplerLocation, 0);

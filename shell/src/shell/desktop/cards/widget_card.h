@@ -137,6 +137,8 @@ namespace desktop_cards {
     // Paints the ground off the main thread and fades it in over the one before. An empty painter removes it.
     using Painter = std::function<Raster(float pixelsPerUnit)>;
     void setGround(Painter painter);
+    // The ground as it is drawn now, with the one it fades in over.
+    [[nodiscard]] std::vector<Image*> groundImages() const;
 
     // Hides the whole card, glass included.
     void setCardVisible(bool visible);

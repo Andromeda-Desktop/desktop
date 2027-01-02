@@ -186,6 +186,24 @@ void Image::setFit(ImageFit fit) {
 
 void Image::setUvRect(const std::array<float, 4>& uvRect) { m_image->setUvRect(uvRect); }
 
+void Image::setCutout(TextureId front, const std::array<float, 4>& area) {
+  if (!front.valid() || area[2] <= 0.0F || area[3] <= 0.0F) {
+    m_image->setCutout({});
+    return;
+  }
+  float left = 0.0F;
+  float top = 0.0F;
+  float right = 0.0F;
+  float bottom = 0.0F;
+  Node::mapToScene(m_image, 0.0F, 0.0F, left, top);
+  Node::mapToScene(m_image, m_image->width(), m_image->height(), right, bottom);
+  m_image->setCutout(
+      {.texture = front,
+       .rect = {(left - area[0]) / area[2], (top - area[1]) / area[3], (right - left) / area[2],
+                (bottom - top) / area[3]}}
+  );
+}
+
 void Image::setPadding(float padding) {
   if (m_padding == padding) {
     return;

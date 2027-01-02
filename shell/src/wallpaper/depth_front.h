@@ -85,6 +85,8 @@ struct DepthScreen {
   float scale = 1.0F;
   // What stands in front inside `box`, one byte per pixel; empty when nothing does.
   [[nodiscard]] std::vector<std::uint8_t> crop(const DepthBox& box) const;
+  // The share of `box` that is hidden, near enough to say so: from a few points of it.
+  [[nodiscard]] float hidden(const DepthBox& box) const;
 };
 
 // `scale`: pixels per surface px; fewer on a screen that would take more than a clock's edge can show.

@@ -3,6 +3,7 @@
 #include "render/render_context.h"
 #include "shell/auth/clock_style.h"
 #include "shell/desktop/clock_model.h"
+#include "shell/desktop/widget_catalogue.h"
 #include "shell/desktop/glass_clock_widget.h"
 #include "shell/editor/text_tools.h"
 #include "shell/lockscreen/lock_editor.h"
@@ -49,14 +50,12 @@ editor::WidgetSettings LockEditor::textSettings() const {
 }
 
 std::string LockEditor::depthNoteOf(const LockEditorFree::Item& item) const {
-  if (!desktop_clock::drawn(item.type, item.settings) || m_free.dragging()) {
+  if (m_free.dragging() || !desktop_edit::standsBehind(item.saved(m_connector, m_width, m_height, m_scale))) {
     return {};
   }
-  const desktop_clock::Settings drawn = desktop_clock::settingsFrom(item.type, item.settings);
-  if (!drawn.behind) {
-    return {};
-  }
-  return depthNoteOf(drawn.material == desktop_clock::Material::Glass, true, m_free.answerOf(item.id));
+  const bool glass = desktop_clock::drawn(item.type, item.settings)
+      && desktop_clock::settingsFrom(item.type, item.settings).material == desktop_clock::Material::Glass;
+  return depthNoteOf(glass, true, m_free.answerOf(item.id));
 }
 
 editor::ClockTools LockEditor::textTools() const {

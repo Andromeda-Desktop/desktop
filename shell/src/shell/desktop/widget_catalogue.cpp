@@ -1,6 +1,7 @@
 #include "shell/desktop/widget_catalogue.h"
 
 #include "i18n/i18n.h"
+#include "shell/desktop/clock_model.h"
 #include "shell/desktop/desktop_widget_looks.h"
 #include "shell/desktop/desktop_widget_settings_registry.h"
 #include "shell/desktop/widget_layout.h"
@@ -47,9 +48,9 @@ namespace desktop_edit {
               .sizes = {WidgetSize::Small, WidgetSize::Medium, WidgetSize::Large},
               .defaultSize = WidgetSize::Medium,
               .searchWordKeys = {"desktop-widgets.gallery.words.words"},
-              .previewSettings = {{"text", i18n::tr("editor.text.sample")}, {"face", std::string("brush")}},
-              .newSettings =
-                  {{"text", i18n::tr("editor.text.sample")}, {"face", std::string("brush")}, {"size", 84.0}},
+              .previewSettings = {{"face", std::string("brush")}},
+              .newSettings = {{"face", std::string("brush")}, {"size", 84.0}},
+              .textKey = "editor.text.sample",
               .ownFootprint = true,
           },
           {
@@ -296,7 +297,7 @@ namespace desktop_edit {
               .searchWordKeys = {"desktop-widgets.gallery.words.sticker"},
               .previewSettings = {},
               // A cut-out picture lies on the wallpaper itself.
-              .newSettings = {{"background", false}},
+              .newSettings = {{"background", false}, {"behind", true}},
               .setup = true,
               .symbol = "sticker",
           },
@@ -362,6 +363,18 @@ namespace desktop_edit {
     const auto it = settings.find(std::string(kShowLocked));
     const bool* shown = it != settings.end() ? std::get_if<bool>(&it->second) : nullptr;
     return shown == nullptr || !*shown;
+  }
+
+  bool standsBehind(const GridWidgetState& widget) {
+    if (desktop_clock::drawn(widget.type, widget.settings)) {
+      return desktop_clock::settingsFrom(widget.type, widget.settings).behind;
+    }
+    if (widget.type != "sticker" && widget.type != "photo") {
+      return false;
+    }
+    const auto it = widget.settings.find("behind");
+    const bool* behind = it != widget.settings.end() ? std::get_if<bool>(&it->second) : nullptr;
+    return behind != nullptr && *behind;
   }
 
   namespace {

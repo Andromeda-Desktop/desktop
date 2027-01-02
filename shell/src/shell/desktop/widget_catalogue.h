@@ -37,6 +37,8 @@ namespace desktop_edit {
     std::unordered_map<std::string, WidgetSettingValue> previewSettings;
     // What a widget added from the gallery starts with, where that is not its type's own default.
     std::unordered_map<std::string, WidgetSettingValue> newSettings = {};
+    // Its "text" setting in both, read in the user's language by Offer: the catalogue is made before the language is.
+    std::string_view textKey = {};
     bool ownFootprint = false;
     // Shows nothing of its own before it is set up: its settings open as it is added.
     bool setup = false;
@@ -61,6 +63,9 @@ namespace desktop_edit {
   // Whether a lock screen shows only the name of a widget with these settings.
   [[nodiscard]] bool
   hiddenOnLock(std::string_view type, const std::unordered_map<std::string, WidgetSettingValue>& settings);
+  // Whether what is in front in the wallpaper stands in front of `widget` too: a clock, a text, a sticker or a photo with
+  // its depth on.
+  [[nodiscard]] bool standsBehind(const GridWidgetState& widget);
   // The design that fills the saved box of `widget` best, of those its type has.
   [[nodiscard]] desktop_widgets::WidgetSize shapeOf(const GridWidgetState& widget);
   // A larger box shows larger content: the scale at which the design of its shape fills the saved box of `widget`, and

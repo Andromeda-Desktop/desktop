@@ -4,6 +4,7 @@
 #include "shell/auth/clock_depth.h"
 #include "shell/auth/clock_glass_sync.h"
 #include "shell/auth/glass_group.h"
+#include "shell/auth/picture_depth.h"
 #include "shell/lockscreen/clock_shaper.h"
 
 #include <functional>
@@ -16,7 +17,7 @@ class DesktopWidget;
 class Node;
 
 // What of the lock screen stands behind things in its picture: the clock and the user's own texts, as glass that the
-// compositor draws or as ink. For the lock screen and its editor.
+// compositor draws or as ink, and the user's stickers and photos. For the lock screen and its editor.
 class LockGlass {
 public:
   // A text with what is cut out of it; `node` fades with the clock.
@@ -27,11 +28,12 @@ public:
     bool operator==(const Text&) const = default;
   };
 
-  // One of the user's widgets; `text` where it is a text.
+  // One of the user's widgets; `text` where it is a text, `depth` where something may stand in front of its pictures.
   struct Placed {
     DesktopWidget* widget = nullptr;
     Node* node = nullptr;
     Text text;
+    PictureDepth* depth = nullptr;
     bool operator==(const Placed&) const = default;
   };
 
@@ -43,7 +45,7 @@ public:
   void setFileWatcher(FileWatcher* files);
   // Why nothing stands in front of the clock, or that something does.
   [[nodiscard]] ClockDepth::Answer answer() const { return m_depth.answer(); }
-  // For a text of this surface; it answers through setOnReady too.
+  // For a text, a sticker or a photo of this surface; it answers through setOnReady too.
   [[nodiscard]] std::unique_ptr<ClockDepth> makeDepth();
   // The masks may have changed.
   void forget();

@@ -1334,6 +1334,7 @@ bool GlesRenderBackend::isPlainCopy(const RenderImageDraw& draw, const DamageRec
       && draw.radius <= 0.0F
       && (draw.borderWidth <= 0.0F || draw.borderColor.a <= 0.0F)
       && !draw.scrim.enabled
+      && !draw.cutout.texture.valid()
       && fade[1] <= fade[0]
       && fade[3] <= fade[2]
       && inTexture(uv[0])
@@ -1368,7 +1369,8 @@ void GlesRenderBackend::drawImage(const RenderImageDraw& draw) {
   m_imageProgram.draw(
       draw.texture, draw.surfaceWidth, draw.surfaceHeight, draw.width, draw.height, draw.tint, draw.monochromeTint,
       draw.alphaMaskTint, draw.opacity, draw.radius, draw.borderColor, draw.borderWidth, static_cast<int>(draw.fitMode),
-      draw.textureWidth, draw.textureHeight, draw.transform, draw.scrim, draw.uvRect, draw.premultiplied, draw.fade
+      draw.textureWidth, draw.textureHeight, draw.transform, draw.scrim, draw.uvRect, draw.premultiplied, draw.fade,
+      draw.cutout
   );
 }
 

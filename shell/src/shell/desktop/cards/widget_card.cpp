@@ -472,6 +472,16 @@ namespace desktop_cards {
     paintGround();
   }
 
+  std::vector<Image*> WidgetCard::groundImages() const {
+    std::vector<Image*> images;
+    for (Image* image : {m_image, m_previous}) {
+      if (image != nullptr) {
+        images.push_back(image);
+      }
+    }
+    return images;
+  }
+
   void WidgetCard::paintGround() {
     if (!m_shown || !m_painter || m_painting || m_pixelsPerUnit <= 0.0F) {
       return;

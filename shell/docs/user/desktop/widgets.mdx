@@ -557,6 +557,9 @@ opacity    = 1.0
 | ------------ | ------ | ------- | -------------------------------------------------------------- |
 | `image_path` | string | -       | Absolute path to the image file (PNG, JPEG, WebP, SVG, or GIF) |
 | `opacity`    | float  | `1.0`   | Sticker image opacity from `0.0` to `1.0`                      |
+| `behind`     | bool   | `false` | **Depth effect**: what is in front in a still wallpaper stands in front of the sticker |
+
+A sticker added in the editor starts with the depth effect on. A `photo` widget has the same `behind` setting, and starts with it off. Both work on the desktop and on the lock screen.
 
 ---
 

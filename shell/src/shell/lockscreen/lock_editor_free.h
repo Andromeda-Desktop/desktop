@@ -83,7 +83,7 @@ public:
   [[nodiscard]] const AuthRect& dragStart() const noexcept { return m_drag.start; }
   // True from when the pointer first went more than 2 px from the press; until then it is a click.
   [[nodiscard]] bool moved(float x, float y) noexcept;
-  // What is cut out of the text `id`; none before it was drawn.
+  // What is cut out of the text, sticker or photo `id`; none before it was drawn.
   [[nodiscard]] ClockDepth::Answer answerOf(const std::string& id) const;
   void cancel() noexcept { m_drag = {}; }
   // The live box under the pointer while dragging.
@@ -109,6 +109,8 @@ private:
     // `widget`, where it is a text of the user's own, and what of the picture stands in front of it.
     DesktopGlassClock* glass = nullptr;
     std::unique_ptr<ClockDepth> depth;
+    // Where something may stand in front of its pictures.
+    std::unique_ptr<PictureDepth> pictureDepth;
   };
   // No later box lies over its bottom right corner, where the handle is.
   [[nodiscard]] bool cornerFree(std::size_t index) const;

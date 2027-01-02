@@ -328,6 +328,8 @@ void LockscreenWidgetsHost::createInstance(const desktop_widgets::PlacedWidget& 
     glass->useOnLock();
     instance->glass = glass;
     instance->depth = surface.glass().makeDepth();
+  } else if (desktop_edit::standsBehind(state)) {
+    instance->pictureDepth = std::make_unique<PictureDepth>(surface.glass().makeDepth());
   }
 
   if (surface.renderTarget().isReady()) {
@@ -457,7 +459,12 @@ void LockscreenWidgetsHost::syncGlass(LockSurface& surface) {
     if (instance->surface != &surface || instance->widget == nullptr) {
       continue;
     }
-    LockGlass::Placed each{.widget = instance->widget.get(), .node = instance->transformNode, .text = {}};
+    LockGlass::Placed each{
+        .widget = instance->widget.get(),
+        .node = instance->transformNode,
+        .text = {},
+        .depth = instance->pictureDepth.get(),
+    };
     if (instance->glass != nullptr) {
       each.text = {.clock = instance->glass, .depth = instance->depth.get(), .node = instance->transformNode};
     }

@@ -34,6 +34,11 @@ namespace desktop_edit {
     // What the preview shows, and what the widget starts with.
     [[nodiscard]] std::unordered_map<std::string, WidgetSettingValue> previewSettings() const;
     [[nodiscard]] std::unordered_map<std::string, WidgetSettingValue> newSettings() const;
+
+  private:
+    // `settings` of the entry with its text and the variant's settings.
+    [[nodiscard]] std::unordered_map<std::string, WidgetSettingValue>
+    offered(std::unordered_map<std::string, WidgetSettingValue> settings) const;
   };
 
   [[nodiscard]] std::string_view filterNameKey(GalleryFilter filter) noexcept;

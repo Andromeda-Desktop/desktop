@@ -19,6 +19,7 @@ class ConfigService;
 class DesktopGlassClock;
 class LockScreen;
 class LockSurface;
+class PictureDepth;
 class PixelStreamView;
 namespace scripting {
   class ScriptApiContext;
@@ -66,6 +67,8 @@ private:
     // `widget`, where it is a text of the user's own, and what of the picture stands in front of it.
     DesktopGlassClock* glass = nullptr;
     std::unique_ptr<ClockDepth> depth;
+    // Where something may stand in front of its pictures.
+    std::unique_ptr<PictureDepth> pictureDepth;
     // Plugin widgets draw in the lock helper process; their frames arrive in `stream`.
     PixelStreamView* stream = nullptr;
     // Null for a live wallpaper: the still wallpaper under it shows until the first frame.

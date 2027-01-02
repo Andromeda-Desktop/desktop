@@ -55,6 +55,9 @@ public:
   void setFit(ImageFit fit);
   // The part of the picture to show: left, top, width and height, each 0 to 1.
   void setUvRect(const std::array<float, 4>& uvRect);
+  // Hides what the alpha of `front` covers, which lies over `area` (x, y, width, height) of the scene; an invalid
+  // `front` hides nothing. Counts from where the image is now: set again once it has moved.
+  void setCutout(TextureId front, const std::array<float, 4>& area);
   void setPadding(float padding);
   void setAsyncReadyCallback(AsyncReadyCallback callback);
 

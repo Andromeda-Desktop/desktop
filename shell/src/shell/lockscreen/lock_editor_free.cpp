@@ -74,7 +74,12 @@ GridWidgetState LockEditorFree::Item::saved(const std::string& output, float wid
 
 ClockDepth::Answer LockEditorFree::answerOf(const std::string& id) const {
   const auto live = std::ranges::find(m_live, id, &Live::id);
-  return live != m_live.end() && live->depth != nullptr ? live->depth->answer() : ClockDepth::Answer::Nothing;
+  if (live == m_live.end()) {
+    return ClockDepth::Answer::Nothing;
+  }
+  return live->depth != nullptr      ? live->depth->answer()
+      : live->pictureDepth != nullptr ? live->pictureDepth->answer()
+                                      : ClockDepth::Answer::Nothing;
 }
 
 void LockEditorFree::clear() {
@@ -127,6 +132,8 @@ LockEditorFree::Live* LockEditorFree::liveFor(const Item& item, const GridWidget
     if (live.glass != nullptr) {
       live.glass->useOnLock();
       live.depth = m_glass->makeDepth();
+    } else if (desktop_edit::standsBehind(widget)) {
+      live.pictureDepth = std::make_unique<PictureDepth>(m_glass->makeDepth());
     }
     live.widget->setAnimationManager(m_animations);
     const auto refresh = [this] {
@@ -185,7 +192,9 @@ void LockEditorFree::layout(Renderer& renderer, const State& state, float scale)
       if (live == m_live.end()) {
         continue;
       }
-      LockGlass::Placed each{.widget = live->widget.get(), .node = live->node, .text = {}};
+      LockGlass::Placed each{
+          .widget = live->widget.get(), .node = live->node, .text = {}, .depth = live->pictureDepth.get()
+      };
       if (live->glass != nullptr) {
         each.text = {.clock = live->glass, .depth = live->depth.get(), .node = live->node};
       }

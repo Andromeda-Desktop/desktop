@@ -51,6 +51,11 @@ void LockGlass::forget() {
   for (const Text& text : m_texts) {
     text.depth->forget();
   }
+  for (const Placed& placed : m_placed) {
+    if (placed.depth != nullptr) {
+      placed.depth->forget();
+    }
+  }
   m_glass.depthChanged();
 }
 
@@ -186,6 +191,12 @@ void LockGlass::sync(
       text.clock->setInkFront(renderer, std::move(*front));
     }
   }
+  for (const Placed& placed : m_placed) {
+    if (placed.depth != nullptr) {
+      placed.depth->setWhole(m_blurred, {});
+      placed.depth->sync(renderer, still ? backdrop : ClockBackdrop{}, placed.widget->pictures());
+    }
+  }
   fade(surface, column);
 }
 
@@ -218,5 +229,10 @@ void LockGlass::setWhole(WaylandConnection& connection, WaylandSurface& surface,
   column.setClockInkWhole(whole);
   for (const Text& text : m_texts) {
     text.clock->setInkWhole(whole);
+  }
+  for (const Placed& placed : m_placed) {
+    if (placed.depth != nullptr) {
+      placed.depth->setWhole(whole, placed.widget->pictures());
+    }
   }
 }

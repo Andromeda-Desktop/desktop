@@ -47,6 +47,7 @@ namespace desktop_cards {
         const std::string& key, const WidgetSettingValue& value,
         const std::unordered_map<std::string, WidgetSettingValue>& allSettings, Renderer& renderer
     ) override;
+    [[nodiscard]] std::vector<Image*> pictures() const override;
 
   protected:
     void build(Node& content) override;

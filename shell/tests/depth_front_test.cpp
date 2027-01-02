@@ -448,6 +448,13 @@ namespace {
       }
       TEST_CHECK(apart * 200 <= std::max<std::size_t>(cut.size(), 1));
     }
+    // The disc is 140 of 480 across: whole in the first box, out of the second, and its left half in the third.
+    const auto hidden = [&screen](int x, int y, int side) {
+      return screen.hidden({.x = x, .y = y, .width = side, .height = side, .pixelWidth = 0, .pixelHeight = 0});
+    };
+    TEST_CHECK(std::abs(hidden(340, 160, 280) - 0.785F) < 0.05F);
+    TEST_CHECK(hidden(0, 0, 100) == 0.0F && hidden(-400, -400, 200) == 0.0F);
+    TEST_CHECK(std::abs(hidden(200, 160, 280) - 0.39F) < 0.05F);
     TEST_CHECK(depthScreen(mask, view, 8.0F).width == 2560);
     TEST_CHECK(screen.crop({.x = 0, .y = 0, .width = 50, .height = 50, .pixelWidth = 50, .pixelHeight = 50}).empty());
   }

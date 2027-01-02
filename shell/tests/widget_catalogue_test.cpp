@@ -139,6 +139,19 @@ namespace {
     TEST_CHECK(free.width == 500.0F && free.height == 90.0F);
   }
 
+  // A saved sticker or photo stays whole; a new sticker starts behind what is in front in the wallpaper.
+  void testWhatStandsBehindTheWallpapersSubject() {
+    const auto stands = [](std::string type, decltype(GridWidgetState::settings) settings) {
+      return desktop_edit::standsBehind({.type = std::move(type), .settings = std::move(settings)});
+    };
+    TEST_CHECK(!stands("sticker", {}) && !stands("photo", {}));
+    TEST_CHECK(stands("sticker", desktop_edit::entryOf("sticker")->newSettings));
+    TEST_CHECK(!stands("photo", desktop_edit::entryOf("photo")->newSettings));
+    TEST_CHECK(stands("photo", {{"behind", true}}) && !stands("sticker", {{"behind", false}}));
+    TEST_CHECK(stands("words", {}) && !stands("words", {{"behind", false}}));
+    TEST_CHECK(!stands("month", {{"behind", true}}));
+  }
+
 } // namespace
 
 TEST_MAIN(widget_catalogue) {
@@ -147,6 +160,7 @@ TEST_MAIN(widget_catalogue) {
   testSearchIgnoresCaseAndAccents();
   testAvailabilityPredicateAndCategoryFilter();
   testACardKeepsTheShapeOfADesign();
+  testWhatStandsBehindTheWallpapersSubject();
   std::println("widget_catalogue_test: ok");
   return 0;
 }

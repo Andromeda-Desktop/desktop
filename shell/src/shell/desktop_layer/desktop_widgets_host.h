@@ -8,6 +8,7 @@
 #include "render/scene/node.h"
 #include "shell/auth/clock_depth.h"
 #include "shell/auth/clock_glass_sync.h"
+#include "shell/auth/picture_depth.h"
 #include "shell/desktop/desktop_widget_factory.h"
 #include "shell/desktop/widget_layout.h"
 #include "shell/desktop_layer/desktop_widgets_controller.h"
@@ -74,7 +75,7 @@ public:
   void requestRedraw();
   void setWallpaperMasks(const OutputWallpaperMaskMap& masks);
   bool onPointerEvent(const PointerEvent& event);
-  // The wallpapers whose foreground may stand in front of a clock shown now, sorted.
+  // The wallpapers whose foreground may stand in front of a widget shown now, sorted.
   [[nodiscard]] std::vector<std::string> depthWallpapers() const;
   // Runs when depthWallpapers() changes.
   void setDepthWallpapersChanged(std::function<void()> callback) { m_onDepthWallpapers = std::move(callback); }
@@ -83,7 +84,7 @@ public:
   // What the maker of the masks says of a wallpaper; nullopt when masks cannot be made here.
   using DepthStatus = std::function<std::optional<WallpaperDepth::Status>(const std::string& picture)>;
   void setDepthStatus(DepthStatus status) { m_depthStatus = std::move(status); }
-  // Why nothing stands in front of a clock that asks for it, as an i18n key; empty when something does, or it does not
+  // Why nothing stands in front of a widget that asks for it, as an i18n key; empty when something does, or it does not
   // ask.
   [[nodiscard]] std::string_view depthNote(std::string_view id) const;
   // Runs when a depthNote() may have changed.
@@ -152,6 +153,8 @@ private:
     DesktopGlassClock* clock = nullptr;
     std::unique_ptr<ClockDepth> clockDepth;
     std::unique_ptr<ClockGlassSync> clockGlass;
+    // While something may stand in front of its pictures.
+    std::unique_ptr<PictureDepth> pictureDepth;
     float intrinsicWidth = 0.0F;
     float intrinsicHeight = 0.0F;
     // Where it still shows from, relative to its new place; the next frame starts it moving.
@@ -234,6 +237,10 @@ private:
   void validateWallpaperMask(const std::string& outputName);
   void onWallpaperMaskTextureChanged(const std::string& outputName);
   void updateWallpaperMask(DesktopWidgetInstance& instance);
+  // The still wallpaper under the widget; none for one that nothing stands in front of.
+  [[nodiscard]] ClockBackdrop backdropOf(const DesktopWidgetInstance& instance, const WaylandOutput& output) const;
+  // Cuts what of the wallpaper stands in front of the widget's pictures out of them, where they are now.
+  void syncPictureDepth(DesktopWidgetInstance& instance, const WaylandOutput& output, Renderer& renderer);
   // Sends the clock's glass and what of the wallpaper stands in front of it.
   void syncClockGlass(DesktopWidgetInstance& instance, const WaylandOutput& output, Renderer& renderer);
   void syncDepthWallpapers();

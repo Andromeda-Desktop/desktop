@@ -672,6 +672,31 @@ std::vector<std::uint8_t> DepthScreen::crop(const DepthBox& box) const {
   return any != 0 ? out : std::vector<std::uint8_t>{};
 }
 
+float DepthScreen::hidden(const DepthBox& box) const {
+  constexpr int kPoints = 48;
+  if (front.empty() || box.width <= 0 || box.height <= 0) {
+    return 0.0F;
+  }
+  const auto at = [this](int from, int length, int point) {
+    const float middle = (static_cast<float>(point) + 0.5F) / static_cast<float>(kPoints);
+    return static_cast<int>(std::floor((static_cast<float>(from) + static_cast<float>(length) * middle) * scale));
+  };
+  std::uint32_t hidden = 0;
+  for (int down = 0; down < kPoints; ++down) {
+    const int y = at(box.y, box.height, down);
+    if (y < 0 || y >= height) {
+      continue;
+    }
+    for (int across = 0; across < kPoints; ++across) {
+      const int x = at(box.x, box.width, across);
+      if (x >= 0 && x < width) {
+        hidden += front[static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)];
+      }
+    }
+  }
+  return static_cast<float>(hidden) / (255.0F * static_cast<float>(kPoints * kPoints));
+}
+
 float hiddenShare(const GlassCoverage& coverage, std::span<const std::uint8_t> front) {
   if (coverage.alpha.size() != front.size()) {
     return 0.0F;

@@ -90,6 +90,10 @@ bool DesktopStickerWidget::applySetting(
     }
     return false;
   }
+  // The host's own (PictureDepth).
+  if (key == "behind") {
+    return true;
+  }
   return DesktopWidget::applySetting(key, value, allSettings, renderer);
 }
 

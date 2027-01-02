@@ -15,6 +15,9 @@
 #include <string_view>
 #include <vector>
 
+class TextureManager;
+struct TextureHandle;
+
 // What a glass clock stands over: the still wallpaper, drawn sharp. An empty path = nothing that can stand in front.
 struct ClockBackdrop {
   std::string wallpaper;
@@ -55,7 +58,7 @@ public:
 // The wallpaper's cached mask, cut to a clock's box wherever it goes. It never makes a mask (WallpaperDepth does).
 class ClockDepth final : public ClockFront {
 public:
-  // What the last front() came to. Nothing: no wallpaper is asked for, or its mask is not there yet; Flat: nothing in
+  // What the last front() or screenFront() came to. Nothing: no wallpaper is asked for, or its mask is not there yet; Flat: nothing in
   // the picture stands out in front; Beside: nothing does where the clock is; Crowded: shown, and about half of the
   // clock or more is hidden.
   enum class Answer : std::uint8_t { Nothing, Flat, Beside, Crowded, Shown };
@@ -69,6 +72,11 @@ public:
   void setFileWatcher(FileWatcher* files);
   [[nodiscard]] std::optional<std::vector<std::uint8_t>>
   front(const ClockBackdrop& backdrop, const GlassCoverage& coverage) override;
+  // The front over the whole screen as an alpha texture, for what is cut as it is drawn: one for all that stand over the
+  // same picture, freed with the last of them. Null while nothing stands in front. `box`, on the surface, is where the
+  // asker is, for answer().
+  [[nodiscard]] std::shared_ptr<const TextureHandle>
+  screenFront(TextureManager& textures, const ClockBackdrop& backdrop, DepthBox box);
   [[nodiscard]] Answer answer() const;
   // A mask may have been made: looks again, and setOnReady() tells what came of it.
   void forget();
@@ -82,6 +90,8 @@ private:
     float hidden = 0.0F;
   };
 
+  // Takes the sheet of `backdrop`, none for no wallpaper.
+  void standOver(const ClockBackdrop& backdrop);
   void take(std::shared_ptr<Sheet> sheet);
   void onSheet();
   void awaitMask();

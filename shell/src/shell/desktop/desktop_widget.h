@@ -15,6 +15,7 @@
 
 class AnimationManager;
 class Box;
+class Image;
 class Renderer;
 
 class DesktopWidget {
@@ -112,6 +113,8 @@ public:
   // The parts of the shown widget that draw anything, in logical px: they take the pointer, and the desktop has it
   // everywhere else. None while it shows nothing (no media, silence).
   [[nodiscard]] virtual std::vector<BackgroundRect> drawnRects() const;
+  // The pictures it shows now that something of the wallpaper may stand in front of (desktop_edit::standsBehind).
+  [[nodiscard]] virtual std::vector<Image*> pictures() const { return {}; }
   // What the widget itself adds to its menu on the desktop.
   struct MenuAction {
     std::string label;

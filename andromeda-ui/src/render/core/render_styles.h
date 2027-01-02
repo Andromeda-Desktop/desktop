@@ -1,6 +1,7 @@
 #pragma once
 
 #include "render/core/color.h"
+#include "render/core/texture_handle.h"
 
 #include <array>
 #include <cstdint>
@@ -88,6 +89,13 @@ constexpr bool operator==(const ImageScrim& lhs, const ImageScrim& rhs) noexcept
 struct ImageFade {
   std::array<float, 4> stops{};
   bool horizontal = false;
+};
+
+// What hides part of an image: the alpha of a texture, of which `rect` (u, v, width, height) lies over the image's box.
+struct ImageCutout {
+  TextureId texture;
+  std::array<float, 4> rect{0.0F, 0.0F, 1.0F, 1.0F};
+  bool operator==(const ImageCutout&) const = default;
 };
 
 // How the rect draws its soft edge; see setDropShadow.
