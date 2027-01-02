@@ -936,7 +936,7 @@ fn fit_inline_fragment(
     let mut y = start_y;
     let reaches_column = |r: &Rect| r.right() > bounds.0 && r.x < bounds.1;
     let hits = |r: &Rect, y: f32, height: f32| reaches_column(r) && r.bottom() > y && r.y < y + height;
-    let drawing = |kind: AreaKind| matches!(kind, AreaKind::Object | AreaKind::Tight | AreaKind::Frame);
+    let drawing = |kind: AreaKind| matches!(kind, AreaKind::Object | AreaKind::Tight);
     // A drawing anchored after the table, known early because it reaches above its anchor, only
     // moves the table where it already covers the top of the table's first start. After a page,
     // column or drawing break the table's rows stay put: moving them would push the anchor down,

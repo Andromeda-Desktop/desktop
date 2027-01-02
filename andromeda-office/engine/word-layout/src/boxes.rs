@@ -1,7 +1,7 @@
 use super::ctx::{Ctx, Joining, page_anchored};
 use super::floats::{
     AnchoredFloat, AreaKind, ObjFrame, ObjectPlacement, WrapArea, align_in, drawing_wrap, drawn_size, float_rect, floating, left_out_objects,
-    place_objects, rel_exclusions, frame_area, wrap_area,
+    place_objects, rel_exclusions, wrap_area,
 };
 use super::flow::again;
 use super::page::{PageFrame, margin_y};
@@ -358,7 +358,7 @@ pub(crate) fn layout_box(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                     let float = frame_float(&fr);
                     let r = float_rect(frame, (0.0, width), y, fw, h, &float);
                     push_para(&mut items, (story, &path), &pf, (0, pf.lines.len()), (r.x, r.y), fw, Edges::own(&pf, 0, pf.lines.len()));
-                    excl.extend(frame_area(r, &float));
+                    excl.extend(wrap_area(r, &float, None));
                     float_tables.push(r);
                     continue;
                 }

@@ -59,7 +59,7 @@ struct Breaker<'e> {
     bidi: bool,
     est_h: f32,
     /// The same without what a multiple adds: a line stays above an object that its letters clear, though its spacing
-    /// does not (measured in Word: a 12 pt line at 1.16 times single above a shape 15 pt further down).
+    /// does not (measured in Word: a 12 pt line at 1.16 times single above a shape 15 pt further down). Since Word 2013.
     bare_h: f32,
     table_h: f32,
     first_x0: Option<f32>,
@@ -235,7 +235,7 @@ impl<'e> Breaker<'e> {
             .unwrap_or(14.0)
             .max(1.0);
         let bare_h = match rp.line_spacing {
-            LineSpacing::Multiple(m) if m > 1.0 => (est_h / m).max(1.0),
+            LineSpacing::Multiple(m) if m > 1.0 && settings.effective_compat_mode() >= wordcraft_doc::COMPAT_MODE_CURRENT => (est_h / m).max(1.0),
             _ => est_h,
         };
         Breaker {
@@ -1673,7 +1673,6 @@ mod tests {
             table,
             tight,
             joint: false,
-            whole: false,
         }
     }
 

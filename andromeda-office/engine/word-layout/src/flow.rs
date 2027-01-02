@@ -3,7 +3,7 @@ use super::cache::has_page_number_fields;
 use super::ctx::{Ctx, Joining};
 use super::floats::{
     AnchoredFloat, AreaKind, FloatAnchor, LateFloats, ObjFrame, ObjectPlacement, WrapArea, anchor_floats, body_wraps, continued_exclusions,
-    drawing_wrap, drawn_size, fitting, float_rect, floating, late_floats, left_out_objects, place_late, place_objects, rel_exclusions, frame_area, wrap_area,
+    drawing_wrap, drawn_size, fitting, float_rect, floating, late_floats, left_out_objects, place_late, place_objects, rel_exclusions, wrap_area,
 };
 use super::notes::{DECOR_STORY, NoteBox, para_notes};
 use super::page::{FrameColumn, PageBuilder, PageFrame, item_bottom};
@@ -212,7 +212,7 @@ fn place_page_text_frame(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, blo
     add_items(pb, behind, items, raised);
     // The body text after the frame wraps around it as its wrap mode says, and around its
     // floating objects as theirs say.
-    if let Some(area) = frame_area(rect, &float) {
+    if let Some(area) = wrap_area(rect, &float, None) {
         pb.framed.push(area.0);
         pb.excl.push(area);
     }
@@ -295,7 +295,7 @@ fn place_text_frame(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, fr: &Tex
     items.extend(front);
     add_items(pb, behind, items, raised);
     let mut area = open.and_then(|o| o.area);
-    if let Some(new) = frame_area(rect, float) {
+    if let Some(new) = wrap_area(rect, float, None) {
         match area {
             Some((e, f)) if e < pb.excl.len() && f < pb.framed.len() => {
                 pb.framed[f] = new.0;
@@ -774,6 +774,12 @@ impl<'a> Flow<'a> {
     /// the break wherever this goes, so moving it would only leave its page empty (#6919).
     fn keep_together(&self, ctx: &mut Ctx, pb: &mut PageBuilder, rooms: Rooms, before: f32) -> f32 {
         let rp = &self.pl.rp;
+        if self.float_past_page(ctx, pb) {
+            pb.advance(self.block, self.body_top);
+            unjoin(ctx, self.p);
+            pb.y += rp.space_before.min(0.0);
+            return rp.space_before.min(0.0);
+        }
         let keep_next = rp.keep_next && (pb.web || !holds_break(&self.pl));
         // A terminal page-break mark stays with the break and draws no bottom border there.
         let break_mark = !pb.web && ends_in_break_mark(self.p, &self.pl);
@@ -824,6 +830,27 @@ impl<'a> Flow<'a> {
             return rp.space_before.min(0.0);
         }
         before
+    }
+
+    /// Whether an object that text wraps around and that is placed from the paragraph's top, with the paragraph's text after
+    /// it, reaches past the page's bottom though a page would hold it: the paragraph goes to the next page with it
+    /// (measured in Word by docxide-pdf's leading-anchor cases).
+    fn float_past_page(&self, ctx: &Ctx, pb: &PageBuilder) -> bool {
+        if pb.web || self.fresh(pb) || pb.sect.columns.count > 1 {
+            return false;
+        }
+        let page = pb.orig_bottom - self.body_top;
+        self.p.objects.iter().enumerate().any(|(oi, o)| {
+            use wordcraft_doc::para::{Anchor, Wrap};
+            let Some((_, h, float)) = floating(o) else { return false };
+            let wraps = matches!(float.wrap, Wrap::Square | Wrap::Tight | Wrap::TopAndBottom);
+            if !wraps || float.v_rel != Anchor::Paragraph || float.v_align.is_some() || !matches!(o, InlineObject::Image { .. }) {
+                return false;
+            }
+            let need = float.y + float.dist_top + h + float.dist_bottom;
+            let after = self.p.text.match_indices(wordcraft_doc::para::OBJ).nth(oi).map_or("", |(at, c)| self.p.text.get(at + c.len()..).unwrap_or(""));
+            after.chars().any(|c| !c.is_whitespace() && c != wordcraft_doc::para::OBJ) && need <= page + 0.01 && pb.y + need > pb.bottom + 0.01
+        })
     }
 
     /// Balancing from Word 2013's layout, a paragraph that was moved to the top of a column by
