@@ -403,6 +403,7 @@ impl Reader<'_> {
         let Some(root) = self.xml(path)? else { return Ok(()) };
         let mut abstracts = Vec::new();
         let mut links: Vec<(u32, String)> = Vec::new();
+        let pictures = self.bullet_pictures(&root, path);
         for a in root.children("w:abstractNum").take(10_000) {
             let Some(id) = a.attr("w:abstractNumId").and_then(u32_of) else { continue };
             let mut levels: Vec<Level> = (0..9).map(default_level).collect();
@@ -410,6 +411,7 @@ impl Reader<'_> {
             for l in a.children("w:lvl") {
                 let Some(i) = numbering_level_index(l.attr("w:ilvl")) else { continue };
                 levels[i] = self.level(l, i);
+                levels[i].picture = l.child_val("w:lvlPicBulletId").and_then(u32_of).and_then(|id| pictures.iter().find(|p| p.0 == id)).map(|p| p.1.clone());
                 explicit_levels[i] = true;
             }
             if let Some(link) = a.child_val("w:numStyleLink") {
@@ -476,6 +478,31 @@ impl Reader<'_> {
         Arc::make_mut(&mut self.doc.numbering).abstracts = abstracts;
         Arc::make_mut(&mut self.doc.numbering).nums = nums;
         Ok(())
+    }
+
+    /// The pictures that stand for bullets (`w:numPicBullet`), by number.
+    fn bullet_pictures(&mut self, root: &El, path: &str) -> Vec<(u32, craft_wordmodel::numbering::BulletPicture)> {
+        let mut out = Vec::new();
+        for b in root.children("w:numPicBullet").take(1_000) {
+            let Some(number) = b.attr("w:numPicBulletId").and_then(u32_of) else { continue };
+            let style = b.find("v:shape").and_then(|s| s.attr("style")).unwrap_or("");
+            let side = |name: &str| {
+                let value = style.split(';').filter_map(|d| d.split_once(':')).find(|(k, _)| k.trim() == name)?.1;
+                crate::units::measure(value.trim(), 1.0).filter(|v| v.is_finite() && *v > 0.0)
+            };
+            let extent = |name: &str| b.find("wp:extent").and_then(|e| e.attr(name)).and_then(int).filter(|v| *v > 0).map(|v| v as f32);
+            let ratio = match (side("width").or_else(|| extent("cx")), side("height").or_else(|| extent("cy"))) {
+                (Some(w), Some(h)) => (w / h).clamp(0.1, 10.0),
+                _ => 1.0,
+            };
+            let id = b.find("v:imagedata").and_then(|i| i.attr("r:id")).or_else(|| b.find("a:blip").and_then(|i| i.attr("r:embed")));
+            let Some(id) = id.map(str::to_string) else { continue };
+            let rels = self.pkg.rels(path);
+            if let Some(media) = self.media_for(&rels, &id) {
+                out.push((number, craft_wordmodel::numbering::BulletPicture { media, ratio }));
+            }
+        }
+        out
     }
 
     fn level(&self, l: &El, i: usize) -> Level {

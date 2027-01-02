@@ -48,6 +48,19 @@ pub struct Level {
     pub legal: bool,
     /// Paragraph style linked to this level (e.g. Heading 1 for outline numbering).
     pub style: Option<String>,
+    /// A picture that stands for the bullet (`w:lvlPicBulletId`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub picture: Option<BulletPicture>,
+}
+
+/// A picture used as a bullet.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct BulletPicture {
+    /// Key into [`crate::Document::media`].
+    pub media: String,
+    /// How many times wider than tall it is.
+    pub ratio: f32,
 }
 
 impl Default for Level {
@@ -66,6 +79,7 @@ impl Default for Level {
             tab: None,
             legal: false,
             style: None,
+            picture: None,
         }
     }
 }

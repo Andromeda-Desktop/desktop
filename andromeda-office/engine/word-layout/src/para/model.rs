@@ -350,6 +350,8 @@ pub struct Label {
     /// Where the text after the label starts, from the line's start edge and before the paragraph's
     /// alignment moves it: past the label's own alignment and its tab or space.
     pub(crate) text_x: f32,
+    /// A picture drawn in place of the text, on the baseline: its key, width and height.
+    pub picture: Option<(String, f32, f32)>,
 }
 
 /// Ruby text laid out over its base text's cluster.

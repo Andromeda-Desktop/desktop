@@ -654,7 +654,10 @@ fn list_label(cx: &Cx, b: &mut Builder, mark_style: u32) -> Option<Label> {
         x += c.adv;
     }
     let font_notice = b.merge_font_notices(cl.clusters.iter().map(|cluster| cluster.font_notice));
-    Some(Label { text: shown(text), ascent, style, glyphs, runs, x: 0.0, width: x, text_x: 0.0, font_notice })
+    // A picture is as tall as the letters are.
+    let picture = lvl.picture.as_ref().map(|p| (p.media.clone(), rc.size * p.ratio, rc.size));
+    // The letter it stands for still says where the text goes on, as in Word.
+    Some(Label { picture, text: shown(text), ascent, style, glyphs, runs, x: 0.0, width: x, text_x: 0.0, font_notice })
 }
 
 /// A label's clusters (in visual order) and the glyphs they index, shaped and taken back out of
