@@ -71,7 +71,14 @@ run env DBUS_SESSION_BUS_ADDRESS="$BUS" ANDROMEDA_PREVIEW_HELPER="$PREVIEW_HELPE
 wait_for "no Viewer window" mapped
 wait_for "page 1 was not rendered" logged "shown pdf page 1"
 sleep 0.5
-run grim "$OUT/0-before.png"
+# Once two pictures in a row are the same: the window opens more slowly where drawing is slow.
+for _ in {1..40}; do
+  run "$ANDROMEDA" settle > /dev/null
+  run grim "$OUT/0-before.png"
+  sleep 0.3
+  run grim "$OUT/0-again.png"
+  cmp -s "$OUT/0-before.png" "$OUT/0-again.png" && break
+done
 
 action view.read-aloud
 wait_for "the first sentence was not read" said "Sentence The reading room opens at ten."
