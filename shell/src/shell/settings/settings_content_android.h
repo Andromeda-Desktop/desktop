@@ -4,6 +4,8 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 class AndroidModel;
 class Flex;
@@ -30,6 +32,7 @@ namespace settings {
     inline constexpr std::string_view kVpn = "android-vpn:";
     inline constexpr std::string_view kGoogle = "android-google:";
     inline constexpr std::string_view kPowers = "android-powers:";
+    inline constexpr std::string_view kUsed = "android-used:";
     inline constexpr std::string_view kProblems = "android-problems:";
 
     [[nodiscard]] bool owns(std::string_view detail);
@@ -55,6 +58,8 @@ namespace settings {
     // Null where there is no such icon (yet).
     std::function<std::unique_ptr<Node>(const std::string& desktopId, float size)> appIcon;
     std::function<std::unique_ptr<Node>(const std::string& package, float size)> phoneIcon;
+    // Who records right now: app name and "microphone" or "camera".
+    std::vector<std::pair<std::string, std::string>> recording;
     std::function<void()> chooseFile;
     std::function<void()> openLink;
     std::function<void()> openOrigins; // the store's page for where apps come from; null without the store

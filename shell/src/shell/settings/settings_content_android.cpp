@@ -7,6 +7,7 @@
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_pieces.h"
 #include "shell/settings/settings_selection_style.h"
+#include "time/time_format.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/flex.h"
@@ -19,6 +20,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
+#include <ctime>
 #include <format>
 #include <optional>
 #include <string_view>
@@ -561,6 +564,9 @@ namespace settings {
           scale
       ));
       addPart(rows, "voices", "volume", ctx);
+      rows.push_back(openRow("shield", text("used"), {}, scale, [open = ctx.openDetail] {
+        open(std::string(android_page::kUsed) + text("used"));
+      }));
       rows.push_back(switchRow("arrow-back-up", "back-swipe", every.backSwipe, scale, [model](bool on) {
         model->set({}, "back_swipe", on ? "yes" : "no");
       }));
@@ -963,6 +969,56 @@ namespace settings {
       }
     }
 
+    bool isToday(std::int64_t when, std::int64_t now) {
+      return formatTimezoneUnixTime(when, "{:%F}", {}) == formatTimezoneUnixTime(now, "{:%F}", {});
+    }
+
+    // Today the time, this week the weekday, before that the date.
+    std::string whenUsed(std::int64_t when, std::int64_t now) {
+      constexpr std::int64_t kWeek = 6 * 24 * 3600;
+      return formatTimezoneUnixTime(when, isToday(when, now) ? "{:%H:%M}" : now - when < kWeek ? "{:%A}" : "{:%d %b}", {});
+    }
+
+    void addUsed(Flex& content, const SettingsAndroidContext& ctx) {
+      const float scale = ctx.scale;
+      const std::int64_t now = std::time(nullptr);
+      const float size = Tokens::spaceP24 * scale;
+      content.addChild(pieces::note(text("used-hint"), scale));
+      const auto uses = android::recentlyUsed(ctx.model->runner(), ctx.recording);
+      if (uses.empty()) {
+        content.addChild(pieces::note(text("used-none"), scale));
+        return;
+      }
+      std::string_view shown;
+      std::unique_ptr<Flex> card;
+      const auto finish = [&] {
+        if (card != nullptr) {
+          group::rule(*card, scale);
+          content.addChild(std::move(card));
+        }
+      };
+      for (const android::Used& use : uses) {
+        const std::string_view section = use.now ? "used-now" : isToday(use.when, now) ? "used-today" : "used-earlier";
+        if (section != shown) {
+          finish();
+          shown = section;
+          content.addChild(pieces::heading(text(section), scale));
+          card = group::card(scale);
+        }
+        const std::string when = whenUsed(use.when, now);
+        auto end = ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm * scale});
+        end->addChild(valueText(use.now ? text("used-since", "time", when) : when, scale));
+        end->addChild(chevronButton(use.app->name, scale, [open = ctx.openDetail, page = android_page::appDetail(*use.app)] {
+          open(page);
+        }));
+        card->addChild(twoLines(
+            iconOr(ctx.appIcon(use.app->desktopId, size), "apps", size), use.app->name,
+            text(use.key == "location" ? "used-location" : "group-" + use.key), std::move(end), scale
+        ));
+      }
+      finish();
+    }
+
     void addMain(Flex& content, const SettingsAndroidContext& ctx) {
       addError(content, ctx.model->error(""), ctx.scale);
       addHere(content, ctx);
@@ -1169,6 +1225,9 @@ namespace settings {
       };
       rows.push_back(switchRow("app-window", "keep-size", app.keepSize, scale, flip("keep_size")));
       rows.push_back(switchRow("mouse", "finger-mouse", app.fingerMouse, scale, flip("finger_mouse")));
+      if (app.fullRate) {
+        rows.push_back(switchRow("device-gamepad-2", "full-rate", *app.fullRate, scale, flip("full_rate")));
+      }
       addRows(content, std::move(rows), scale);
     }
 
@@ -1632,6 +1691,8 @@ namespace settings {
       addGoogle(content, ctx);
     } else if (ctx.detail.starts_with(android_page::kPowers)) {
       addPowers(content, ctx);
+    } else if (ctx.detail.starts_with(android_page::kUsed)) {
+      addUsed(content, ctx);
     } else if (ctx.detail.starts_with(android_page::kPhone)) {
       addPhoneApps(content, ctx);
     } else if (ctx.detail.starts_with(android_page::kBlocked)) {

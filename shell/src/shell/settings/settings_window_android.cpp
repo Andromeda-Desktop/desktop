@@ -3,6 +3,7 @@
 #include "core/process/process.h"
 #include "dbus/link/link_service.h"
 #include "i18n/i18n.h"
+#include "pipewire/pipewire_service.h"
 #include "render/core/texture_manager.h"
 #include "shell/settings/android_model.h"
 #include "shell/settings/settings_alert.h"
@@ -23,6 +24,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace page = settings::android_page;
 
@@ -153,6 +155,20 @@ settings::SettingsAndroidContext SettingsWindow::androidContext(float scale) {
             );
         return loaded ? std::move(node) : nullptr;
       },
+      .recording =
+          [this] {
+            std::vector<std::pair<std::string, std::string>> out;
+            if (const PipeWireService* audio = m_audioProvider ? m_audioProvider() : nullptr; audio != nullptr) {
+              for (const PrivacyCapture& capture : audio->privacyState().captures) {
+                if (capture.kind != PrivacyCaptureKind::Screen) {
+                  out.emplace_back(
+                      capture.appName, capture.kind == PrivacyCaptureKind::Camera ? "camera" : "microphone"
+                  );
+                }
+              }
+            }
+            return out;
+          }(),
       .chooseFile = [this] { chooseAndroidFile(); },
       .openLink = [] { LinkService::openApp(); },
       .openOrigins = store() == nullptr ? std::function<void()>{} : [this] {

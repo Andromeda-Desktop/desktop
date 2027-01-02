@@ -7,6 +7,7 @@
 #include <iterator>
 #include <nlohmann/json.hpp>
 #include <ranges>
+#include <tuple>
 
 namespace android {
   namespace {
@@ -79,6 +80,9 @@ namespace android {
           .keysBound = static_cast<std::uint32_t>(number(object, "keys_bound")),
           .memory = static_cast<std::uint32_t>(number(object, "memory")),
       };
+      if (const auto rate = object.find("full_rate"); rate != object.end() && rate->is_boolean()) {
+        app.fullRate = rate->get<bool>();
+      }
       if (app.name.empty()) {
         app.name = app.package;
       }
@@ -88,6 +92,7 @@ namespace android {
               .key = text(may, "key"),
               .value = text(may, "value"),
               .choices = texts(list(may, "choices")),
+              .used = static_cast<std::int64_t>(number(may, "used")),
           });
         }
       }
@@ -343,6 +348,8 @@ namespace android {
       app.openLinks = on;
     } else if (key == "finger_mouse") {
       app.fingerMouse = on;
+    } else if (key == "full_rate") {
+      app.fullRate = on;
     } else if (key == "keys") {
       app.keys = on;
     } else if (key == "memory") {
@@ -426,6 +433,23 @@ namespace android {
     }
     constexpr std::string_view kName = "droiduin: ";
     return last.starts_with(kName) ? last.substr(kName.size()) : last;
+  }
+
+  std::vector<Used>
+  recentlyUsed(const Runner& runner, const std::vector<std::pair<std::string, std::string>>& recording) {
+    std::vector<Used> out;
+    for (const App& app : runner.apps) {
+      for (const MayUse& may : app.mayUse) {
+        if (may.used > 0) {
+          out.push_back({.app = &app, .key = may.key, .when = may.used,
+                         .now = std::ranges::contains(recording, std::pair{app.name, may.key})});
+        }
+      }
+    }
+    std::ranges::stable_sort(out, [](const Used& a, const Used& b) {
+      return std::tie(b.now, b.when) < std::tie(a.now, a.when);
+    });
+    return out;
   }
 
 } // namespace android

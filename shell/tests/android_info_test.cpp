@@ -4,6 +4,8 @@
 
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace {
 
@@ -15,7 +17,7 @@ namespace {
        "may_use": [{"key": "notifications", "value": "ask", "choices": ["allow", "ask", "no"]}, {"value": "ask"}, 7],
        "window": "auto", "keep_size": false, "size": 1.15, "sharpness": 1.5, "keep_running": true, "language": null,
        "languages": [{"tag": "ne", "name": "नेपाली"}, {"name": "?"}], "look": "dark", "open_links": false,
-       "finger_mouse": true, "keys": true, "keys_bound": 4, "memory": 512, "memory_choices": [256, 512, "x"],
+       "finger_mouse": true, "full_rate": false, "keys": true, "keys_bound": 4, "memory": 512, "memory_choices": [256, 512, "x"],
        "trouble": {"why": "It stopped answering", "started": true, "time": 1767000000, "log": null}},
       {"package": "../../etc", "name": "Bad"},
       {"package": "org.example.plain", "internet": false, "name": ""},
@@ -42,6 +44,7 @@ namespace {
     TEST_CHECK(notes->trouble.has_value() && notes->trouble->log.empty());
     const android::App* plain = runner->find("org.example.plain");
     TEST_CHECK(plain != nullptr && plain->name == "org.example.plain" && plain->internet == false);
+    TEST_CHECK(notes->fullRate == false && !plain->fullRate.has_value()); // only a game has it
     TEST_CHECK(!plain->trouble.has_value() && !plain->size.has_value() && !plain->sharpness.has_value());
     TEST_CHECK(runner->every.place == "Kathmandu" && !runner->every.keepRunning && runner->every.backSwipe);
     TEST_CHECK(runner->every.keepClosed == false && !runner->every.ownRoot); // the second: an older runner
@@ -147,6 +150,25 @@ namespace {
     TEST_CHECK(android::reason("").empty());
   }
 
+  void showsWhatAppsUsed() {
+    const auto runner = android::parseRunner(R"({"format": 1, "apps": [
+      {"package": "org.talk", "name": "Talk", "may_use": [{"key": "microphone", "value": "allow", "used": 100},
+                                                          {"key": "contacts", "value": "allow", "used": 300},
+                                                          {"key": "camera", "value": "ask", "used": null}]},
+      {"package": "org.maps", "name": "Maps", "may_use": [{"key": "location", "value": "allow", "used": 200}]}
+    ]})");
+    TEST_CHECK(runner.has_value());
+    const auto shown = [&](const std::vector<std::pair<std::string, std::string>>& recording) {
+      std::string out;
+      for (const android::Used& use : android::recentlyUsed(*runner, recording)) {
+        out += use.app->name + ":" + use.key + (use.now ? "! " : " ");
+      }
+      return out;
+    };
+    TEST_CHECK(shown({}) == "Talk:contacts Maps:location Talk:microphone ");
+    TEST_CHECK(shown({{"Talk", "microphone"}, {"Other", "camera"}}) == "Talk:microphone! Talk:contacts Maps:location ");
+  }
+
 } // namespace
 
 TEST_MAIN(android_info) {
@@ -157,5 +179,6 @@ TEST_MAIN(android_info) {
   fileIsInspected();
   problemsAreFound();
   sizesAndReasons();
+  showsWhatAppsUsed();
   return 0;
 }

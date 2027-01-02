@@ -19,6 +19,7 @@ namespace android {
     std::string key;
     std::string value;
     std::vector<std::string> choices;
+    std::int64_t used = 0; // seconds since 1970; 0: the app never had the real thing
 
     bool operator==(const MayUse&) const = default;
   };
@@ -62,6 +63,7 @@ namespace android {
     std::string look;                                           // light, dark, or empty
     bool openLinks = true;
     bool fingerMouse = false;
+    std::optional<bool> fullRate; // only a game has it
     bool keys = false;
     std::uint32_t keysBound = 0;
     std::uint32_t memory = 0; // MB
@@ -173,5 +175,16 @@ namespace android {
   [[nodiscard]] std::string megabytes(std::uint64_t bytes);
   // The last line of what the runner said, without its name in front.
   [[nodiscard]] std::string reason(std::string_view output);
+
+  // An app's last use of something of the user's. `now`: it has it at this moment.
+  struct Used {
+    const App* app = nullptr;
+    std::string key; // MayUse::key
+    std::int64_t when = 0;
+    bool now = false;
+  };
+  // Newest first, those in use now before all. `recording`: pairs of app name and key that PipeWire shows right now.
+  [[nodiscard]] std::vector<Used>
+  recentlyUsed(const Runner& runner, const std::vector<std::pair<std::string, std::string>>& recording);
 
 } // namespace android
