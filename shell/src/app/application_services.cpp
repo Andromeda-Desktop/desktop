@@ -305,7 +305,7 @@ void Application::syncScheduledShutdown() {
 
 void Application::addLiveSources() {
   live_sources::addPhone(m_liveActivities, [this] { return m_linkService.get(); }, m_panelManager, m_notificationManager);
-  live_sources::addAppCalls(m_liveActivities, m_notificationManager);
+  live_sources::addAppCalls(m_liveActivities, m_notificationManager, m_panelManager);
   m_liveActivities.addOne(LiveRank::Agent, "agent", false, [this] { return agentActivity(); });
   live_sources::addRecording(m_liveActivities, [this] { return m_screenRecorder.get(); }, m_recordingInterface);
   live_sources::addSessionEnd(m_liveActivities, m_powerOverlay);

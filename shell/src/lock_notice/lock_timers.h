@@ -22,6 +22,7 @@ struct LockCall {
   std::uint32_t id = 0;
   std::string caller;
   std::string app;
+  bool declines = true; // the app gave it a button for that
   bool operator==(const LockCall&) const = default;
 };
 

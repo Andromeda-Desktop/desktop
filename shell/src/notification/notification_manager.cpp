@@ -460,7 +460,9 @@ uint32_t NotificationManager::storeWithImage(NotificationRequest request, Source
   auto& owner = request.owner;
   auto& sender = request.sender;
   const Urgency urgency = request.urgency;
-  int32_t timeout = request.timeout;
+  // A call rings or runs until its app says otherwise, also where the app gave its notice no time of its own.
+  const bool isCall = request.category == "call.incoming" || request.category == "call.ongoing";
+  int32_t timeout = isCall && request.timeout == kDefaultNotificationTimeout ? 0 : request.timeout;
   const NotificationOrigin origin = source.origin;
   NotificationDndPolicy dndPolicy = request.dndPolicy;
   const bool transient = request.transient;

@@ -556,6 +556,13 @@ void LockScreen::requestLayout() {
 }
 
 void LockScreen::requestUpdate() {
+  // An app may use the same id for its next call, which the user said nothing about.
+  if (m_pendingAppCall.first != 0) {
+    const auto calls = m_timers.calls ? m_timers.calls() : std::vector<LockCall>{};
+    if (!std::ranges::contains(calls, m_pendingAppCall.first, &LockCall::id)) {
+      m_pendingAppCall = {};
+    }
+  }
   if (saverShown() && wantsAttention()) {
     (void)wakeSaver();
   }

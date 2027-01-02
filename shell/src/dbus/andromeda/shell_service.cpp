@@ -49,7 +49,8 @@ std::vector<LockCall> lockCalls(const NotificationManager& notifications) {
   std::vector<LockCall> out;
   for (AppCall& call : notifications.calls()) {
     if (call.ringing) {
-      out.push_back({.id = call.notification, .caller = std::move(call.caller), .app = std::move(call.app)});
+      out.push_back({.id = call.notification, .caller = std::move(call.caller), .app = std::move(call.app),
+                     .declines = !call.end.empty()});
     }
   }
   return out;

@@ -2,6 +2,7 @@
 #include "i18n/i18n.h"
 #include "notification/notification_manager.h"
 #include "shell/live_activity.h"
+#include "shell/panel/panel_manager.h"
 
 #include <chrono>
 #include <format>
@@ -11,14 +12,19 @@
 
 namespace live_sources {
 
-  void addAppCalls(LiveActivities& live, NotificationManager& notifications) {
+  void addAppCalls(LiveActivities& live, NotificationManager& notifications, const PanelManager& panels) {
     // When each running call was first seen to run: an app replaces its notification while the call goes on.
     using Starts = std::map<std::uint32_t, std::chrono::steady_clock::time_point>;
-    live.add(LiveRank::AppCall, [&notifications, starts = Starts{}](std::vector<LiveActivity>& items, bool watched) mutable {
+    live.add(LiveRank::AppCall, [&notifications, &panels, starts = Starts{}](std::vector<LiveActivity>& items, bool watched) mutable {
       Starts running;
       for (const AppCall& call : notifications.calls()) {
-        const auto press = [&notifications, id = call.notification](const std::string& key) {
-          return [&notifications, id, key] { (void)notifications.invokeAction(id, key, false); };
+        // The app brings its window forward with the press's token.
+        const auto press = [&notifications, &panels, id = call.notification](const std::string& key) {
+          return [&notifications, &panels, id, key] {
+            panels.requestUserActivationToken([&notifications, id, key](const std::string& token) {
+              (void)notifications.invokeAction(id, key, token, false);
+            });
+          };
         };
         LiveActivity activity{
             .key = std::format("app-call-{}", call.notification),

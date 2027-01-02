@@ -26,7 +26,7 @@ namespace live_sources {
       LiveActivities& live, std::function<LinkService*()> link, PanelManager& panels, const NotificationManager& notifications
   );
   // Calls in the apps of this computer, from their notifications.
-  void addAppCalls(LiveActivities& live, NotificationManager& notifications);
+  void addAppCalls(LiveActivities& live, NotificationManager& notifications, const PanelManager& panels);
   void addRecording(LiveActivities& live, std::function<ScreenRecorder*()> recorder, const RecordingInterface& controls);
   // `changed`: what the source gives changed by itself.
   void addTimers(LiveActivities& live, CountdownService& countdowns, std::function<void()> changed);

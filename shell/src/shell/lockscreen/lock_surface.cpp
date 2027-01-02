@@ -2375,6 +2375,7 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
     call.appCall = rings.id;
     call.title = content && !rings.caller.empty() ? rings.caller : i18n::tr("lockscreen.call.incoming");
     call.detail = rings.app;
+    call.declines = rings.declines;
     call.declinePending = m_appCallPending == std::pair{rings.id, false};
     call.answerPending = m_appCallPending == std::pair{rings.id, true};
   }

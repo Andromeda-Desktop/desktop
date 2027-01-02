@@ -24,6 +24,8 @@ public:
     std::uint32_t appCall = 0;
     std::string title;
     std::string detail;
+    // The app lets its call be declined; a phone always does.
+    bool declines = true;
     // The user pressed Decline: the hint asks for the password; the call is declined after unlock.
     bool declinePending = false;
     // The same for Answer.

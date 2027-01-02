@@ -43,7 +43,9 @@ namespace {
 
 TEST_MAIN(lock_call_card) {
   i18n::Service::instance().init("en");
-  const std::vector<LockCall> calls{{.id = 7, .caller = "Maya Rai", .app = "WhatsApp"}};
+  const std::vector<LockCall> calls{
+      {.id = 7, .caller = "Maya Rai", .app = "WhatsApp"}, {.id = 8, .caller = "", .app = "Tox", .declines = false}
+  };
   TEST_CHECK(lock_call_wire::decode(lock_call_wire::encode(calls)) == calls);
 
   GlSharedContext shared;
@@ -96,6 +98,10 @@ TEST_MAIN(lock_call_card) {
     TEST_CHECK((draw("2-app") == std::vector<std::string>{"Maya Rai", "WhatsApp", "Decline", "Answer"}));
     TEST_CHECK(card.declineHit(left, buttons) && card.answerHit(right, buttons));
     TEST_CHECK(!card.declineHit(right, buttons) && !card.answerHit(left, buttons));
+
+    card.setState({.appCall = 8, .title = "Incoming call", .detail = "Tox", .declines = false});
+    TEST_CHECK((draw("4-app-no-decline") == std::vector<std::string>{"Incoming call", "Tox", "Answer"}));
+    TEST_CHECK(card.answerHit(left, buttons) && card.answerHit(right, buttons) && !card.declineHit(left, buttons));
 
     card.setState({});
     TEST_CHECK(draw("3-gone").empty() && !card.answerHit(right, buttons));

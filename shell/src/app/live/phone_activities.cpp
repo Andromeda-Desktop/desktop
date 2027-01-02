@@ -24,7 +24,9 @@ namespace live_sources {
         return;
       }
       if (std::ranges::any_of(notifications.calls(), [&call](const AppCall& here) {
-            return sameCall(call->app, call->caller, here.app, here.caller);
+            // Without a caller's name only two that ring can be told to be one.
+            const bool named = !call->caller.empty() && call->caller == here.caller;
+            return (named || (call->ringing && here.ringing)) && sameCall(call->app, call->caller, here.app, here.caller);
           })) {
         return;
       }
