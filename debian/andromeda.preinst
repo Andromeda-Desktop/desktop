@@ -3,5 +3,11 @@ set -e
 # Ubuntu's mpv ships /etc/mpv/mpv.conf too; its copy moves aside so the Andromeda default takes the path.
 if [ "$1" = install ] || [ "$1" = upgrade ]; then
   dpkg-divert --package andromeda --add --rename --divert /etc/mpv/mpv.conf.mpv-dist /etc/mpv/mpv.conf
+  # dpkg knows the path from mpv, reads the empty place as "the user deleted it" and stops the install with a question.
+  # With mpv's own copy standing there it takes the Andromeda default without one, and asks only about a file the user
+  # has edited.
+  if [ "$1" = install ] && [ -z "$2" ] && [ -e /etc/mpv/mpv.conf.mpv-dist ] && [ ! -e /etc/mpv/mpv.conf ]; then
+    cp -p /etc/mpv/mpv.conf.mpv-dist /etc/mpv/mpv.conf
+  fi
 fi
 #DEBHELPER#
