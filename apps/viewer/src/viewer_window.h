@@ -434,7 +434,7 @@ namespace viewer {
     [[nodiscard]] std::unique_ptr<Flex> buildToolBar(int fit);
     [[nodiscard]] std::unique_ptr<Flex> buildStrip(bool wide);
     [[nodiscard]] std::unique_ptr<Flex> buildToolStrip(bool wide);
-    [[nodiscard]] std::unique_ptr<Flex> buildPageBar(bool wide);
+    [[nodiscard]] std::unique_ptr<Flex> buildPageBar(int fit);
     [[nodiscard]] std::unique_ptr<Node> buildZoom(bool framed);
     void fillBars(Renderer& renderer);
     void takeTool(Tool tool); // one of the bar

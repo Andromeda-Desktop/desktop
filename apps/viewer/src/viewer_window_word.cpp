@@ -67,7 +67,7 @@ namespace viewer {
     }, AppWindow::ContextMenuOrigin::PopupButton);
   }
 
-  // `fit`: 0 with all of it, 3 in the least room, where the rest is in the menus beside what stays.
+  // `fit`: 0 with all of it, 4 in the least room, where the rest is in the menus beside what stays.
   std::unique_ptr<Flex> ViewerWindow::buildWordBar(int fit) {
     const float s = m_window.uiScale();
     const float side = Tokens::sizeControlM * s;
@@ -104,7 +104,7 @@ namespace viewer {
                                 .variant = ButtonVariant::Ghost, .tooltip = i18n::tr(tip), .radius = small / 2.0F, .width = small * 0.75F,
                                 .height = side, .onClick = std::move(run)}));
     };
-    well(&now.font, "viewer.type.font", fit == 0 ? 152.0F : fit < 3 ? 120.0F : 96.0F, [this] { wordFonts(); });
+    well(&now.font, "viewer.type.font", fit == 0 ? 152.0F : fit < 3 ? 120.0F : fit < 4 ? 96.0F : 80.0F, [this] { wordFonts(); });
 
     auto size = ui::input({.fontSize = Style::fontSizeBody * s, .controlHeight = side, .horizontalPadding = 0.0F, .frameVisible = false,
                            .minLayoutWidth = 0.0F, .textAlign = TextAlign::End, .width = Tokens::spaceP32 * s,
