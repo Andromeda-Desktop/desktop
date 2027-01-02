@@ -41,10 +41,14 @@ public:
 
   // `shift` moves the glyph right, in pixels. Nothing for a font that Cairo has to draw.
   std::optional<Bitmap> draw(PangoFont* font, cairo_scaled_font_t* scaled, std::uint32_t glyph, double shift);
-  // Opens the face and computes its tables; it stays open for good.
+  // Opens the face and computes its tables; it stays open until its file changes.
   void warm(PangoFont* font, cairo_scaled_font_t* scaled);
   void closeUnusedBefore(std::chrono::steady_clock::time_point cutoff);
+  // For a refresh of Pango's fonts: closes the faces, warmed ones too, whose file is not the one they opened.
+  void fontsChanged();
   [[nodiscard]] std::size_t size() const noexcept { return m_faces.size(); }
+  // Of all faces together.
+  [[nodiscard]] std::size_t openSizes() const noexcept;
 
 private:
   struct Face;

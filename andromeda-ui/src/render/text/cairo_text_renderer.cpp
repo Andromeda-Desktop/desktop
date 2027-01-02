@@ -983,6 +983,7 @@ void CairoTextRenderer::notifyFontConfigChanged() {
     // 1.57 (Ubuntu 26.04) crashes in ensure_faces on a font whose family the stale cache lacks.
     pango_fc_font_map_config_changed(PANGO_FC_FONT_MAP(m_fontMap));
   }
+  HintedFaces::shared().fontsChanged();
   clearCaches();
 }
 

@@ -1,12 +1,43 @@
 #include "render/text/hinted_faces.h"
 #include "tests/test_main.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fontconfig/fontconfig.h>
+#include <fstream>
 #include <pango/pangocairo.h>
+#include <pango/pangofc-fontmap.h>
 #include <string>
+#include <unistd.h>
+#include <vector>
+
+namespace {
+  // What `faces` draws for an 'a' of the font file at `path`; empty when Cairo has to draw it.
+  std::vector<std::uint8_t> letter(HintedFaces& faces, PangoContext* context, const std::string& family, float size) {
+    PangoLayout* layout = pango_layout_new(context);
+    PangoFontDescription* description = pango_font_description_from_string(family.c_str());
+    pango_font_description_set_absolute_size(description, size * PANGO_SCALE);
+    pango_layout_set_font_description(layout, description);
+    pango_font_description_free(description);
+    pango_layout_set_text(layout, "a", -1);
+    const auto* run = static_cast<const PangoGlyphItem*>(pango_layout_get_line_readonly(layout, 0)->runs->data);
+    PangoFont* font = run->item->analysis.font;
+    std::vector<std::uint8_t> pixels;
+    if (const auto drawn = faces.draw(
+            font, pango_cairo_font_get_scaled_font(PANGO_CAIRO_FONT(font)), run->glyphs->glyphs[0].glyph, 0.0
+        )) {
+      for (int row = 0; row < drawn->height; ++row) {
+        const std::uint8_t* line = drawn->pixels + static_cast<std::ptrdiff_t>(row) * drawn->pitch;
+        pixels.insert(pixels.end(), line, line + drawn->width);
+      }
+    }
+    g_object_unref(layout);
+    return pixels;
+  }
+} // namespace
 
 // A variable font drawn from its own faces has the pixels Cairo gives it, whatever size or weight came before, and a
 // face that is not used any more closes.
@@ -97,6 +128,63 @@ TEST_MAIN(hinted_faces) {
   check(faces.size() >= 2 && faces.size() <= 4, "one face for each shape");
   faces.closeUnusedBefore(std::chrono::steady_clock::now());
   check(faces.size() == 0, "an unused face stays open");
+
+  // `opsz` stays the same: one face, whatever the size.
+  const std::string fixed = family + " @opsz=14,wght=400";
+  std::size_t most = 0;
+  const std::vector<std::uint8_t> first = letter(faces, context, fixed, 20.0F);
+  for (int step = 0; step < 200; ++step) {
+    letter(faces, context, fixed, 12.0F + static_cast<float>(step) / 8.0F);
+    most = std::max(most, faces.openSizes());
+  }
+  std::fprintf(stderr, "200 sizes: %zu faces, at most %zu sizes open\n", faces.size(), most);
+  check(faces.size() == 1 && most <= 8, "a face keeps every size it was drawn at");
+  check(letter(faces, context, fixed, 20.0F) == first, "a size that was closed draws something else");
+
+  // The font's file gets other content under its path, as an update does it: the scaled font stays the same one.
+  namespace fs = std::filesystem;
+  PangoLayout* layout = pango_layout_new(context);
+  PangoFontDescription* description = pango_font_description_from_string(fixed.c_str());
+  pango_layout_set_font_description(layout, description);
+  pango_font_description_free(description);
+  pango_layout_set_text(layout, "a", -1);
+  FcPattern* pattern = nullptr;
+  g_object_get(
+      static_cast<const PangoGlyphItem*>(pango_layout_get_line_readonly(layout, 0)->runs->data)->item->analysis.font,
+      "pattern", &pattern, nullptr
+  );
+  FcChar8* installed = nullptr;
+  FcPatternGetString(pattern, FC_FILE, 0, &installed);
+  const fs::path dir = fs::temp_directory_path() / ("hinted_faces." + std::to_string(::getpid()));
+  const fs::path file = dir / "font";
+  fs::create_directory(dir);
+  fs::copy_file(reinterpret_cast<const char*>(installed), file);
+  g_object_unref(layout);
+  FcConfig* config = FcConfigCreate();
+  FcConfigAppFontAddFile(config, reinterpret_cast<const FcChar8*>(file.c_str()));
+  PangoFontMap* ownMap = pango_cairo_font_map_new();
+  pango_fc_font_map_set_config(PANGO_FC_FONT_MAP(ownMap), config);
+  PangoContext* ownContext = pango_font_map_create_context(ownMap);
+  pango_cairo_context_set_font_options(ownContext, pango_cairo_context_get_font_options(context));
+  HintedFaces replaced;
+  const std::vector<std::uint8_t> before = letter(replaced, ownContext, fixed, 20.0F);
+  check(!before.empty(), "the copied font is not drawn from its own face");
+  replaced.fontsChanged();
+  check(replaced.size() == 1, "a refresh closes the face of a file that is the same");
+  fs::copy_file(file, dir / "next");
+  fs::rename(dir / "next", file);
+  check(letter(replaced, ownContext, fixed, 20.0F) == before && replaced.size() == 1, "a new file counts before a refresh");
+  replaced.fontsChanged();
+  check(replaced.size() == 0, "a refresh keeps the face of a replaced file");
+  check(letter(replaced, ownContext, fixed, 20.0F) == before, "the same content in a new file draws something else");
+  std::ofstream(dir / "next") << "not a font";
+  fs::rename(dir / "next", file);
+  replaced.fontsChanged();
+  check(letter(replaced, ownContext, fixed, 20.0F).empty(), "a refresh still draws the old content");
+  fs::remove_all(dir);
+  g_object_unref(ownContext);
+  g_object_unref(ownMap);
+  FcConfigDestroy(config);
   g_object_unref(context);
   g_object_unref(map);
   return failed;
