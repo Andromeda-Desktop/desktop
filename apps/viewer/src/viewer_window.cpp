@@ -72,6 +72,8 @@ namespace viewer {
 
   namespace {
     constexpr Logger kLog("viewer");
+    constexpr std::chrono::milliseconds kAhead{120}; // a long way waits this long for the pages it leads to
+    constexpr std::chrono::milliseconds kSlow{80};   // a page that took longer to draw is kept small
     constexpr std::chrono::milliseconds kSharpen{160}; // the zoom rests before its pages are drawn to the pixel
     constexpr std::size_t kMaxResultRows = 200;
     constexpr float kThumbWidth = 104.0F;
@@ -353,6 +355,7 @@ namespace viewer {
     for (const auto* pages : {&m_pages, &m_thumbs}) {
       std::ranges::transform(*pages, std::back_inserter(textures), &Page::texture);
       std::ranges::transform(*pages, std::back_inserter(textures), &Page::next);
+      std::ranges::transform(*pages, std::back_inserter(textures), [](const Page& page) { return page.small.texture; });
     }
     for (const auto& [key, tile] : m_tiles) {
       textures.push_back(tile.px.texture);
@@ -457,6 +460,8 @@ namespace viewer {
     m_swaps.clear();
     m_drawnAt.clear();
     m_sharpen.stop();
+    m_ahead.reset();
+    m_aheadWait.stop();
     m_uploads.clear();
     m_uploadAgain.stop();
     m_jobs.clear();
@@ -942,8 +947,7 @@ namespace viewer {
       return;
     }
     if (m_mode == Mode::Pdf && m_scroll != nullptr) {
-      m_scroll->glideTo(m_model.pageBox(m_model.stepRow(targetPage(), direction)).y0);
-      onScroll();
+      goTo(m_model.pageBox(m_model.stepRow(targetPage(), direction)).y0);
     }
   }
 
@@ -1362,6 +1366,7 @@ namespace viewer {
     for (auto* pages : {&m_pages, &m_thumbs}) {
       for (Page& page : *pages) {
         page.requestedWidth = 0;
+        dropSmall(page); // it may come back much later, on the wrong paper
       }
     }
     for (auto& [key, tile] : m_tiles) {
@@ -1454,8 +1459,50 @@ namespace viewer {
     if (m_mode != Mode::Pdf || m_scroll == nullptr || m_model.pageCount() == 0) {
       return;
     }
-    m_scroll->glideTo(pageTop(std::min(page, m_model.pageCount() - 1)));
-    onScroll();
+    goTo(pageTop(std::min(page, m_model.pageCount() - 1)));
+  }
+
+  void ViewerWindow::goTo(float top) {
+    const float to = std::clamp(top, 0.0F, m_scroll->maxScrollOffset());
+    const bool far = std::abs(to - m_scroll->scrollOffset()) > m_scroll->height();
+    m_ahead = far ? std::optional(to) : std::nullopt;
+    m_aheadFrom = m_scroll->scrollTarget();
+    if (!far) {
+      m_aheadWait.stop();
+      m_scroll->glideTo(to);
+      onScroll();
+      return;
+    }
+    if (!m_aheadWait.active()) { // a second jump does not wait longer than the first
+      m_aheadWait.start(kAhead, [this] { arrive(); });
+    }
+    saveViewState(); // the window may close before it gets there
+    requestVisiblePages();
+  }
+
+  void ViewerWindow::arrive() {
+    m_aheadWait.stop();
+    if (const auto to = std::exchange(m_ahead, std::nullopt); to && m_scroll != nullptr) {
+      m_scroll->glideTo(*to);
+      onScroll();
+    }
+  }
+
+  std::pair<std::size_t, std::size_t> ViewerWindow::wayTo(float goal) const {
+    // A glide over a long way starts a view before its end.
+    const float view = m_scroll->height();
+    const bool down = goal > m_scroll->scrollOffset();
+    return m_model.visiblePages(goal - (down ? view : 0.0F), goal + view * (down ? 1.0F : 2.0F));
+  }
+
+  bool ViewerWindow::drawnAhead() const {
+    const auto [first, last] = wayTo(*m_ahead);
+    for (std::size_t i = first; i <= last && i < m_pages.size(); ++i) {
+      if (!m_pages[i].texture.valid()) { // its pixels alone are nothing to show yet
+        return false;
+      }
+    }
+    return true;
   }
 
   std::size_t ViewerWindow::currentPage() const {
@@ -1466,7 +1513,7 @@ namespace viewer {
   }
 
   std::size_t ViewerWindow::targetPage() const {
-    return m_scroll != nullptr ? m_model.pageAt(m_scroll->scrollTarget() + 1.0F) : currentPage();
+    return m_scroll != nullptr ? m_model.pageAt(m_ahead.value_or(m_scroll->scrollTarget()) + 1.0F) : currentPage();
   }
 
   void ViewerWindow::onScroll() {
@@ -1681,11 +1728,11 @@ namespace viewer {
     // Keep a few rendered pages around the view; a long document must not hold every page in memory.
     constexpr std::size_t kKeep = 3;
     // Where a long way leads to: drawn first, so that the pages are there when the view is.
-    const float goal = m_scroll->scrollTarget();
-    const auto [goalFirst, goalLast] = m_model.visiblePages(goal, goal + view);
+    const float goal = m_ahead.value_or(m_scroll->scrollTarget());
+    const auto [wayFirst, wayLast] = wayTo(goal);
     const bool far = std::abs(goal - top) > view;
     for (std::size_t i = 0; i < m_pages.size(); ++i) {
-      const bool needed = (i + kKeep >= first && i <= last + kKeep) || (i >= goalFirst && i <= goalLast);
+      const bool needed = (i + kKeep >= first && i <= last + kKeep) || (i >= wayFirst && i <= wayLast);
       if (!needed && (m_pages[i].requestedWidth != 0 || m_pages[i].texture.valid())) {
         releasePage(m_pages, i);
       }
@@ -1711,8 +1758,8 @@ namespace viewer {
       }
       m_jobs.push_back({.kind = Job::Kind::Page, .page = i, .width = width, .need = need});
     };
-    for (std::size_t i = goalFirst; far && i <= goalLast; ++i) {
-      queuePage(i, Job::Need::PageInView);
+    for (std::size_t n = 0; far && n <= wayLast - wayFirst; ++n) { // in the order they pass
+      queuePage(goal > top ? wayFirst + n : wayLast - n, Job::Need::PageInView);
     }
     for (std::size_t i = viewFirst; i <= viewLast; ++i) {
       queuePage(i, Job::Need::PageInView);
@@ -1853,6 +1900,9 @@ namespace viewer {
     if (m_edit && m_inFlight == 0 && m_jobs.empty() && m_swaps.empty()) { // what was typed stays until its page shows it
       m_edit->settled();
     }
+    if (m_ahead && m_scroll != nullptr && drawnAhead()) {
+      arrive();
+    }
   }
 
   std::uint64_t ViewerWindow::tileKey(std::size_t page, std::uint32_t tx, std::uint32_t ty) {
@@ -1886,6 +1936,7 @@ namespace viewer {
       if (generation != m_generation) {
         return;
       }
+      m_drew = std::chrono::steady_clock::now();
       endJob();
       if (inView) {
         arrivedFor(job.page);
@@ -1948,7 +1999,7 @@ namespace viewer {
   }
 
   void ViewerWindow::dropPage(Page& page) {
-    for (const TextureHandle& texture : {page.texture, page.next}) {
+    for (const TextureHandle& texture : {page.texture, page.next, page.small.texture}) {
       if (texture.valid()) {
         m_dropped.push_back(texture);
       }
@@ -2135,10 +2186,14 @@ namespace viewer {
     const std::uint64_t seq = ++m_renderOrdinal;
     m_helper->request(
         {.op = preview::op::Render, .a = renderPage(page), .b = width, .c = kMaxPageHeight},
-        [this, &cache, page, width, seq, turn = m_model.turns().of(page), shape = m_shape, generation = m_generation](const preview::HelperReply& reply) {
+        [this, &cache, page, width, seq, turn = m_model.turns().of(page), shape = m_shape, generation = m_generation,
+         asked = std::chrono::steady_clock::now()](const preview::HelperReply& reply) {
           if (generation != m_generation) {
             return;
           }
+          // It begins with this one when the one before is done.
+          const auto now = std::chrono::steady_clock::now();
+          const bool slow = now - std::max(asked, std::exchange(m_drew, now)) > kSlow;
           endJob();
           if (&cache == &m_pages) {
             arrivedFor(page);
@@ -2175,6 +2230,11 @@ namespace viewer {
           slot.nextTurn = turn;
           if (&cache == &m_pages) {
             m_drawnAt[page] = seq;
+            if (slow) {
+              keepSmall(page);
+            } else {
+              dropSmall(slot);
+            }
             if (!slot.texture.valid()) {
               showRender(cache, page); // better soft than blank
             }
@@ -2288,9 +2348,9 @@ namespace viewer {
     const RectF box = m_model.pageBox(hit->page);
     const RectF r = m_model.hits(hit->page)[hit->index];
     const float y = box.y0 + r.y0 * m_model.zoom();
-    const float top = m_scroll->scrollTarget();
+    const float top = m_ahead.value_or(m_scroll->scrollTarget());
     if (y < top || y > top + m_scroll->height() - 40.0F) {
-      m_scroll->glideTo(y - m_scroll->height() / 3.0F);
+      goTo(y - m_scroll->height() / 3.0F);
     }
     kLog.info("shown hit page {}", hit->page + 1);
   }
@@ -3100,8 +3160,7 @@ namespace viewer {
         return true;
       }
       if (m_mode == Mode::Pdf && m_scroll != nullptr && m_model.pageCount() > 0) {
-        m_scroll->glideTo(event.sym == XKB_KEY_Home ? 0.0F : m_model.pageBox(m_model.pageCount() - 1).y0);
-        onScroll();
+        goTo(event.sym == XKB_KEY_Home ? 0.0F : m_model.pageBox(m_model.pageCount() - 1).y0);
         return true;
       }
       return false;
@@ -3981,6 +4040,9 @@ namespace viewer {
     // The end of the last page comes out from under the bars.
     scroll->content()->addChild(ui::node({.height = barSpace(true)})); // the end of the last page can clear the strip too
     scroll->setOnScrollChanged([this](float) {
+      if (m_scroll->scrollTarget() != m_aheadFrom) {
+        m_ahead.reset(); // another way was taken
+      }
       onScroll();
       m_window.invalidate();
     });

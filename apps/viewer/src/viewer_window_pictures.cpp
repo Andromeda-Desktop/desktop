@@ -11,11 +11,13 @@
 #include "viewer_window.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <format>
 #include <numbers>
 #include <string>
 #include <utility>
+#include <vector>
 
 // The pictures of the pages: what stands in for one that is not drawn yet, and how a page goes over to a new one.
 
@@ -23,10 +25,14 @@ namespace viewer {
 
   namespace {
     constexpr Logger kLog("viewer");
+    constexpr std::uint32_t kSmallWidth = 320;
+    constexpr std::size_t kSmallKept = 32;
   } // namespace
 
   void ViewerWindow::releasePage(std::vector<Page>& cache, std::size_t page) {
+    const Picture small = std::exchange(cache[page].small, {});
     dropPage(cache[page]);
+    cache[page].small = small;
     m_uploads.clear(&cache == &m_pages ? page : thumbKey(page));
     m_window.updateInPlace([&](Renderer& renderer) { dressPage(renderer, page); });
   }
@@ -41,10 +47,11 @@ namespace viewer {
     if (image == nullptr || image->parent() == nullptr) {
       return;
     }
-    const auto there = [&](const Page& picture) {
+    const auto there = [&](const auto& picture) {
       return picture.texture.valid() && picture.texture.generation == renderer.textureManager().generation();
     };
-    const Page& shown = there(own) ? own : other;
+    const auto small = [&](const Page& picture) { return Picture{.texture = picture.texture, .turn = picture.turn}; };
+    const Picture shown = there(own) ? small(own) : there(own.small) ? own.small : small(other);
     const bool alive = there(shown);
     image->setExternalTexture(renderer, alive ? shown.texture : TextureHandle{});
     // One that was drawn before the page was turned goes round with it.
@@ -58,7 +65,76 @@ namespace viewer {
     image->setRotation(static_cast<float>(quarters) * std::numbers::pi_v<float> / 2.0F);
   }
 
+  void ViewerWindow::dropSmall(Page& page) {
+    if (page.small.texture.valid()) {
+      m_dropped.push_back(page.small.texture);
+    }
+    page.small = {};
+  }
+
+  void ViewerWindow::keepSmall(std::size_t page) {
+    Page& slot = m_pages[page];
+    if (slot.pixels == nullptr) {
+      return;
+    }
+    // Each pixel the mean of a square of them.
+    const std::uint32_t step = std::max(1U, slot.width / kSmallWidth);
+    const std::uint32_t width = std::max(1U, slot.width / step);
+    const std::uint32_t height = std::max(1U, slot.height / step);
+    std::vector<std::uint8_t> small(static_cast<std::size_t>(width) * height * 4);
+    const auto from = slot.pixels->bytes();
+    for (std::uint32_t y = 0; y < height; ++y) {
+      for (std::uint32_t x = 0; x < width; ++x) {
+        std::array<std::uint32_t, 4> sum{};
+        std::uint32_t count = 0;
+        for (std::uint32_t row = y * step; row < std::min((y + 1) * step, slot.height); ++row) {
+          const std::uint8_t* px = from.data() + static_cast<std::size_t>(row) * slot.stride + static_cast<std::size_t>(x) * step * 4;
+          for (std::uint32_t n = 0; n < std::min(step, slot.width - x * step); ++n, px += 4, ++count) {
+            for (std::size_t part = 0; part < 4; ++part) {
+              sum[part] += px[part];
+            }
+          }
+        }
+        for (std::size_t part = 0; part < 4; ++part) {
+          small[(static_cast<std::size_t>(y) * width + x) * 4 + part] = static_cast<std::uint8_t>(sum[part] / count);
+        }
+      }
+    }
+    m_window.updateInPlace([&](Renderer& renderer) {
+      const TextureHandle texture = renderer.textureManager().loadFromRaw(small.data(), small.size(), static_cast<int>(width),
+                                                                         static_cast<int>(height), static_cast<int>(width * 4), PixmapFormat::BGRA);
+      if (!texture.valid()) {
+        return;
+      }
+      dropSmall(slot);
+      slot.small = {.texture = texture, .turn = slot.nextTurn, .age = m_renderOrdinal};
+      dressPage(renderer, page);
+      const auto kept = [](const Page& one) { return one.small.texture.valid(); };
+      if (std::ranges::count_if(m_pages, kept) > static_cast<std::ptrdiff_t>(kSmallKept)) {
+        const auto oldest = std::ranges::min_element(m_pages, {}, [&](const Page& one) { return kept(one) ? one.small.age : ~std::uint64_t{0}; });
+        dropSmall(*oldest);
+        dressPage(renderer, static_cast<std::size_t>(oldest - m_pages.begin()));
+      }
+    });
+  }
+
+  TextureHandle ViewerWindow::pictureOf(std::size_t page) {
+    if (page >= m_pages.size()) {
+      return {};
+    }
+    const int turn = m_model.turns().of(page);
+    const Page& own = m_pages[page];
+    const Page& thumb = m_thumbs[page];
+    return own.texture.valid() && own.turn == turn               ? own.texture
+        : own.small.texture.valid() && own.small.turn == turn    ? own.small.texture
+        : thumb.texture.valid() && thumb.turn == turn            ? thumb.texture
+                                                                 : TextureHandle{};
+  }
+
   void ViewerWindow::unloadDropped(Renderer& renderer) {
+    if (m_flow && !m_dropped.empty()) {
+      m_flow->giveBack(renderer, m_dropped); // it may show one of them
+    }
     for (TextureHandle& texture : m_dropped) {
       renderer.textureManager().unload(texture);
     }
@@ -73,6 +149,9 @@ namespace viewer {
         *texture = {};
         lost = true;
       }
+    }
+    if (page.small.texture.valid() && page.small.texture.generation != generation) {
+      page.small = {};
     }
     return lost && page.pixels == nullptr && !page.next.valid();
   }
