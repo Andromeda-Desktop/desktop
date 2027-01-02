@@ -1,0 +1,195 @@
+//! Andromeda's own: how wide the letters of Office's fonts are and how tall their lines, so a document keeps its lines
+//! and pages on a computer without those fonts. The numbers are in office_fonts.txt, made by
+//! andromeda-office/tools/office_fonts.py mostly out of BetterOffice's tables (Apache-2.0).
+
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock, PoisonError};
+
+/// What is known of a font that isn't here. Everything is in ems.
+#[derive(Debug)]
+pub struct Office {
+    /// The line: how far above the baseline, the gap included, and how far below.
+    pub line: Option<(f64, f64)>,
+    widths: Option<&'static Widths>,
+    /// How much wider than what stands in for it.
+    wider: f32,
+}
+
+#[derive(Debug)]
+struct Widths {
+    ascii: [u16; 95],
+    others: Vec<(u32, u16)>,
+}
+
+impl Widths {
+    fn of(&self, c: char) -> Option<f32> {
+        let code = u32::from(c);
+        let width = match code.checked_sub(0x20).and_then(|i| self.ascii.get(i as usize)) {
+            Some(w) => *w,
+            None => self.others.binary_search_by_key(&code, |o| o.0).ok().and_then(|i| self.others.get(i))?.1,
+        };
+        (width > 0).then(|| f32::from(width) / 1000.0)
+    }
+}
+
+impl Office {
+    /// How wide `text`, the letters drawn as one, is; nothing where one of them isn't known.
+    pub fn width(&self, text: &str) -> Option<f32> {
+        let widths = self.widths?;
+        let mut all = None;
+        for c in text.chars() {
+            if matches!(c, '\u{300}'..='\u{36f}' | '\u{200b}'..='\u{200f}' | '\u{fe00}'..='\u{fe0f}') {
+                continue;
+            }
+            all = Some(all.unwrap_or(0.0) + widths.of(c)?);
+        }
+        all
+    }
+
+    pub fn has(&self, c: char) -> bool {
+        self.widths.is_some_and(|w| w.of(c).is_some())
+    }
+
+    /// How much wider or narrower than its own the letters of `face` are best drawn to stand in for this font.
+    pub fn stretch(&'static self, face: &crate::FontFace) -> f32 {
+        static KNOWN: OnceLock<Mutex<HashMap<(usize, u32), f32>>> = OnceLock::new();
+        let key = (std::ptr::from_ref(self) as usize, face.id());
+        let known = KNOWN.get_or_init(Mutex::default);
+        if let Some(v) = known.lock().unwrap_or_else(PoisonError::into_inner).get(&key) {
+            return *v;
+        }
+        let v = self.stretched(face);
+        known.lock().unwrap_or_else(PoisonError::into_inner).insert(key, v);
+        v
+    }
+
+    fn stretched(&self, face: &crate::FontFace) -> f32 {
+        let Some(widths) = self.widths else { return self.wider };
+        let (mut named, mut own) = (0.0, 0.0);
+        for c in "aabcdeeefghiijklmnnooprrssttuvwxyzAEST".chars() {
+            let Some(w) = widths.of(c) else { continue };
+            let Some(g) = crate::shape(face, c.encode_utf8(&mut [0; 4]), &[], |c| c).first().map(|g| g.x_advance as f32) else { continue };
+            named += w;
+            own += g / face.upem.max(1.0) as f32;
+        }
+        let ratio = if own > 0.0 { named / own } else { 1.0 };
+        // A letter drawn a little narrow or wide looks worse than one a hair off its place.
+        if (0.97..=1.03).contains(&ratio) { 1.0 } else { ratio.clamp(0.6, 1.6) }
+    }
+}
+
+struct Tables {
+    lines: HashMap<&'static str, ((f64, f64), f32)>,
+    bold_lines: HashMap<&'static str, (f64, f64)>,
+    /// By name and by bold + 2 * italic.
+    widths: HashMap<&'static str, [Option<(&'static Widths, (f64, f64))>; 4]>,
+}
+
+fn tables() -> &'static Tables {
+    static TABLES: OnceLock<Tables> = OnceLock::new();
+    TABLES.get_or_init(|| {
+        let mut t = Tables { lines: HashMap::new(), bold_lines: HashMap::new(), widths: HashMap::new() };
+        for line in include_str!("office_fonts.txt").lines() {
+            let part: Vec<&'static str> = line.split('|').collect();
+            let number = |i: usize| part.get(i).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
+            match part.first() {
+                Some(&kind @ ("T" | "B")) => {
+                    let upem = number(2).max(1.0);
+                    let (ascent, descent, gap) = (number(3) / upem, -number(4) / upem, number(5) / upem);
+                    // Word gives a line in an East Asian font 1.3 times the font's own height, half of the rest on each
+                    // side; any other font's gap goes above.
+                    let held = if number(6) > 0.0 { ((ascent + descent) * 0.15, (ascent + descent) * 0.15) } else { (gap, 0.0) };
+                    let m = (ascent + held.0, descent + held.1);
+                    for name in part.get(1).into_iter().flat_map(|n| n.split(',')) {
+                        if kind == "T" {
+                            t.lines.insert(name, (m, number(7) as f32));
+                        } else {
+                            t.bold_lines.insert(name, m);
+                        }
+                    }
+                }
+                Some(&"W") => {
+                    let style = part.get(2).copied().unwrap_or_default();
+                    let style = usize::from(style.contains('b')) + 2 * usize::from(style.contains('i'));
+                    let mut ascii = [0; 95];
+                    for (to, w) in ascii.iter_mut().zip(part.get(6).copied().unwrap_or_default().split(' ')) {
+                        *to = w.parse().unwrap_or(0);
+                    }
+                    let mut others: Vec<(u32, u16)> = part
+                        .get(7)
+                        .copied()
+                        .unwrap_or_default()
+                        .split(' ')
+                        .filter_map(|o| o.split_once(':').and_then(|(c, w)| Some((c.parse().ok()?, w.parse().ok()?))))
+                        .collect();
+                    others.sort_unstable();
+                    let widths: &'static Widths = Box::leak(Box::new(Widths { ascii, others }));
+                    let m = ((number(3) + number(5)) / 1000.0, -number(4) / 1000.0);
+                    if let Some(slot) = part.get(1).and_then(|n| t.widths.entry(n).or_default().get_mut(style)) {
+                        *slot = Some((widths, m));
+                    }
+                }
+                _ => {}
+            }
+        }
+        t
+    })
+}
+
+/// What is known of `family`, for text drawn in a face of `drawn`; nothing when that is the font itself.
+pub fn office(family: &str, drawn: &str, bold: bool, italic: bool) -> Option<&'static Office> {
+    type Known = HashMap<(String, bool, bool), Option<&'static Office>>;
+    static KNOWN: OnceLock<Mutex<Known>> = OnceLock::new();
+    let family = family.trim();
+    if family.is_empty() || family.len() > 128 || family.eq_ignore_ascii_case(drawn) {
+        return None;
+    }
+    let mut name = family.to_lowercase();
+    match name.as_str() {
+        "ｍｓ 明朝" => name = "ms mincho".into(),
+        "ｍｓ ｐ明朝" => name = "ms pmincho".into(),
+        "ｍｓ ゴシック" => name = "ms gothic".into(),
+        "ｍｓ ｐゴシック" => name = "ms pgothic".into(),
+        _ => {}
+    }
+    let t = tables();
+    if !t.lines.contains_key(name.as_str()) && !t.widths.contains_key(name.as_str()) {
+        return None;
+    }
+    let mut known = KNOWN.get_or_init(Mutex::default).lock().unwrap_or_else(PoisonError::into_inner);
+    *known.entry((name, bold, italic)).or_insert_with_key(|(name, ..)| {
+        let of = t.widths.get(name.as_str());
+        let style = usize::from(bold) + 2 * usize::from(italic);
+        let widths = of.and_then(|w| w.get(style).copied().flatten()).or_else(|| of.filter(|_| name.starts_with("ms ")).and_then(|w| w[0]));
+        let line = t.lines.get(name.as_str());
+        let bold_line = t.bold_lines.get(name.as_str()).filter(|_| bold);
+        let m = bold_line.copied().or(line.map(|l| l.0)).or(widths.map(|w| w.1));
+        Some(Box::leak(Box::new(Office { line: m, widths: widths.map(|w| w.0), wider: line.map_or(1.0, |l| l.1) })))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_font_that_is_not_here_keeps_its_widths_and_lines() {
+        let verdana = office("Verdana", "DejaVu Sans", false, false).expect("known");
+        assert_eq!(verdana.width("a"), Some(0.601));
+        assert_eq!(verdana.width("e\u{301}"), verdana.width("e"));
+        assert_eq!(verdana.width("\u{4e00}"), None);
+        let (up, down) = verdana.line.expect("a line");
+        assert!((up + down - 2489.0 / 2048.0).abs() < 1e-6);
+        // The font itself, and one that nothing is known of.
+        assert!(office("Verdana", "verdana", false, false).is_none());
+        assert!(office("No Such Font", "DejaVu Sans", false, false).is_none());
+    }
+
+    #[test]
+    fn a_japanese_font_has_the_taller_line_of_word() {
+        for name in ["MS Mincho", "ＭＳ 明朝"] {
+            let (up, down) = office(name, "Noto Serif CJK JP", false, false).and_then(|o| o.line).expect("a line");
+            assert!((up + down - 1.3).abs() < 1e-3, "{name}");
+        }
+    }
+}

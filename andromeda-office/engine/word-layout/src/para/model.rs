@@ -73,6 +73,10 @@ pub struct StyleRun {
     pub size: f32,
     pub synth_bold: bool,
     pub synth_italic: bool,
+    /// What is known of the font the text asks for, where another stands in for it (Andromeda's own).
+    pub office: Option<&'static wordcraft_fonts::office::Office>,
+    /// How much wider than they are the letters of `face` are drawn to stand in for that font.
+    pub stretch: f32,
     pub rc: Arc<ResolvedChar>,
     /// Line ascent/descent at this size, points.
     pub ascent: f32,

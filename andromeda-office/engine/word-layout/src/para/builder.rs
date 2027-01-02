@@ -275,9 +275,11 @@ impl<'a> Builder<'a> {
 
     /// Style index for a resolved char in `face` (caps-scaled `size` override for small caps,
     /// `twin_height` when a fallback char keeps a Times New Roman twin's line height).
-    pub(super) fn style(&mut self, rc: &Arc<ResolvedChar>, face_override: Option<FaceRef>, small: bool, twin_height: bool) -> u32 {
+    /// `asked`: the font the text asks for, unless a fallback draws it for lack of its characters.
+    pub(super) fn style(&mut self, rc: &Arc<ResolvedChar>, face_override: Option<FaceRef>, asked: Option<&str>, small: bool, twin_height: bool) -> u32 {
         let r = wordcraft_fonts::word::resolve_in(self.db, lookup_family_in(self.db, self.env.doc, &rc.font), rc.bold, rc.italic);
         let face = face_override.unwrap_or(r.face);
+        let office = asked.and_then(|f| wordcraft_fonts::office::office(f, &face.family, rc.bold, rc.italic));
         let twin_height = twin_height && face_override.is_some() && is_times_twin(&r.face.family) && !face.is_east_asian();
         // The display list reads every run's format (link target, strike kind, underline colour,
         // baseline shift…) from its StyleRun, so runs share one only when their formats are equal.
@@ -298,6 +300,7 @@ impl<'a> Builder<'a> {
                 && th == twin_height
                 && let Some(st) = self.styles.get(i as usize)
                 && st.face.id() == face.id()
+                && st.office.map(std::ptr::from_ref) == office.map(std::ptr::from_ref)
                 && (Arc::ptr_eq(&st.rc, rc) || *st.rc == **rc)
             {
                 return i;
@@ -317,6 +320,7 @@ impl<'a> Builder<'a> {
         });
         let (a, d) = match font_line {
             Some((a, d)) => (a * face.upem, d * face.upem),
+            None if let Some((a, d)) = office.and_then(|o| o.line) => (a * face.upem, d * face.upem),
             // A character Times New Roman's metric twin lacks that Times New Roman covers: Word
             // sets it in Times New Roman, so the line is as tall as the twin's, not the taller
             // fallback. Characters Times New Roman lacks too, East Asian fallback faces, and the
@@ -343,6 +347,8 @@ impl<'a> Builder<'a> {
             size,
             synth_bold,
             synth_italic,
+            office,
+            stretch: office.map_or(1.0, |o| o.stretch(&face)),
             rc: rc.clone(),
             ascent: (a * k) as f32,
             descent: (d * k) as f32,
@@ -562,7 +568,13 @@ impl<'a> Builder<'a> {
             // looked up as a script font ([`lookup_script_family`]): `style` would look its font
             // up as a run font, in Calibri or a core font, which have no Arabic or Hebrew.
             let face = key.face.or(primary_cs.filter(|_| key.complex));
-            let si = self.style(rc, face, small, key.twin_height);
+            let asked = match face {
+                None => Some(rc.font.as_str()),
+                Some(_) if key.complex => Some(rc.font.as_str()),
+                Some(_) if sub.chars().any(east_asian) => wanted_ea.map(|(f, ..)| f).or(Some(rc.font.as_str())),
+                Some(_) => None,
+            };
+            let si = self.style(rc, face, asked, small, key.twin_height);
             let Some(st) = self.styles.get(si as usize).cloned() else { continue };
             let upper = rc.caps || small;
             // All Caps and Small Caps draw a letter's full capital, which can be several
@@ -632,7 +644,7 @@ impl<'a> Builder<'a> {
                 wordcraft_fonts::shape_in(&st.face, shape_text, features, map, around)
             };
             let k = st.size / st.face.upem.max(1.0) as f32;
-            let hscale = rc.scale / 100.0;
+            let hscale = rc.scale / 100.0 * st.stretch;
             // Group glyphs by cluster byte offset; graphemes may span several shaper clusters.
             // Complex-script syllables the graphemes split (Myanmar vowel signs, stacked
             // consonants) stay one cluster: the caret never stops inside them.
@@ -662,6 +674,14 @@ impl<'a> Builder<'a> {
                 }
                 let g1 = self.glyphs.len() as u32;
                 let s = shape_text.get(gs..ge).unwrap_or("");
+                // The width of the font the text asks for, with the letter in the middle of its place.
+                if let Some(wanted) = st.office.filter(|_| gi > gi0 && adv > 0.0).and_then(|o| o.width(s)) {
+                    let wanted = wanted * st.size * rc.scale / 100.0;
+                    for g in self.glyphs.get_mut(g0 as usize..).unwrap_or_default() {
+                        g.dx += (wanted - adv) / 2.0;
+                    }
+                    adv = wanted;
+                }
                 let ch = s.chars().next().unwrap_or(' ');
                 let kind = kind_override.unwrap_or(if ch == ' ' || ch == '\u{3000}' {
                     ClKind::Space
@@ -767,7 +787,7 @@ impl<'a> Builder<'a> {
         self.shape_with(text, start, rc, None, if lv.is_empty() { Dir::Guess } else { Dir::Own(&lv) });
         let added: Vec<Cluster> = self.clusters.drain(before..).collect();
         let Some(first) = added.first() else {
-            let si = self.style(rc, None, false, false);
+            let si = self.style(rc, None, Some(&rc.font), false, false);
             let g = self.glyphs.len() as u32;
             self.clusters.push(Cluster {
                 start,
@@ -903,7 +923,7 @@ impl<'a> Builder<'a> {
         let (g0, g1) = if g0 <= g1 { (g0, g1) } else { (g, g) };
         let style = match added.iter().find(|c| c.kind == ClKind::Text) {
             Some(c) => c.style,
-            None => self.style(rc, None, false, false),
+            None => self.style(rc, None, Some(&rc.font), false, false),
         };
         let font_notice = self.merge_font_notices(added.iter().map(|cluster| cluster.font_notice));
         let k = self.clusters.len();
