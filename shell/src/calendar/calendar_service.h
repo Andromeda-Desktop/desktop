@@ -304,6 +304,7 @@ private:
   bool m_vdirDebouncePending = false;
   struct VdirWorker;
   std::shared_ptr<VdirWorker> m_vdirWorker;
+  std::shared_ptr<VdirWorker> m_androidWorker;
   std::map<std::string, std::vector<std::filesystem::path>> m_discoveredVdirPathsByAccount;
   std::map<std::string, std::vector<calendar::VdirCollection>> m_localCalendars;
   std::vector<std::vector<calendar::FileChange>> m_undo;

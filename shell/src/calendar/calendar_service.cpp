@@ -1,5 +1,6 @@
 #include "calendar/calendar_service.h"
 
+#include "calendar/android_calendars.h"
 #include "calendar/caldav_client.h"
 #include "calendar/caldav_discovery.h"
 #include "calendar/calendar_cache.h"
@@ -9,12 +10,11 @@
 #include "calendar/ical_parser.h"
 #include "calendar/sync_failure.h"
 #include "calendar/vdir_reader.h"
-#include "calendar/android_calendars.h"
-#include "core/process/process.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "core/idle_worker_slots.h"
 #include "core/log.h"
+#include "core/process/process.h"
 #include "core/shared_worker.h"
 #include "core/sys/secure_wipe.h"
 #include "i18n/i18n.h"
@@ -339,7 +339,7 @@ CalendarService::CalendarService(
 )
     : m_configService(configService), m_httpClient(httpClient), m_notifications(notifications), m_oauth(httpClient),
       m_google(httpClient), m_credentials(secretStore), m_storageKeyProvider(storageKeyProvider), m_caldav(httpClient),
-      m_dirs(dirs), m_vdirWorker(std::make_shared<VdirWorker>()) {}
+      m_dirs(dirs), m_vdirWorker(std::make_shared<VdirWorker>()), m_androidWorker(std::make_shared<VdirWorker>()) {}
 
 CalendarService::~CalendarService() {
   m_alive.reset(); // no answer from a worker may run from here on
@@ -1157,8 +1157,10 @@ void CalendarService::updateVdirWatches() {
 
 bool CalendarService::readFolder(const CalendarConfig::Account& account, std::function<void(FolderRead read)> done) {
   const auto now = std::chrono::system_clock::now();
-  return m_vdirWorker
-      && m_vdirWorker->enqueue({
+  // Android's answer may take seconds; an edit's read of a folder never stands in line behind it.
+  const auto& worker = account.type == "android" ? m_androidWorker : m_vdirWorker;
+  return worker
+      && worker->enqueue({
           .accountId = account.id,
           .android = account.type == "android",
           .displayName = account.displayName,
@@ -1282,13 +1284,16 @@ void CalendarService::addEvent(calendar::EventDraft draft, const std::filesystem
   const bool known = local != m_activeConfig.accounts.end();
   if (known && !m_localCalendars.contains(local->id)) {
     // Not read yet, right after the start.
-    refreshFolders([this, id = local->id, draft = std::move(edit.draft), done = std::move(done)]() mutable {
-      if (m_localCalendars.contains(id)) {
-        addEvent(std::move(draft), {}, std::move(done));
-      } else {
-        done({.status = calendar::EditStatus::FileError});
-      }
-    });
+    refreshFolders(
+        [this, id = local->id, draft = std::move(edit.draft), done = std::move(done)]() mutable {
+          if (m_localCalendars.contains(id)) {
+            addEvent(std::move(draft), {}, std::move(done));
+          } else {
+            done({.status = calendar::EditStatus::FileError});
+          }
+        },
+        Changed::Files
+    );
     return;
   }
   const std::filesystem::path root =
