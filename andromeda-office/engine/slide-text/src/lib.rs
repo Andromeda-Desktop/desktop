@@ -36,6 +36,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 mod breaking;
 mod layout;
+mod math;
 mod run;
 mod shape;
 mod style;

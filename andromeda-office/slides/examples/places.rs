@@ -13,13 +13,14 @@ fn main() {
         let name = std::path::Path::new(file).file_stem().unwrap_or_default().to_string_lossy().to_string();
         let Ok(bytes) = std::fs::read(file) else { continue };
         let t = Instant::now();
-        let deck = match andromeda_slides::Slides::open(&bytes) {
+        let mut deck = match andromeda_slides::Slides::open(&bytes) {
             Ok(d) => d,
             Err(e) => {
                 println!("{name} REFUSED {e:?} {}ms", t.elapsed().as_millis());
                 continue;
             }
         };
+        deck.keep_dates();
         let opened = t.elapsed().as_millis();
         let (w, _) = deck.size();
         let mut table = String::new();

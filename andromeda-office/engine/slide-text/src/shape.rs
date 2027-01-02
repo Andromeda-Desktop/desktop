@@ -4,7 +4,7 @@ use super::style::{Cell, Opts, ParaShaped, Style, face_chain, make_style};
 use super::symbol::{covers_symbol, is_symbol_font, map_symbol_bullet, symbol_fallback_char, symbol_font_char, symbol_map_char};
 use super::{
     Arc, Bullet, Caps, Ctx, Fill, FontDb, FontFace, FontSlot, HashMap, ParaProps, RunKind, RunProps, ScriptTag, Shape, ShapeParams, TextBody,
-    UnicodeSegmentation, bidi, resolve, script,
+    UnicodeSegmentation, bidi, math, resolve, script,
 };
 
 #[allow(clippy::too_many_arguments)]
@@ -23,6 +23,7 @@ pub(crate) fn shape_para(
         let face = db.face("Inter", "Regular");
         return ParaShaped {
             cells: vec![],
+            pieces: vec![],
             styles: vec![],
             faces: vec![],
             props: ParaProps::default(),
@@ -42,8 +43,16 @@ pub(crate) fn shape_para(
     // The logical paragraph: its text and each character's style.
     let mut text = String::new();
     let mut char_style: Vec<usize> = vec![];
+    let mut formulas: Vec<(Arc<math::Formula>, usize, usize, usize)> = vec![];
     for run in &para.runs {
-        let rp = resolve::run(ctx, shape, para, &run.props);
+        let mut rp = resolve::run(ctx, shape, para, &run.props);
+        let formula = match &run.kind {
+            RunKind::Math { omml } if !run.text.is_empty() => math::read(omml),
+            _ => None,
+        };
+        if let Some(size) = formula.as_ref().and_then(|f| f.size) {
+            rp.size = Some(size);
+        }
         let st = make_style(ctx, &rp, scale, opts.prompt_color);
         let t: String = match &run.kind {
             RunKind::Text => run.text.clone(),
@@ -52,11 +61,33 @@ pub(crate) fn shape_para(
             RunKind::Math { .. } => run.text.clone(),
         };
         let si = styles.len();
+        if let Some(f) = formula {
+            formulas.push((f, si, char_style.len(), t.chars().count()));
+        }
         styles.push(st);
         char_style.extend(std::iter::repeat_n(si, t.chars().count()));
         text.push_str(&t);
     }
-    let cells = shape_cells(ctx, &text, &char_style, &styles, &mut faces, rtl, vertical);
+    let mut cells = shape_cells(ctx, &text, &char_style, &styles, &mut faces, rtl, vertical);
+    let mut pieces = vec![];
+    let avail = if formulas.is_empty() || resolve::body(ctx, shape).wrap == Some(false) {
+        1e5
+    } else {
+        // A hair over the box is no reason to break a formula.
+        (opts.rect.width() - props.margin_left.unwrap_or(0.0) - 14.4 + 4.0).max(10.0)
+    };
+    for (f, si, at, n) in &formulas {
+        if let Some(st) = styles.get(*si) {
+            pieces.extend(math::place(f, st, scale, avail, &mut cells, (*at, *n)));
+        }
+    }
+    let mut props = props;
+    if let [(f, _, 0, n)] = &formulas[..]
+        && *n == cells.len()
+        && let Some(align) = f.align()
+    {
+        props.align = Some(align);
+    }
     let lead = para.runs.first().map(|r| resolve::run(ctx, shape, para, &r.props)).unwrap_or_else(|| resolve::run(ctx, shape, para, &para.end_props));
     let lead_style = make_style(ctx, &lead, scale, opts.prompt_color);
     let lead_size = lead_style.size;
@@ -98,6 +129,13 @@ pub(crate) fn shape_para(
             let chars: Vec<char> = ch.chars().collect();
             let ch = if deckcraft_fonts::covers_cluster(&st.face, &chars) { ch } else { "•".into() };
             bullet_face(db, &mut st, &ch);
+            if ch == "▪" {
+                // Fonts disagree on how large a small square is: as large as the one in Wingdings.
+                let high = kurbo::Shape::bounding_box(&*db.outline(&st.face, st.face.glyph_for('▪'))).height() / st.face.upem.max(1.0);
+                if high > 0.0 {
+                    st.size *= (0.32 / high).clamp(0.4, 1.5);
+                }
+            }
             Some((ch, st))
         }
         Some(Bullet::AutoNum { scheme, start_at }) => {
@@ -114,7 +152,7 @@ pub(crate) fn shape_para(
         }
         _ => None,
     };
-    ParaShaped { cells, styles, faces, props, lead_size, lead_face, end_size, end_face, bullet, level: para.level, rtl }
+    ParaShaped { cells, pieces, styles, faces, props, lead_size, lead_face, end_size, end_face, bullet, level: para.level, rtl }
 }
 
 /// A face that draws the bullet `label` when the bullet's own can't (circled numbers ①, arrows

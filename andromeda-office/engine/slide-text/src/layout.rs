@@ -407,6 +407,9 @@ fn line_extent(p: &ParaShaped, rl: &RawLine) -> (f64, f64, f64) {
             size = size.max(sz);
         }
     }
+    for m in p.pieces.iter().filter(|m| (rl.start..rl.end).contains(&m.cell)) {
+        (asc, desc) = (asc.max(m.ascent), desc.max(m.descent));
+    }
     if size == 0.0 {
         // PowerPoint sizes an empty line by the mark that ends it: the `a:rPr` of the
         // `a:br` that closes it, or `a:endParaRPr` for the paragraph's last line -- not
@@ -573,7 +576,7 @@ fn place_line(env: &ParaEnv, pi: usize, rl: &RawLine, li: usize, is_last: bool, 
         // The reduction comes off the percentage (90 % less 20 % is 70 %), as PowerPoint
         // applies `lnSpcReduction`.
         Some(Spacing::Pct(f)) => natural * (f - env.reduce).max(f * 0.1).max(0.0),
-        Some(Spacing::Pts(v)) => v * (1.0 - env.reduce),
+        Some(Spacing::Pts(v)) => v,
         None => natural * (1.0 - env.reduce),
     };
     let top = flow.y;
@@ -778,6 +781,18 @@ fn emit_line_runs(out: &mut TextLayout, p: &ParaShaped, line: &LineInfo, place: 
         let Some(cell) = p.cells.get(ci) else { continue };
         let Some(st) = p.styles.get(cell.style) else { continue };
         let Some(&(cx, cx1)) = line.edges.get(k) else { continue };
+        if cell.ch == '\u{fffc}'
+            && let Some(m) = p.pieces.iter().find(|m| (m.cell..m.cell + m.cells).contains(&ci))
+        {
+            if let Some(r) = cur.take() {
+                out.runs.push(r);
+            }
+            cur_key = (usize::MAX, usize::MAX, false, false);
+            if m.cell == ci {
+                super::math::emit(p, m, st, line.para, cx, line.baseline, &mut out.runs, &mut out.decos);
+            }
+            continue;
+        }
         let base_y = line.baseline - st.baseline * st.size;
         let size = if st.baseline != 0.0 { st.size * SUB_SUPER } else { st.size };
         let small = st.caps == Caps::Small && cell.ch.is_lowercase();

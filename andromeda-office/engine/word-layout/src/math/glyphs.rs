@@ -13,6 +13,13 @@ pub(super) struct TextAtom<'a> {
     pub(super) k0: usize,
 }
 
+/// What is known of Cambria Math's signs at a script level, and on the line.
+fn office_signs(drawn: &str, level: u8) -> Option<(&'static wordcraft_fonts::office::Office, &'static wordcraft_fonts::office::Office)> {
+    let line = wordcraft_fonts::office::office("Cambria Math", drawn, false, false)?;
+    let at = if level > 0 { wordcraft_fonts::office::office("Cambria Math Script", drawn, false, false)? } else { line };
+    Some((at, line))
+}
+
 impl Ctx {
     pub(super) fn scale(&self, level: u8) -> f32 {
         let (s1, s2) = match &self.t {
@@ -58,8 +65,19 @@ impl Ctx {
         let mut b = Bx::default();
         let mut glyphs = Vec::with_capacity(shaped.len());
         let mut last_gid = None;
-        for g in &shaped {
-            let gx = x + g.x_offset as f32 * k;
+        // Andromeda: a font standing in for Cambria Math keeps Cambria Math's widths, each sign in the middle of its own.
+        let own = (face.id() == self.face.id()).then(|| office_signs(&face.family, level)).flatten();
+        let widths: Vec<f32> = (0..shaped.len())
+            .map(|i| {
+                let wide = shaped.get(i).map_or(0.0, |g| g.x_advance as f32 * k);
+                let from = shaped.get(i).map_or(0, |g| g.cluster);
+                let to = shaped.get(i + 1).map_or(text.len(), |g| g.cluster);
+                let known = own.and_then(|(at, line)| text.get(from..to).and_then(|t| at.width(t).or_else(|| line.width(t))));
+                known.filter(|_| wide > 0.0).map_or(wide, |w| w * size)
+            })
+            .collect();
+        for (g, &wide) in shaped.iter().zip(&widths) {
+            let gx = x + g.x_offset as f32 * k + (wide - g.x_advance as f32 * k) / 2.0;
             let gy = g.y_offset as f32 * k;
             if let Some((x0, y0, x1, y1)) = glyph_bounds(&face, g.gid) {
                 b.a = b.a.max(y1 * k + gy);
@@ -67,7 +85,7 @@ impl Ctx {
                 let _ = (x0, x1);
             }
             glyphs.push((g.gid, gx, gy));
-            x += g.x_advance as f32 * k;
+            x += wide;
             last_gid = Some(g.gid);
         }
         b.w = x;
@@ -80,7 +98,8 @@ impl Ctx {
                 && g.cluster < cb
             {
                 crate::work::steps(1);
-                gx += g.x_advance as f32 * k;
+                gx += widths.get(j).copied().unwrap_or(0.0);
+                let _ = g;
                 j += 1;
             }
             cuts.push(if j < shaped.len() { gx } else { x });

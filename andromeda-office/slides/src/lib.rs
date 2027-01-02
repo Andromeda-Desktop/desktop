@@ -4,7 +4,8 @@
 pub mod text;
 
 use deckcraft_fonts::FontDb;
-use deckcraft_model::Presentation;
+use deckcraft_model::text::RunKind;
+use deckcraft_model::{Presentation, Shape, ShapeKind};
 use deckcraft_render::{RenderOpts, render_slide};
 
 /// A box in points from the top left of its slide: x0, y0, x1, y1.
@@ -65,6 +66,28 @@ impl Slides {
     #[must_use]
     pub fn hidden(&self, slide: usize) -> bool {
         self.deck.slides.get(slide).is_some_and(|s| s.hidden)
+    }
+
+    /// Dates that keep themselves up to date show the day the file was saved instead: to hold slides against pages
+    /// made that day.
+    pub fn keep_dates(&mut self) {
+        fn keep(shapes: &mut [Shape]) {
+            for s in shapes {
+                for p in s.text.iter_mut().flat_map(|t| &mut t.paragraphs) {
+                    for r in &mut p.runs {
+                        if matches!(&r.kind, RunKind::Field { field } if field.starts_with("datetime")) {
+                            r.kind = RunKind::Text;
+                        }
+                    }
+                }
+                if let ShapeKind::Group { children, .. } = &mut s.kind {
+                    keep(children);
+                }
+            }
+        }
+        for s in &mut self.deck.slides {
+            keep(&mut std::sync::Arc::make_mut(s).shapes);
+        }
     }
 
     #[must_use]

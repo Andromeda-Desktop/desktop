@@ -40,6 +40,8 @@ pub(super) static BUNDLED: &[&[u8]] = &[
     include_bytes!("../../fonts/Inter-Italic.ttf"),
     include_bytes!("../../fonts/Inter-BoldItalic.ttf"),
     include_bytes!("../../fonts/JetBrainsMono-Regular.ttf"),
+    // Andromeda's own addition: formulas need a font with a MATH table.
+    include_bytes!("../../fonts/STIXTwoMath-Regular.otf"),
 ];
 
 #[derive(Clone)]

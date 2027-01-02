@@ -670,14 +670,19 @@ name = "deckcraft-text"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "craft-math",
  "deckcraft-color",
  "deckcraft-fonts",
  "deckcraft-geom",
  "deckcraft-model",
  "image",
+ "kurbo",
+ "serde_json",
  "unicode-bidi",
  "unicode-linebreak",
  "unicode-segmentation",
+ "wordcraft-doc",
+ "wordcraft-layout",
 ]
 
 [[package]]

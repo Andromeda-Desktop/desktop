@@ -94,6 +94,8 @@ impl Cell {
 
 pub(crate) struct ParaShaped {
     pub(crate) cells: Vec<Cell>,
+    /// The formulas among the cells, piece by piece.
+    pub(crate) pieces: Vec<super::math::Piece>,
     pub(crate) styles: Vec<Style>,
     pub(crate) faces: Vec<Arc<FontFace>>,
     pub(crate) props: ParaProps,
@@ -126,7 +128,9 @@ pub(crate) fn make_style(ctx: &Ctx, r: &RunProps, scale: f64, prompt: Option<Rgb
     let face = FontDb::global().document_face(&family, style_name(bold, italic));
     let fake_bold = bold && face.weight < 550.0;
     let fake_italic = italic && !face.italic;
-    let size = (r.size.unwrap_or(18.0) * scale).clamp(0.5, 4000.0);
+    // PowerPoint shrinks text to whole points (BetterOffice measured it).
+    let size = r.size.unwrap_or(18.0);
+    let size = if scale < 1.0 { (size * scale).round().max(1.0) } else { size }.clamp(0.5, 4000.0);
     let (mut color, alpha, gradient) = match &r.fill {
         // The resolved colour carries the fill's transparency (`a:alpha`): it is applied once.
         Some(Fill::Solid { color }) => (ctx.color(color, None), 1.0, None),

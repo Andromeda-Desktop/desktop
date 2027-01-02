@@ -14,6 +14,11 @@ deckcraft-geom = { workspace = true }
 deckcraft-color = { workspace = true }
 deckcraft-fonts = { workspace = true }
 image = { workspace = true }
+kurbo = { workspace = true }
+craft-math = { workspace = true }
+serde_json = { workspace = true }
+wordcraft-doc = { workspace = true }
+wordcraft-layout = { workspace = true }
 unicode-linebreak = { workspace = true }
 unicode-segmentation = { workspace = true }
 unicode-bidi = { workspace = true }

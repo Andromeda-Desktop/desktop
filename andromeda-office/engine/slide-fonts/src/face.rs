@@ -56,7 +56,7 @@ fn split(a: f64, d: f64, upem: f64) -> f64 {
 }
 
 impl FontFace {
-    fn new(id: u32, face: &Arc<wordcraft_fonts::FontFace>, asked: Option<(&str, bool, bool)>) -> Self {
+    fn new(id: u32, face: wordcraft_fonts::FaceRef, asked: Option<(&str, bool, bool)>) -> Self {
         let office = asked.filter(|(name, ..)| !face.named(name)).and_then(|(name, b, i)| office(name, &face.family, b, i));
         let upem = face.upem.max(1.0);
         let (mut underline, mut strikeout) = ((0.1 * upem, 0.05 * upem), (0.26 * upem, 0.05 * upem));
@@ -76,7 +76,7 @@ impl FontFace {
         }
         Self {
             id,
-            stretch: office.map_or(1.0, |o| f64::from(o.stretch(face))),
+            stretch: office.map_or(1.0, |o| f64::from(o.stretch(&face))),
             office,
             family: face.family.clone(),
             weight: face.weight,
@@ -87,7 +87,7 @@ impl FontFace {
             line_split: line,
             underline,
             strikeout,
-            face: wordcraft_fonts::FaceRef::of(face),
+            face,
         }
     }
 
@@ -202,6 +202,11 @@ impl FontDb {
 
     /// A face nobody asked for by name: one that fills in for letters another lacks.
     pub(crate) fn wrap(&self, face: &Arc<wordcraft_fonts::FontFace>) -> Arc<FontFace> {
+        self.of(wordcraft_fonts::FaceRef::of(face))
+    }
+
+    /// A face that other code of the engine chose.
+    pub fn of(&self, face: wordcraft_fonts::FaceRef) -> Arc<FontFace> {
         if let Some(f) = self.plain.read().unwrap_or_else(PoisonError::into_inner).get(&face.id()) {
             return f.clone();
         }
@@ -218,7 +223,7 @@ impl FontDb {
         let (bold, italic) = style_flags(style);
         let found = wordcraft_fonts::word::resolve(family, bold, italic);
         let face = Self::base().face(&found.face.get().family, style);
-        let made = Arc::new(FontFace::new(self.id(), &face, Some((family.trim(), bold, italic))));
+        let made = Arc::new(FontFace::new(self.id(), wordcraft_fonts::FaceRef::of(&face), Some((family.trim(), bold, italic))));
         let mut named = self.named.write().unwrap_or_else(PoisonError::into_inner);
         if named.len() >= MAX_NAMED {
             named.clear();
