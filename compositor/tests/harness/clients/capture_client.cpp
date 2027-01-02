@@ -195,6 +195,16 @@ namespace {
       m_changed.notify_one();
     }
 
+    // Another buffer for later: the time to make one is longer than the time to the next frame.
+    void lay(Target& target) {
+      const std::scoped_lock lock(m_mutex);
+      m_free.push_back({.buffer = target.buffer, .pixels = target.pixels, .pixelCount = target.pixelCount,
+                        .width = target.bufferWidth, .height = target.bufferHeight, .format = target.format});
+      target.buffer = nullptr;
+      target.pixels = nullptr;
+      target.pixelCount = 0;
+    }
+
     void finish() {
       if (!m_thread.joinable()) {
         return;
@@ -401,7 +411,8 @@ namespace {
     if (target.pixels != nullptr) {
       munmap(const_cast<std::uint32_t*>(target.pixels), target.pixelCount * 4);
     }
-    void* map = mmap(nullptr, size, PROT_READ, MAP_SHARED, fd, 0);
+    // Filled in now: the compositor does not wait for pages while it copies a frame.
+    void* map = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_POPULATE, fd, 0);
     target.pixels = map == MAP_FAILED ? nullptr : static_cast<const std::uint32_t*>(map);
     target.pixelCount = target.pixels != nullptr ? size / 4 : 0;
     close(fd);
@@ -447,6 +458,11 @@ namespace {
     if (!target.announced) {
       target.announced = true;
       printTarget(target, "session-ready");
+    }
+    constexpr int kLaid = 8;
+    for (int i = 0; target.record != nullptr && target.frame == nullptr && i < kLaid; ++i) {
+      createBuffer(target);
+      recorder.lay(target);
     }
     createBuffer(target);
     requestFrame(target);

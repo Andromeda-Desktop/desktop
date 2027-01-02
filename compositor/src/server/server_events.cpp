@@ -886,6 +886,15 @@ namespace andromeda {
     self->refreshCaptureRuleEffects(session->source);
   }
 
+#ifdef ANDROMEDA_TEST_IPC
+  bool Server::recorderReady(const wlr_output* output) const {
+    return std::ranges::none_of(m_imageCopySessions, [output](const std::unique_ptr<ImageCopySessionWatch>& watch) {
+      const wlr_ext_image_copy_capture_frame_v1* frame = watch->session->frame;
+      return watch->output == output && (frame == nullptr || !frame->capturing || frame->WLR_PRIVATE.copy != nullptr);
+    });
+  }
+#endif
+
   // The session's render lock is released after this signal; the frame it schedules runs from an idle, without it.
   void Server::onImageCopySessionDestroy(wl_listener* listener, void* /*data*/) {
     ImageCopySessionWatch* watch;

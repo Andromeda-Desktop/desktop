@@ -111,6 +111,7 @@ menu() {
   local w x y
   w=$(win); x=$(jq '.x + (.w * 0.6 | floor)' <<< "$w"); y=$(jq '.y + (.h * 0.4 | floor)' <<< "$w")
   pointer move "$x" "$y" pause 200 press 273 pause 60 release 273; sleep 0.6
+  run "$ANDROMEDA" settle > /dev/null # a slow machine has it open later, and its keys go there
 }
 newest() { [[ $(grep -o "page 1 has [0-9]* marks" "$OUT/viewer-$1.log" | tail -1) == "page 1 has $2 marks" ]]; }
 
@@ -162,9 +163,9 @@ start marks "$NOTES"
 wait_for "page 1 was not rendered for the marks" logged marks "shown pdf page 1"
 wait_for "the file has marks before any was made" newest marks 0
 action edit.select-all
-sleep 0.5
+sleep 1 # Highlight is there once the words are known
 menu
-run wtype -k Down -k Down -k Return # Copy, Highlight
+run wtype -s 200 -k Down -k Down -k Return # Copy, Highlight
 wait_for "the page does not list the highlight" newest marks 1
 pdf "$NEW/notes.pdf" "another program's edition" 1
 mv "$NEW/notes.pdf" "$NOTES"
