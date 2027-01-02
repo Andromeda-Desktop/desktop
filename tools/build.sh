@@ -7,6 +7,8 @@
 # what the other leaves: ninja, cargo and make read the pool from MAKEFLAGS. A caller's own -j wins and stays outside
 # the pool. The pool has a job per core, fewer when the memory is too small for that many, and lends fewer while
 # available memory is short (keep_pool).
+# A build of a few files does not wait for a slot: while both are taken it runs beside them, one at a time, with two jobs
+# of its own on the same cores and under the same memory limit (is_small).
 # Sessions share build dirs: a `-C <dir>` command also holds a lock on that dir, so two ninjas never run in one dir, and
 # a caller whose identical command was run and passed after it asked exits 0 at once (that run covered its request).
 # --close keeps the locks off child processes, so an orphaned test helper cannot hold them.
@@ -114,6 +116,8 @@ fi
 export CCACHE_BASEDIR=${CCACHE_BASEDIR:-$(cd "$(dirname "$0")/.." && pwd)} CCACHE_NOHASHDIR=1
 # Without it ccache compiles every file that uses a precompiled header (quick shell builds) again.
 export CCACHE_SLOPPINESS=${CCACHE_SLOPPINESS:-pch_defines,time_macros,include_file_mtime,include_file_ctime}
+slots_at=${DESKTOP_BUILD_SLOTS:-/tmp/desktop-build}
+small_files=20
 state=/tmp/desktop-build-state
 mkdir -p "$state"
 asked=$(date +%s%N)
@@ -134,6 +138,17 @@ if [ "${1:-} ${2:-}" = "meson setup" ] && [[ " $* " != *" --buildtype=plain "* &
 fi
 key=$(printf '%s\0' "$PWD" "$@" | md5sum | cut -c1-16)
 
+# is_small COMMAND...: a ninja build of at most small_files files, two slots or more on this machine, and no -j of its own.
+# A build that first configures itself again is not small. The Rust programs are steps of every build, as cargo itself
+# finds what changed: they do not count, and get the same two jobs.
+is_small() {
+  local steps
+  ((${#slots[@]} > 1)) && [ "$1" = ninja ] && [ -n "$dir" ] && [[ " $* " != *" -j"* && " $* " != *" -t "* ]] || return 1
+  steps=$(ninja -n "${@:2}" 2> /dev/null) || return 1
+  [[ $steps != *"Regenerating build files"* ]] || return 1
+  (($(grep -cE '\] (Compiling|Precompiling) ' <<< "$steps") <= small_files))
+}
+
 # Inner stage: holds the dir lock (if any), skips a covered request, then takes the first free slot.
 if [ -n "${DESKTOP_BUILD_DIR_HELD:-}" ]; then
   asked=$DESKTOP_BUILD_DIR_HELD
@@ -150,25 +165,35 @@ if [ -n "${DESKTOP_BUILD_DIR_HELD:-}" ]; then
   # Too few jobs to share: builds take turns.
   slots=(0 1)
   ((jobs >= 6)) || slots=(0)
+  # in_slot SLOT COMMAND...: 75 when the slot is taken; else ends with the command.
+  in_slot() {
+    local slot=$1 pool=(--setenv=DESKTOP_BUILD_POOL=/tmp/desktop-build.pool)
+    shift
+    [ "$slot" != small ] || pool=(--setenv=CARGO_BUILD_JOBS=2)
+    started=$(date +%s%N)
+    flock -n -E 75 --close "$slots_at.$slot.lock" \
+      systemd-run --user --scope --quiet --collect --expand-environment=no --slice=desktop-build.slice --unit="desktop-build-$slot-$$-$started" --description="build: ${*:1:3}" \
+      --setenv=DESKTOP_BUILD_LOCKED=1 --setenv=DESKTOP_SCOPED=1 "${pool[@]}" --setenv=DESKTOP_BUILD_FILE_MB="$file_mb" \
+      taskset -c "0-$((cores - 1))" "$0" "$@"
+    rc=$?
+    [ "$rc" -ne 75 ] || return 75
+    echo "$started $rc" > "$state/$key"
+    exit "$rc"
+  }
+  small=
   while :; do
-    for s in "${slots[@]}"; do
-      started=$(date +%s%N)
-      flock -n -E 75 --close "/tmp/desktop-build.$s.lock" \
-        systemd-run --user --scope --quiet --collect --expand-environment=no --slice=desktop-build.slice --unit="desktop-build-$s-$$-$started" --description="build: ${*:1:3}" \
-        --setenv=DESKTOP_BUILD_LOCKED=1 --setenv=DESKTOP_SCOPED=1 --setenv=DESKTOP_BUILD_POOL=/tmp/desktop-build.pool --setenv=DESKTOP_BUILD_FILE_MB="$file_mb" \
-        taskset -c "0-$((cores - 1))" "$0" "$@"
-      rc=$?
-      if [ "$rc" -ne 75 ]; then
-        echo "$started $rc" > "$state/$key"
-        exit "$rc"
-      fi
-    done
+    for s in "${slots[@]}"; do in_slot "$s" "$@"; done
+    # Asked once: nobody else changes the build dir while this build holds its lock.
+    [ -n "$small" ] || { is_small "$@" && small=yes || small=no; }
+    if [ "$small" = yes ] && (($(room_mb) > 2 * file_mb)); then
+      in_slot small ninja -j2 "${@:2}"
+    fi
     # A line per minute keeps stall watchdogs from stopping the wait.
     if ((SECONDS - last >= 60)); then
       echo "build: waiting for a build slot ($(date +%T))"
       last=$SECONDS
     fi
-    flock -w 5 /tmp/desktop-build.0.lock true 2> /dev/null
+    flock -w 5 "$slots_at.0.lock" true 2> /dev/null
   done
 fi
 
