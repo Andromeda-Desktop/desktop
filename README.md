@@ -118,7 +118,8 @@ and drag the app to Applications. The apps are not notarized, so macOS blocks a 
 ```sh
 git clone --recursive https://github.com/Andromeda-Desktop/desktop.git
 cd desktop
-just build
+just build compositor
+just build shell
 just dev-nested   # opens a test desktop in a window
 ```
 
