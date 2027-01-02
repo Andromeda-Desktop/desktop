@@ -1172,6 +1172,10 @@ fn layout_table_rows(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], av
         let mut row_insets = 0.0f32;
         let mut row_below = 0.0f32;
         let mut row_edge = 0.0f32;
+        // The tallest cell under its top border, and the top border a cell of the row that goes on
+        // from the one above still asks for, where that one has a bottom border: it is drawn nowhere,
+        // and makes the row taller (measured).
+        let (mut row_inner, mut merged_band) = (0.0f32, 0.0f32);
         // Every cell an empty one with a hidden end-of-cell mark: the row is only its borders.
         let mut collapsed = true;
         // Word gives every cell in a row the row's largest top and bottom margins: a cell without
@@ -1310,8 +1314,19 @@ fn layout_table_rows(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], av
             };
             let h = h + insets;
             let end = h - margins[2] - band_b;
-            if cell.props.vmerge != VMerge::Restart {
-                rh = rh.max(h);
+            match cell.props.vmerge {
+                VMerge::Restart => {}
+                VMerge::Continue => {
+                    rh = rh.max(h);
+                    let above = ri.checked_sub(1).and_then(|up| t.cell_at_grid(up, g).and_then(|ci| t.rows.get(up)?.cells.get(ci)));
+                    if above.and_then(|c| c.props.borders.as_ref()).is_some_and(|b| b.bottom.is_some_and(|b| b.is_visible())) {
+                        merged_band = merged_band.max(band(cell.props.borders.as_ref().and_then(|b| b.top)));
+                    }
+                }
+                VMerge::None => {
+                    rh = rh.max(h);
+                    row_inner = row_inner.max(h - band_t);
+                }
             }
             row_insets = row_insets.max(insets);
             row_below = row_below.max(margins[2] + band_b);
@@ -1336,6 +1351,16 @@ fn layout_table_rows(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], av
                 end,
             });
             g += span;
+        }
+        if row_inner > 0.0 {
+            rh = rh.max(row_inner + merged_band);
+        }
+        // A row whose cells are all merged up or down and all hide their end marks is as tall as its
+        // own end mark: an empty paragraph as the file's defaults have it, its space after too (measured).
+        if !row.cells.is_empty() && row.cells.iter().all(|c| c.props.hide_mark && c.props.vmerge != VMerge::None) {
+            let mark = ctx.para_labelled(&Paragraph::new(), total.max(4.0), None, &[], 0.0, None);
+            let tall = mark.height + mark.rp.space_after.max(0.0);
+            rh = rh.max(if tall.is_finite() { tall.clamp(0.0, 1584.0) } else { 0.0 });
         }
         // Word adds the cells' top and bottom margins and border bands to an at-least row height:
         // a 30pt row with 5pt margins and 0.5pt borders is 40.5pt tall even when its text needs less.

@@ -1254,7 +1254,7 @@ impl Scan {
             // and the rest of the paragraph stays out there on this line (measured).
             let own_far = bk.tabs_behind_floats
                 && !self.narrowed
-                && stop.pos > bk.width + 1.0
+                && stop.pos > bk.width + 0.01
                 && has_content(pl, self.c0, j)
                 && matches!(rp.align, Align::Left | Align::Justify)
                 && rp.tabs.iter().any(|t| (t.pos - stop.pos).abs() < 0.01);
