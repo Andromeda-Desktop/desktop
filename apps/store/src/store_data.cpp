@@ -124,7 +124,9 @@ const std::vector<StoreSource>& StoreData::sources(const std::string& id) {
 StoreSource StoreData::source(const std::string& id) {
   const StoreInstalled* app = installed(id);
   const auto chosen = m_chosen.find(id);
-  const std::string wanted = app != nullptr && !leaving(id) ? app->source : chosen != m_chosen.end() ? chosen->second : "flathub";
+  const std::string wanted = app != nullptr && !leaving(id) ? app->source : chosen != m_chosen.end() ? chosen->second
+      : android(id)                                                                      ? "f-droid"
+                                                                                         : "flathub";
   StoreSource found{.source = wanted};
   const auto& all = sources(id);
   if (const auto it = std::ranges::find(all, wanted, &StoreSource::source); it != all.end()) {

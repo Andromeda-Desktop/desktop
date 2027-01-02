@@ -139,7 +139,7 @@ std::unique_ptr<Flex> StorePages::appUpdate(const StoreUpdate& update, bool done
   const bool asks = !update.wants.empty() && !done;
   std::string text = asks ? i18n::tr("store.updates.wants", "what", app_access::all(update.wants))
       : update.kept       ? i18n::tr("store.updates.kept", "version", update.here)
-      : update.open       ? tr("open")
+      : update.open       ? tr(StoreData::android(id) ? "open-android" : "open")
       : same              ? tr("same-version")
       : !news.empty()     ? news
                           : i18n::tr("store.updates.from", "version", update.here);

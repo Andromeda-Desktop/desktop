@@ -590,7 +590,7 @@ std::unique_ptr<Flex> StorePages::appHeader(const StoreApp& app, bool wide) {
     note->setText(here                                                             ? tr("putting-in-place")
                   : state.kind == Kind::Installing && state.total > 0
                       ? i18n::tr("store.done-of", "done", formatFileSize(state.done), "total", formatFileSize(state.total))
-                  : state.kind == Kind::Installing && state.source != "flathub"   ? tr("waiting-password")
+                  : state.kind == Kind::Installing && state.source != "flathub" && state.source != "f-droid" ? tr("waiting-password")
                   : state.kind == Kind::Waiting || state.kind == Kind::Installing ? tr("waiting-turn")
                   : state.kind == Kind::Removing                                  ? tr("removing")
                   : state.stayed                                                  ? store_words::stayed(state.reason, state.source)
@@ -658,6 +658,7 @@ std::unique_ptr<Flex> StorePages::fact(const std::string& glyph, ColorRole color
 std::string StorePages::sourceName(const StoreSource& source) {
   return source.source == "system" ? i18n::tr("store.source.packages", "name", source.name)
       : source.source == "snap"    ? tr("source.snap")
+      : source.source == "f-droid" ? tr("source.f-droid")
                                    : tr("source.flathub");
 }
 
@@ -763,6 +764,16 @@ std::unique_ptr<Flex> StorePages::source(const StorePage& page) {
     m_parts.watch(page.app.id, [pick](const StoreData::State& state) { pick->setEnabled(!state.busy()); });
   }
   box->addChild(std::move(top));
+  if (from.source == "f-droid") {
+    box->addChild(fact("device-mobile", ColorRole::Label2, tr("source.android-made")));
+    box->addChild(line());
+    box->addChild(fact("shield-check", ColorRole::Success, tr("source.box")));
+    box->addChild(line());
+    box->addChild(fact("lock", ColorRole::Label2, tr("source.signed")));
+    box->addChild(line());
+    box->addChild(fact("code", ColorRole::Label2, tr(store_words::openSource(page.license) ? "source.open" : "source.shut")));
+    return box;
+  }
   if (from.source != "flathub") {
     const bool snap = from.source == "snap";
     box->addChild(fact(from.sandboxed ? "shield-check" : "lock-open", from.sandboxed ? ColorRole::Success : ColorRole::Warning,
@@ -818,7 +829,9 @@ std::unique_ptr<Flex> StorePages::access(const StoreApp& app) {
     box->addChild(line());
   }
   const bool fixed = !rows.empty() && rows.front().fixed;
+  const bool android = words->size() == 1 && words->front() == "android";
   auto note = m_parts.text(tr(rows.empty()                             ? "access.nothing"
+                              : android                                ? "access.note-android"
                               : fixed                                  ? (rows.front().wide ? "access.note-full" : "access.note-snap")
                               : data.installed(app.id) != nullptr      ? "access.note-installed"
                                                                        : "access.note"),

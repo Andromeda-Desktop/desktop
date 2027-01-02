@@ -122,6 +122,8 @@ public:
   };
   [[nodiscard]] State state(const std::string& id) const;
   void install(const std::string& id);
+  // Whether it is one of F-Droid's, which no other place has.
+  [[nodiscard]] static bool android(std::string_view id) { return id.starts_with("apk/"); }
   // For a day, from Flathub.
   void tryOut(const std::string& id);
   void keepTried(const std::string& id);

@@ -135,6 +135,8 @@ namespace store_reach {
       reach.kind = Kind::Full;
     } else if (kind == "snap") {
       reach.kind = Kind::Snap;
+    } else if (kind == "android") {
+      reach.kind = Kind::Android;
     } else if (kind == "network") {
       reach.kind = Kind::Internet;
     } else if (kind == "devices") {

@@ -239,16 +239,10 @@ impl Runner {
         Ok(read_list(&self.ask(&["list"], &[], ANSWER)?))
     }
 
-    /// How each app here is signed; a droiduin that can't tell knows of none. Blocking.
-    pub fn signed(&self) -> Vec<Signed> {
-        let said = self.ask(&["list", "--signers"], &[], ANSWER);
-        match said {
-            Ok(said) => read_signed(&said),
-            Err(e) => {
-                log::warn!("who signed the Android apps: {e:#}");
-                Vec::new()
-            }
-        }
+    /// How each app here is signed. Blocking.
+    pub fn signed(&self) -> Result<Vec<Signed>> {
+        let said = self.ask(&["list", "--signers"], &[], ANSWER).context("who signed the Android apps")?;
+        Ok(read_signed(&said))
     }
 
     /// The name of each app's version, by package. Blocking.

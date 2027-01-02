@@ -44,10 +44,16 @@ struct Here {
 }
 
 impl Here {
-    /// `None` without droiduin. Blocking.
+    /// `None` without droiduin, or with one that does not answer: what is noted then stays as it is. Blocking.
     fn look() -> anyhow::Result<Option<Self>> {
         let Some(runner) = Runner::find() else { return Ok(None) };
-        let (signed, versions) = (runner.signed(), runner.versions()?);
+        let (signed, versions) = match runner.signed().and_then(|signed| Ok((signed, runner.versions()?))) {
+            Ok(said) => said,
+            Err(e) => {
+                log::warn!("{e:#}");
+                return Ok(None);
+            }
+        };
         let row = |app: &Signed| {
             let version = versions.get(&app.package).cloned().unwrap_or_default();
             (format!("{ANDROID}{}", app.package), app.code.to_string(), version)
@@ -115,7 +121,7 @@ pub(super) fn updated(apps: &Apps) -> anyhow::Result<Vec<(i64, Dict)>> {
 
 /// Says no to the version F-Droid has of the app, or takes the no back. Blocking.
 pub(super) fn keep(apps: &Apps, id: &str, keep: bool) -> anyhow::Result<()> {
-    let here = Here::look()?.context("no droiduin")?;
+    let here = Here::look()?.context("droiduin does not answer")?;
     let code = if keep {
         apps.offer(id).with_context(|| format!("there is no update of {id}"))?.code.to_string()
     } else {
@@ -126,7 +132,7 @@ pub(super) fn keep(apps: &Apps, id: &str, keep: bool) -> anyhow::Result<()> {
 
 /// Whether F-Droid has a newer version for the app here. Blocking.
 pub(super) fn has_update(apps: &Apps, id: &str) -> bool {
-    let signed = Runner::find().map(|runner| runner.signed()).unwrap_or_default();
+    let signed = Runner::find().and_then(|runner| runner.signed().ok()).unwrap_or_default();
     apps.offer(id).is_some_and(|offer| signed.iter().any(|here| offer.updates(here)))
 }
 

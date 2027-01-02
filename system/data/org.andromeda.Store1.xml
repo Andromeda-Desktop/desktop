@@ -117,7 +117,8 @@
          without asking, the widest first: files:<place> with ":ro" for reading only (files:host is everything), network,
          devices:all (the camera is one), devices:input|usb|kvm|shm, sockets:pulseaudio (sound and the microphone),
          sockets:x11|ssh-auth|gpg-agent|pcsc|cups, features:bluetooth, bus:session, bus:system, talk:<service> and
-         system:<service> on those buses. Empty: it reaches nothing outside its sandbox by itself. -->
+         system:<service> on those buses. Empty: it reaches nothing outside its sandbox by itself. An Android app has the one
+         word android: it asks when it needs something, and of the sizes only the download is known. -->
     <method name="Offer">
       <arg name="id" type="s" direction="in" />
       <arg name="download" type="t" direction="out" />

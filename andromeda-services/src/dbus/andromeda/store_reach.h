@@ -9,6 +9,7 @@ namespace store_reach {
   enum class Kind : std::uint8_t {
     Full,
     Snap,
+    Android, // asks when it needs something
     Outside, // past the app's sandbox altogether
     AllFiles,
     HomeFiles,

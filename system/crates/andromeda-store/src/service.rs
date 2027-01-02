@@ -1035,10 +1035,10 @@ impl Store {
     /// Asks Flathub what an install brings, with everything the app needs that is not here yet: (bytes to download,
     /// bytes on disk, the part of the download that other apps use too, permissions). The permissions are words like
     /// "files:home", "files:xdg-download:ro", "network", "sockets:pulseaudio"; none means fully sandboxed.
-    /// Of an Android app only the download is known.
+    /// Of an Android app only the download is known, and its one word is "android": it asks when it needs something.
     async fn offer(&self, id: &str) -> Result<(u64, u64, u64, Vec<String>), Error> {
         if let Some(offer) = self.android().offer(id) {
-            return Ok((offer.file.size, 0, 0, Vec::new()));
+            return Ok((offer.file.size, 0, 0, vec!["android".to_owned()]));
         }
         let app = self.app(id)?;
         let offer = blocking(move || flatpak::offer(&app.reference)).await.map_err(|e| failed(&e))?;
