@@ -844,6 +844,8 @@ pub(crate) struct Edges {
     pub(crate) bottom: f32,
     pub(crate) up: f32,
     pub(crate) joined: [bool; 2],
+    /// How much further down its shading and borders go than its lines: a text frame taller than its text.
+    pub(crate) more: f32,
 }
 
 impl Edges {
@@ -855,6 +857,7 @@ impl Edges {
             bottom: if l1 >= pl.lines.len() { border_room(b.bottom) } else { 0.0 },
             up: 0.0,
             joined: [false; 2],
+            more: 0.0,
         }
     }
 
@@ -1150,7 +1153,7 @@ pub(crate) fn push_para(
     };
     let (y_own, e) = if shared { (y + own.top - first.top, Edges { top: 0.0, up: 0.0, ..e }) } else { (y, e) };
     let (left, right) = text_sides(pl, x, width);
-    let (top, bottom) = (y_own - e.top - e.up, y + h + e.bottom);
+    let (top, bottom) = (y_own - e.top - e.up, y + h + e.bottom + e.more);
     // The outer edges of the side borders.
     let sides = pl.rp.borders.unwrap_or_default();
     let (lx, rx) = (left - border_room(sides.left), right + border_room(sides.right));
@@ -1168,7 +1171,7 @@ pub(crate) fn push_para(
         let tb = b.top.filter(|t| e.top > 0.0 && t.is_visible());
         let bb = b.bottom.filter(|t| e.bottom > 0.0 && t.is_visible());
         let ty = tb.map_or(top, |t| y_own - t.space - t.width / 2.0);
-        let by = bb.map_or(bottom, |t| y + h + t.space + t.width / 2.0);
+        let by = bb.map_or(bottom, |t| y + h + e.more + t.space + t.width / 2.0);
         // Open at the top where it goes on over the shared line.
         box_rules(items, (cl, ty, cr, by), [tb, bb, b.left, b.right], [e.joined[0] || shared, e.joined[1]]);
     }

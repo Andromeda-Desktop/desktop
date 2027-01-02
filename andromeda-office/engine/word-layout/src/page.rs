@@ -123,6 +123,23 @@ pub(crate) struct PageBuilder<'a> {
     pub(crate) column_lines: Option<ColumnLines>,
     /// Set while a framed paragraph is placed in the flow: it takes the column's place across.
     pub(crate) frame_column: Option<FrameColumn>,
+    /// The text frame the last paragraph stands in: the next one with the same frame goes on in it.
+    pub(crate) open_frame: Option<OpenFrame>,
+}
+
+/// A text frame with its last paragraph placed.
+#[derive(Clone, Debug)]
+pub(crate) struct OpenFrame {
+    pub(crate) frame: wordcraft_doc::props::TextFrame,
+    pub(crate) block: usize,
+    /// The page and column it is on.
+    pub(crate) at: (usize, usize),
+    pub(crate) rect: Rect,
+    /// How far down its text reaches, and the space after that.
+    pub(crate) text: f32,
+    pub(crate) after: f32,
+    /// Its places in the page's `excl` and `framed`.
+    pub(crate) area: Option<(usize, usize)>,
 }
 
 /// Where the lines between a section's columns go on a page: the page, the top of the section's

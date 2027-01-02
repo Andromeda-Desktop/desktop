@@ -125,10 +125,10 @@ fn place_page_text_frame(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, blo
         return false;
     }
     let Some(fr) = ctx.doc.styles.resolve_para_in(&p.props, None).frame else { return false };
-    if fr.h_anchor != "page" || fr.v_anchor != "page" {
-        return false;
-    }
     let float = frame_float(&fr);
+    if fr.h_anchor != "page" || fr.v_anchor != "page" {
+        return in_text_frame(&fr) && place_text_frame(ctx, pb, p, &fr, &float, (block, body_top));
+    }
     if fr.y.abs() < 0.01 && float.v_align.is_none() {
         let Some(column) = flow_frame_column(ctx, pb, &fr, &float) else { return false };
         pb.frame_column = Some(column);
@@ -222,6 +222,93 @@ fn place_page_text_frame(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, blo
     true
 }
 
+/// Whether a frame that isn't placed from the page's corner says enough to stand apart from the text.
+fn in_text_frame(fr: &TextFrame) -> bool {
+    fr.w.is_some() || fr.h.is_some() || fr.x_align.is_some() || fr.y_align.is_some() || fr.x.abs() >= 0.1 || fr.y.abs() >= 0.1
+}
+
+/// Andromeda's own: a body paragraph in a frame placed from the text, a margin or a column. Paragraphs in a row with the
+/// same frame stand in one. The text after it goes around it.
+fn place_text_frame(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, fr: &TextFrame, float: &Float, (block, body_top): (usize, f32)) -> bool {
+    let label = ctx.next_label(p);
+    let first_width = fr.w.unwrap_or_else(|| pb.col_w()).clamp(1.0, 1584.0);
+    let eq_start = ctx.eq_count;
+    let mut pl = ctx.para_labelled(p, first_width, None, &[], 0.0, label.clone());
+    let open = pb.open_frame.take().filter(|o| o.block + 1 == block && o.at == (pb.pages.len(), pb.col) && o.frame == *fr);
+    let width = match (&open, fr.w) {
+        (_, Some(_)) => first_width,
+        (Some(o), None) => o.rect.w.max(natural_width(&pl)).clamp(1.0, 1584.0),
+        (None, None) => natural_width(&pl).clamp(1.0, 1584.0),
+    };
+    if (width - first_width).abs() > 0.01 {
+        pl = again(ctx, eq_start, |ctx| ctx.para_labelled(p, width, None, &[], 0.0, label.clone()));
+    }
+    let edges = Edges::own(&pl, 0, pl.lines.len());
+    let (before, after) = (pl.rp.space_before.max(0.0), pl.rp.space_after.max(0.0));
+    let held = match &open {
+        Some(o) => o.text + before.max(o.after),
+        None => before,
+    };
+    let text = held + edges.top + pl.height + edges.bottom;
+    let tall = fr.h.map_or(text, |h| if fr.h_exact { h } else { h.max(text) });
+    let place = |pb: &PageBuilder, mirror| {
+        let page = PageFrame { sect: pb.sect, margin_area: None, origin: (0.0, 0.0), number: pb.number, mirror };
+        float_rect(Some(page), (pb.col_x(), pb.col_w()), pb.y, width, tall, float)
+    };
+    let rect = match &open {
+        Some(o) => Rect::new(o.rect.x, o.rect.y, width, o.rect.h.max(tall)),
+        None => {
+            let rect = place(pb, ctx.mirror);
+            if fr.v_anchor == "text" && rect.bottom() > pb.bottom && !pb.at_top() {
+                pb.advance(block, body_top);
+                place(pb, ctx.mirror)
+            } else {
+                rect
+            }
+        }
+    };
+    let origin = (rect.x, rect.y + held + edges.top);
+    let notes = para_notes(ctx.doc, p, &pl);
+    let mut new_notes = Vec::new();
+    for line in &pl.lines {
+        new_notes.extend(notes_on_line(ctx, pb, line, &notes, &new_notes));
+    }
+    add_notes(pb, new_notes, &notes, pl.lines.last().map_or(0, |line| line.c1));
+    let path = [block as u32];
+    let page = PageFrame { sect: pb.sect, margin_area: None, origin: (0.0, 0.0), number: pb.number, mirror: ctx.mirror };
+    let at = ObjFrame { page: Some(page), col: (rect.x, width), para_y: origin.1, table_chr: None, pinned: None, late: None };
+    let none = HashMap::new();
+    let what = ObjectPlacement { story: StoryRef::Body, path: &path, p, pl: &pl, lines: (0, pl.lines.len()), origin, at: &at, floats: &none, depth: 0 };
+    let (behind, front) = place_objects(ctx, &what);
+    let mut items = Vec::new();
+    // The box is as tall as the frame, when one paragraph is all it holds.
+    let alone = open.is_none() && ctx.doc.body.get(block + 1).and_then(|b| b.as_para()).is_none_or(|next| {
+        ctx.doc.styles.resolve_para_in(&next.props, None).frame.as_ref() != Some(fr)
+    });
+    let edges = Edges { more: if alone { (rect.h - text).max(0.0) } else { 0.0 }, ..edges };
+    push_para(&mut items, (StoryRef::Body, &path), &pl, (0, pl.lines.len()), origin, width, edges);
+    let raised = items.len()..items.len() + front.len();
+    items.extend(front);
+    add_items(pb, behind, items, raised);
+    let mut area = open.and_then(|o| o.area);
+    if let Some(new) = wrap_area(rect, float, None) {
+        match area {
+            Some((e, f)) if e < pb.excl.len() && f < pb.framed.len() => {
+                pb.framed[f] = new.0;
+                pb.excl[e] = new;
+            }
+            _ => {
+                area = Some((pb.excl.len(), pb.framed.len()));
+                pb.framed.push(new.0);
+                pb.excl.push(new);
+            }
+        }
+    }
+    pb.content_bottom = pb.content_bottom.max(rect.bottom());
+    pb.open_frame = Some(crate::page::OpenFrame { frame: fr.clone(), block, at: (pb.pages.len(), pb.col), rect, text, after, area });
+    true
+}
+
 /// Whether the view lays the body out as one page as wide as the window (`PageBuilder::web`).
 fn web_view(ctx: &Ctx) -> bool {
     matches!(ctx.opts.view, ViewMode::Web | ViewMode::Draft | ViewMode::Outline)
@@ -238,7 +325,9 @@ fn in_page_frame(ctx: &Ctx, p: &Paragraph) -> bool {
             .styles
             .resolve_para_in(&p.props, None)
             .frame
-            .is_some_and(|fr| fr.h_anchor == "page" && fr.v_anchor == "page" && (fr.y.abs() >= 0.01 || frame_float(&fr).v_align.is_some()))
+            .is_some_and(|fr| {
+                if fr.h_anchor == "page" && fr.v_anchor == "page" { fr.y.abs() >= 0.01 || frame_float(&fr).v_align.is_some() } else { in_text_frame(&fr) }
+            })
 }
 
 /// Where a page-anchored body frame that stays in the flow goes across: at its x offset or x
@@ -1002,6 +1091,7 @@ impl<'a> Flow<'a> {
             bottom: if l1 >= n { rooms.bottom } else { 0.0 },
             up: 0.0,
             joined: [l0 == 0 && rooms.above, l1 >= n && rooms.below],
+            more: 0.0,
         };
         if l0 == 0
             && rooms.above
