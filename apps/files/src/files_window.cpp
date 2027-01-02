@@ -2557,7 +2557,7 @@ void FilesWindow::buildPlaces(bool reread) {
                            ? static_cast<float>(v.totalBytes - v.freeBytes) / static_cast<float>(v.totalBytes)
                            : 0.0F;
     if (v.mountPoint == "/") {
-      places[2].usage = used;
+      places[2].usage = std::round(used * 100.0F) / 100.0F; // whole percents: a smaller change draws the same bar
     } else if (v.removable) {
       places.push_back({.label = v.name, .glyph = "usb", .path = v.mountPoint, .art = "usb", .eject = true,
                         .onEject = [this, mount = v.mountPoint] { eject(mount); }});
