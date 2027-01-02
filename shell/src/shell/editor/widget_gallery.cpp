@@ -251,6 +251,7 @@ WidgetGallery::Subject WidgetGallery::subjectOf(const desktop_edit::Offer& offer
   };
 }
 
+// One in each turn of the loop, as drawWanted().
 void WidgetGallery::renderStills() {
   m_pending = false;
   const Shown shown = m_host.shown();
@@ -259,14 +260,14 @@ void WidgetGallery::renderStills() {
   }
   m_host.renderContext.makeCurrent(*shown.target);
   const std::vector<float> slots = widths();
-  bool changed = false;
   for (std::size_t i = 0; i < m_offers.size(); ++i) {
     const desktop_edit::Offer& offer = m_offers[i];
     if (offer.entry == nullptr) {
       continue;
     }
     auto it = m_stills.find(offer.key());
-    if (it == m_stills.end()) {
+    const bool missing = it == m_stills.end();
+    if (missing) {
       it = m_stills.emplace(offer.key(), nullptr).first;
       it->second = make(subjectOf(offer, slots[i]), shown.contentScale, [this, key = offer.key()] {
         if (const auto drawn = m_stills.find(key); drawn != m_stills.end() && drawn->second != nullptr) {
@@ -274,14 +275,19 @@ void WidgetGallery::renderStills() {
           request();
         }
       });
-      changed = true;
     }
-    if (Drawn& drawn = *it->second; drawn.stale && drawn.widget != nullptr) {
+    Drawn& drawn = *it->second;
+    const bool draws = drawn.stale && drawn.widget != nullptr;
+    if (draws) {
       render(drawn);
-      changed = true;
+    }
+    if (missing || draws) {
+      m_stillsChanged = true;
+      request();
+      return;
     }
   }
-  if (changed) {
+  if (std::exchange(m_stillsChanged, false)) {
     m_host.changed();
   }
 }

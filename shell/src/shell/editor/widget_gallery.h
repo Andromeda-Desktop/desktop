@@ -71,7 +71,8 @@ public:
 
   // Null while it is not drawn yet, which request() has done; no texture for an offer that shows its symbol.
   [[nodiscard]] const Still* still(const std::string& key) const;
-  // Draws the missing and the changed stills, outside the frame that asks.
+  // Draws the missing and the changed stills one at a time, outside the frame that asks; `changed` tells when all are
+  // there.
   void request();
   // A still of a placed widget with made-up facts, `part` times as large as its `box` (before the UI scale). `key` names
   // the widget, its box and `part`. Null while it is not drawn yet: asking has it drawn, one at a time, and `changed`
@@ -113,6 +114,8 @@ private:
   std::vector<desktop_edit::Offer> m_offers;
   std::unordered_map<std::string, std::unique_ptr<Drawn>> m_stills;
   bool m_pending = false;
+  // Drawn since `changed` was told last.
+  bool m_stillsChanged = false;
   std::unordered_map<std::string, std::unique_ptr<Drawn>> m_samples;
   std::deque<std::pair<std::string, Subject>> m_wanted;
   bool m_drawing = false;
