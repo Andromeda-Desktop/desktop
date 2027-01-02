@@ -733,6 +733,11 @@ void InputDispatcher::setFocus(InputArea* area) { changeFocus(area, FocusPlaceme
 
 void InputDispatcher::changeFocus(InputArea* area, FocusPlacement placement) {
   if (area == m_focusedArea) {
+    // A text field can retain its pointer focus while clipped. A later Tab or AT request on this
+    // very target must still reveal it, without sending a duplicate focus gain/change.
+    if (placement == FocusPlacement::Reveal && area != nullptr && m_focusRevealCallback) {
+      m_focusRevealCallback(*area);
+    }
     return;
   }
   InputArea* const old = m_focusedArea;
