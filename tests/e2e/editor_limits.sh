@@ -56,7 +56,7 @@ body() {
   check_shell
   WAIT_S=15
   cpu_ms() { sed 's/.*) //' "/proc/$shell/stat" | awk -v hz="$(getconf CLK_TCK)" '{ print ($12 + $13) * 1000 / hz }'; }
-  # scene NAME COMMAND...: kilopixels redrawn per frame, and layouts per frame of the shell's surfaces, while COMMAND runs.
+  # scene NAME COMMAND...: kilopixels redrawn per frame that drew (a busy machine adds empty ones), and layouts per frame of the shell's surfaces, while COMMAND runs.
   scene() {
     local name=$1 frame0 log0 cpu0
     shift
@@ -71,12 +71,12 @@ body() {
     tail -n +"$((frame0 + 1))" "$OUT/frames.log" > "$OUT/$name.frames"
     tail -n +"$((log0 + 1))" "$OUT/noctalia.log" | grep "idle profile surface " > "$OUT/$name.profile" || true
     echo "${name}_frames=$(lines "$OUT/$name.frames")" >> "$OUT/times"
-    (($(lines "$OUT/$name.frames") > 0)) || fail "$name drew nothing"
+    awk '$16 > 0 { drew = 1 } END { exit !drew }' "$OUT/$name.frames" || fail "$name drew nothing"
     # The longest mean layout of one surface: the processor's time depends on the machine, so it is only printed.
     awk -v name="$name" 'match($0, /prepare=[0-9]+ [0-9.]+ms/) {
       split(substr($0, RSTART + 8, RLENGTH - 10), n, " "); if (n[1] >= 10 && n[2] / n[1] > most) most = n[2] / n[1] }
       END { printf "%s_layout_ms=%.1f\n", name, most }' "$OUT/$name.profile" >> "$OUT/times"
-    result "${name}_kpx" "$(awk '{ px += $16 } END { printf "%d", px / NR / 1000 }' "$OUT/$name.frames")"
+    result "${name}_kpx" "$(awk '$16 > 0 { px += $16; n++ } END { printf "%d", px / n / 1000 }' "$OUT/$name.frames")"
     result "${name}_layouts" "$(awk '
       match($0, /frame\/render=[0-9]+\/[0-9]+/) { split(substr($0, RSTART + 13, RLENGTH - 13), n, "/"); drawn += n[2] }
       match($0, /prepare=[0-9]+/) { laid += substr($0, RSTART + 8, RLENGTH - 8) }
