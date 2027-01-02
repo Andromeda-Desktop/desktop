@@ -121,6 +121,27 @@ namespace {
     TEST_CHECK(leaf->width() == 30.0F);
   }
 
+  // What a node changes below itself while it lays out alone does not ask for a layout of the whole tree.
+  void localLayoutKeepsItsChangesToItself(StubRenderer& renderer) {
+    struct Filling : Flex {
+      Node* filled = nullptr;
+      void doLayout(Renderer&) override { filled->setVisible(!filled->visible()); }
+    };
+    auto row = makeRow(FlexJustify::Start, FlexAlign::Start);
+    auto* list = static_cast<Filling*>(row->addChild(std::make_unique<Filling>()));
+    list->filled = addBox(*list, 10.0F, 10.0F);
+    row->setSize(300.0F, 100.0F);
+    row->layout(renderer);
+    row->clearLayoutDirty();
+
+    list->markLocalLayoutDirty();
+    row->layoutLocalPending(renderer);
+    TEST_CHECK(!row->layoutDirty());
+
+    list->filled->setVisible(!list->filled->visible());
+    TEST_CHECK(row->layoutDirty());
+  }
+
   // A shrinkable child keeps its natural width while the row has room, so the next child follows it; on overflow it
   // gives up exactly the overflow.
   void shrinkTakesOnlyTheOverflow(StubRenderer& renderer) {
@@ -168,6 +189,7 @@ TEST_MAIN(flex_layout) {
   justifyEndColumn(renderer);
   rejoinedChildKeepsRowLayout(renderer);
   changeAfterLocalLayoutLaysOutAgain(renderer);
+  localLayoutKeepsItsChangesToItself(renderer);
   shrinkTakesOnlyTheOverflow(renderer);
   gapsBesideFollowTheRow(renderer);
   return EXIT_SUCCESS;
