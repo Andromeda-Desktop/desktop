@@ -159,6 +159,11 @@ private:
     std::unique_ptr<PictureDepth> pictureDepth;
     float intrinsicWidth = 0.0F;
     float intrinsicHeight = 0.0F;
+    // A frame laid it out for its surface.
+    bool laidOut = false;
+    // Its handle is held: it is drawn to its box as it was laid out, for a layout of a card at each new size takes
+    // longer than a frame.
+    bool stretched = false;
     // Where it still shows from, relative to its new place; the next frame starts it moving.
     std::optional<std::pair<float, float>> glideFrom;
     DskSurfaceClient::Curve glideCurve = DskSurfaceClient::Curve::SpringStandard;
@@ -174,6 +179,8 @@ private:
     // The widget as its handle holds it.
     std::optional<desktop_widgets::PlacedWidget> sized = std::nullopt;
   };
+
+  [[nodiscard]] bool isStretched(const DesktopWidgetInstance& instance) const;
 
   // A left button held on a widget; past the slop it is a drag.
   struct Press {

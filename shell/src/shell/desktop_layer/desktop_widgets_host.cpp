@@ -50,9 +50,17 @@ namespace {
     WidgetTransformClippedGeometry geometry;
   };
 
-  // The content inside its grid box: centred, scaled down to fit and never up.
-  BoxFit fitInBox(const desktop_widgets::WidgetBox& box, float width, float height, const WaylandOutput& output) {
-    const float scale = std::min({1.0F, box.width / width, box.height / height});
+  // The content inside its box: scaled down to fit, and up only while its handle is held.
+  float fitScale(const desktop_widgets::WidgetBox& box, float width, float height, bool stretched) {
+    const float scale = std::min(box.width / width, box.height / height);
+    return stretched ? scale : std::min(1.0F, scale);
+  }
+
+  BoxFit fitInBox(
+      const desktop_widgets::WidgetBox& box, float width, float height, const WaylandOutput& output,
+      bool stretched = false
+  ) {
+    const float scale = fitScale(box, width, height, stretched);
     return {
         scale,
         computeClippedWidgetSurfaceGeometry(
@@ -688,6 +696,16 @@ void DesktopWidgetsHost::stretch(const desktop_widgets::PlacedWidget& placed) {
   syncInstances();
 }
 
+bool DesktopWidgetsHost::isStretched(const DesktopWidgetInstance& instance) const {
+  if (!instance.card || !instance.laidOut || !m_lift || !m_lift->sized || m_lift->id != instance.placed.widget.id) {
+    return false;
+  }
+  // A box of other proportions is another layout.
+  const float across = instance.placed.box.width / instance.intrinsicWidth;
+  const float down = instance.placed.box.height / instance.intrinsicHeight;
+  return std::abs(across - down) <= 0.02F * std::max(across, down);
+}
+
 float DesktopWidgetsHost::contentScaleOf(const desktop_widgets::PlacedWidget& placed) const {
   const float scale = desktop_widgets::widgetContentScale(
       m_config != nullptr ? accessibilitySettings(m_config->config()).uiScale : 1.0F
@@ -722,11 +740,8 @@ std::optional<float> DesktopWidgetsHost::cornerRadiusOf(const std::string& id) c
     return std::nullopt;
   }
   const auto& instance = **it;
-  const float scale = std::min(
-      {1.0F, instance.placed.box.width / instance.intrinsicWidth,
-       instance.placed.box.height / instance.intrinsicHeight}
-  );
-  return instance.widget->backgroundRadius() * scale;
+  return instance.widget->backgroundRadius()
+      * fitScale(instance.placed.box, instance.intrinsicWidth, instance.intrinsicHeight, instance.stretched);
 }
 
 void DesktopWidgetsHost::createInstance(const desktop_widgets::PlacedWidget& placed, const WaylandOutput& output) {
@@ -1019,18 +1034,22 @@ void DesktopWidgetsHost::prepareFrame(DesktopWidgetInstance& instance, bool need
     }
   }
 
-  instance.widget->setContentScale(contentScaleOf(instance.placed));
-  if (instance.card) {
-    instance.widget->setBox(instance.placed.box.width, instance.placed.box.height);
-  } else {
-    instance.widget->setGridBox(instance.placed.box.width, instance.placed.box.height);
+  instance.stretched = isStretched(instance);
+  if (!instance.stretched) {
+    instance.widget->setContentScale(contentScaleOf(instance.placed));
+    if (instance.card) {
+      instance.widget->setBox(instance.placed.box.width, instance.placed.box.height);
+    } else {
+      instance.widget->setGridBox(instance.placed.box.width, instance.placed.box.height);
+    }
   }
 
   if (needsUpdate) {
     instance.widget->update(renderer);
   }
-  if (needsLayout) {
+  if (needsLayout && (needsUpdate || !instance.stretched)) {
     instance.widget->layout(renderer);
+    instance.laidOut = true;
     instance.intrinsicWidth = std::max(1.0F, instance.widget->intrinsicWidth());
     instance.intrinsicHeight = std::max(1.0F, instance.widget->intrinsicHeight());
   }
@@ -1039,7 +1058,7 @@ void DesktopWidgetsHost::prepareFrame(DesktopWidgetInstance& instance, bool need
     return;
   }
   const auto [scale, geometry] =
-      fitInBox(instance.placed.box, instance.intrinsicWidth, instance.intrinsicHeight, *output);
+      fitInBox(instance.placed.box, instance.intrinsicWidth, instance.intrinsicHeight, *output, instance.stretched);
   const float shownWidth = instance.intrinsicWidth * scale;
   const float shownHeight = instance.intrinsicHeight * scale;
 
