@@ -2,7 +2,7 @@ use super::boxes::{BoxInput, layout_box};
 use super::cache::{Totals, hash_of};
 use super::ctx::{Ctx, with_pct_base, with_pin};
 use super::flow::again;
-use super::page::{PageBuilder, PageFrame, page_border_rules};
+use super::page::{Mirror, PageBuilder, PageFrame, page_border_rules};
 use super::placed::{HfSlot, Placed};
 use super::{
     Arc, Document, HashMap, HashSet, HeaderSet, InlineObject, Page, Path, Rect, SectionProps, SectionStart, StoryRef, ViewMode, fields, styleref,
@@ -562,11 +562,11 @@ pub(crate) fn headers_footers(ctx: &mut Ctx, pages: &mut [Page], sections: &[(us
 /// Mirrored margins: even pages have the inside margin (and gutter) on the right, so their
 /// header, text, notes and footer move to start at the outside margin. Page borders, measured
 /// from the page edge, stay.
-pub(crate) fn mirror_even_pages(pages: &mut [Page], sections: &[(usize, &SectionProps)]) {
+pub(crate) fn mirror_even_pages(pages: &mut [Page], sections: &[(usize, &SectionProps)], mirror: Mirror) {
     for page in pages.iter_mut().filter(|p| p.number % 2 == 0) {
         let Some((_, s)) = sections.get(page.section) else { continue };
-        let dx = s.margin_right - s.margin_left - s.gutter;
-        if dx.abs() < 0.001 || !dx.is_finite() || s.page_w > s.page_h {
+        let dx = mirror.shift(s);
+        if dx.abs() < 0.001 {
             continue;
         }
         let borders = page_border_rules(s).len();

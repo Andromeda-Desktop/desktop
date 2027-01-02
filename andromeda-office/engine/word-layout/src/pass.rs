@@ -9,7 +9,7 @@ use super::headers::{
     HfLinks, bookmark_names, bookmark_pages, headers_footers, headers_footers_refer_to_pages, marks_key, mirror_even_pages, section_side,
 };
 use super::notes::{MAX_NOTE_PAGES, NoteSeps, note_info, place_endnotes};
-use super::page::{PageBuilder, body_top_for, foot_top_for, item_bottom};
+use super::page::{Mirror, PageBuilder, body_top_for, foot_top_for, item_bottom};
 use super::placed::Placed;
 use super::table_flow::place_table;
 use super::{
@@ -119,7 +119,7 @@ fn new_ctx<'a>(
         quiet_marks: Vec::new(),
         joined: None,
         stacked_marks: Vec::new(),
-        mirror: false,
+        mirror: Mirror::No,
         table_keys: Vec::new(),
         fitted: HashMap::new(),
         header_tables: HashMap::new(),
@@ -212,7 +212,7 @@ pub fn share_base_on(doc: &Document, page: &Page, si: Option<usize>, opts: &Layo
             None => return 0.0,
         },
     };
-    let mirror = doc.settings.mirror_margins && !Mode::of(opts.view).reflow;
+    let mirror = Mirror::of(doc, Mode::of(opts.view).reflow);
     crate::floats::share_base(&crate::page::PageFrame { sect, margin_area: None, origin: (0.0, 0.0), number: page.number, mirror }, from, across)
 }
 fn new_page_builder<'p>(
@@ -617,9 +617,7 @@ fn fill_headers_footers(
         ctx.fields.output = ctx.opts.output_page_refs;
     }
     headers_footers(ctx, pages, sections, &found);
-    if ctx.doc.settings.mirror_margins {
-        mirror_even_pages(pages, sections);
-    }
+    mirror_even_pages(pages, sections, ctx.mirror);
     None
 }
 
@@ -682,7 +680,7 @@ pub(crate) fn layout_pass(
     let hf = Arc::clone(&ctx.hf);
     let sections = &hf.sections;
     let mode = Mode::of(opts.view);
-    ctx.mirror = doc.settings.mirror_margins && !mode.reflow;
+    ctx.mirror = Mirror::of(doc, mode.reflow);
     (ctx.stacked_marks, ctx.quiet_marks) = section_marks(doc, opts, sections);
     let outline = (opts.view == ViewMode::Outline).then(|| OutlinePass::new(doc, opts.outline.clone().unwrap_or_default()));
     let default_sect = SectionProps::default();

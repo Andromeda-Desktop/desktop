@@ -1,6 +1,7 @@
 use super::cache::{Key, LayoutCache, Totals, has_page_fields, has_total_fields, hash_of};
 use super::floats::{EarlyFloats, WrapArea};
 use super::headers::HfLinks;
+use super::page::Mirror;
 use super::placed::Placed;
 use super::{
     Anchor, Arc, Block, CharProps, Counters, DocLayout, Document, FieldCtx, Float, HashMap, HashSet, HideDeleted, InlineObject, LayoutOptions, Level,
@@ -73,7 +74,7 @@ pub(crate) struct Ctx<'a> {
     /// order: each takes its line while it fits, then stays at the page's bottom (#3907).
     pub(crate) stacked_marks: Vec<usize>,
     /// Whether even pages are mirrored (mirrored margins, on pages): see [`mirror_even_pages`].
-    pub(crate) mirror: bool,
+    pub(crate) mirror: Mirror,
     /// Cache-key hashes of the table-style text formatting cells were laid out with
     /// ([`Ctx::table_key`]).
     pub(crate) table_keys: Vec<(para::CellText, u64)>,
@@ -153,7 +154,7 @@ pub(crate) struct Pin {
     /// Rendered body top and bottom for header Margin anchors; absent in footers and height probes.
     pub(crate) margin_area: Option<(f32, f32)>,
     pub(crate) number: u32,
-    pub(crate) mirror: bool,
+    pub(crate) mirror: Mirror,
     pub(crate) behind: Vec<Placed>,
     pub(crate) front: Vec<Placed>,
     pub(crate) seen: HashSet<(Vec<u32>, usize)>,
@@ -669,7 +670,7 @@ mod tests {
             quiet_marks: Vec::new(),
             joined: None,
             stacked_marks: Vec::new(),
-            mirror: false,
+            mirror: Mirror::No,
             table_keys: Vec::new(),
             pin: None,
             footer_wraps: Default::default(),

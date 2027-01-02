@@ -4,7 +4,7 @@ use super::floats::{AreaKind, WrapArea, align_in, body_wraps, rel_exclusions};
 use super::flow::again;
 use super::headers::{begins_section, header_items_cap, header_table_areas, placed_cost};
 use super::notes::table_notes;
-use super::page::{PageBuilder, PageFrame, page_frame};
+use super::page::{Mirror, PageBuilder, PageFrame, page_frame};
 use super::para::block_spans;
 use super::placed::Placed;
 use super::{Anchor, Arc, HeightRule, Path, Rect, StoryRef, TableFloat, ViewMode, WrapText, table};
@@ -917,7 +917,7 @@ fn placed_intersects(item: &Placed, rect: &Rect) -> bool {
 
 /// The area a floating table's `x` is measured in: its start and width on the page, as laid out
 /// before an even page is mirrored (see [`float_rect`]).
-fn float_table_h_area(pb: &PageBuilder, f: &TableFloat, mirror: bool) -> (f32, f32) {
+fn float_table_h_area(pb: &PageBuilder, f: &TableFloat, mirror: Mirror) -> (f32, f32) {
     let s = pb.sect;
     let (left, _, shift) = page_frame(pb, mirror).sides();
     match f.h_rel {
@@ -929,7 +929,7 @@ fn float_table_h_area(pb: &PageBuilder, f: &TableFloat, mirror: bool) -> (f32, f
 
 /// A floating table's left edge on the page (`legacy`: how far left of an offset its edge stands,
 /// [`table::float_offset_shift`]).
-fn float_table_x(pb: &PageBuilder, w: f32, f: &TableFloat, legacy: f32, mirror: bool) -> f32 {
+fn float_table_x(pb: &PageBuilder, w: f32, f: &TableFloat, legacy: f32, mirror: Mirror) -> f32 {
     let align = PageFrame::h_align(Some(&page_frame(pb, mirror)), f.h_align);
     let x = align_in(float_table_h_area(pb, f, mirror), f.x, w, align);
     if f.h_align.is_none() { x - legacy } else { x }

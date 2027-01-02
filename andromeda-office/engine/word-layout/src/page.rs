@@ -738,7 +738,43 @@ pub(crate) struct PageFrame<'a> {
     /// round on even ones.
     pub(crate) number: u32,
     /// Whether an even page is mirrored ([`mirror_even_pages`]).
-    pub(crate) mirror: bool,
+    pub(crate) mirror: Mirror,
+}
+
+/// What is the other way round on even pages.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Mirror {
+    #[default]
+    No,
+    /// The gutter alone: headers that differ between odd and even pages put it on the inside of
+    /// both (measured in Word).
+    Gutter,
+    /// The margins too (`w:mirrorMargins`).
+    Margins,
+}
+
+impl Mirror {
+    pub(crate) fn of(doc: &crate::Document, reflow: bool) -> Mirror {
+        let s = &doc.settings;
+        match (reflow, s.mirror_margins) {
+            (true, _) => Mirror::No,
+            (_, true) => Mirror::Margins,
+            _ if s.even_odd_headers && !s.gutter_at_top => Mirror::Gutter,
+            _ => Mirror::No,
+        }
+    }
+
+    /// How far an even page's text stands from where an odd one's does. A page that lies on its
+    /// side keeps its margins (measured in Word).
+    pub(crate) fn shift(self, s: &SectionProps) -> f32 {
+        let shift = match self {
+            Mirror::No => 0.0,
+            Mirror::Gutter => -s.gutter,
+            Mirror::Margins if s.page_w > s.page_h => 0.0,
+            Mirror::Margins => s.margin_right - s.margin_left - s.gutter,
+        };
+        if shift.is_finite() { shift } else { 0.0 }
+    }
 }
 
 impl PageFrame<'_> {
@@ -747,12 +783,11 @@ impl PageFrame<'_> {
     }
 
     /// The widths of the page's left and right margins (the gutter is on the inside), and how
-    /// far [`mirror_even_pages`] moves what is laid out on it. A page that lies on its side keeps
-    /// its margins (measured in Word).
+    /// far [`mirror_even_pages`] moves what is laid out on it.
     pub(crate) fn sides(&self) -> (f32, f32, f32) {
-        let (inside, outside) = (self.sect.margin_left + self.sect.gutter, self.sect.margin_right);
-        let shift = outside - inside;
-        if self.mirror && self.even() && self.sect.page_w <= self.sect.page_h && shift.is_finite() { (outside, inside, shift) } else { (inside, outside, 0.0) }
+        let (left, right) = (self.sect.margin_left + self.sect.gutter, self.sect.margin_right);
+        let shift = if self.even() { self.mirror.shift(self.sect) } else { 0.0 };
+        (left + shift, right - shift, shift)
     }
 
     /// Alignment `a` across the page: inside and outside become right and left on an even page.
@@ -778,6 +813,6 @@ pub(crate) fn margin_y(f: &PageFrame) -> (f32, f32) {
 }
 
 /// The page `pb` is filling, for placing floating objects on it (`mirror`: [`Ctx::mirror`]).
-pub(crate) fn page_frame<'a>(pb: &PageBuilder<'a>, mirror: bool) -> PageFrame<'a> {
+pub(crate) fn page_frame<'a>(pb: &PageBuilder<'a>, mirror: Mirror) -> PageFrame<'a> {
     PageFrame { sect: pb.sect, margin_area: None, origin: (0.0, 0.0), number: pb.number, mirror }
 }

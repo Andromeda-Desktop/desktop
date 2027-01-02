@@ -54,6 +54,24 @@ fn mirrored_margins_put_the_inside_margin_toward_the_binding() {
     }
 }
 
+/// Headers that differ between odd and even pages put the gutter on the inside of both, and leave
+/// the margins where they are (measured in Word).
+#[test]
+fn odd_and_even_headers_put_the_gutter_on_the_inside() {
+    crate::test_fonts();
+    let mut d = Document::from_text(&"Body line\n".repeat(90));
+    d.last_section.margin_left = 108.0;
+    d.last_section.margin_right = 36.0;
+    d.last_section.gutter = 10.0;
+    d.settings.even_odd_headers = true;
+    let l = lay(&d);
+    assert!(l.pages.len() >= 2);
+    for (x, p) in body_left(&l).iter().zip(&l.pages) {
+        let want = if p.number % 2 == 1 { 118.0 } else { 108.0 };
+        assert!((x - want).abs() < 0.01, "page {}: text at {x}, want {want}", p.number);
+    }
+}
+
 #[test]
 fn inside_and_outside_floats_swap_sides_on_even_pages() {
     crate::test_fonts();
