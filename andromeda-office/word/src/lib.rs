@@ -2,6 +2,7 @@
 //! The parts under `../engine` do the work; this is what the Viewer's helper asks.
 
 pub mod edit;
+pub mod pen;
 pub mod source;
 pub mod text;
 pub mod xml;
@@ -52,6 +53,11 @@ pub struct Word {
     pages: DocLayout,
     /// Where the names that links point to stand, once one is asked for.
     marks: Option<HashMap<String, (usize, f64)>>,
+    pen: Option<pen::Pen>,
+}
+
+fn layout_of(doc: &Document, cache: &mut LayoutCache) -> DocLayout {
+    layout(doc, cache, &LayoutOptions { hide_deleted: true, output_page_refs: true, ..LayoutOptions::default() })
 }
 
 /// Reads the list of installed fonts. Before a sandbox that hides folders.
@@ -94,12 +100,13 @@ impl Word {
         if !fonts.is_empty() {
             FontDb::global().add_document_fonts(fonts);
         }
-        let options = LayoutOptions { hide_deleted: true, output_page_refs: true, ..LayoutOptions::default() };
-        let pages = layout(&doc, &mut LayoutCache::new(), &options);
+        let mut cache = LayoutCache::new();
+        let pages = layout_of(&doc, &mut cache);
         if pages.pages.is_empty() {
             return Err(Error::Damaged);
         }
-        Ok(Self { doc, pages, marks: None })
+        let pen = pen::Pen::open(bytes, &doc, cache);
+        Ok(Self { doc, pages, marks: None, pen })
     }
 
     #[must_use]

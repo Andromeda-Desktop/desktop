@@ -32,14 +32,14 @@ pub fn ordered<'a>(a: &'a Pos, b: &'a Pos) -> (&'a Pos, &'a Pos) {
 
 impl Paper {
     /// Reads the document again from the file as it is now.
-    fn again(&mut self) -> Option<()> {
+    pub(crate) fn again(&mut self) -> Option<()> {
         self.doc = wordcraft_docx::read(&self.source.save().ok()?).ok()?;
         self.source.count_again();
         Some(())
     }
 
     /// The same, with the caret after the same letters as now.
-    fn again_at(&mut self, at: Pos) -> Option<Pos> {
+    pub(crate) fn again_at(&mut self, at: Pos) -> Option<Pos> {
         let letters = self.doc.para(StoryRef::Body, &at.path)?.text.get(..at.off)?.chars().filter(|c| *c != OBJECT).count();
         self.again()?;
         let text = &self.doc.para(StoryRef::Body, &at.path)?.text;

@@ -14,6 +14,39 @@ const MAX_PART: u64 = 256 << 20;
 /// How many ways are tried to match a paragraph's fields with what the model says.
 const MAX_TRIES: u32 = 256;
 
+/// One thing that a look changes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Set {
+    /// An element with this value, or an empty one for plain yes; None: without it.
+    Element(&'static str, Option<String>),
+    /// Some attributes of an element, whose others stay.
+    Attributes(&'static str, Vec<(&'static str, Option<String>)>),
+    /// No list, though the style has one.
+    NoList,
+}
+
+/// A change of the XML: at `start`, `new` bytes stand now where `old` stood.
+#[derive(Clone, Debug)]
+struct Change {
+    start: usize,
+    old: String,
+    new: usize,
+}
+
+/// How to take changes back: what stood where, the last one first, and where the paragraphs were.
+#[derive(Debug)]
+pub struct Back {
+    changes: Vec<Change>,
+    places: Vec<Option<Range<usize>>>,
+}
+
+impl Back {
+    /// Adds what was changed after it.
+    pub fn join(&mut self, later: Self) {
+        self.changes.extend(later.changes);
+    }
+}
+
 /// What text that was put in looks like.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lean {
@@ -74,6 +107,8 @@ pub struct Source {
     prefix: String,
     /// Where each paragraph is, by the number it got when the file was read; a new one gets the next. None: it is gone.
     places: Vec<Option<Range<usize>>>,
+    /// The changes since somebody last asked for them.
+    log: Vec<Change>,
     changed: bool,
 }
 
@@ -117,7 +152,7 @@ const RUN_ORDER: [&str; 39] = [
     "bdr", "shd", "fitText", "vertAlign", "rtl", "cs", "em", "lang", "eastAsianLayout", "specVanish", "oMath",
 ];
 /// The same of a paragraph.
-const PARAGRAPH_ORDER: [&str; 36] = [
+pub(crate) const PARAGRAPH_ORDER: [&str; 36] = [
     "pStyle", "keepNext", "keepLines", "pageBreakBefore", "framePr", "widowControl", "numPr", "suppressLineNumbers", "pBdr", "shd", "tabs",
     "suppressAutoHyphens", "kinsoku", "wordWrap", "overflowPunct", "topLinePunct", "autoSpaceDE", "autoSpaceDN", "bidi", "adjustRightInd",
     "snapToGrid", "spacing", "ind", "contextualSpacing", "mirrorIndents", "suppressOverlap", "jc", "textDirection", "textAlignment",
@@ -180,7 +215,7 @@ impl Source {
         let xml = String::from_utf8(part_of(&mut archive, &part)?).ok()?;
         let prefix = xml::word_prefix(&xml)?;
         let places = xml::paragraphs(&xml, &prefix).into_iter().map(Some).collect();
-        Some(Self { file: file.to_vec(), part, xml, prefix, places, changed: false })
+        Some(Self { file: file.to_vec(), part, xml, prefix, places, log: Vec::new(), changed: false })
     }
 
     #[must_use]
@@ -233,8 +268,33 @@ impl Source {
         Some(Held { at, tree, places })
     }
 
+    /// Where the paragraphs are, for [`Self::back`].
+    #[must_use]
+    pub fn mark(&mut self) -> Back {
+        self.log.clear();
+        Back { changes: Vec::new(), places: self.places.clone() }
+    }
+
+    /// Adds to `back` the changes since.
+    pub fn since(&mut self, back: &mut Back) {
+        back.changes.append(&mut self.log);
+    }
+
+    /// Takes the changes of `back` back, and says how to make them again.
+    pub fn back(&mut self, back: Back) -> Back {
+        let mut again = Vec::with_capacity(back.changes.len());
+        for change in back.changes.into_iter().rev() {
+            let range = change.start..change.start + change.new;
+            again.push(Change { start: change.start, old: self.xml[range.clone()].to_owned(), new: change.old.len() });
+            self.xml.replace_range(range, &change.old);
+        }
+        self.changed = true;
+        Back { changes: again, places: std::mem::replace(&mut self.places, back.places) }
+    }
+
     /// Puts `with` in place of `range` of the body, and keeps count of where the paragraphs are.
     fn put(&mut self, range: Range<usize>, with: &str) {
+        self.log.push(Change { start: range.start, old: self.xml[range.clone()].to_owned(), new: with.len() });
         self.xml.replace_range(range.clone(), with);
         #[allow(clippy::cast_possible_wrap)]
         let by = with.len() as isize - range.len() as isize;
@@ -664,6 +724,126 @@ impl Source {
             Some(f) if look[f.clone()].contains("dropCap") => format!("{}{}", &look[..f.start], &look[f.end..]),
             _ => look.to_owned(),
         }
+    }
+
+    /// Gives the characters `from..to` of a paragraph another look; the whole of it: its end too.
+    pub fn look(&mut self, nth: u32, text: &str, from: usize, to: usize, sets: &[Set]) -> bool {
+        if to > from {
+            // The runs end where the look does.
+            for at in [to, from] {
+                if !self.cut(nth, text, at) {
+                    return false;
+                }
+            }
+        }
+        let Some(held) = self.held(nth, text) else { return false };
+        let (all, tree) = (&held.tree.all, &held.tree);
+        let piece = self.xml[held.at.clone()].to_owned();
+        let mut runs = Vec::new();
+        for place in &held.places[from..to] {
+            let (first, last) = match place {
+                Place::Letter(e, _) | Place::Whole(e) => (*e, *e),
+                Place::Object(first, last) => (*first, *last),
+                Place::Mark(_) => continue,
+            };
+            // A field's runs are all between its ends; a picture has runs of its own that are not meant.
+            let run = |e: usize| tree.up(e).find(|&e| all[e].name == "w:r");
+            let (Some(a), Some(b)) = (run(first), run(last)) else { continue };
+            runs.extend((a..=b).filter(|&e| all[e].name == "w:r" && (a == b && e == a || a != b && tree.up(e).skip(1).all(|p| all[p].name != "w:r"))));
+        }
+        runs.sort_unstable();
+        runs.dedup();
+        for &run in runs.iter().rev() {
+            let old = tree.child(run, "w:rPr").map_or(all[run].inner..all[run].inner, |p| all[p].start..all[p].end);
+            let new = self.set(&piece[old.clone()], "rPr", sets);
+            self.put(held.at.start + old.start..held.at.start + old.end, &new);
+        }
+        let whole = held.places[..from].iter().chain(&held.places[to..]).all(|p| matches!(p, Place::Mark(_)));
+        if whole {
+            self.open_up(nth);
+            let Some(at) = self.places[nth as usize - 1].clone() else { return false };
+            let piece = self.xml[at.clone()].to_owned();
+            let Some(tree) = Tree::read(&piece, &self.prefix) else { return false };
+            let own = tree.child(0, "w:pPr").map_or(tree.all[0].inner..tree.all[0].inner, |p| tree.all[p].start..tree.all[p].end);
+            let props = &piece[own.clone()];
+            let end = Tree::read(props, &self.prefix).and_then(|t| t.child(0, "w:rPr").map(|r| props[t.all[r].start..t.all[r].end].to_owned()));
+            let end = self.set(&end.unwrap_or_default(), "rPr", sets);
+            let new = self.with(props, "pPr", "rPr", Some(&end));
+            self.put(at.start + own.start..at.start + own.end, &new);
+        }
+        true
+    }
+
+    /// Gives a paragraph another look.
+    pub fn paragraph_look(&mut self, nth: u32, sets: &[Set]) -> bool {
+        self.open_up(nth);
+        let Some(at) = (nth as usize).checked_sub(1).and_then(|n| self.places.get(n).cloned().flatten()) else { return false };
+        let piece = self.xml[at.clone()].to_owned();
+        let Some(tree) = Tree::read(&piece, &self.prefix) else { return false };
+        let own = tree.child(0, "w:pPr").map_or(tree.all[0].inner..tree.all[0].inner, |p| tree.all[p].start..tree.all[p].end);
+        let new = self.set(&piece[own.clone()], "pPr", sets);
+        self.put(at.start + own.start..at.start + own.end, &new);
+        true
+    }
+
+    fn set(&self, props: &str, holder: &str, sets: &[Set]) -> String {
+        sets.iter().fold(props.to_owned(), |props, set| match set {
+            Set::Element(name, None) => self.with(&props, holder, name, None),
+            Set::NoList => {
+                let (list, id) = (self.name("numPr"), self.name("numId"));
+                self.with(&props, holder, "numPr", Some(&format!("<{list}><{id} {}=\"0\"/></{list}>", self.name("val"))))
+            }
+            Set::Element(name, Some(value)) => {
+                let value = if value.is_empty() { String::new() } else { format!(" {}=\"{}\"", self.name("val"), escaped(value)) };
+                self.with(&props, holder, name, Some(&format!("<{}{value}/>", self.name(name))))
+            }
+            Set::Attributes(name, values) => {
+                let full = format!("w:{name}");
+                let now = Tree::read(&props, &self.prefix).and_then(|t| t.child(0, &full).map(|e| props[t.all[e].start..t.all[e].end].to_owned()));
+                let mut out = format!("<{}", self.name(name));
+                let set = |n: &str| values.iter().any(|(v, _)| self.name(v) == n);
+                for (n, v) in now.iter().flat_map(|tag| xml::attributes(tag)).filter(|(n, _)| !set(n)) {
+                    out.push_str(&format!(" {n}=\"{v}\""));
+                }
+                for (n, v) in values {
+                    if let Some(v) = v {
+                        out.push_str(&format!(" {}=\"{}\"", self.name(n), escaped(v)));
+                    }
+                }
+                let bare = !out.contains('=');
+                out.push_str("/>");
+                self.with(&props, holder, name, (!bare).then_some(out.as_str()))
+            }
+        })
+    }
+
+    /// Ends a run before the character `at`, when that is within one.
+    fn cut(&mut self, nth: u32, text: &str, at: usize) -> bool {
+        let Some(held) = self.held(nth, text) else { return false };
+        let (all, tree) = (&held.tree.all, &held.tree);
+        let (Some(before), Some(after)) = (at.checked_sub(1).and_then(|i| held.places.get(i)), held.places.get(at)) else { return true };
+        let (within, cut) = match (before, after) {
+            (Place::Letter(a, bytes), Place::Letter(b, _)) if a == b => (Some(*a), bytes.end),
+            (_, Place::Letter(e, _) | Place::Whole(e) | Place::Object(e, _)) => (None, all[*e].start),
+            _ => return true,
+        };
+        let inner = |p: &Place| match p {
+            Place::Object(first, _) => Some(*first),
+            p => p.element(),
+        };
+        let (Some(a), Some(b)) = (before.element(), inner(after)) else { return true };
+        let run = |e: usize| all[e].parent.filter(|&r| all[r].name == "w:r");
+        let (Some(run), true) = (run(b), run(a) == run(b)) else { return true };
+        let piece = &self.xml[held.at.clone()];
+        let look = tree.child(run, "w:rPr").map_or("", |p| &piece[all[p].start..all[p].end]);
+        let (open, close) = (&piece[all[run].start..all[run].inner], &piece[all[run].close..all[run].end]);
+        let between = match within {
+            Some(t) => format!("{}{close}{open}{look}{}", &piece[all[t].close..all[t].end], &piece[all[t].start..all[t].inner]),
+            None => format!("{close}{open}{look}"),
+        };
+        self.put(held.at.start + cut..held.at.start + cut, &between);
+        self.keep_spaces(nth);
+        true
     }
 
     /// Marks the texts of a paragraph that begin or end with a space, and takes out the empty ones.
