@@ -846,6 +846,7 @@ _noctalia_source_paths = [
   'src/shell/settings/plugin_store_tile.cpp',
   'src/shell/settings/settings_control_factory.cpp',
   'src/shell/settings/idle_times.cpp',
+  'src/shell/settings/settings_away_line.cpp',
   'src/shell/settings/settings_choices.cpp',
   'src/shell/settings/settings_content_bar.cpp',
   'src/shell/settings/settings_content_lock.cpp',

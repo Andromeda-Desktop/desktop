@@ -21,6 +21,9 @@ namespace settings {
     // The editor's button, which has no path of its own: null without it.
     const SettingEntry* edit = nullptr;
     std::function<void()> openUnlock;
+    // When the session locks by itself, and the Battery page's times behind it.
+    std::string locks;
+    std::function<void()> openTimes;
     // The Wallpaper app with the lock screen to pick for.
     std::function<void()> openWallpaper;
     SettingsControlFactory* factory = nullptr;

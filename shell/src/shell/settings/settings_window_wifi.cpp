@@ -5,11 +5,13 @@
 #include "core/sys/secure_wipe.h"
 #include "dbus/accounts/accounts_service.h"
 #include "dbus/bluetooth/bluetooth_agent.h"
+#include "dbus/power/power_profiles_service.h"
 #include "dbus/system_bus.h"
 #include "dbus/system_interactive_call.h"
 #include "dbus/upower/upower_service.h"
 #include "i18n/i18n.h"
 #include "idle/idle_settings.h"
+#include "lockscreen/lockscreen_settings.h"
 #include "net/url_open.h"
 #include "pipewire/pipewire_service.h"
 #include "shell/profile/avatar_path.h"
@@ -647,6 +649,26 @@ void SettingsWindow::leaveDetail() {
   m_navHistory.resize(m_navIndex + 1);
 }
 
+settings::idle_times::Away SettingsWindow::awayTimes(settings::idle_times::Source source) const {
+  if (m_config == nullptr) {
+    return {};
+  }
+  const Config& config = m_config->config();
+  const PowerProfilesService* profiles = m_powerProfilesProvider ? m_powerProfilesProvider() : nullptr;
+  const auto& saver = lockscreenSettings(config).screensaver;
+  const bool plays = lockSaverPlays(
+      saver, source == settings::idle_times::Source::Battery, profiles != nullptr && profiles->powerSaverActive()
+  );
+  return settings::idle_times::away(
+      idleSettings(config).behaviors, source,
+      {
+          .afterScreenOff = shouldLockAfterScreenOff(config),
+          .beforeSleep = shouldLockBeforeSuspend(config),
+          .saverSeconds = plays ? saver.minutes * 60.0 : 0.0,
+      }
+  );
+}
+
 void SettingsWindow::addPowerContent(
     float scale, const std::function<settings::SettingsContentContext()>& contentContext
 ) {
@@ -654,18 +676,6 @@ void SettingsWindow::addPowerContent(
     return;
   }
   settings::SettingsControlFactory factory(contentContext());
-  std::optional<std::chrono::seconds> locksAfter;
-  if (m_config != nullptr) {
-    const auto& behaviors = idleSettings(m_config->config()).behaviors;
-    const auto lock = std::ranges::find_if(behaviors, [](const IdleBehavior& behavior) {
-      return behavior.enabled
-          && behavior.timeoutSeconds > 0.0
-          && (behavior.action == "lock" || behavior.action == "lock_and_suspend");
-    });
-    if (lock != behaviors.end()) {
-      locksAfter = std::chrono::seconds{static_cast<std::int64_t>(lock->timeoutSeconds)};
-    }
-  }
   settings::addSettingsPower(
       *m_contentContainer,
       settings::SettingsPowerContext{
@@ -679,8 +689,8 @@ void SettingsWindow::addPowerContent(
           .activity = m_activityProvider ? m_activityProvider() : nullptr,
           .activityDetails = m_activityDetails,
           .screenTime = m_screenTime,
-          .locksAfter = locksAfter,
-          .openLockScreen = [this] { navigateTo("lock-screen", {}, "idle.behavior.lock"); },
+          .parts = openParts(),
+          .away = [this](settings::idle_times::Source source) { return awayTimes(source); },
           .appIcon =
               [this](const std::string& icon, float size) {
                 DesktopEntry entry;

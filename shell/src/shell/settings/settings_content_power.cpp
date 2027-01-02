@@ -7,11 +7,13 @@
 #include "dbus/upower/upower_service.h"
 #include "i18n/i18n.h"
 #include "render/scene/accessible.h"
+#include "shell/settings/settings_away_line.h"
 #include "shell/settings/settings_content.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_group.h"
 #include "shell/settings/settings_page_rows.h"
+#include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_pieces.h"
 #include "shell/settings/settings_power_use.h"
 #include "shell/settings/settings_row_pieces.h"
@@ -574,9 +576,9 @@ namespace settings {
                                                                               : ColorRole::Success;
     }
 
-    // A tile for each power mode, its symbol over its name; null where there is none.
-    std::unique_ptr<Flex> modeTiles(PowerProfilesService& profiles, float scale) {
-      auto tiles = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale});
+    // Equal tiles across the card, each with what its power mode does; null where there is none.
+    std::unique_ptr<Node> modeTiles(PowerProfilesService& profiles, float scale) {
+      auto tiles = std::make_unique<pieces::Grid>(3, Tokens::spaceP8 * scale, metrics::kModeTileWidth * scale);
       for (const std::string_view id : powerProfileOrder()) {
         if (!std::ranges::contains(profiles.profiles(), id)) {
           continue;
@@ -592,39 +594,54 @@ namespace settings {
             state->border = colorSpecFromRole(ColorRole::Accent);
           }
         }
-        std::string name = profileLabel(id);
+        const std::string name = profileLabel(id);
+        const std::string does = text(
+            id == "power-saver" ? "mode-saver-does" : id == "performance" ? "mode-performance-does" : "mode-balanced-does"
+        );
         tiles->addChild(
             ui::button({
                 .variant = ButtonVariant::Ghost,
                 .customPalette = palette,
-                .minWidth = metrics::kModeTileWidth * scale,
                 .minHeight = metrics::kModeTileHeight * scale,
-                .paddingV = 0.0F,
-                .paddingH = Tokens::spaceP8 * scale,
+                .paddingV = Tokens::spaceP12 * scale,
+                .paddingH = Tokens::spaceP12 * scale,
                 .gap = Tokens::spaceP4 * scale,
                 .radius = Style::scaledRadiusMd(scale),
                 .onClick = [&profiles, profile = std::string(id)] { (void)profiles.setActiveProfile(profile); },
                 .configure = [&](Button& button) {
                   button.setDirection(FlexDirection::Vertical);
-                  button.setAlign(FlexAlign::Center);
+                  button.setAlign(FlexAlign::Start);
                   button.setJustify(FlexJustify::Center);
                   button.setAccessible(
-                      {.role = AccessibleRole::RadioButton, .name = name, .checked = chosen, .actionName = "press"}
+                      {.role = AccessibleRole::RadioButton,
+                       .name = name + ", " + does,
+                       .checked = chosen,
+                       .actionName = "press"}
                   );
-                  button.addChild(
+                  auto title = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale});
+                  title->addChild(
                       ui::glyph({
                           .glyph = std::string(profileGlyphName(id)),
                           .glyphSize = Tokens::sizeSymbol * scale,
                           .color = colorSpecFromRole(chosen ? ColorRole::Label1 : ColorRole::Label2),
                       })
                   );
-                  button.addChild(
+                  title->addChild(
                       ui::label({
                           .text = name,
-                          .fontSize = Style::fontSizeCaption * scale,
+                          .fontSize = Style::fontSizeBody * scale,
                           .fontWeight = FontWeight::SemiBold,
-                          .color = colorSpecFromRole(chosen ? ColorRole::Label1 : ColorRole::Label2),
+                          .color = colorSpecFromRole(ColorRole::Label1),
                           .maxLines = 1,
+                      })
+                  );
+                  button.addChild(std::move(title));
+                  button.addChild(
+                      ui::label({
+                          .text = does,
+                          .fontSize = Style::fontSizeCaption * scale,
+                          .color = colorSpecFromRole(ColorRole::Label2),
+                          .maxLines = 2,
                       })
                   );
                 },
@@ -653,7 +670,7 @@ namespace settings {
       return nullptr;
     }
 
-    // The level, how long it lasts, the power modes, the figures that are known and the meter.
+    // The level, how long it lasts, the meter, the figures that are known and the power modes.
     std::unique_ptr<Flex> batteryCard(
         const SettingsPowerContext& ctx, const UPowerDeviceInfo& battery, PowerProfilesService* profiles
     ) {
@@ -668,7 +685,7 @@ namespace settings {
       card->setPadding(Tokens::spaceP24 * scale);
       card->setGap(Tokens::spaceP20 * scale);
 
-      auto lead = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP20 * scale, .flexGrow = 1.0F});
+      auto lead = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP20 * scale, .fillWidth = true});
       lead->addChild(
           ui::label({
               .text = std::format("{:.0f}%", state.percentage),
@@ -700,20 +717,7 @@ namespace settings {
       }
       lead->addChild(std::move(words));
 
-      auto top = narrow ? ui::column({.align = FlexAlign::Start, .gap = Tokens::spaceP16 * scale})
-                        : ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP16 * scale});
-      top->addChild(std::move(lead));
-      std::unique_ptr<Flex> note;
-      if (profiles != nullptr) {
-        if (auto modes = modeTiles(*profiles, scale); modes != nullptr) {
-          top->addChild(std::move(modes));
-          note = modeNote(*profiles, ctx.health, scale);
-        }
-      }
-      card->addChild(std::move(top));
-      if (note != nullptr) {
-        card->addChild(std::move(note));
-      }
+      card->addChild(std::move(lead));
 
       const UPowerChargeLimitState& limit = battery.chargeLimit;
       const bool stops = limit.supported && limit.enabled && limit.configuredEnd.has_value();
@@ -756,31 +760,36 @@ namespace settings {
       if (std::string full = power_use::lastFullCharge(); !full.empty()) {
         figures.emplace_back(std::move(full), i18n::tr("settings.power.last-full-charge"));
       }
-      if (figures.empty()) {
-        return card;
-      }
-      if (narrow) {
+      if (narrow && !figures.empty()) {
         auto grid = pieces::quarters(scale);
         for (auto& [value, caption] : figures) {
           grid->addChild(pieces::figure(std::move(value), std::move(caption), scale));
         }
         card->addChild(std::move(grid));
-        return card;
-      }
-      auto row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP16 * scale, .fillWidth = true});
-      for (auto& [value, caption] : figures) {
-        if (!row->children().empty()) {
-          row->addChild(
-              ui::box({
-                  .fill = colorSpecFromRole(ColorRole::Stroke),
-                  .width = metrics::kSidebarRuleWidth * scale,
-                  .height = metrics::kFigureRuleHeight * scale,
-              })
-          );
+      } else if (!figures.empty()) {
+        auto row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP16 * scale, .fillWidth = true});
+        for (auto& [value, caption] : figures) {
+          if (!row->children().empty()) {
+            row->addChild(
+                ui::box({
+                    .fill = colorSpecFromRole(ColorRole::Stroke),
+                    .width = metrics::kSidebarRuleWidth * scale,
+                    .height = metrics::kFigureRuleHeight * scale,
+                })
+            );
+          }
+          row->addChild(pieces::figure(std::move(value), std::move(caption), scale));
         }
-        row->addChild(pieces::figure(std::move(value), std::move(caption), scale));
+        card->addChild(std::move(row));
       }
-      card->addChild(std::move(row));
+      if (profiles != nullptr) {
+        if (auto modes = modeTiles(*profiles, scale); modes != nullptr) {
+          card->addChild(std::move(modes));
+          if (auto note = modeNote(*profiles, ctx.health, scale); note != nullptr) {
+            card->addChild(std::move(note));
+          }
+        }
+      }
       return card;
     }
 
@@ -869,6 +878,77 @@ namespace settings {
       return group::row(text("rules"), std::move(end), ctx.scale);
     }
 
+    // The source whose times the card shows: the one in use until the other is picked.
+    std::optional<bool>& pickedBattery() {
+      static std::optional<bool> picked;
+      return picked;
+    }
+
+    // When you step away: what happens and when, then the times behind it.
+    void addAway(Flex& content, const SettingsPowerContext& ctx, const RowPieces& page) {
+      using idle_times::Source;
+      const float scale = page.scale();
+      const auto* batteryOff = page.row("idle.behavior.screen_off.battery");
+      const auto* batterySleep = page.row("idle.behavior.sleep.battery");
+      const auto* pluggedOff = page.row("idle.behavior.screen_off.ac");
+      const auto* pluggedSleep = page.row("idle.behavior.sleep.ac");
+      const auto* dim = page.row("idle.behavior.dim");
+      const auto* leave = page.row("idle.on_leave");
+      const auto* delay = page.row("idle.leave_delay_seconds");
+      const auto* wake = page.row("idle.wake_on_approach");
+
+      const bool sources = batteryOff != nullptr && pluggedOff != nullptr;
+      const auto found = [&](const SettingEntry* row) {
+        return row != nullptr && !ctx.parts.highlight.empty() && settingEntryKey(*row) == ctx.parts.highlight;
+      };
+      if (found(batteryOff) || found(batterySleep)) {
+        pickedBattery() = true;
+      } else if (found(pluggedOff) || found(pluggedSleep)) {
+        pickedBattery() = false;
+      }
+      const bool inUse = ctx.upower != nullptr && ctx.upower->state().onBattery;
+      const bool onBattery = sources && pickedBattery().value_or(inUse);
+
+      auto acts = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * scale});
+      if (sources) {
+        acts->addChild(
+            ui::segmented({
+                .options = std::vector<ui::SegmentedOption>{{.label = text("on-battery")}, {.label = text("plugged-in")}},
+                .selectedIndex = onBattery ? 0U : 1U,
+                .scale = scale,
+                .compact = true,
+                .onChange =
+                    [rebuild = ctx.parts.rebuild](std::size_t index) {
+                      pickedBattery() = index == 0;
+                      rebuild();
+                    },
+            })
+        );
+      }
+      const bool more = page.opened(ctx.parts, "away-more", {dim, leave, delay, wake});
+      acts->addChild(page.more(ctx.parts, "away-more", text("away-more")));
+      Flex& card = group::add(content, text("rest"), scale, std::move(acts));
+      if (ctx.away) {
+        card.addChild(awayLine(ctx.away(onBattery ? Source::Battery : Source::Ac), scale));
+      }
+      page.control(
+          card, sources ? (onBattery ? batteryOff : pluggedOff) : page.row("idle.behavior.screen_off.always"),
+          text("screen-off")
+      );
+      page.control(card, page.row("idle.behavior.lock"), text("lock"));
+      page.control(
+          card, sources ? (onBattery ? batterySleep : pluggedSleep) : page.row("idle.behavior.sleep.always"),
+          text("sleep")
+      );
+      if (more) {
+        page.control(card, dim, text("dim"));
+        page.control(card, leave, text("on-leave"));
+        page.control(card, delay, text("leave-delay"));
+        page.control(card, wake, text("wake"));
+      }
+      group::rule(card, scale);
+    }
+
   } // namespace
 
   void addSettingsPower(Flex& content, const SettingsPowerContext& ctx) {
@@ -914,11 +994,11 @@ namespace settings {
     if (battery != nullptr) {
       power_use::fetch(ctx, *battery);
       stack->addChild(batteryCard(ctx, *battery, profiles));
-      power_use::addUse(*stack, ctx, *battery);
+      power_use::addHistory(*stack, ctx, *battery);
     } else if (profiles != nullptr) {
       if (auto modes = modeTiles(*profiles, scale); modes != nullptr) {
         section(text("mode"), [&](Flex& card) {
-          auto block = ui::column({.align = FlexAlign::Start, .gap = Tokens::spaceP8 * scale});
+          auto block = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * scale});
           block->setPadding(Tokens::spaceP16 * scale, 0.0F);
           block->addChild(std::move(modes));
           if (auto note = modeNote(*profiles, ctx.health, scale); note != nullptr) {
@@ -930,39 +1010,10 @@ namespace settings {
       }
     }
 
-    section(text("on-battery"), [&](Flex& card) {
-      entryRow(card, page.row("idle.behavior.screen_off.battery"), text("screen-off"));
-      entryRow(card, page.row("idle.behavior.sleep.battery"), text("sleep"));
-      entryRow(card, page.row("battery.profile_on_battery"), text("switch-mode"));
-      if (battery != nullptr) {
-        save(card);
-      }
-    });
-    section(text("plugged-in"), [&](Flex& card) {
-      entryRow(card, page.row("idle.behavior.screen_off.ac"), text("screen-off"));
-      entryRow(card, page.row("idle.behavior.sleep.ac"), text("sleep"));
-      entryRow(card, page.row("battery.profile_on_ac"), text("switch-mode"));
-    });
-    section(text("rest"), [&](Flex& card) {
-      entryRow(card, page.row("idle.behavior.screen_off.always"), text("screen-off"));
-      entryRow(card, page.row("idle.behavior.sleep.always"), text("sleep"));
-      if (ctx.openLockScreen) {
-        card.addChild(
-            group::link(
-                ctx.locksAfter.has_value()
-                    ? i18n::tr("settings.power.locks-after", "time", formatDuration(*ctx.locksAfter))
-                    : i18n::tr("settings.power.locks-never"),
-                {}, scale, ctx.openLockScreen
-            )
-        );
-      }
-      entryRow(card, page.row("idle.on_leave"), text("on-leave"));
-      entryRow(card, page.row("idle.leave_delay_seconds"), text("leave-delay"));
-      entryRow(card, page.row("idle.wake_on_approach"), text("wake"));
-    });
+    addAway(*stack, ctx, page);
 
     if (battery != nullptr) {
-      power_use::addHistory(*stack, ctx, *battery);
+      power_use::addUse(*stack, ctx);
       section(text("health"), [&](Flex& card) {
         addHealth(card, *ctx.upower, *battery, scale);
         entryRow(card, page.row("battery.warning_threshold"), text("warn-below"));
@@ -976,7 +1027,12 @@ namespace settings {
         }
       }
     });
-    section(text("apps"), [&](Flex& card) {
+    section(text("apps-power"), [&](Flex& card) {
+      entryRow(card, page.row("battery.profile_on_battery"), text("mode-battery"));
+      entryRow(card, page.row("battery.profile_on_ac"), text("mode-plugged"));
+      if (battery != nullptr) {
+        save(card);
+      }
       entryRow(card, page.row("andromeda.general.optimize_background_apps"), text("background"));
       if (ctx.health != nullptr) {
         card.addChild(rulesRow(*ctx.health, ctx));

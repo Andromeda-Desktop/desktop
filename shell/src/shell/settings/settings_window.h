@@ -25,6 +25,7 @@
 #include "shell/settings/biometric_enroll_sheet.h"
 #include "shell/settings/config_export_dialog_modal.h"
 #include "shell/settings/display_undo.h"
+#include "shell/settings/idle_times.h"
 #include "shell/settings/settings_bar_items.h"
 #include "shell/settings/settings_color_profiles.h"
 #include "shell/settings/settings_content_about.h"
@@ -597,6 +598,7 @@ private:
   void finishDisplayConfirm(bool keep);
   void startDisplayConfirm();
   [[nodiscard]] settings::OpenPart openParts();
+  [[nodiscard]] settings::idle_times::Away awayTimes(settings::idle_times::Source source) const;
   [[nodiscard]] bool lockVideoBroken(const std::string& file);
   void choosePicture();
   void renameAccount(std::string name);

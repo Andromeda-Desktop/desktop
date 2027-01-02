@@ -9,9 +9,12 @@
 
 namespace {
 
+  using settings::idle_times::Away;
+  using settings::idle_times::away;
   using settings::idle_times::customRuleCount;
   using settings::idle_times::dims;
   using settings::idle_times::Kind;
+  using settings::idle_times::LockRules;
   using settings::idle_times::read;
   using settings::idle_times::setDim;
   using settings::idle_times::Source;
@@ -134,6 +137,31 @@ TEST_MAIN(idle_times) {
   expect(redimmed == defaults, "turning dimming on again restores the stored rule");
   const Rules desktop = setDim(defaults, true, false);
   expect(dims(desktop, false) && read(desktop, Kind::Dim, Source::Battery) == 120.0, "a desktop gets its own dim rule");
+
+  const LockRules locks{.afterScreenOff = true, .beforeSleep = true};
+  const Away battery = away(defaults, Source::Battery, locks);
+  expect(
+      battery.dim == 120.0 && battery.screenOff == 180.0 && battery.lock == 185.0 && battery.sleep == 900.0,
+      "the default locks right after the screen goes dark"
+  );
+  const Away plugged = away(defaults, Source::Ac, locks);
+  expect(
+      plugged.dim == 0.0 && plugged.screenOff == 600.0 && plugged.lock == 605.0 && plugged.sleep == 0.0,
+      "plugged in the default goes dark, locks and stays awake"
+  );
+  expect(away(defaults, Source::Battery, {}).lock == 900.0, "without the lock rules the default sleep still locks");
+  expect(away(defaults, Source::Ac, {}).lock == 0.0, "nothing locks a session that never sleeps");
+  const Rules lockFirst = write(defaults, Kind::Lock, Source::Both, 300.0);
+  expect(away(lockFirst, Source::Ac, locks).screenOff == 330.0, "a locked session goes dark early");
+  expect(
+      away(lockFirst, Source::Ac, {.afterScreenOff = true, .saverSeconds = 240.0}).screenOff == 540.0,
+      "the screensaver plays before a locked screen goes dark"
+  );
+  const Away asleep = away(write(defaults, Kind::Sleep, Source::Battery, 60.0), Source::Battery, locks);
+  expect(
+      asleep.sleep == 60.0 && asleep.lock == 60.0 && asleep.screenOff == 0.0 && asleep.dim == 0.0,
+      "nothing follows the sleep"
+  );
 
   expect(customRuleCount(defaults) == 1, "one command rule runs");
   expect(customRuleCount(defaultIdleBehaviors()) == 0, "the defaults have no command rule");

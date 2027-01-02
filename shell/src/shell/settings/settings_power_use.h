@@ -35,9 +35,9 @@ namespace settings::power_use {
   [[nodiscard]] std::optional<ScreenHours>
   screenSinceUnplugged(const SettingsPowerContext& ctx, const UPowerDeviceInfo& battery);
 
-  // The level over the chosen range, then what used the battery in it.
-  void addUse(Flex& content, const SettingsPowerContext& ctx, const UPowerDeviceInfo& battery);
-  // The screen's hours over that range, and the time since unplugged or full.
+  // The level and the screen's hours over the chosen range in one card, then the time since unplugged or full.
   void addHistory(Flex& content, const SettingsPowerContext& ctx, const UPowerDeviceInfo& battery);
+  // What used the battery in that range.
+  void addUse(Flex& content, const SettingsPowerContext& ctx);
 
 } // namespace settings::power_use
