@@ -57,16 +57,6 @@ namespace island_lane {
     };
   }
 
-  // Under (or over) the clock pill of a bar row: 8 from it, centred on it, so nothing beside the pill is covered.
-  [[nodiscard]] inline Box dropCard(const Box& pill, float w, float h, bool above) noexcept {
-    return {
-        .x = std::round(pill.x + (pill.w - w) * 0.5F),
-        .y = above ? pill.y - kCardGap - h : pill.y + pill.h + kCardGap,
-        .w = w,
-        .h = h,
-    };
-  }
-
   // The gap between the pill and its card, as long as the pill: input there keeps the hover while the pointer crosses.
   [[nodiscard]] constexpr Box gap(const Box& pill, Opens opens) noexcept {
     switch (opens) {

@@ -53,7 +53,7 @@ with_noctalia '
   link() { gdbus call --session -d org.andromeda.Link1 -o /org/andromeda/Link1 -m "org.andromeda.Link1.$1" "${@:2}" 2>&1; }
   shot() { sleep 1.5; grim "$OUT/notification-$1.png"; } # real time: the toast maps and paints
   post() { say "notify {\"id\":\"$1\",\"app\":\"$2\",\"title\":\"$3\",\"text\":\"$4\"${5:+,$5}}"; }
-  reply_actions="\"actions\":[{\"id\":\"0\",\"label\":\"Reply\",\"reply\":true},{\"id\":\"1\",\"label\":\"Mark as read\",\"reply\":false}]"
+  reply_actions="\"category\":\"msg\",\"actions\":[{\"id\":\"0\",\"label\":\"Reply\",\"reply\":true},{\"id\":\"1\",\"label\":\"Mark as read\",\"reply\":false}]"
 
   XDG_STATE_HOME=$RUNTIME/linkd "$BIN/andromeda-linkd" > "$OUT/linkd.log" 2>&1 &
   wait_for "shell never saw andromeda-linkd" eval "[[ \$(msg link-devices) != *error* ]]"
@@ -101,7 +101,7 @@ with_noctalia '
   wait_for "the phone'"'"'s removal did not come back" heard NotificationRemoved mail-1
   step "dismissed on the desktop, removed on the phone: mail-1"
 
-  post cal-1 Calendar "Standup" "In 5 minutes"
+  post cal-1 Calendar "Standup" "In 5 minutes" "\"category\":\"event\""
   wait_for "no NotificationPosted for cal-1" heard NotificationPosted cal-1
   shot before-phone-removal
   say "unnotify cal-1"
@@ -127,7 +127,7 @@ with_noctalia '
   msg notification-dnd-set off > /dev/null
   step "dnd: posted while on, screenshot notification-dnd.png shows no toast"
 
-  post bomb-1 Photos "Header bomb" "A PNG claiming 4096x4096" "\"icon_file\":\"$RUNTIME/bomb.png\""
+  post bomb-1 Photos "Header bomb" "A PNG claiming 4096x4096" "\"category\":\"msg\",\"icon_file\":\"$RUNTIME/bomb.png\""
   wait_for "no NotificationPosted for bomb-1" heard NotificationPosted bomb-1
   wait_for "link-session did not refuse the 4096x4096 icon" grep -q "icon of 4096x4096 ignored" "$OUT/session.log"
   shot bomb-glyph

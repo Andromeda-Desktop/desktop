@@ -387,6 +387,8 @@ public:
 
   [[nodiscard]] const std::filesystem::path& location() const noexcept { return m_location; }
   [[nodiscard]] const std::string& listingId() const noexcept { return m_listingId; }
+  // Rises when another folder shows or a file joins or leaves the one shown, not when the details of a row arrive.
+  [[nodiscard]] std::uint64_t namesRevision() const noexcept { return m_namesRevision; }
   [[nodiscard]] std::string title() const;
   [[nodiscard]] View view() const noexcept { return m_options.view; }
   [[nodiscard]] FileSortKey sortKey() const noexcept { return m_sort.key; }
@@ -575,6 +577,7 @@ private:
 
   std::filesystem::path m_location;
   std::string m_listingId;
+  std::uint64_t m_namesRevision = 0;
   std::string m_filter; // the header search text
   SearchScope m_searchScope = SearchScope::Folder;
   SearchKind m_searchKind = SearchKind::All;

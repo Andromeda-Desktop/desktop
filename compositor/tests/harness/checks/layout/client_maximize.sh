@@ -199,6 +199,8 @@ stop_client
 # A floating layout places windows as floats, but their client maximize follows the workspace policy too.
 cat >> "$ANDROMEDA_CONFIG" <<'EOF'
 layout.mode = "floating"
+[appearance.title_bar]
+mode = "on"
 EOF
 "$ANDROMEDA" msg config-reload > /dev/null
 readonly STACKING_LOG="$ANDROMEDA_RUNTIME_DIR/client-maximize-floating-layout.log"

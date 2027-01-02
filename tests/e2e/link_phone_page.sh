@@ -109,7 +109,7 @@ PY
   click "${RING_X:-1000}" "${RING_Y:-180}"
   wait_for "pressing Stop did not stop the phone" phone_saw "\"event\":\"ring\",\"on\":false"
 
-  notify-send -a Messages -h "string:x-andromeda-group:$ID/messages" "Maya" "Are you coming tonight?"
+  notify-send -a Messages -c im.received -h "string:x-andromeda-group:$ID/messages" "Maya" "Are you coming tonight?"
   sleep 1 # real time: the page repaints
   grim "$OUT/phone-notifications.png"
 

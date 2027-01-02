@@ -14,6 +14,7 @@
 #include "overview/overview_internal.h"
 #include "policy/policy_context.h"
 #include "policy/server_requests.h"
+#include "scene/buffer_copy.h"
 #include "scene/text_buffer.h"
 #include "surface/client_protocols.h"
 #include "surface/dsk_surface.h"
@@ -78,6 +79,7 @@ namespace andromeda {
       if (copy == nullptr) {
         return;
       }
+      holdReleaseForCopy(surface, source->buffer);
       wlr_scene_buffer_set_mirror(copy, true);
       wlr_scene_node_set_capture_excluded(&copy->node, wlr_scene_node_capture_excluded(&source->node));
       if (walk->dsk != nullptr && walk->dsk->secureTree(surface)) {

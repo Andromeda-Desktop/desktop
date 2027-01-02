@@ -46,6 +46,7 @@ const dsk_surface_v1_listener DskSurfaceClient::kListener = {
     .ink = handleInk,
     .moving = handleMoving,
     .glass_mask_ink = handleGlassMaskInk,
+    .backdrop_range = handleBackdropRange,
 };
 
 DskSurfaceClient::DskSurfaceClient(dsk_surface_manager_v1* manager, wl_surface* surface)
@@ -492,6 +493,17 @@ void DskSurfaceClient::handleBackdropLuminance(void* data, dsk_surface_v1* /*sur
   auto* self = static_cast<DskSurfaceClient*>(data);
   if (self->m_backdropProbe && self->m_onLuminance) {
     self->m_onLuminance(static_cast<float>(wl_fixed_to_double(luminance)));
+  }
+}
+
+void DskSurfaceClient::handleBackdropRange(
+    void* data, dsk_surface_v1* /*surface*/, int32_t darkest, int32_t brightest
+) {
+  auto* self = static_cast<DskSurfaceClient*>(data);
+  if (self->m_backdropProbe && self->m_onBackdropRange) {
+    self->m_onBackdropRange(
+        static_cast<float>(wl_fixed_to_double(darkest)), static_cast<float>(wl_fixed_to_double(brightest))
+    );
   }
 }
 

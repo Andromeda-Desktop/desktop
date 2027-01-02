@@ -1,10 +1,13 @@
-# Health watch (docs/system-health.md §4.3): alerts only, one per episode.
+# Health watch (docs/system-health.md §4.3): alerts only. A rule per process, crash or unit has one notification that
+# names its programs (health_cards.rs); urgency low goes to the notification center without a pop-up. A rule that only
+# describes the machine, with nothing for the user to do, ships `off`: a busy database or container is the user's work.
 
 # Names the process that keeps the CPU waking while the session is idle (wakeups = voluntary context switches per second, all
 # threads). Samples come each minute while idle; a rate shows only when two idle samples in a row frame it. A process that
 # draws or feeds what is on screen (proc.visible) is doing what the user watches; with the screens off nothing is visible.
 [[rule]]
 id = "power.wakeups"
+off = true
 scope = "session"
 priority = "automatic"
 per = "process"
@@ -20,6 +23,7 @@ alert = { urgency = "low", text = "wakeups" }
 # minute while idle); proc.cpu_pct is the mean since the last sample, so `for` spans at least two busy samples.
 [[rule]]
 id = "power.background_cpu"
+off = true
 scope = "session"
 priority = "automatic"
 per = "process"
@@ -28,11 +32,12 @@ when = "not proc.visible and not proc.app and proc.cpu_pct >= busy_pct"
 for = "5m"
 clear = "proc.cpu_pct < calm_pct"
 dwell = "5m"
-alert = { urgency = "normal", text = "background_cpu" }
+alert = { urgency = "low", text = "background_cpu" }
 
 # Steady anonymous memory growth over 1 to 2 h (least squares, R² >= 0.9); samples each 5 min.
 [[rule]]
 id = "memory.leak"
+off = true
 scope = "session"
 priority = "automatic"
 per = "process"
@@ -40,7 +45,7 @@ params = { growth_mb_h = 50, calm_mb_h = 10, min_mb = 200 }
 when = "proc.growth_mb_h >= growth_mb_h and proc.growth_r2 >= 0.9 and proc.anon_mb >= min_mb"
 clear = "proc.growth_mb_h < calm_mb_h"
 dwell = "1h"
-alert = { urgency = "normal", text = "memory_leak" }
+alert = { urgency = "low", text = "memory_leak" }
 
 # One alert per crashed executable per day (systemd-coredump). Apps and services that die with the compositor give no
 # alert of their own: the compositor's crash alert covers them.
@@ -51,7 +56,7 @@ priority = "automatic"
 per = "crash"
 when = "crash.count >= 1 and not crash.with_desktop"
 clear = "crash.count < 1"
-alert = { urgency = "normal", text = "crashed" }
+alert = { urgency = "low", text = "crashed" }
 
 # A failed system or user service (apps started as units are left out).
 [[rule]]
@@ -61,11 +66,12 @@ priority = "automatic"
 per = "unit"
 when = "unit.failed and not unit.with_desktop"
 clear = "not unit.failed"
-alert = { urgency = "normal", text = "unit_failed" }
+alert = { urgency = "low", text = "unit_failed" }
 
 # This boot or login took extra_s longer than the median of the earlier ones (5 or more needed).
 [[rule]]
 id = "startup.slow_boot"
+off = true
 scope = "session"
 priority = "automatic"
 params = { extra_s = 5 }
@@ -75,6 +81,7 @@ alert = { urgency = "low", text = "slow_boot" }
 
 [[rule]]
 id = "startup.slow_login"
+off = true
 scope = "session"
 priority = "automatic"
 params = { extra_s = 2 }
@@ -96,6 +103,7 @@ alert = { urgency = "low", text = "battery_worn" }
 # firmware kept the platform out of its deepest state. Measured by sleep_stats.rs on S0ix platforms only.
 [[rule]]
 id = "power.shallow_sleep"
+off = true
 scope = "session"
 priority = "automatic"
 params = { min_pct = 80, margin_pct = 5 }
@@ -120,4 +128,4 @@ scope = "session"
 priority = "automatic"
 when = "sleep.fault == 'unfinished'"
 clear = "sleep.fault != 'unfinished'"
-alert = { urgency = "normal", text = "sleep_unfinished" }
+alert = { urgency = "low", text = "sleep_unfinished" }

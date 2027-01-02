@@ -91,12 +91,14 @@ public:
   // How far up from the output's lower edge a card in its lower trailing corner reaches at its tallest; 0 without one,
   // and for a card that opened past the one that asks.
   [[nodiscard]] float cornerReach(const wl_output* output) const;
-  // Runs when the island of an output opens over the bar row beside it, and when it is back at rest.
-  // The clock's width at rest in a row, which the pills beside it stand clear of.
-  void setClockWidthCallback(std::function<void(wl_output*, float width)> callback) { m_clockWidth = std::move(callback); }
+  // The clock's width in a row, at rest and as this frame draws it: the pills beside it glide along.
+  void setClockWidthCallback(std::function<void(wl_output*, float rest, float drawn)> callback) {
+    m_clockWidth = std::move(callback);
+  }
   // The pointer on the clock at rest in a bar. On a card that opened out of it, it comes as a press: the dock beside the
   // bar would stand under the card.
   void setPointerCallback(std::function<void(const shell::PointerOnBar&)> callback) { m_pointer = std::move(callback); }
+  // Runs when the island of an output opens over the bar row beside it, and when it is back at rest.
   void setCoverCallback(std::function<void(wl_output*, bool covered)> callback) { m_cover = std::move(callback); }
   // True while a look change is moving the bars on this output: an island surface created or dropped then fades
   // and scales instead of appearing or vanishing. Unset, every island surface appears and vanishes at once.
@@ -115,8 +117,10 @@ public:
   void setOpenPlayer(std::function<void(const std::string& busName, const std::string& desktopEntry)> openPlayer) {
     m_openPlayer = std::move(openPlayer);
   }
-  // Opens the app a banner without a default action came from, by desktop id or name; false when there is none.
-  void setOpenApp(std::function<bool(const std::string& app)> openApp) { m_openApp = std::move(openApp); }
+  // Opens what a banner without a default action came from (notification_sender::open).
+  void setOpenSender(std::function<void(const std::string& desktopEntry, const std::string& name)> openSender) {
+    m_openSender = std::move(openSender);
+  }
   // False while hover cards must stay closed: a sheet is open beside the island.
   void setHoverGate(std::function<bool()> gate) { m_hoverGate = std::move(gate); }
   // Sources of the rest content, and the click on the rest pill.
@@ -233,6 +237,7 @@ private:
     // Last content region sent (surface px); nullopt = none yet.
     std::optional<std::vector<InputRect>> sentContent;
     float restWidth = 0.0F;
+    std::optional<bool> covered; // its card lies over the pills beside it; nullopt = the bar has not been told yet
     float restLead = 0.0F; // rest pill: gap before the content's leading edge
     float restLength = 0.0F; // lane pill height, hugging its stacked content
     float restPadTop = 0.0F; // lane pill: rows above the stacked content
@@ -359,7 +364,7 @@ private:
     bool bannerCloseOn = false; // the close button is shown or fading in
     IslandBannerSwap bannerSwap;
     AnimationManager::Id bannerSwapId = 0;
-    std::uint32_t pressedBanner = 0; // the banner the card drew at the last press
+    std::uint32_t pressedBanner = 0; // BannerItem::card of the banner drawn at the last press
     std::string artUrl;
     std::string hoverArtUrl;
     MorphDriver morph{Face::Rest};
@@ -368,6 +373,8 @@ private:
     AnimationManager::Id restChangeId = 0; // the running rest change; 0 = none
     float restChange = 1.0F;               // its spring value, 0..1 with overshoot
     float restSpan = 0.0F;                 // what the pill's width gains in it
+    float titleFrom = 1.0F;                // the song title's opacity as it began: 0 for a new song
+    float barsFrom = 0.0F;                 // where its waveform was drawn from its place in the music part
     bool restLaidOut = false;              // the rest content has places to start a change from
     bool hovered = false;
     bool hoverMedia = false; // latched when the hover starts, so a pause does not swap the face under the pointer
@@ -405,7 +412,11 @@ private:
     bool dragging = false;
     bool dragMoved = false;
     bool dragDismiss = false;
-    std::uint32_t dragBannerId = 0;
+    // P8, P9: a banner in the corner comes in over the screen's end and leaves over it, on dragSpring.
+    enum class Slide : std::uint8_t { None, In, Out };
+    Slide slide = Slide::None;
+    bool slideStarts = false; // its first frame: the time since the last one was spent at rest
+    std::uint32_t dragBannerId = 0; // BannerItem::card
     AnimationManager::Id osdAnimId = 0;
     Rect from;
     Rect to;
@@ -450,10 +461,14 @@ private:
     std::vector<std::pair<std::string, std::string>> actions;
     // The notification's own timeout, run while the banner shows; 0: it stays until acted on, closed or swiped away.
     std::int32_t timeoutMs = 0;
-    // Stays in front of normal banners, shows over a fullscreen window and always has its close button.
-    bool critical = false;
+    // Above Normal: shows over a fullscreen window and always has its close button.
+    BannerRank rank = BannerRank::Normal;
     bool danger = false; // draws the danger tile: a critical notification, not an alarm
     bool respectsDnd = true;
+    std::string thread; // the chat this message belongs to; empty: none
+    std::uint32_t card = id; // the same while one chat keeps the card
+    std::uint32_t count = 1; // messages of the chat since its card came
+    [[nodiscard]] bool adds(const BannerItem& shown) const { return !thread.empty() && thread == shown.thread && body != shown.body; }
   };
 
   void refreshNow();
@@ -482,7 +497,11 @@ private:
     // The island surface has the keyboard; the field holds the banner only then.
     bool focused = false;
     LayerShellKeyboard keyboard = LayerShellKeyboard::None; // what the field asks of its surface
+    bool behind = false; // another banner is in front of it: the field leaves the keyboard alone (syncReply)
   };
+  [[nodiscard]] bool replyTakesKeys() const noexcept {
+    return !m_reply.behind && (m_reply.phase == ReplyPhase::Typing || m_reply.phase == ReplyPhase::Failed);
+  }
   // Whose keyboard mode an island surface has; syncKeyboard alone writes it.
   enum class KeyboardOwner : std::uint8_t { None, ReplyField, ShellFocus };
   [[nodiscard]] KeyboardOwner keyboardOwner(const Instance& inst) const;
@@ -507,7 +526,7 @@ private:
   void applyContent(Instance& inst);
   // P7a: after the rest parts took their target visibility, before layout. `before` holds where each part was drawn.
   // Returns true when a change starts; the leaving parts stay drawn out of the layout.
-  bool prepareRestChange(Instance& inst, const std::array<RestPart, kRestParts>& before, bool lane);
+  bool prepareRestChange(Instance& inst, const std::array<RestPart, kRestParts>& before, bool lane, bool newSong);
   void startRestChange(Instance& inst, float lastRestWidth);
   void applyRestChange(Instance& inst);
   void endRestChange(Instance& inst);
@@ -539,6 +558,9 @@ private:
   // `speed`: px/ms along the drag's axis.
   void startBannerSpring(Instance& inst, bool dismiss, float speed);
   void stepBannerSpring(Instance& inst, float deltaMs);
+  void slideBanner(Instance& inst, bool in);
+  void springSlide(Instance& inst, double speed); // from dragOffset to where `slide` ends
+  void finishSlide(Instance& inst);
   [[nodiscard]] bool bannerDragStale(const Instance& inst) const;
   void finishBannerDrag(Instance& inst, bool dismiss);
   void applyBannerOffset(Instance& inst, float offset);
@@ -587,12 +609,12 @@ private:
   // The morph just settled: the layer, elevation and swipe offset of the shown face.
   void finishReveal(Instance& inst);
   [[nodiscard]] static bool inLane(const Instance& inst);
-  // The clock pill of a bar row with live pills beside it: it stays, and its cards open under it (over it on a bottom
-  // bar) as a shape of their own. Needs glass shapes; without them the pill itself grows and the live pills step back.
-  [[nodiscard]] static bool wantsDrop(const CenterIslandSpace& space);
-  [[nodiscard]] static bool dropsDown(const Instance& inst);
-  // A level shows inside the clock pill, in the clock's place, for its moment.
-  [[nodiscard]] static bool insidePill(const Instance& inst, Face face);
+  // The clock pill of a bar row with live pills beside it: what runs rests in it, and the pointer opens its card.
+  [[nodiscard]] static bool sharesRow(const CenterIslandSpace& space);
+  // A full-width bar shows the song in its own live places.
+  [[nodiscard]] static bool barPlays(const CenterIslandSpace& space);
+  // The width the pills beside the clock stand clear of, on each frame that moves it.
+  void tellBar(Instance& inst);
   [[nodiscard]] static float surfaceWidth(const Instance& inst);
   [[nodiscard]] static float surfaceHeight(const Instance& inst);
   // The bars' box height: the art beside them in the row, the level group in the lane.
@@ -675,7 +697,7 @@ private:
   TakenProvider m_cornerTaken;
   std::function<void(wl_output*, bool)> m_cover;
   std::function<void(const shell::PointerOnBar&)> m_pointer;
-  std::function<void(wl_output*, float)> m_clockWidth;
+  std::function<void(wl_output*, float, float)> m_clockWidth;
   std::function<PipeWireService*()> m_pipewire;
   PrivacyActions m_privacyActions;
   std::function<MprisService*()> m_mpris;
@@ -717,7 +739,7 @@ private:
   std::unique_ptr<ContextMenuPopup> m_quietMenu;
   void openSpeedMenu(Instance& inst);
   static void placeLevels(Instance& inst, const std::array<float, 6>& levels);
-  std::function<bool(const std::string&)> m_openApp;
+  std::function<void(const std::string&, const std::string&)> m_openSender;
   int m_notificationToken = -1;
   // Ids the island showed as a banner: their later updates never raise a toast.
   std::unordered_set<std::uint32_t> m_consumed;

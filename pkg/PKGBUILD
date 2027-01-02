@@ -171,16 +171,38 @@ build() {
     read -ra _apps <<< "$apps"
     _setup_apps "${_apps[@]}"
   fi
-  for part in compositor shell portal preview; do _want $part && _compile build-$part; done
-  _want shell || ! _want greeter || _compile build-shell tools/greeter-apply-appearance/andromeda-greeter-apply-appearance
-  [[ -n ${ANDROMEDA_ONLY:-} ]] || _compile build-indexer
+  # Every part ends in a long link or Rust program of one job. Three lanes of about the same length run side by side
+  # where they share the jobs of tools/build.sh; elsewhere in turn, as each would take every core.
+  _lane_shell() {
+    ! _want shell || _compile build-shell || return
+    _want shell || ! _want greeter || _compile build-shell tools/greeter-apply-appearance/andromeda-greeter-apply-appearance
+  }
+  _lane_system() {
+    ! _want system || CFLAGS="${CFLAGS//-flto=auto/}" CXXFLAGS="${CXXFLAGS//-flto=auto/}" cargo build --frozen --release --manifest-path desktop/system/Cargo.toml --workspace --exclude andromeda-app-updater || return
+    ! _want greetd || cargo build --frozen --release --manifest-path greetd/Cargo.toml -p greetd || return
+    ! _want compositor || _compile build-compositor
+  }
+  _lane_preview() {
+    ! _want preview || _compile build-preview || return
+    [[ -n ${ANDROMEDA_ONLY:-} ]] || _compile build-indexer || return
+    ! _want portal || _compile build-portal
+  }
+  local lane lanes=()
+  for lane in _lane_shell _lane_system _lane_preview; do
+    if [[ -n ${DESKTOP_BUILD_MAKEFLAGS:-} ]]; then
+      $lane & lanes+=($!)
+    else
+      $lane || return 1
+    fi
+  done
+  local failed=0
+  for lane in "${lanes[@]}"; do wait "$lane" || failed=1; done
+  ((failed == 0)) || return 1
   [[ -n ${ANDROMEDA_CORE:-} ]] || _compile_apps "${_apps[@]}"
   _want preview && _crates preview desktop/andromeda-preview/helper/Cargo.toml desktop/andromeda-preview/pdf/Cargo.toml desktop/andromeda-preview/thumbnailer/Cargo.toml
   [[ -n ${ANDROMEDA_ONLY:-} ]] || _crates index desktop/indexer/extract/Cargo.toml
   [[ -n ${ANDROMEDA_ONLY:-} ]] || echo "$stamp" > meson.stamp
-  _want system && CFLAGS="${CFLAGS//-flto=auto/}" CXXFLAGS="${CXXFLAGS//-flto=auto/}" cargo build --frozen --release --manifest-path desktop/system/Cargo.toml --workspace --exclude andromeda-app-updater
   _want system && _crates system desktop/system/Cargo.toml
-  _want greetd && cargo build --frozen --release --manifest-path greetd/Cargo.toml -p greetd
   _want greetd && _crates greetd greetd/greetd/Cargo.toml
   return 0
 }

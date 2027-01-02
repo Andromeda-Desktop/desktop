@@ -101,25 +101,28 @@ public:
   void setShown(bool shown) { apply(shown ? PluginUpdateEvent::Show : PluginUpdateEvent::Hide); }
   void setDeferral(std::function<bool()> deferNow) { m_deferNow = std::move(deferNow); }
 
-  // Rearms a running timer when the clamped interval changed.
-  void setInterval(int ms) {
-    const int next = clampInterval(ms);
-    if (next == m_intervalMs) {
-      return;
-    }
-    m_intervalMs = next;
-    if (m_mode == PluginUpdateMode::Running) {
-      arm();
-    }
-  }
+  void setInterval(int ms) { setIntervals(clampInterval(ms), m_leastMs); }
 
-  [[nodiscard]] int intervalMs() const noexcept { return m_intervalMs; }
+  // The runtime's: no update sooner than this while the script's processor time is spent; 0 for none.
+  void setLeastInterval(int ms) { setIntervals(m_wantedMs, std::max(0, ms)); }
+
+  [[nodiscard]] int intervalMs() const noexcept { return std::max(m_wantedMs, m_leastMs); }
   [[nodiscard]] PluginUpdateMode mode() const noexcept { return m_mode; }
 
 private:
   static std::uint32_t nextPhase() {
     static std::uint32_t next = 0;
     return next++;
+  }
+
+  // Rearms a running timer when the interval it keeps changed.
+  void setIntervals(int wantedMs, int leastMs) {
+    const int before = intervalMs();
+    m_wantedMs = wantedMs;
+    m_leastMs = leastMs;
+    if (intervalMs() != before && m_mode == PluginUpdateMode::Running) {
+      arm();
+    }
   }
 
   void apply(PluginUpdateEvent event) {
@@ -146,8 +149,8 @@ private:
 
   // The repeating timer is armed before the update runs, so a retry or disarm from that update replaces it.
   void arm() {
-    const auto interval = std::chrono::milliseconds(m_intervalMs);
-    const auto first = firstDelay(m_intervalMs, m_phase);
+    const auto interval = std::chrono::milliseconds(intervalMs());
+    const auto first = firstDelay(intervalMs(), m_phase);
     if (first == interval) {
       m_timer.startRepeating(interval, [this] { due(); });
       return;
@@ -162,6 +165,7 @@ private:
   std::function<bool()> m_deferNow;
   Timer m_timer;
   PluginUpdateMode m_mode = PluginUpdateMode::StoppedShown;
-  int m_intervalMs = kDefaultMs;
+  int m_wantedMs = kDefaultMs;
+  int m_leastMs = 0;
   std::uint32_t m_phase = 0;
 };

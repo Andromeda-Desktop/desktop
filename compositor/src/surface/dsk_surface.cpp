@@ -13,7 +13,7 @@
 namespace andromeda {
 
   namespace {
-    constexpr int kVersion = 41;
+    constexpr int kVersion = 42;
     constexpr uint32_t kPropertyCount = SurfaceMotion::kPropertyCount;
     constexpr uint32_t kCurveCount = SurfaceMotion::kCurveCount;
     static_assert(static_cast<uint32_t>(SurfaceMotion::Curve::SpringAdapt) == DSK_SURFACE_V1_CURVE_SPRING_ADAPT);
@@ -279,6 +279,20 @@ namespace andromeda {
       return;
     }
     dsk_surface_v1_send_backdrop_luminance(state->resource, wl_fixed_from_double(luminance));
+  }
+
+  void DskSurfaceManager::sendRange(wlr_surface* surface, float darkest, float brightest) const {
+    wlr_addon* addon = wlr_addon_find(&surface->addons, this, &kAddonInterface);
+    if (addon == nullptr) {
+      return;
+    }
+    Surface* state = wl_container_of(addon, state, addon);
+    if (wl_resource_get_version(state->resource) < DSK_SURFACE_V1_BACKDROP_RANGE_SINCE_VERSION) {
+      return;
+    }
+    dsk_surface_v1_send_backdrop_range(
+        state->resource, wl_fixed_from_double(darkest), wl_fixed_from_double(brightest)
+    );
   }
 
   void DskSurfaceManager::sendInk(wlr_surface* surface, uint64_t identity, glass::Ink ink, bool animate) const {

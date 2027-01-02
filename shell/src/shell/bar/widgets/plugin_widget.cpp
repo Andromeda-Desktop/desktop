@@ -336,9 +336,9 @@ void PluginWidget::handleAudioSpectrumChanged() {
   const std::string state = std::string(audioActive ? "1" : "0") + "," + (mprisPlaying ? "1" : "0");
   // Coalesce: at ~60Hz only the latest frame matters, so a slow script can't
   // accumulate stale spectrum events.
-  (void)m_runtime->enqueueCallStrings(
-      "onAudioSpectrum", joinSpectrumValues(m_audioSpectrum->values(m_audioSpectrumListenerId)), state,
-      makeScriptSnapshot(), /*coalesce=*/true
+  (void)m_runtime->enqueueCallArgs(
+      "onAudioSpectrum", {joinSpectrumValues(m_audioSpectrum->values(m_audioSpectrumListenerId)), state},
+      makeScriptSnapshot(), {.coalesce = true, .frame = true}
   );
 }
 
@@ -654,6 +654,9 @@ void PluginWidget::applyScriptPatch(const scripting::ScriptPatch& patch) {
   }
   if (patch.updateIntervalMs.has_value()) {
     luaSetUpdateInterval(static_cast<float>(*patch.updateIntervalMs));
+  }
+  if (patch.minUpdateIntervalMs.has_value()) {
+    m_updateTimer.setLeastInterval(*patch.minUpdateIntervalMs);
   }
 }
 

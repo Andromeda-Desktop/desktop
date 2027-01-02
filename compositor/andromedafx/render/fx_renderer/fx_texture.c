@@ -14,7 +14,6 @@
 #include <drm_fourcc.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <i915_drm.h>
 #include <linux/dma-buf.h>
 #include <linux/udmabuf.h>
 #include <poll.h>
@@ -29,7 +28,6 @@
 #include <wlr/render/pass.h>
 #include <wlr/types/wlr_buffer.h>
 #include <wlr/util/log.h>
-#include <xf86drm.h>
 #if defined(__x86_64__)
 #include <immintrin.h>
 #endif
@@ -81,8 +79,6 @@ struct shm_staging {
   struct wlr_dmabuf_attributes dmabuf;
   uint8_t* map;
   size_t size;
-  // The GPU does not snoop the CPU cache, and the udmabuf sync ioctl does not flush it on x86.
-  bool flush;
   GLuint tex; // owned by the slot's framebuffer
   struct wl_list pool_link; // fx_renderer.shm_slot_pool while released, else empty
   int64_t released_ms;
@@ -117,21 +113,6 @@ static int udmabuf_open(void) {
     logged = true;
   }
   return dev;
-}
-
-// Only i915 with a shared LLC is known to read CPU-cached pages coherently.
-static bool gpu_snoops_cpu_cache(struct fx_renderer* renderer) {
-  const int fd = wlr_renderer_get_drm_fd(&renderer->wlr_renderer);
-  drmVersion* version = fd >= 0 ? drmGetVersion(fd) : NULL;
-  int has_llc = 0;
-  if (version != NULL && strcmp(version->name, "i915") == 0) {
-    struct drm_i915_getparam param = {.param = I915_PARAM_HAS_LLC, .value = &has_llc};
-    if (drmIoctl(fd, DRM_IOCTL_I915_GETPARAM, &param) != 0) {
-      has_llc = 0;
-    }
-  }
-  drmFreeVersion(version);
-  return has_llc != 0;
 }
 
 #if defined(__x86_64__)
@@ -234,7 +215,6 @@ static struct wlr_buffer* shm_slot_create(struct fx_renderer* renderer, uint32_t
   wl_list_init(&staging->pool_link);
   staging->map = map;
   staging->size = size;
-  staging->flush = !gpu_snoops_cpu_cache(renderer);
   staging->dmabuf = (struct wlr_dmabuf_attributes){
       .width = width,
       .height = height,
@@ -287,33 +267,11 @@ static bool shm_slot_busy(struct wlr_buffer* slot) {
   return poll(&pfd, 1, 0) != 1 || !(pfd.revents & POLLOUT);
 }
 
-#if defined(__x86_64__)
-// Whether a copy of this many bytes should bypass the CPU cache: one that does not fit it with its source would first
-// read the old pixels from memory. 16-byte stores are too slow to gain from that.
-static bool shm_copy_streams(struct fx_renderer* renderer, size_t bytes) {
-  if (renderer->shm_stream_min_bytes == 0) {
-    const long cache = sysconf(_SC_LEVEL3_CACHE_SIZE);
-    renderer->shm_stream_min_bytes = cache > 0 ? (size_t)cache / 2 : 4 << 20;
-  }
-  return bytes >= renderer->shm_stream_min_bytes && __builtin_cpu_supports("avx2");
-}
-
-static size_t region_bytes(const pixman_region32_t* region) {
-  int rects_len = 0;
-  const pixman_box32_t* rects = pixman_region32_rectangles(region, &rects_len);
-  size_t pixels = 0;
-  for (int i = 0; i < rects_len; i++) {
-    pixels += (size_t)(rects[i].x2 - rects[i].x1) * (size_t)(rects[i].y2 - rects[i].y1);
-  }
-  return pixels * 4;
-}
-#endif
-
-// Copies `region` of the client pixels into a staging slot the GPU no longer uses.
-static void shm_slot_write(
-    struct fx_renderer* renderer, struct wlr_buffer* slot, const pixman_region32_t* region, const uint8_t* data,
-    size_t src_stride
-) {
+// Copies `region` of the client pixels into a staging slot the GPU no longer uses. Every write goes past the CPU cache:
+// a display plane may show the slot, and the display never reads that cache, also where the GPU does (i915 with a shared
+// LLC). Neither the udmabuf sync ioctl nor the page flip flushes it on x86, so the screen would show old rows.
+static void
+shm_slot_write(struct wlr_buffer* slot, const pixman_region32_t* region, const uint8_t* data, size_t src_stride) {
   struct shm_staging* staging = wl_container_of(slot, staging, base);
   const size_t dst_stride = staging->dmabuf.stride[0];
   struct dma_buf_sync sync = {.flags = DMA_BUF_SYNC_START | DMA_BUF_SYNC_WRITE};
@@ -321,9 +279,6 @@ static void shm_slot_write(
   do {
     ret = ioctl(staging->dmabuf.fd[0], DMA_BUF_IOCTL_SYNC, &sync);
   } while (ret != 0 && (errno == EINTR || errno == EAGAIN));
-#if defined(__x86_64__)
-  const bool stream = staging->flush || shm_copy_streams(renderer, region_bytes(region));
-#endif
   int rects_len = 0;
   const pixman_box32_t* rects = pixman_region32_rectangles(region, &rects_len);
   for (int i = 0; i < rects_len; i++) {
@@ -332,18 +287,14 @@ static void shm_slot_write(
     fx_frame_stats_add_shm_copy((uint64_t)(rects[i].x2 - rects[i].x1) * (uint64_t)(rects[i].y2 - rects[i].y1));
     for (int y = rects[i].y1; y < rects[i].y2; y++) {
 #if defined(__x86_64__)
-      if (stream) {
-        copy_uncached(staging->map + y * dst_stride + x, data + y * src_stride + x, len);
-        continue;
-      }
-#endif
+      copy_uncached(staging->map + y * dst_stride + x, data + y * src_stride + x, len);
+#else
       memcpy(staging->map + y * dst_stride + x, data + y * src_stride + x, len);
+#endif
     }
   }
 #if defined(__x86_64__)
-  if (stream) {
-    _mm_sfence();
-  }
+  _mm_sfence();
 #endif
   sync.flags = DMA_BUF_SYNC_END | DMA_BUF_SYNC_WRITE;
   ioctl(staging->dmabuf.fd[0], DMA_BUF_IOCTL_SYNC, &sync);
@@ -423,7 +374,7 @@ static bool shm_texture_write(struct fx_texture* texture, int width, int height,
       texture->fbo = 0;
     }
   }
-  shm_slot_write(texture->fx_renderer, texture->slots[texture->slot], &texture->slot_stale[texture->slot], data, stride);
+  shm_slot_write(texture->slots[texture->slot], &texture->slot_stale[texture->slot], data, stride);
   pixman_region32_clear(&texture->slot_stale[texture->slot]);
   texture->slot_written_ms = get_current_time_msec();
   return true;
@@ -1156,7 +1107,7 @@ static struct wlr_texture* fx_texture_from_shm_slots(struct fx_renderer* rendere
   texture->drm_format = format;
   texture->tex = texture->slot_tex[0];
   pixman_region32_init_rect(&texture->slot_stale[0], 0, 0, buffer->width, buffer->height);
-  shm_slot_write(renderer, texture->slots[0], &texture->slot_stale[0], data, stride);
+  shm_slot_write(texture->slots[0], &texture->slot_stale[0], data, stride);
   pixman_region32_clear(&texture->slot_stale[0]);
   wlr_buffer_end_data_ptr_access(buffer);
   return &texture->wlr_texture;

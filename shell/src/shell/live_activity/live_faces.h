@@ -60,6 +60,8 @@ public:
   LiveFaces(Services services, ConfigService& config, Options options, Hooks hooks);
   // Whether `changed` comes on each minute; on at first. A card that is not shown turns it off.
   void setMinutes(bool on);
+  // A song that plays shows in the clock; only a paused one is left behind.
+  void setClockPlays(bool on) noexcept { m_clockPlays = on; }
 
   // The most useful thing the user left; none when there is nothing.
   [[nodiscard]] std::optional<Shown> left();
@@ -100,6 +102,7 @@ private:
   center_pick::AheadFace m_aheadKind = center_pick::AheadFace::None;
   bool m_focusRuns = false; // the last ahead() is a Focus with an end
   bool m_pressing = false;
+  bool m_clockPlays = false;
   bool m_copied = false; // the code was just copied: the check stays a moment
   Timer m_copiedEnd;
   Timer m_minute;

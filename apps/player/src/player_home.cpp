@@ -41,6 +41,7 @@ void PlayerApp::startVideos() {
   m_watched = WatchHistory::parse(m_watchedStore->get<nlohmann::json>("/videos", nlohmann::json::array()));
   m_pictures = std::make_unique<ThumbnailService>(VideoLibrary::picture, kPictureWorkers);
   loop().addSource(m_pictures.get());
+  m_pictures->keepReleasedUntil(loop().renderContext().idleCacheExpiry());
   m_videos = std::make_unique<VideoLibrary>(userFolder(G_USER_DIRECTORY_VIDEOS, "Videos"),
                                             std::filesystem::path(g_get_user_cache_dir()) / "andromeda/player/videos.json");
   m_videos->setLengthsRead([this] {

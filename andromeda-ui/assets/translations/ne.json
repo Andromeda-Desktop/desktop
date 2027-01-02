@@ -531,15 +531,17 @@
         "clear": "खाली गर्नुहोस्",
         "clear-all": "सबै खाली गर्नुहोस्",
         "days": "{count} दिन",
-        "earlier": "पहिलेका",
+        "alerts": "रिमाइन्डर र अलर्ट",
         "empty": "कुनै सूचना छैन",
         "end-focus": "अफ गर्नुहोस्",
         "focus-on": "{focus} अन छ",
         "held": "{count} रोकिएका: {apps}",
         "held-plural": "{count} रोकिएका: {apps}",
         "hours": "{count} घण्टा",
+        "messages": "सन्देश",
         "minutes": "{count} मिनेट",
         "now": "अहिले",
+        "quiet": "मौन",
         "title": "सूचनाहरू",
         "undo": "पहिलेकै गर्नुहोस्"
       },
@@ -1712,6 +1714,7 @@
       "fallback": "कार्य",
       "show-in-folder": "फोल्डरमा देखाउनुहोस्"
     },
+    "app-messages": "{app} · {count} सन्देश",
     "copy-code": {
       "button": "{code} कपी गर्नुहोस्",
       "copied": "कपी भयो"
@@ -1722,6 +1725,9 @@
       "apps": "मौन एपहरू",
       "hour": "1 घण्टाका लागि",
       "on": "मौन",
+      "pop-ups": "पप-अप सधैँ देखाउनुहोस्",
+      "pop-ups-apps": "सधैँ पप-अप देखाउने एपहरू",
+      "pop-ups-stop": "रोक्नुहोस्",
       "title": "{app} लाई मौन राख्नुहोस्",
       "tomorrow": "भोलिसम्म",
       "unmute": "यसका सूचना फेरि देखाउनुहोस्",

@@ -93,8 +93,8 @@ namespace andromeda {
     // Sends the density target to the client and draws the tint at the current density; `glides` asks for a frame.
     void densityChanged(bool glides);
     // dsk_surface_v1.backdrop_luminance (v21) when the probe is on and adapt::due lets the last measurement go. It goes
-    // by the backdrop alone: a value kept from the last visit to a workspace could be that of another wallpaper. Returns
-    // the ms until a value that waits needs another look, or 0.
+    // by the backdrop alone: a value kept from the last visit to a workspace could be that of another wallpaper. Sends
+    // backdrop_range (v42) before it. Returns the ms until a value that waits needs another look, or 0.
     int sendLuminance();
     // Sends the density to the blur nodes as a backdrop pre-mix toward the tint.
     void applyDensity();
@@ -176,6 +176,8 @@ namespace andromeda {
     DskGlass m_glass;
     float m_backdropLuminance = kUnmeasuredBackdrop; // the last probe sample, 0 to 1
     adapt::BareStream m_luminance; // backdrop_luminance; reset when the probe turns off
+    std::pair<float, float> m_backdropRange{kUnmeasuredBackdrop, kUnmeasuredBackdrop}; // darkest and brightest sample
+    adapt::RangeStream m_range; // backdrop_range; reset with m_luminance
     // Per blur node (m_blur, then m_shapeBlurs): the last backdrop sample and the node's area in px; m_backdropLuminance
     // is their area-weighted mean for the surface shadow and legacy probe.
     std::vector<std::optional<fx_backdrop_luminance>> m_nodeLuminance;

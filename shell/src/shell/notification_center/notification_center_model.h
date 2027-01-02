@@ -1,8 +1,8 @@
 #pragma once
 
+#include "notification/notification_kind.h"
 #include "notification/notification_manager.h"
 
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -10,11 +10,12 @@
 #include <string>
 #include <vector>
 
-// The notification center's groups: history newest first, one group per app or x-andromeda-group hint, in order of
-// each group's newest notification (proto overlays.js renderNC).
+// The notification center's groups: messages, then alerts, then the quiet ones. In each section, history newest first, one
+// group per app or x-andromeda-group hint, in order of each group's newest notification.
 namespace notification_center {
 
   struct Group {
+    NotificationKind kind = NotificationKind::Quiet; // its section
     std::string key;
     std::string label;
     std::vector<const Notification*> items; // newest first
@@ -32,10 +33,6 @@ namespace notification_center {
   [[nodiscard]] std::string groupLabelOf(const Notification& n);
   // "now", "N min", "N h", "N d" since the notification arrived; empty without a wall clock time.
   [[nodiscard]] std::string ageText(const Notification& n);
-
-  // The day a heading names. A notification without a wall clock time counts as today's.
-  enum class Day : std::uint8_t { Today, Yesterday, Earlier };
-  [[nodiscard]] Day dayOf(const Notification& n, std::chrono::system_clock::time_point now);
 
   // Builds the groups without the `hidden` ids and drops open keys whose group no longer exists. The group holding `shownId` opens and stays
   // open, so that notification is always a laid-out card (0 = none).

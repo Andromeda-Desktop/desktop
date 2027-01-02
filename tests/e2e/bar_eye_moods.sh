@@ -102,7 +102,7 @@ with_noctalia '
     fi
     pointer move 640 500
     WAIT_S=2 wait_for "it goes on looking after the pointer has left the bar" rests
-    id=$(notify-send -p -a Messages "Hello" "It comes in the corner")
+    id=$(notify-send -p -a Messages -c im.received "Hello" "It comes in the corner")
     WAIT_S=2 wait_for "it does not look at a notification: ${seen:-}" look "$3"
     keep notice
     # The click counts in the middle of that look, at the very corner for an eye that stands in one.
@@ -141,7 +141,7 @@ with_noctalia '
   there() { eye "(.x - 640) | fabs < 3"; }
   WAIT_S=8 wait_for "the eye is not in the middle" there
   pointer move 1100 16
-  notify-send -a Messages "Hello" "It comes in the corner"
+  notify-send -a Messages -c im.received "Hello" "It comes in the corner"
   for _ in {1..8}; do
     rests || fail "it moves although that is turned off: $seen"
     sleep 0.1

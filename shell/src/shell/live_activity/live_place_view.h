@@ -76,7 +76,11 @@ public:
   bool show(std::optional<LivePlaceFace> face);
   // As wide as high: only the symbol, with its ring while something counts.
   void layout(Renderer& renderer, float x, float width, float height);
-  // What a pill needs to show its symbol and words whole.
+  // A capsule on its way to the width of its last layout: the fill takes this width, the words keep their places.
+  void stretch(float x, float width);
+  // The button at the end keeps to the end of a pill drawn this wide, whatever width it was laid out for.
+  void holdEnd(float width);
+  // What a pill or a capsule needs to show its symbol and words whole.
   [[nodiscard]] float pillWidth(Renderer& renderer);
   // In a card the keyboard reaches the row and its buttons.
   void takeKeys();
@@ -129,6 +133,7 @@ private:
   int m_front = 0;
   std::optional<LivePlaceFace> m_face;
   float m_washShown = 0.0F;
+  bool m_waits = false; // the front face comes after the one it takes the place of
   bool m_shownOnce = false;
   bool m_hovered = false;
   bool m_overAction = false;

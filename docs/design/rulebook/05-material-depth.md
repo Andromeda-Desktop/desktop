@@ -76,7 +76,11 @@ light glass under dark ink.
 
 Bare text: a bar with no surface (macOS preset) puts that ink on the wallpaper itself. White ink has a scrim, 56 px from the
 screen edge: black 32 % -> 12 % at half -> 0; label_1 ink, on a bright wallpaper, has none. No per-item shadow.
-Ink meets 4.5:1 over an even backdrop.
+Ink meets 4.5:1 over an even backdrop, and there the bar is clear. Over a mixed one, bright in one place and dark in
+another, one ink is lost somewhere: only there the bar gets frost, its backdrop blurred under a veil in the ink's opposite,
+just dense enough for 4.5:1 over the worst place (user, 2027-01-02). The compositor looks at 32 places along the bar, so a
+part as wide as a menu title counts wherever it lies. The frost grows from nothing with the wallpaper's range and comes and
+goes on fade.
 
 ### 5.4 Elevation
 

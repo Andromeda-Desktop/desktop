@@ -1275,7 +1275,7 @@ void WorkspacesWidget::startAnimation() {
       return;
     }
     item.*anim = mgr->drive(
-        item.*anim, item.*current, target, Style::spring(Tokens::springFollow),
+        item.*anim, item.*current, target, Style::spring(Tokens::springSnap),
         [this, index, current](float value) {
           m_items[index].*current = value;
           updateItemFlowPositions();

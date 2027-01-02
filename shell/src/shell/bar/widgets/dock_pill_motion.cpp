@@ -102,7 +102,7 @@ void DockPillMotion::setPlaces(std::vector<Place> places, float width, const Met
       state.glide = 0.0F;
     } else if (added && !first) {
       state.enter = 0.0F;
-      drive(state.enterId, 0.0F, 1.0F, Tokens::springFollow, Unit::Opacity, false, [this, &state](float v) {
+      drive(state.enterId, 0.0F, 1.0F, Tokens::springMove, Unit::Opacity, false, [this, &state](float v) {
         state.enter = v;
         drawTile(state);
       });
@@ -117,7 +117,7 @@ void DockPillMotion::setPlaces(std::vector<Place> places, float width, const Met
           drawIcons();
         };
         state.glideId = m_animations->drive(
-            0, state.glide, 0.0F, Style::spring(Tokens::springFollow), set, [&state] { state.glideId = 0; }, this, speed,
+            0, state.glide, 0.0F, Style::spring(Tokens::springMove), set, [&state] { state.glideId = 0; }, this, speed,
             Unit::Px, true
         );
       } else {
@@ -144,8 +144,9 @@ void DockPillMotion::setPlaces(std::vector<Place> places, float width, const Met
     }
     m_width = width;
   } else if (width != m_width || m_widthId != 0) {
-    drive(m_widthId, m_width, width, Tokens::springFollow, Unit::Px, true, [this](float v) {
+    drive(m_widthId, m_width, width, Tokens::springMove, Unit::Px, true, [this](float v) {
       m_width = v;
+      placeLens(!m_lensFollows);
       m_resized();
     });
   }
@@ -184,9 +185,14 @@ void DockPillMotion::drawTile(State& state) const {
   const bool grows = !MotionService::instance().reduced();
   tile->setTranslation(state.glide + state.spread, 0.0F);
   tile->setTransformOrigin(tile->width() * 0.5F, tile->height() * 0.5F);
-  tile->setScale(state.press * (grows ? state.enter : 1.0F));
-  tile->setOpacity(std::clamp(state.enter, 0.0F, 1.0F));
+  tile->setScale(state.press * (grows ? arrived(state) : 1.0F));
+  tile->setOpacity(std::clamp(grows ? arrived(state) : state.enter, 0.0F, 1.0F));
   m_redraw();
+}
+
+// A new tile grows once the pill, on the same spring, has come out far enough to hold it.
+float DockPillMotion::arrived(const State& state) {
+  return std::max(0.0F, (state.enter - Tokens::motionContentGate) / (1.0F - Tokens::motionContentGate));
 }
 
 float DockPillMotion::iconScale(std::string_view name) const {
@@ -353,8 +359,16 @@ void DockPillMotion::placeLens(bool animate) {
   const float centre = state.at.x + state.spread + (animate ? 0.0F : state.glide) + m_metrics.place * 0.5F;
   const float half = m_metrics.icon * state.scale * 0.5F;
   const float inset = (m_metrics.place - m_metrics.icon) * 0.5F - m_metrics.lensInset;
-  const auto lens = shell::dock::lensAround({centre - half, centre + half}, m_metrics.icon, inset);
+  auto lens = shell::dock::lensAround({centre - half, centre + half}, m_metrics.icon, inset);
+  if (m_widthId != 0) {
+    // While the pill grows the lens keeps as far from its end as from its top.
+    lens.end = std::min(lens.end, m_width - m_metrics.lensY);
+    lens.start = std::min(lens.start, lens.end - m_metrics.lensHeight);
+  }
   m_lens.moveTo(lens.start, lens.end, m_metrics.lensY, m_metrics.lensHeight, m_metrics.lensRadius, animate);
+  // With a new app it grows as the tile does.
+  m_lensHost->setTransformOrigin(centre, m_metrics.lensY + m_metrics.lensHeight * 0.5F);
+  m_lensHost->setScale(animate || MotionService::instance().reduced() ? 1.0F : arrived(state));
   m_redraw();
 }
 

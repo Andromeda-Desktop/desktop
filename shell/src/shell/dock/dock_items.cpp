@@ -1756,7 +1756,7 @@ namespace shell::dock {
         };
         enter(0.0F);
         item.enterAnimId = instance.animations.animateSpring(
-            0.0F, 1.0F, Style::spring(Tokens::springFollow), enter, [view] { view->enterAnimId = 0; }, view, 0.0F,
+            0.0F, 1.0F, Style::spring(Tokens::springMove), enter, [view] { view->enterAnimId = 0; }, view, 0.0F,
             MotionService::instance().reduced() ? Threshold(Unit::Opacity)
                                                 : Threshold::px(static_cast<float>(cfg.iconSize))
         );
@@ -1771,7 +1771,7 @@ namespace shell::dock {
       applyItemMainOffset(item.area, vertical, item.glideMainOffset);
       DockItemView* view = &item;
       item.glideAnimId = instance.animations.drive(
-          0, item.glideMainOffset, 0.0F, Style::spring(Tokens::springFollow),
+          0, item.glideMainOffset, 0.0F, Style::spring(Tokens::springMove),
           [view, vertical](float offset) {
             view->glideMainOffset = offset;
             applyItemMainOffset(view->area, vertical, view->hoverMainOffset + view->dragMainOffset + offset);

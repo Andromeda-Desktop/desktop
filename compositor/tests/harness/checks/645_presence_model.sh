@@ -29,6 +29,7 @@ done
 
 locked=0
 dpms_off=0
+restore_waits=0 # a window restored under the lock comes, with the focus, at the unlock
 lock_fd=""
 lock_count=0
 history=()
@@ -97,12 +98,13 @@ for _ in $(seq "$OPS"); do
       if (($(fullscreen_count) == 0)); then
         step="window-restore-minimized"
         "$ANDROMEDA" msg window-restore-minimized > /dev/null 2>&1 || step+=" (rejected)"
+        restore_waits=$locked
       else
         step="skip"
       fi
       ;;
     4)
-      if (($(fullscreen_count) == 0 || $(focused_fullscreen) == 1)); then
+      if ((restore_waits == 0)) && (($(fullscreen_count) == 0 || $(focused_fullscreen) == 1)); then
         step="window-toggle-fullscreen"
         "$ANDROMEDA" msg window-toggle-fullscreen > /dev/null 2>&1 || step+=" (rejected)"
       else
@@ -132,6 +134,7 @@ for _ in $(seq "$OPS"); do
         echo unlock >&"$lock_fd"
         await_events "$ANDROMEDA_RUNTIME_DIR/lock-$lock_count.log" unlocked 1 "unlock $lock_count"
         locked=0
+        restore_waits=0
       fi
       ;;
     7) step="dpms-off"; "$ANDROMEDA" msg dpms-off > /dev/null 2>&1 || step+=" (rejected)"; dpms_off=1 ;;

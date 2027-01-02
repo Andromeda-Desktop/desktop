@@ -47,6 +47,12 @@ pub fn is_desktop(pid: u32) -> bool {
     read(Path::new(&format!("/proc/{pid}/cgroup"))).as_deref().and_then(unit_of).is_some_and(is_desktop_unit)
 }
 
+/// The unit of the app the process belongs to; None for a service, a container or a terminal job.
+pub fn app_unit(pid: u32) -> Option<String> {
+    let cgroup = read(Path::new(&format!("/proc/{pid}/cgroup")))?;
+    unit_of(&cgroup).filter(|unit| unit.starts_with("app-") && !is_terminal_job(unit)).map(str::to_owned)
+}
+
 /// A terminal job scope of the pty daemon: `app-<prefix>-<ptyd pid>s<session>.scope`.
 fn is_terminal_job(unit: &str) -> bool {
     let Some(tail) = unit.strip_prefix("app-").and_then(|u| u.strip_suffix(".scope")).and_then(|u| u.rsplit_once('-'))

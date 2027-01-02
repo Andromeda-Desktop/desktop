@@ -32,8 +32,8 @@ enum class ShellFeature : std::uint8_t {
 
 struct BackgroundThresholds {
   std::chrono::minutes minUptime{30};
-  std::uint64_t memoryBytes = 200ULL * 1024 * 1024;
-  double cpuAveragePercent = 1.0; // share of all CPUs over the unit's lifetime
+  std::uint64_t memoryBytes = 1024ULL * 1024 * 1024;
+  double cpuAveragePercent = 10.0; // share of all CPUs over the unit's lifetime
 };
 
 struct BackgroundContext {
@@ -51,7 +51,7 @@ struct BackgroundVerdict {
   bool background = false; // no window, no tray icon, no terminal
   Finding finding = Finding::None;
   ShellFeature duplicates = ShellFeature::None;
-  bool notify = false; // a finding the user installed or enabled (unit file under ~/.config or /etc, or preset disabled)
+  bool notify = false; // a duplicate the user installed or enabled (unit file under ~/.config or /etc, or preset disabled)
   std::uint64_t uptimeSec = 0;
   double cpuAveragePercent = 0.0;
 };

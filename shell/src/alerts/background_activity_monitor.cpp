@@ -142,6 +142,7 @@ void BackgroundActivityMonitor::notifyPortalBackground(const std::string& appId,
          .body = i18n::tr("notifications.internal.activity-portal-body"),
          .target = row,
          .buttons = std::move(buttons),
+         .urgency = Urgency::Low,
          .persistInHistory = true,
          .icon = "andromeda-glyph:activity"}
     );
@@ -380,6 +381,7 @@ void BackgroundActivityMonitor::notify(std::vector<Finding> findings) {
          .body = std::move(body),
          .target = std::move(target),
          .buttons = std::move(buttons),
+         .urgency = Urgency::Low,
          .persistInHistory = true,
          .icon = "andromeda-glyph:activity"}
     );

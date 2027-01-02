@@ -6,6 +6,7 @@
 #include "notification/notification_filter.h"
 #include "notification/notification_history_store.h"
 #include "notification/notification_image.h"
+#include "notification/notification_kind.h"
 #include "pipewire/sound_player.h"
 #include "render/core/image_decoder.h"
 #include "util/file_utils.h"
@@ -465,8 +466,8 @@ uint32_t NotificationManager::storeWithImage(NotificationRequest request, Source
   int32_t timeout = isCall && request.timeout == kDefaultNotificationTimeout ? 0 : request.timeout;
   const NotificationOrigin origin = source.origin;
   NotificationDndPolicy dndPolicy = request.dndPolicy;
-  const bool transient = request.transient;
-  const bool persistInHistory = source.persistInHistory;
+  bool transient = request.transient;
+  bool persistInHistory = source.persistInHistory;
   auto& actions = request.actions;
   auto& icon = request.icon;
   NotificationImage imageData;
@@ -497,8 +498,11 @@ uint32_t NotificationManager::storeWithImage(NotificationRequest request, Source
     );
   };
 
+  // Link asks for no sound when the phone made none. From any other app the hint only means it plays its own.
+  const bool silent = request.suppressSound && desktopEntry == kLinkDesktopEntry;
   ExternalNotificationDispatch dispatch = evaluateExternalDispatch(
-      origin, urgency, appName, category, desktopEntry, summary, body, transient, persistInHistory
+      origin, urgency, appName, category, desktopEntry, summary, body, actions, silent, request.resident, transient,
+      persistInHistory
   );
   if (dispatch.showToast && replacesId == 0
       && m_oneAlert.told(OneAlert::side(desktopEntry.value_or("")), appName, summary, std::time(nullptr))) {
@@ -547,11 +551,6 @@ uint32_t NotificationManager::storeWithImage(NotificationRequest request, Source
         return replacesId;
       }
       m_suppressedIds.erase(replacesId);
-    }
-
-    // An expired id waiting for its close is not replaced in place: it closes, and the request gets a new id.
-    if (m_pendingDBusClose.contains(replacesId)) {
-      (void)close(replacesId, CloseReason::ClosedByCall);
     }
 
     if (const auto it = m_idToIndex.find(replacesId); it != m_idToIndex.end()) {
@@ -637,7 +636,7 @@ uint32_t NotificationManager::storeWithImage(NotificationRequest request, Source
       // Held or muted until now (a battery warning that turns critical): to the banner it is a new notification.
       if (!n.announced && dispatch.showToast && !held) {
         announce(n, dispatch.playSound && !request.suppressSound);
-      } else if (changed && dispatch.showToast) {
+      } else if (changed) {
         for (auto& [token, cb] : m_eventCallbacks) {
           cb(n, NotificationEvent::Updated);
         }
@@ -652,7 +651,20 @@ uint32_t NotificationManager::storeWithImage(NotificationRequest request, Source
   }
 
   if (dispatch.fullySuppress) {
+    // The request took the place of an expired one that waits for its close: its sender hears of that close now.
+    if (m_pendingDBusClose.contains(replacesId) && isOwnedBy(replacesId, owner)) {
+      (void)close(replacesId, CloseReason::ClosedByCall);
+    }
     return suppressExternal(appName, urgency, std::move(owner));
+  }
+
+  // A closed id is not used again: the request gets a new one and takes the closed entry's place, so a chat whose
+  // banner timed out stays one card.
+  if (const auto it = m_historyIndex.find(replacesId); replacesId != 0
+      && it != m_historyIndex.end()
+      && !m_idToIndex.contains(replacesId)
+      && m_history[it->second].notification.owner == owner) {
+    removeHistoryEntry(replacesId, CloseReason::ClosedByCall);
   }
 
   // Suppress immediate duplicate bursts. Later same-content notifications should still be visible. Portal
@@ -721,6 +733,10 @@ uint32_t NotificationManager::storeWithImage(NotificationRequest request, Source
 
   if (dispatch.showToast && !held) {
     announce(n, dispatch.playSound && !request.suppressSound);
+  } else {
+    for (auto& [token, cb] : m_eventCallbacks) {
+      cb(n, NotificationEvent::Listed);
+    }
   }
 
   closeOverLimit(AppMutes::identity(n.desktopEntry.value_or(""), n.appName));
@@ -1194,10 +1210,31 @@ std::vector<AppMute> NotificationManager::mutedApps() const { return m_mutes.act
 
 void NotificationManager::restoreMutes(std::string_view stored) { m_mutes.restore(stored, std::time(nullptr)); }
 
+void NotificationManager::setPopupsAllowed(const AppMute& app, bool allowed) {
+  if (allowed) {
+    m_popupApps.set({.app = app.app, .name = app.name, .untilEpochSec = {}}, std::time(nullptr));
+  } else if (!m_popupApps.remove(app.app)) {
+    return;
+  }
+  if (m_mutesChangedCallback) {
+    m_mutesChangedCallback();
+  }
+}
+
+bool NotificationManager::popupsAllowed(std::string_view app) const { return m_popupApps.find(app, std::time(nullptr)) != nullptr; }
+
+std::vector<AppMute> NotificationManager::popupApps() const { return m_popupApps.active(std::time(nullptr)); }
+
+void NotificationManager::restorePopupApps(std::string_view stored) {
+  m_popupApps.restore(stored, std::time(nullptr));
+  // One choice for a whole phone exists only as a mute: here it would let every phone app pop up.
+  (void)m_popupApps.remove(AppMutes::kWholePhone);
+}
+
 NotificationManager::ExternalNotificationDispatch NotificationManager::evaluateExternalDispatch(
     NotificationOrigin origin, Urgency urgency, std::string_view appName, const std::optional<std::string>& category,
-    const std::optional<std::string>& desktopEntry, std::string_view summary, std::string_view body, bool transient,
-    bool persistInHistory
+    const std::optional<std::string>& desktopEntry, std::string_view summary, std::string_view body,
+    std::span<const std::string> actions, bool silent, bool resident, bool& transient, bool& persistInHistory
 ) const {
   ExternalNotificationDispatch dispatch;
   const auto resolved = resolveNotificationFilter(
@@ -1219,8 +1256,24 @@ NotificationManager::ExternalNotificationDispatch NotificationManager::evaluateE
     return dispatch;
   }
   // A critical notification (an alarm, an empty battery) is worth the interruption the user did not want from chat.
-  const bool muted = urgency != Urgency::Critical && appMute(AppMutes::identity(desktopEntry.value_or(""), appName)) != nullptr;
-  dispatch.showToast = resolved.showToast && !muted;
+  const std::string app = AppMutes::identity(desktopEntry.value_or(""), appName);
+  const bool muted = urgency != Urgency::Critical && appMute(app) != nullptr;
+  const NotificationKind kind = notificationKind(NotificationKindFields{
+      .origin = origin,
+      .urgency = urgency,
+      .appName = appName,
+      .desktopEntry = desktopEntry.has_value() ? std::string_view(*desktopEntry) : std::string_view{},
+      .category = category.has_value() ? std::string_view(*category) : std::string_view{},
+      .summary = summary,
+      .body = body,
+      .actions = actions,
+  });
+  // A rule in Settings that says "Pop-ups" means it, whatever the app posts.
+  const bool interrupts = !silent && (kind != NotificationKind::Quiet || resolved.matched || popupsAllowed(app));
+  dispatch.showToast = resolved.showToast && !muted && interrupts;
+  // Without a banner the list is the only place left, also for one the sender calls transient or keeps out of it.
+  transient = transient && (interrupts || resident);
+  persistInHistory = persistInHistory || (origin == NotificationOrigin::Internal && !interrupts);
   // Internal notifications are toast/sound only unless they explicitly opt into history. Filters
   // still apply either way, so a user can silence an opted-in source by app name.
   dispatch.saveHistory = (origin != NotificationOrigin::Internal || persistInHistory)
@@ -1228,7 +1281,8 @@ NotificationManager::ExternalNotificationDispatch NotificationManager::evaluateE
       && shouldTrackHistory(origin, urgency, transient, persistInHistory);
   dispatch.playSound = resolved.playSound && dispatch.showToast;
   dispatch.bypassDnd = resolved.bypassDnd;
-  dispatch.fullySuppress = !dispatch.showToast && !dispatch.saveHistory;
+  // A resident one shows in the centre island.
+  dispatch.fullySuppress = !dispatch.showToast && !dispatch.saveHistory && !resident;
   dispatch.overrideDuration = resolved.overrideDuration;
   return dispatch;
 }

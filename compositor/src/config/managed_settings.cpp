@@ -99,7 +99,7 @@ namespace andromeda {
     std::string text(TitleBarStyle style) { return std::string(kTitleBarStyles[static_cast<size_t>(style)]); }
     constexpr std::array<std::string_view, 2> kButtonSides = {"left", "right"};
     // In TitleBarMode order.
-    constexpr std::array<std::string_view, 5> kTitleBarModes = {"on", "negotiated", "forced", "off", "auto"};
+    constexpr std::array<std::string_view, 4> kTitleBarModes = {"on", "auto", "forced", "off"};
     std::string text(TitleBarMode mode) { return std::string(kTitleBarModes[static_cast<size_t>(mode)]); }
     std::string text(TitleBarButtonSide side) { return std::string(kButtonSides[static_cast<size_t>(side)]); }
     std::string text(LayoutMode mode) { return std::string(kLayoutModes[static_cast<size_t>(mode)]); }

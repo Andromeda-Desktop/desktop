@@ -1571,7 +1571,7 @@ bool LockSurface::onChromeKey(const KeyboardEvent& event) {
       if (std::holds_alternative<PowerMenu>(m_power)) {
         setPower(PowerMenu{0});
       } else if (m_peopleOpen) {
-        m_peopleHover = m_chrome.firstPerson();
+        m_peopleHover = 0;
       }
     }
     break;
@@ -2722,7 +2722,7 @@ void LockSurface::setPeople(PeopleService* people) {
       person.picture.clear();
     }
   }
-  if (m_others.size() < 2) {
+  if (m_others.empty()) {
     m_peopleOpen = false;
   }
   requestLayout();

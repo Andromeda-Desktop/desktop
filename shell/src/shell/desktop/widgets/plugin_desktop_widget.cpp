@@ -124,8 +124,9 @@ void PluginDesktopWidget::onFrameTick(float deltaMs, Renderer& renderer) {
     return;
   }
   // Coalesced like onAudioSpectrum: a slow script only ever sees the latest frame.
-  (void)m_runtime->enqueueCallStrings(
-      "onFrameTick", std::format("{:.3F}", deltaMs), {}, makeScriptSnapshot(), /*coalesce=*/true
+  (void)m_runtime->enqueueCallArgs(
+      "onFrameTick", {std::format("{:.3F}", deltaMs), std::string()}, makeScriptSnapshot(),
+      {.coalesce = true, .frame = true}
   );
   requestRedraw(); // keep the frame loop alive while animating
 }
@@ -171,6 +172,9 @@ void PluginDesktopWidget::handleScriptResult(const scripting::ScriptResult& resu
   }
   if (patch.updateIntervalMs.has_value()) {
     m_updateTimer.setInterval(*patch.updateIntervalMs);
+  }
+  if (patch.minUpdateIntervalMs.has_value()) {
+    m_updateTimer.setLeastInterval(*patch.minUpdateIntervalMs);
   }
   if (patch.uiTree.has_value() && (!m_tree.has_value() || *patch.uiTree != *m_tree)) {
     m_tree = *patch.uiTree;

@@ -33,6 +33,10 @@ namespace scripting {
   struct PluginBindingContext;
 } // namespace scripting
 
+// Processor time of the calling thread. What a script may use is counted in it, so a worker thread that a busy system
+// keeps waiting stays within its budget.
+[[nodiscard]] std::chrono::nanoseconds threadCpuTime();
+
 class LuauHost {
 public:
   // `runtimeName` is the canonical full entry id ("author/plugin:entry"). It identifies

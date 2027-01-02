@@ -3391,6 +3391,7 @@ void FileBrowser::navigate(HistoryEntry target, Motion motion, std::vector<std::
 }
 
 void FileBrowser::attachModel() {
+  ++m_namesRevision;
   m_statHoldSince = {}; // a stat hold belongs to the model it held: the new folder's sizes start their own 2 s
   m_allStats.reset();
   m_modelView.reset();
@@ -3401,12 +3402,13 @@ void FileBrowser::attachModel() {
     return;
   }
   m_model = FileModel::open(m_location, m_watcher);
-  m_modelView = std::make_unique<FileModelView>(m_model, m_sort, m_options.showHidden);
-  m_modelView->setChangedCallback([this] { onModelChanged(); });
-  m_modelView->setRowsPatchedCallback([this](std::span<const std::size_t> rows) { onRowsPatched(rows); });
   // A file still being written (a download, a recording) changes every batch: its preview decodes once it has been
   // quiet for a second, not on every change.
+  // Ahead of the view: whoever the view tells of new names reads the new namesRevision.
   m_modelEdits = m_model->subscribe([this, dir = m_location](const FileModel::Change& change) {
+    if (!change.statOnly) {
+      ++m_namesRevision;
+    }
     if (m_options.thumbnails == nullptr || change.modified.empty()) {
       return;
     }
@@ -3419,6 +3421,9 @@ void FileBrowser::attachModel() {
       }
     });
   });
+  m_modelView = std::make_unique<FileModelView>(m_model, m_sort, m_options.showHidden);
+  m_modelView->setChangedCallback([this] { onModelChanged(); });
+  m_modelView->setRowsPatchedCallback([this](std::span<const std::size_t> rows) { onRowsPatched(rows); });
   if (m_model->status() != FileModel::Status::Loading && !m_folderView.has_value()) {
     present(m_pendingMotion);
     return;

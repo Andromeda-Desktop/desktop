@@ -1,13 +1,10 @@
 #include "system/cgroup_stats.h"
 
-#include <algorithm>
 #include <charconv>
 #include <filesystem>
 #include <format>
 #include <fstream>
-#include <map>
 #include <sstream>
-#include <unistd.h>
 
 namespace fs = std::filesystem;
 
@@ -26,9 +23,15 @@ namespace {
     return value;
   }
 
+  struct MemoryStat {
+    std::uint64_t inUse = 0;
+    std::uint64_t shared = 0;
+  };
+
   // Memory the cgroup holds that the kernel cannot reclaim: memory.current also counts page cache and reclaimable slab.
-  std::uint64_t parseMemoryStatInUse(std::string_view stat) {
+  MemoryStat parseMemoryStat(std::string_view stat) {
     std::uint64_t used = 0;
+    std::uint64_t shared = 0;
     std::uint64_t reclaimableSlab = 0;
     while (!stat.empty()) {
       const std::size_t end = stat.find('\n');
@@ -38,12 +41,13 @@ namespace {
       const std::uint64_t value = space == std::string_view::npos ? 0 : toU64(line.substr(space + 1));
       if (key == "anon" || key == "shmem" || key == "kernel") {
         used += value;
+        shared = key == "shmem" ? value : shared;
       } else if (key == "slab_reclaimable") {
         reclaimableSlab = value;
       }
       stat.remove_prefix(end == std::string_view::npos ? stat.size() : end + 1);
     }
-    return used > reclaimableSlab ? used - reclaimableSlab : 0;
+    return {.inUse = used > reclaimableSlab ? used - reclaimableSlab : 0, .shared = shared};
   }
 
   // Value of "key=value" or "key value" tokens inside one line.
@@ -139,7 +143,9 @@ CgroupSample readCgroupSample(const std::string& cgroupRoot, const std::string& 
   }
   sample.valid = true;
   sample.cpuUsageUsec = parseCpuStatUsageUsec(cpu);
-  sample.memoryBytes = parseMemoryStatInUse(readFile(dir / "memory.stat"));
+  const MemoryStat memory = parseMemoryStat(readFile(dir / "memory.stat"));
+  sample.memoryBytes = memory.inUse;
+  sample.sharedBytes = memory.shared;
   sample.swapBytes = toU64(readFile(dir / "memory.swap.current"));
   sample.threads = toU64(readFile(dir / "pids.current"));
   parseIoStat(readFile(dir / "io.stat"), sample.ioReadBytes, sample.ioWriteBytes);
@@ -162,48 +168,6 @@ CgroupSample readCgroupSample(const std::string& cgroupRoot, const std::string& 
 }
 
 std::string unitForPid(int pid) { return unitFromProcCgroup(readFile(std::format("/proc/{}/cgroup", pid))); }
-
-std::vector<ProcessGroup> readProcessGroups(const std::string& cgroupRoot, const std::string& controlGroup) {
-  std::map<std::string, ProcessGroup> byCommand;
-  const long pageSize = ::sysconf(_SC_PAGESIZE);
-  const fs::path dir = fs::path(cgroupRoot) / controlGroup.substr(!controlGroup.empty() && controlGroup.front() == '/' ? 1 : 0);
-  std::vector<fs::path> cgroups{dir};
-  std::error_code ec;
-  for (auto it = fs::recursive_directory_iterator(dir, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
-    if (it->is_directory(ec)) {
-      cgroups.push_back(it->path());
-    }
-  }
-  for (const auto& cgroup : cgroups) {
-    forEachLine(readFile(cgroup / "cgroup.procs"), [&](std::string_view line) {
-      if (line.empty()) {
-        return;
-      }
-      const std::string proc = std::format("/proc/{}", line);
-      std::string command = readFile(proc + "/comm");
-      if (command.empty()) {
-        return; // exited between the two reads
-      }
-      if (command.back() == '\n') {
-        command.pop_back();
-      }
-      // statm: size resident shared ...; resident is in pages.
-      const std::string statm = readFile(proc + "/statm");
-      const std::size_t space = statm.find(' ');
-      const std::uint64_t residentPages = space == std::string::npos ? 0 : toU64(std::string_view(statm).substr(space + 1));
-      auto& group = byCommand[command];
-      group.command = command;
-      ++group.count;
-      group.residentBytes += residentPages * static_cast<std::uint64_t>(pageSize);
-    });
-  }
-  std::vector<ProcessGroup> groups;
-  for (auto& [command, group] : byCommand) {
-    groups.push_back(std::move(group));
-  }
-  std::ranges::sort(groups, std::greater{}, &ProcessGroup::residentBytes);
-  return groups;
-}
 
 bool cgroupHasTerminal(const std::string& cgroupRoot, const std::string& controlGroup) {
   if (controlGroup.empty()) {

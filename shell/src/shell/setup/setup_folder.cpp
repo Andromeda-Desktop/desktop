@@ -371,6 +371,7 @@ namespace setup {
          .summary = i18n::tr("notifications.internal.setup-folder-changed"),
          .body = i18n::tr("notifications.internal.setup-folder-changed-body"),
          .target = NoticeTarget::SettingsPage{"your-setup"},
+         .urgency = Urgency::Low,
          .persistInHistory = true,
          .desktopEntry = "dev.andromeda.Settings"}
     );

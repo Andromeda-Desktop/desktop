@@ -337,8 +337,11 @@ namespace bar_detail {
       const float facingAfter = after.content ? islandInsets(after, inset).start : 0.0F;
       if (spacer.keepsClockRoom()) {
         // The islands on both sides of the clock stand islandGap from it.
-        const float clock = instance.clockWidth > 0.0F ? instance.clockWidth : Tokens::componentIslandCenterRestWidth * config.scale;
-        const float room = std::round(clock + 2.0F * Tokens::componentIslandGap * config.scale);
+        const float rest = instance.clockWidth > 0.0F ? instance.clockWidth : Tokens::componentIslandCenterRestWidth * config.scale;
+        const float clock = instance.clockDrawn > 0.0F ? instance.clockDrawn : rest;
+        const float gaps = 2.0F * Tokens::componentIslandGap * config.scale;
+        const float room = std::round(clock + gaps);
+        instance.clockGrown = room - std::round(rest + gaps);
         instance.clockMiddle = facingBefore + room * 0.5F;
         return facingBefore + room + facingAfter;
       }

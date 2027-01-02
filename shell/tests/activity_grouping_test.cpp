@@ -1,16 +1,22 @@
+#include "system/activity_details.h"
 #include "system/activity_service.h"
 #include "tests/test_check.h"
 #include "tests/test_main.h"
 
+#include <array>
 #include <chrono>
 #include <cmath>
+#include <csignal>
+#include <cstddef>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <map>
 #include <string>
-#include <utility>
+#include <sys/wait.h>
 #include <unistd.h>
+#include <utility>
+#include <vector>
 
 namespace fs = std::filesystem;
 
@@ -49,6 +55,51 @@ namespace {
       }
     }
     return nullptr;
+  }
+
+  // Apps start as forks of one process: what they still share counts once over all of them, and what one of them writes
+  // counts as its own.
+  void forkedProcessesAddUp() {
+    constexpr std::size_t kMib = 1024 * 1024;
+    constexpr std::size_t kShared = 64 * kMib;
+    constexpr std::size_t kWritten = 32 * kMib;
+    std::vector<char> memory(kShared, 1);
+    const std::uint64_t alone = readOwnMemory(::getpid()).bytes;
+    TEST_CHECK(alone >= kShared);
+
+    std::array<int, 2> ready{};
+    TEST_CHECK(::pipe(ready.data()) == 0);
+    std::array<pid_t, 3> children{};
+    for (std::size_t i = 0; i < children.size(); ++i) {
+      children[i] = ::fork();
+      TEST_CHECK(children[i] >= 0);
+      if (children[i] == 0) {
+        for (std::size_t at = 0; i == 0 && at < kWritten; at += 4096) {
+          static_cast<volatile char*>(memory.data())[at] = 2;
+        }
+        (void)!::write(ready[1], "r", 1);
+        ::pause();
+        ::_exit(0);
+      }
+    }
+    char byte = 0;
+    for (std::size_t i = 0; i < children.size(); ++i) {
+      TEST_CHECK(::read(ready[0], &byte, 1) == 1);
+    }
+    std::uint64_t sum = readOwnMemory(::getpid()).bytes;
+    for (const pid_t child : children) {
+      const OwnMemory own = readOwnMemory(child);
+      TEST_CHECK(!own.upperBound);
+      sum += own.bytes;
+    }
+    for (const pid_t child : children) {
+      ::kill(child, SIGKILL);
+      ::waitpid(child, nullptr, 0);
+    }
+    ::close(ready[0]);
+    ::close(ready[1]);
+    TEST_CHECK(sum >= alone + kWritten - 4 * kMib);
+    TEST_CHECK(sum <= alone + kWritten + 8 * kMib);
   }
 
 } // namespace
@@ -108,6 +159,7 @@ TEST_MAIN(activity_grouping) {
   TEST_CHECK(zen != nullptr && zen->units.size() == 2 && zen->hasWindow && zen->memoryBytes == 20 * mb);
   TEST_CHECK(zen->startedUsec == 200);
   TEST_CHECK(zen->swapBytes == 42 * mb); // the row's units add up
+  TEST_CHECK(zen->sharedBytes == 2 * 4096);
   TEST_CHECK(row(service, "opencode.service")->swapBytes == 0);
   const ActivityRow* foot = row(service, "foot");
   TEST_CHECK(foot != nullptr && foot->appId == "foot" && foot->hasWindow && foot->units.front() == "app-andromeda-1835-17.scope");
@@ -141,6 +193,7 @@ TEST_MAIN(activity_grouping) {
   service.setUnits(units);
   TEST_CHECK(row(service, "opencode.service") == nullptr);
 
+  forkedProcessesAddUp();
   fs::remove_all(root);
   return 0;
 }

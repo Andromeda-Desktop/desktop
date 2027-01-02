@@ -9,6 +9,7 @@
 #include "scripting/plugin_i18n.h"
 #include "scripting/plugin_panel_shell.h"
 #include "scripting/plugin_registry.h"
+#include "scripting/script_runtime.h"
 #include "shell/settings/plugin_store_tile.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_control_factory.h"
@@ -441,6 +442,8 @@ namespace settings {
       sub += " · " + (plugin.version.empty() ? std::string("?") : plugin.version);
       if (!plugin.compatible) {
         sub += " · " + i18n::tr("settings.plugins.plugins.incompatible-plugin-api");
+      } else if (scripting::pluginSlowed(plugin.id)) {
+        sub += " · " + i18n::tr("settings.plugins.plugins.slowed");
       } else if (plugin.updateAvailable) {
         sub += " · "
             + (plugin.availableVersion.empty()
