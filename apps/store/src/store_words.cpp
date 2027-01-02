@@ -76,6 +76,10 @@ namespace store_words {
     while (address.starts_with('/')) {
       address.remove_prefix(1);
     }
+    // An Android app's id has its kind before it: "apk/org.fossify.calendar".
+    constexpr std::string_view kAndroid = "apk/";
+    const bool android = address.starts_with(kAndroid);
+    address.remove_prefix(android ? kAndroid.size() : 0);
     address = address.substr(0, address.find_first_of("?#/"));
     const auto plain = [](char c) {
       return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '-' || c == '_';
@@ -83,7 +87,7 @@ namespace store_words {
     if (address.empty() || address.size() > 255 || !std::ranges::all_of(address, plain)) {
       return std::nullopt;
     }
-    return std::string(address);
+    return std::string(android ? kAndroid : std::string_view()) + std::string(address);
   }
 
   std::optional<std::string> pathOf(std::string_view address) {

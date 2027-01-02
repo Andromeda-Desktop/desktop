@@ -203,6 +203,9 @@ bool StorePages::mayWrite(const std::string& id) {
 void StorePages::ratings(Flex& page, const StoreApp& app, float width) {
   const float s = m_parts.scale();
   StoreData& data = m_parts.data();
+  if (!StoreData::rated(app.id)) {
+    return;
+  }
   using Opinions = StoreData::Opinions;
   const Opinions opinions = data.opinions();
   if (opinions == Opinions::Unasked || opinions == Opinions::No) {

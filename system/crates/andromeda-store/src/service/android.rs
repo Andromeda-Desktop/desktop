@@ -39,7 +39,7 @@ pub(super) fn source(apps: &Apps, offer: &Offer) -> Dict {
     put(&mut dict, "source", Source::FDroid.name());
     put(&mut dict, "version", offer.version.as_str());
     put(&mut dict, "download", offer.file.size);
-    put(&mut dict, "catalogue", apps.named(&offer.from));
+    put(&mut dict, "name", apps.named(&offer.from));
     dict
 }
 

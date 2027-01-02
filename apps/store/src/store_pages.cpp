@@ -542,7 +542,7 @@ std::unique_ptr<Flex> StorePages::appHeader(const StoreApp& app, bool wide) {
   words->addChild(m_parts.maker(made, Tokens::typeBody.size));
   const StoreInstalled* installed = data.installed(app.id);
   const bool file = installed != nullptr && installed->source == "file"; // no other place knows it
-  if (!file && data.opinions() == StoreData::Opinions::Yes) {
+  if (!file && StoreData::rated(app.id) && data.opinions() == StoreData::Opinions::Yes) {
     words->addChild(standing(app, wide));
   }
   head->addChild(std::move(words));
@@ -783,6 +783,8 @@ std::unique_ptr<Flex> StorePages::source(const StorePage& page) {
                                 b.setOnClick([this, app, &b] { m_actions.pickSource(app, b); });
                               }})));
     m_parts.watch(page.app.id, [pick](const StoreData::State& state) { pick->setEnabled(!state.busy()); });
+  } else if (from.source == "f-droid") {
+    top->addChild(m_parts.text(from.name.empty() ? name : from.name, Tokens::typeBody.size, ColorRole::Label2));
   }
   box->addChild(std::move(top));
   if (from.source == "f-droid") {

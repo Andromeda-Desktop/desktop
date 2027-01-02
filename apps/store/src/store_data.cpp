@@ -456,7 +456,7 @@ void StoreData::allowOpinions(bool yes) {
 }
 
 const std::optional<StoreDownloads>* StoreData::downloads(const std::string& id) {
-  if (opinions() != Opinions::Yes) {
+  if (opinions() != Opinions::Yes || !rated(id)) {
     return nullptr;
   }
   const auto [it, isNew] = m_downloads.try_emplace(id);
@@ -470,7 +470,7 @@ const std::optional<StoreDownloads>* StoreData::downloads(const std::string& id)
 }
 
 const std::optional<StoreRatings>* StoreData::ratings(const std::string& id) {
-  if (opinions() != Opinions::Yes) {
+  if (opinions() != Opinions::Yes || !rated(id)) {
     return nullptr;
   }
   const auto [it, isNew] = m_ratings.try_emplace(id);
