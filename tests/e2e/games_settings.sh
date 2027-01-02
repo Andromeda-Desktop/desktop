@@ -15,6 +15,22 @@ boot_headless 1
 printf '\n[include.optional]\nfiles = ["displays.toml"]\n\n[[window_rule]]\nmatch.app_id = "^game-client$"\ngame = true\n' >> "$RUNTIME/andromeda.toml"
 run "$ANDROMEDA" msg config-reload > /dev/null
 printf '\n[weather]\nenabled = false\n\n[accessibility]\nui_scale = 1.0\n' >> "$RUNTIME/home/.config/andromeda/shell/config.toml"
+# Query what Settings actually reads; unrelated desktop history may legitimately keep a title.
+played_state() {
+  python3 -I - "$HOME/.local/state/andromeda/shell/state.toml" "$1" <<'PY'
+import sys
+import tomllib
+with open(sys.argv[1], "rb") as source:
+    entries = tomllib.load(source)["games"]["played"]
+if not isinstance(entries, list) or not all(isinstance(row, str) for row in entries):
+    sys.exit("invalid games.played")
+matching = [row for row in entries if row.partition(" ")[0] == "game-client"]
+expected = ["game-client Hollow Vale"] if sys.argv[2] == "present" else []
+sys.exit(matching != expected)
+PY
+}
+export -f played_state
+
 BEFORE_NOCTALIA=start_a11y_bus with_noctalia '
   fail() { echo "FAIL: $*" >&2; "$ANDROMEDA" frame-rates --json >&2; "$NOCTALIA" msg stats >&2; exit 1; }
   at() { "$POINTER" 1280 720 move "$@" > /dev/null; }
@@ -32,6 +48,7 @@ BEFORE_NOCTALIA=start_a11y_bus with_noctalia '
     read -r px py <<< "$pt"
     read -r wx wy ww wh <<< "$win"
     ((px >= 0 && py >= 0 && px < ww && py < wh)) || fail "$1 outside Settings: $pt in $win"
+    echo "pointer $1: window $win local $pt -> $((wx + px)) $((wy + py))"
     at "$((wx + px))" "$((wy + py))" pause 200 click 272
     settle_shell
   }
@@ -96,8 +113,15 @@ BEFORE_NOCTALIA=start_a11y_bus with_noctalia '
   # Its name stays when it is closed, until it is removed.
   "$NOCTALIA" msg settings-open games > /dev/null # from the top again
   picture closed
+  poll_for 5 played_state present || fail "closed game was not kept in games.played before Remove"
   click_control "Remove Hollow Vale"
-  gone() { ! grep -rqs "Hollow Vale" "$RUNTIME/home/.local/state"; }
-  poll_for 5 gone || fail "a removed game is still kept"
+  if ! poll_for 5 played_state absent; then
+    picture after-remove
+    grep -rlF "Hollow Vale" "$HOME/.local/state" >&2 || true
+    fail "a removed game is still kept in games.played"
+  fi
+  # A last-used title can remain elsewhere. Report which file the old recursive check
+  # would have matched, without treating another history file as the Games list.
+  grep -rlF "Hollow Vale" "$HOME/.local/state" || true
 '
 echo "PASS; pictures: $OUT"

@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 1373b689f1d0b78a0fcbfb0fcdc96a12dfc56338
+          ref: 4f7761b63b2ac900dd23601d33413ce13efd61d0
           submodules: true
       # Without a login the run builds everything itself.
       - name: Log in to ghcr.io
@@ -53,6 +53,7 @@ jobs:
       - name: E2E
         env:
           NAMES: games_settings
+          UBUNTU_E2E_UNITS: "0" # Named native regression only; unrelated unit-suite results are recorded separately.
           UBUNTU_E2E_SHARD: 1/1
           UBUNTU_BUILD_LINKER: mold
           UBUNTU_BUILD_DEBUG_INFO: "0"
