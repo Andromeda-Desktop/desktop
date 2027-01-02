@@ -13,7 +13,7 @@ import tarfile
 
 from symbols_elf import Elf, members
 
-NOT_OURS = ("andromeda-link", "xwayland-satellite")
+NOT_OURS = ("andromeda-link", "droiduin", "xwayland-satellite")
 
 
 def main():

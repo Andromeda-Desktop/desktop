@@ -1,0 +1,76 @@
+# Adds the newest release of our droiduin (Andromeda-Desktop/droiduin, tag v*), which runs Android apps, to the pacman
+# repository and both apt repositories of this repo's releases. It releases in its own repo, which holds no token for
+# this one, so this runs hourly and publishes only where an index does not list that release's package yet.
+# tools/repo-publish.sh keeps every other package.
+name: release-droiduin
+
+on:
+  schedule:
+    - cron: "47 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-droiduin
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.due.outputs.tag }}
+      targets: ${{ steps.due.outputs.targets }}
+    steps:
+      - id: due
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release view -R Andromeda-Desktop/droiduin --json tagName -q .tagName)
+          gh release download "$tag" -R Andromeda-Desktop/droiduin -p SHA256SUMS -D new
+          sum() { awk -v end="$1" 'substr($2, length($2) - length(end) + 1) == end { print $1 }' new/SHA256SUMS | grep -xE '[a-f0-9]{64}'; }
+          arch=$(sum -x86_64.pkg.tar.zst) deb=$(sum _amd64.deb) due=()
+          gh release download repo -R "$GITHUB_REPOSITORY" -p andromeda.db.tar.gz -p Packages -D repo
+          gh release download debian -R "$GITHUB_REPOSITORY" -p Packages -D debian
+          tar -xzOf repo/andromeda.db.tar.gz > repo/arch
+          grep -qxF "$arch" repo/arch || due+=('{"kind":"arch","release":"repo"}')
+          grep -qxF "SHA256: $deb" repo/Packages || due+=('{"kind":"apt","release":"repo"}')
+          grep -qxF "SHA256: $deb" debian/Packages || due+=('{"kind":"apt","release":"debian"}')
+          targets=$(IFS=,; echo "[${due[*]}]")
+          echo "droiduin $tag: due for $targets"
+          { echo "tag=$tag"; echo "targets=$targets"; } >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: [check]
+    if: needs.check.outputs.targets != '[]'
+    runs-on: ubuntu-latest
+    container: ${{ matrix.target.kind == 'arch' && 'ghcr.io/andromeda-desktop/desktop-ci/archlinux:base-devel' || null }}
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.check.outputs.targets) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - if: matrix.target.kind == 'arch'
+        run: pacman -Syu --noconfirm --needed git github-cli
+      - if: matrix.target.kind == 'apt'
+        run: sudo apt-get install -y -qq dpkg-dev apt-utils > /dev/null
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: tools
+      - name: Repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_GPG_KEY: ${{ secrets.RELEASE_GPG_KEY }}
+          TAG: ${{ needs.check.outputs.tag }}
+          KIND: ${{ matrix.target.kind }}
+          RELEASE: ${{ matrix.target.release }}
+        run: |
+          if [[ $KIND == arch ]]; then pattern='droiduin-[0-9]*-x86_64.pkg.tar.zst'; else pattern='droiduin_*_amd64.deb'; fi
+          gh release download "$TAG" -R Andromeda-Desktop/droiduin -p "$pattern" -p SHA256SUMS -D pkg
+          (cd pkg && sha256sum --check --strict --ignore-missing SHA256SUMS && rm SHA256SUMS)
+          tools/link-packages-check.sh pkg droiduin
+          tools/repo-publish.sh "$KIND" "$RELEASE" pkg

@@ -97,6 +97,14 @@ jobs:
           else
             echo "::warning::no Link release: this release ships without Link's debs"
           fi
+      - name: Droiduin
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # andromeda depends on it, so a release without it must fail here.
+          gh release download -R Andromeda-Desktop/droiduin -p 'droiduin_*_amd64.deb' -D "$RUNNER_TEMP/droiduin"
+          git show "$GITHUB_WORKFLOW_SHA:tools/link-packages-check.sh" > "$RUNNER_TEMP/droiduin-packages-check.sh"
+          bash "$RUNNER_TEMP/droiduin-packages-check.sh" "$RUNNER_TEMP/droiduin" droiduin
       - name: Repository
         env:
           RELEASE_GPG_KEY: ${{ secrets.RELEASE_GPG_KEY }}
@@ -112,7 +120,7 @@ jobs:
           else
             apps=$(ANDROMEDA_APP=libdesk bash -e -c 'source pkg/PKGBUILD; echo "${pkgname[@]%-git}"')
           fi
-          for deb in "$out"/deb-$BASE/*.deb "$out"/xwayland-satellite-$BASE/*.deb "$RUNNER_TEMP"/link/*.deb; do
+          for deb in "$out"/deb-$BASE/*.deb "$out"/xwayland-satellite-$BASE/*.deb "$RUNNER_TEMP"/link/*.deb "$RUNNER_TEMP"/droiduin/*.deb; do
             name=$(basename "$deb")
             # Core release: the apps publish on their own tags (release-apps).
             [[ " $apps " != *" ${name%%_*} "* ]] || continue
