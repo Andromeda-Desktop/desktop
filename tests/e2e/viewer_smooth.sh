@@ -183,7 +183,8 @@ film() {
   sleep 0.1
   pkill -P "$pid" 2> /dev/null || true # it writes what it has, then ends
   wait "$pid" 2> /dev/null || true
-  python3 -I "$LOOK" "$how" "$name" "$record" "$OUT" "$X" "$Y" "$W" "$H" "$RUNTIME/shown" || FAILED=1
+  python3 -I "$LOOK" "$how" "$name" "$record" "$OUT" "$X" "$Y" "$W" "$H" "$RUNTIME/shown" > "$RUNTIME/looked" || { FAILED=1; grep "^FAIL" "$RUNTIME/looked" >> "$RUNTIME/faults" || true; }
+  cat "$RUNTIME/looked"
   rm -f "$record"
 }
 
@@ -282,10 +283,12 @@ stalled() {
   pkill -CONT -f -- "--record $RUNTIME/record"
 }
 SO_FAR=$FAILED
+cp "$RUNTIME/faults" "$RUNTIME/faults-so-far" 2> /dev/null || true
 film stalled blank 0.5 stalled > "$OUT/stalled.txt"
 sed -n "s/^FAIL: stalled: /stalled, as it has to be: /p" "$OUT/stalled.txt" | cut -c1-120
 grep -q "^FAIL: stalled: not recorded" "$OUT/stalled.txt" || { echo "FAIL: frames that were not recorded went unnoticed"; SO_FAR=1; }
 FAILED=$SO_FAR
 
-[[ $FAILED == 0 ]] || exit 1
+# Said once more at the end: the run on GitHub shows the last lines alone.
+[[ $FAILED == 0 ]] || { cat "$RUNTIME/faults-so-far" 2> /dev/null || true; exit 1; }
 echo "PASS"
