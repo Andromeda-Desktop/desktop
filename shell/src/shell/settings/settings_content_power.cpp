@@ -906,7 +906,7 @@ namespace settings {
       if (sources) {
         acts->addChild(
             ui::segmented({
-                .options = {{.label = text("on-battery")}, {.label = text("plugged-in")}},
+                .options = std::vector<ui::SegmentedOption>{{.label = text("on-battery")}, {.label = text("plugged-in")}},
                 .selectedIndex = onBattery ? 0U : 1U,
                 .scale = scale,
                 .compact = true,
