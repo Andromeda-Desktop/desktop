@@ -173,6 +173,9 @@ namespace android {
       if (object.contains("own_root")) {
         every.ownRoot = flag(object, "own_root", false);
       }
+      if (object.contains("developer")) {
+        every.developer = flag(object, "developer", false);
+      }
       return every;
     }
 
@@ -263,6 +266,8 @@ namespace android {
         every.keepClosed = on;
       } else if (key == "own_root") {
         every.ownRoot = on;
+      } else if (key == "developer") {
+        every.developer = on;
       } else if (key == "record_connections") {
         every.recordConnections = on;
       } else if (key == "http_proxy") {

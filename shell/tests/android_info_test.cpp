@@ -45,6 +45,7 @@ namespace {
     TEST_CHECK(!plain->trouble.has_value() && !plain->size.has_value() && !plain->sharpness.has_value());
     TEST_CHECK(runner->every.place == "Kathmandu" && !runner->every.keepRunning && runner->every.backSwipe);
     TEST_CHECK(runner->every.keepClosed == false && !runner->every.ownRoot); // the second: an older runner
+    TEST_CHECK(!runner->every.developer);
     TEST_CHECK(runner->every.folders.size() == 2 && !runner->every.folders.at("movies"));
     TEST_CHECK(runner->every.passwordApp.empty() && runner->every.passwordApps.size() == 1);
     TEST_CHECK(runner->hasPart("web") && !runner->hasPart("google") && !runner->hasPart("voices"));
@@ -62,7 +63,7 @@ namespace {
       "helpers": [{"package": "org.example.signin", "name": "Sign-in", "cgroup": null}, {"package": "../x"}],
       "every_app": {"record_connections": true, "http_proxy": null, "socks_proxy": "127.0.0.1:1080",
         "only_proxy": false, "device": "pixel_9", "devices": [{"key": "pixel_9", "name": "Pixel 9"}, {"name": "?"}],
-        "draw_with": "gl", "own_root": false},
+        "draw_with": "gl", "own_root": false, "developer": true},
       "parts": [{"key": "google", "added": true, "update": true, "push": true, "device_check": false}]})");
     TEST_CHECK(runner.has_value() && runner->helpers.size() == 1 && runner->helpers[0].cgroup.empty());
     TEST_CHECK(runner->part("google")->update && runner->part("google")->push);
@@ -73,6 +74,7 @@ namespace {
     TEST_CHECK(maps->reached.has_value() && maps->reached->size() == 1 && maps->reached->front().blocked);
     TEST_CHECK(maps->installApps == false && maps->fullAccess == true && maps->device == "pixel_9" && maps->vpn);
     TEST_CHECK(maps->powers == "ask" && maps->paused && runner->every.ownRoot == false);
+    TEST_CHECK(runner->every.developer == true);
     const android::App* offline = runner->find("org.example.offline");
     TEST_CHECK(!offline->reached.has_value() && !offline->fullAccess.has_value() && !offline->device.has_value());
     TEST_CHECK(runner->every.recordConnections && !runner->every.onlyProxy && runner->every.httpProxy.empty());

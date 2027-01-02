@@ -108,6 +108,7 @@ namespace android {
 
     std::optional<bool> keepClosed; // a closed app sleeps where the user left it; unset: an older runner
     std::optional<bool> ownRoot;    // apps that look for root find one of their own; unset: an older runner
+    std::optional<bool> developer;  // Android Studio and adb reach the apps; unset: an older runner
 
     bool operator==(const EveryApp&) const = default;
   };

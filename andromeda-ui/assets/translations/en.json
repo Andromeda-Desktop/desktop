@@ -3547,6 +3547,8 @@
       "all-fine": "All fine.",
       "fix": "Fix",
       "look-again": "Look again",
+      "developer": "Try apps from Android Studio",
+      "developer-why": "It finds this computer as a device",
       "full-logs": "Record everything for a day",
       "full-logs-why": "To find a problem",
       "full-logs-hint": "Turn it on, let the problem happen again, then look under What went wrong on the app's page. The records stay on this computer.",

@@ -727,6 +727,12 @@ namespace settings {
             row("palette", text("draw-with"), choose(std::move(ways), every.drawWith, scale, set("draw_with")), scale)
         );
       }
+      if (every.developer) {
+        more.push_back(twoLines(
+            glyph("code"), text("developer"), text("developer-why"),
+            toggle(text("developer"), *every.developer, scale, flip("developer")), scale
+        ));
+      }
       more.push_back(twoLines(
           glyph("file-text"), text("full-logs"), text("full-logs-why"),
           toggle(text("full-logs"), every.fullLogs, scale, flip("full_logs")), scale
