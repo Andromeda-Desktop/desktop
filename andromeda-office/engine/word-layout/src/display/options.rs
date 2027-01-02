@@ -49,6 +49,9 @@ pub struct DisplayOptions {
     /// Leave this object out of the page: while it is dragged, the preview under the pointer
     /// stands in for it, so the page must not also show it where it was.
     pub hide_object: Option<wordcraft_doc::Pos>,
+    /// What the text being drawn stands on, its own and its paragraph's shading aside: its table
+    /// cell's or its text box's colour. Automatic text is white on a dark one.
+    pub behind: Option<wordcraft_doc::props::Rgb>,
 }
 
 impl Default for DisplayOptions {
@@ -63,6 +66,7 @@ impl Default for DisplayOptions {
             hide_ink: false,
             revisions: MarkupOptions::default(),
             hide_object: None,
+            behind: None,
         }
     }
 }

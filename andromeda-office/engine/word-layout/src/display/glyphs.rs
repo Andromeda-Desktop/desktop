@@ -62,12 +62,13 @@ pub fn check_box(frame: Rect, checked: bool, color: Rgb, alpha: f32, out: &mut V
     }
 }
 
-/// Automatic colour is black, or white on a dark background.
+/// Automatic colour is black, or white on a dark background: one whose luma is under 59.5
+/// (measured in Word with 70 fills: on 3B3B3B and C40000 it is white, on 3C3C3C and C80000 black).
 pub fn text_color(c: &TextColor, background: Option<Rgb>) -> Rgb {
     match c {
         TextColor::Rgb(r) => *r,
         TextColor::Auto => {
-            if background.is_some_and(|b| b.luma() < 100.0) {
+            if background.is_some_and(|b| b.luma() < 59.5) {
                 Rgb::WHITE
             } else {
                 Rgb::BLACK

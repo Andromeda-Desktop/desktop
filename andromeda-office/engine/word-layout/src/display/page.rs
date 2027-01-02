@@ -54,6 +54,8 @@ pub struct ItemDisplay<'a> {
     warps: HashMap<u32, WarpedBox<'a>>,
     /// The page's text boxes (see [`text_frames`]): a turned one's lines are drawn turned.
     turned: Vec<(u32, Rect, Spin)>,
+    /// What the page's text stands on ([`behind`]).
+    fills: Fills,
 }
 
 impl<'a> ItemDisplay<'a> {
@@ -75,7 +77,8 @@ impl<'a> ItemDisplay<'a> {
             }
         }
         let turned = [&page.items, &page.header, &page.footer].into_iter().flat_map(|items| text_frames(items)).collect();
-        ItemDisplay { doc, page, authors: Authors::new(doc), clips: clipped_cells(&cells), warps, turned }
+        let fills = [&page.items, &page.header, &page.footer].into_iter().flat_map(|items| items.iter().filter_map(fill_of)).collect();
+        ItemDisplay { doc, page, authors: Authors::new(doc), clips: clipped_cells(&cells), warps, turned, fills }
     }
 
     /// The draw items of `it` alone, as [`page_display`] gives them for a page holding just it
@@ -84,6 +87,14 @@ impl<'a> ItemDisplay<'a> {
         let mut out = Vec::new();
         let items = std::slice::from_ref(it);
         let (_, ba) = dimming(opts);
+        let under;
+        let opts = match behind(&self.fills, &self.turned, it) {
+            Some(color) => {
+                under = DisplayOptions { behind: Some(color), ..opts.clone() };
+                &under
+            }
+            None => opts,
+        };
         if let Placed::Lines { story: StoryRef::Part(id), .. } = it
             && let Some(w) = self.warps.get(id)
         {
@@ -110,6 +121,32 @@ impl<'a> ItemDisplay<'a> {
         body_change_bars(self.doc, self.page, items, opts, ba, &mut out);
         out
     }
+}
+
+/// The colours table cells and text boxes put under their text: each with its area, and whether it
+/// is a shape's.
+type Fills = Vec<(Rect, Rgb, bool)>;
+
+fn fill_of(it: &Placed) -> Option<(Rect, Rgb, bool)> {
+    match it {
+        Placed::Fill { rect, color } => Some((*rect, *color, false)),
+        Placed::Shape { rect, fill: Some(wordcraft_doc::fill::Fill::Solid { color, transparency }), .. } if *transparency < 50.0 => {
+            Some((*rect, *color, true))
+        }
+        _ => None,
+    }
+}
+
+/// What the line `it` stands on: the last fill under it, a shape's only for a text box's own text.
+fn behind(fills: &Fills, frames: &[(u32, Rect, Spin)], it: &Placed) -> Option<Rgb> {
+    let Placed::Lines { story, x, y, para, l0, .. } = it else { return None };
+    if fills.is_empty() {
+        return None;
+    }
+    let height = para.lines.get(*l0).map_or(0.0, |l| l.height.min(24.0));
+    let at = wordcraft_geom::Point::new(x + 0.5, y + height / 2.0);
+    let boxed = matches!(story, StoryRef::Part(id) if frames.iter().any(|f| f.0 == *id));
+    fills.iter().rev().find(|(r, _, shape)| (boxed || !shape) && r.contains(at)).map(|f| f.1)
 }
 
 /// A page's draw items as two layers, its headers and footers then its body, each at full
@@ -162,7 +199,17 @@ fn stories_display(
             }
         };
         let mut done: Vec<u32> = Vec::new();
+        let mut fills: Fills = Vec::new();
         for it in items.iter() {
+            fills.extend(fill_of(it));
+            let under;
+            let opts = match behind(&fills, &frames, it) {
+                Some(color) => {
+                    under = DisplayOptions { behind: Some(color), ..opts.clone() };
+                    &under
+                }
+                None => opts,
+            };
             // The object being dragged is drawn by its preview instead: leave it out here.
             if hidden.as_ref().is_some_and(|h| h.hides(it)) {
                 continue;
