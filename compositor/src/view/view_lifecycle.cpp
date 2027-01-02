@@ -1372,6 +1372,13 @@ namespace andromeda {
       ++m_commitPresentations;
 #endif
       applyCornerRadius();
+      // A tile's box follows the client's min and max size when the client changes them.
+      if (const SizeHints hints = sizeHints(); std::exchange(m_arrangedHints, hints) != hints
+          && mapped()
+          && tiled()
+          && m_workspace != nullptr) {
+        m_workspace->markArrange();
+      }
       // Re-apply the owner's frame and clip, also mid-slide: a new size resets the buffer's. A tiled commit is not a
       // resize request: Chromium can change its geometry without changing configure, but the layout still owns its box.
       if (mapped() && tiled() && m_workspace != nullptr && (m_workspace->active() || m_workspace->switchTransitionActive())) {

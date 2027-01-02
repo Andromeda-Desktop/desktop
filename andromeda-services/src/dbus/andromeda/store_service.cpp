@@ -49,7 +49,7 @@ namespace {
     return {.id = field<std::string>(row, "id"), .name = field<std::string>(row, "name"),
             .summary = field<std::string>(row, "summary"), .developer = field<std::string>(row, "developer"),
             .verified = field<bool>(row, "verified"), .icon = field<std::string>(row, "icon"),
-            .insteadOf = field<std::string>(row, "instead-of"), .version = field<std::string>(row, "version"),
+            .iconAddress = field<std::string>(row, "icon-address"), .insteadOf = field<std::string>(row, "instead-of"), .version = field<std::string>(row, "version"),
             .released = field<std::int64_t>(row, "released")};
   }
 
@@ -333,6 +333,48 @@ void StoreBusService::places(std::function<void(std::vector<std::pair<std::strin
   });
 }
 
+void StoreBusService::origins(std::function<void(std::vector<StoreOrigin>)> done) {
+  ask<std::vector<VariantMap>>("Origins", kSearchTimeout, [done](const auto& /*error*/, const std::vector<VariantMap>& rows) {
+    std::vector<StoreOrigin> found;
+    for (const VariantMap& row : rows) {
+      found.push_back({.id = field<std::string>(row, "id"), .name = field<std::string>(row, "name"),
+                       .apps = field<std::uint32_t>(row, "apps"), .on = field<bool>(row, "on")});
+    }
+    done(std::move(found));
+  });
+}
+
+void StoreBusService::setOrigin(const std::string& id, bool on, Failed done) {
+  ask<>("SetOrigin", kSearchTimeout, [done](const auto& error) {
+    done(error.has_value() ? reasonOf(error->getName(), error->getMessage()) : std::string());
+  }, id, on);
+}
+
+void StoreBusService::ownCatalogues(std::function<void(std::vector<StoreOrigin>)> done) {
+  ask<std::vector<VariantMap>>("Catalogues", kSearchTimeout, [done](const auto& /*error*/, const std::vector<VariantMap>& rows) {
+    std::vector<StoreOrigin> found;
+    for (const VariantMap& row : rows) {
+      if (field<bool>(row, "own")) {
+        found.push_back({.id = field<std::string>(row, "address"), .name = field<std::string>(row, "name"),
+                         .apps = field<std::uint32_t>(row, "apps")});
+      }
+    }
+    done(std::move(found));
+  });
+}
+
+void StoreBusService::addCatalogue(const std::string& link, Failed done) {
+  ask<>("AddCatalogue", kOfferTimeout, [done](const auto& error) {
+    done(error.has_value() ? reasonOf(error->getName(), error->getMessage()) : std::string());
+  }, link);
+}
+
+void StoreBusService::removeCatalogue(const std::string& address, Failed done) {
+  ask<>("RemoveCatalogue", kSearchTimeout, [done](const auto& error) {
+    done(error.has_value() ? reasonOf(error->getName(), error->getMessage()) : std::string());
+  }, address);
+}
+
 void StoreBusService::tasks(std::function<void(std::vector<StoreTask>)> done) {
   using Rows = std::vector<sdbus::Struct<std::string, std::string, std::vector<std::string>>>;
   ask<Rows>("Tasks", kSearchTimeout, [done](const auto& /*error*/, const Rows& rows) {
@@ -550,7 +592,8 @@ void StoreBusService::updated(std::function<void(std::vector<StoreUpdated>)> don
   ask<std::vector<VariantMap>>("Updated", kSearchTimeout, [done](const auto& /*error*/, const std::vector<VariantMap>& rows) {
     std::vector<StoreUpdated> apps;
     for (const VariantMap& row : rows) {
-      apps.push_back({.app = appFrom(row), .before = field<std::string>(row, "before"), .at = field<std::int64_t>(row, "at"),
+      apps.push_back({.app = appFrom(row), .before = field<std::string>(row, "before"),
+                      .back = !row.contains("back") || field<bool>(row, "back"), .at = field<std::int64_t>(row, "at"),
                       .news = field<std::vector<std::string>>(row, "news")});
     }
     done(std::move(apps));

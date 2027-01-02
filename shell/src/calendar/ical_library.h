@@ -75,6 +75,9 @@ namespace calendar {
   // RECURRENCE-ID with its time zone; libical returns it without. The epoch when there is none.
   [[nodiscard]] std::chrono::system_clock::time_point recurrenceTime(icalcomponent* component);
 
+  // The zone named `tzid`, added to the calendar when it is not in there yet; null when nobody knows it.
+  [[nodiscard]] icaltimezone* zoneIn(icalcomponent* calendar, const std::string& tzid);
+
   // Every VEVENT under `component`, in file order.
   void collectVEvents(icalcomponent* component, std::vector<icalcomponent*>& out);
 

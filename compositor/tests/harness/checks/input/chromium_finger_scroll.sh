@@ -24,11 +24,12 @@ window() {
   await_active "$title"
   "$ANDROMEDA" settle > /dev/null
 }
-# known FACTOR: with a touchpad there, the program file is read when its window opens; a virtual one is not known before
-# its first scroll.
+# known TITLE FACTOR: with a touchpad there, the program file is read when its window opens; a virtual one is not known
+# before its first scroll, which has reached the window when this returns.
 known() {
   "$POINTER" 1280 720 move 640 360 axis vertical 1 axis-stop vertical
-  await_log_count "$ANDROMEDA_LOG" "touchpad scrolling of process $client (Chromium 156) is multiplied by $1 on Wayland"
+  await_log_count "$ANDROMEDA_LOG" "touchpad scrolling of process $client (Chromium 156) is multiplied by $2 on Wayland"
+  await_log_count "$ANDROMEDA_RUNTIME_DIR/$1.log" "pointer-axis-stop axis=0"
 }
 # The sum of the vertical axis values the window got, in thousandths.
 moved() {
@@ -56,7 +57,7 @@ gone() {
 }
 
 window browser "$BROWSER/chrome" browser
-known 0.208
+known browser 0.208
 scrolled browser 25000 5 "a finger scroll in a Chromium" axis vertical 60 axis vertical 60
 slow=()
 for _ in $(seq 60); do slow+=(axis vertical 0.25); done
@@ -70,7 +71,7 @@ scrolled other 120000 5 "a finger scroll in another app" axis vertical 60 axis v
 gone
 
 window fixed "$BROWSER/chrome" fixed --enable-features=WaylandUnscaledTouchpadScrolling
-known 1.000
+known fixed 1.000
 scrolled fixed 120000 5 "a finger scroll in a Chromium with its own fix on" axis vertical 60 axis vertical 60
 gone
 

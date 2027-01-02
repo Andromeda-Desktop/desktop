@@ -512,6 +512,7 @@ _wayland_sources = files(
   'src/wayland/popup_surface.cpp',
   'src/wayland/subsurface.cpp',
   'src/wayland/drag_and_drop.cpp',
+  'src/wayland/file_transfer.cpp',
   'src/wayland/pipe_io.cpp',
   'src/wayland/primary_selection.cpp',
   'src/wayland/drag_icon_surface.cpp',

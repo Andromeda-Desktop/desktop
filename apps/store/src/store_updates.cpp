@@ -41,7 +41,7 @@ namespace {
 
 std::unique_ptr<Node> StorePages::smallButton(const std::string& text, std::function<void()> onClick, const char* glyph) {
   const float s = m_parts.scale();
-  auto button = ui::button({.text = text, .controlHeight = Tokens::sizeControlM * s, .minWidth = 84.0F * s,
+  auto button = ui::button({.text = text, .fontSize = Tokens::typeBody.size * s, .controlHeight = Tokens::sizeControlM * s, .minWidth = 84.0F * s,
                             .onClick = std::move(onClick), .configure = [](Button& b) { b.setTabStop(true); }});
   if (glyph != nullptr) {
     button->setGlyph(glyph);
@@ -139,7 +139,7 @@ std::unique_ptr<Flex> StorePages::appUpdate(const StoreUpdate& update, bool done
   const bool asks = !update.wants.empty() && !done;
   std::string text = asks ? i18n::tr("store.updates.wants", "what", app_access::all(update.wants))
       : update.kept       ? i18n::tr("store.updates.kept", "version", update.here)
-      : update.open       ? tr("open")
+      : update.open       ? tr(StoreData::android(id) ? "open-android" : "open")
       : same              ? tr("same-version")
       : !news.empty()     ? news
                           : i18n::tr("store.updates.from", "version", update.here);
@@ -172,8 +172,10 @@ std::unique_ptr<Flex> StorePages::lately(const StoreUpdated& app) {
   const std::string news = firstOf(app.news);
   const bool named = !app.before.empty() && app.before != app.app.version;
   std::vector<std::unique_ptr<Node>> buttons;
-  buttons.push_back(smallButton(named ? i18n::tr("store.updates.back-to", "version", app.before) : tr("back"),
-                                [this, app] { m_actions.goBack(app); }, "history"));
+  if (app.back) {
+    buttons.push_back(smallButton(named ? i18n::tr("store.updates.back-to", "version", app.before) : tr("back"),
+                                  [this, app] { m_actions.goBack(app); }, "history"));
+  }
   auto art = ui::column({.align = FlexAlign::Stretch, .onClick = [this, id] { m_parts.actions().show(id); }});
   art->addChild(m_parts.icon(app.app, Tokens::sizeControlL));
   return updateRow({.art = std::move(art),
@@ -319,7 +321,7 @@ void StorePages::updates(Flex& page, float width) {
   words->addChild(m_parts.text(note, Tokens::typeBody.size, ColorRole::Label2, 2));
   head->addChild(std::move(words));
   if (!plain.empty()) {
-    auto all = ui::button({.text = i18n::tr("store.updates.all", "size", formatFileSize(bytes)),
+    auto all = ui::button({.text = i18n::tr("store.updates.all", "size", formatFileSize(bytes)), .fontSize = Tokens::typeBody.size * s,
                            .controlHeight = Tokens::sizeControlL * s, .variant = ButtonVariant::Primary, .minWidth = 168.0F * s,
                            .radius = Tokens::sizeControlL * s / 2.0F,
                            .onClick = [&data, plain] {

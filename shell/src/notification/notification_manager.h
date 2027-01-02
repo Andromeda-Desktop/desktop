@@ -2,6 +2,7 @@
 
 #include "core/signal.h"
 #include "core/timer_manager.h"
+#include "notification/app_call.h"
 #include "notification/app_mutes.h"
 #include "notification/one_alert.h"
 #include "notification.h"
@@ -228,6 +229,8 @@ public:
 
   // All stored notifications.
   [[nodiscard]] const std::deque<Notification>& all() const noexcept;
+  // The calls of apps, the newest first, without a ringing one that a Focus or Do Not Disturb holds back.
+  [[nodiscard]] std::vector<AppCall> calls() const;
 
   // Recent notification history including closed notifications.
   [[nodiscard]] const std::deque<NotificationHistoryEntry>& history() const noexcept;

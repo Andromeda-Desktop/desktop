@@ -1184,6 +1184,11 @@ void SettingsWindow::addPageTitle(float scale) {
   row->addChild(makeLabel(
       pageTitle(), Tokens::typeTitle1.size * scale, colorSpecFromRole(ColorRole::Label1), FontWeight::SemiBold
   ));
+  if (android) {
+    if (auto state = settings::androidTitleState(androidContext(scale)); state != nullptr) {
+      row->addChild(std::move(state));
+    }
+  }
   if (const auto shown = pageSwitch(); shown.has_value() && m_detail.empty()) {
     row->addChild(ui::spacer());
     row->addChild(
@@ -1965,7 +1970,7 @@ std::unique_ptr<Flex> SettingsWindow::buildHeaderRow(float scale) {
     const std::string target = searching      ? i18n::tr("settings.window.back")
         : m_detail.empty() && parent != nullptr ? i18n::tr(settings::settingsPageLabelKey(*parent))
         : m_detail.empty() || page == nullptr ? i18n::tr("settings.window.all-settings")
-        : !settings::android_page::parentOf(m_detail).empty() ? i18n::tr("settings.android.title")
+        : !settings::android_page::parentOf(m_detail).empty() ? settings::android_page::parentTitle(m_detail)
                                               : i18n::tr(settings::settingsPageLabelKey(*page));
     if (narrow && field) {
       row->addChild(iconButton(Style::rtl() ? "chevron-right" : "chevron-left", "settings.window.back", [this] {
@@ -2703,13 +2708,13 @@ void SettingsWindow::refreshSettingsRegistry(const Config& cfg) {
                 .action = [this] { openCalendarAccountEditor(std::nullopt); },
                 .glyph = "plus",
             },
-        .searchText = "calendar add account icloud caldav ics ical subscription vdir vdirsyncer local",
+        .searchText = "calendar add account icloud caldav ics ical subscription vdir vdirsyncer local android",
     };
     it = m_settingsRegistry.insert(it, std::move(addBtn));
     ++it;
 
     for (const CalendarConfig::Account& account : calendarSettings(cfg).accounts) {
-      if (account.type != "google" && account.type != "caldav" && account.type != "ics" && account.type != "vdir") {
+      if (account.type != "google" && account.type != "caldav" && account.type != "ics" && !account.here()) {
         continue;
       }
       using Action = CalendarService::AccountStatus::Action;

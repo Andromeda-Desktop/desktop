@@ -81,4 +81,14 @@ for interface in "${RESTRICTED_GLOBALS[@]}"; do
   "$SECURITY_CONTEXT_CLIENT" "$GLOBAL_CLIENT" "$interface" absent
 done
 
+# The Android runtime's apps may attach a window to the app that opened it, and get nothing else on top.
+for interface in "${RESTRICTED_GLOBALS[@]}"; do
+  expected=absent
+  [[ $interface == zxdg_importer_v2 ]] && expected=present
+  SECURITY_CONTEXT_ENGINE=Droiduin "$SECURITY_CONTEXT_CLIENT" "$GLOBAL_CLIENT" "$interface" "$expected"
+done
+for engine in droiduin Droiduin2 org.flatpak; do
+  SECURITY_CONTEXT_ENGINE=$engine "$SECURITY_CONTEXT_CLIENT" "$GLOBAL_CLIENT" zxdg_importer_v2 absent
+done
+
 echo "security-context clients receive only reviewed normal app globals"

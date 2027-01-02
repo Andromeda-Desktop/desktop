@@ -51,9 +51,9 @@ fn agent() -> &'static ureq::Agent {
 }
 
 /// The file of the picture at `address`, fetched when it is not on disk yet. Blocking.
-pub fn picture(folder: &Path, address: &str) -> Result<PathBuf> {
-    if !allowed(address) {
-        bail!("not a picture of Flathub: {address}");
+pub fn picture(folder: &Path, address: &str, catalogued: impl Fn(&str) -> bool) -> Result<PathBuf> {
+    if !allowed(address) && !catalogued(address) {
+        bail!("not a picture of Flathub or F-Droid: {address}");
     }
     let file = folder.join(name(address));
     if file.is_file() {
@@ -112,7 +112,7 @@ mod tests {
         assert!(allowed("https://dl.flathub.org/media/org/a.png"));
         for address in ["http://dl.flathub.org/a.png", "https://dl.flathub.org.evil.org/a", "file:///etc/passwd", ""] {
             assert!(!allowed(address), "{address}");
-            assert!(picture(Path::new("/nowhere"), address).is_err());
+            assert!(picture(Path::new("/nowhere"), address, |_| false).is_err());
         }
         assert!(
             is_picture(b"\x89PNG\r\n\x1a\n...") && is_picture(b"RIFF....WEBPVP8 ") && is_picture(b"\xff\xd8\xff\xe0")

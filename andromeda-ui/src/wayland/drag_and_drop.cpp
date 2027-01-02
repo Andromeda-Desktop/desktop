@@ -2,6 +2,7 @@
 
 #include "core/deferred_call.h"
 #include "core/log.h"
+#include "wayland/file_transfer.h"
 #include "wayland/pipe_io.h"
 #include "wayland/wayland_connection.h"
 
@@ -93,11 +94,20 @@ DragAndDrop::~DragAndDrop() {
   }
 }
 
+namespace {
+  void offerFiles(std::vector<std::string>& mimes) {
+    if (std::ranges::contains(mimes, uri::kUriListMime) && !std::ranges::contains(mimes, file_transfer::kMime)) {
+      mimes.emplace_back(file_transfer::kMime);
+    }
+  }
+}
+
 bool DragAndDrop::startDrag(wl_surface* origin, std::uint32_t serial, Drag drag) {
   if (m_source != nullptr) {
     onSourceDone(false);
   }
   m_drag = std::move(drag);
+  offerFiles(m_drag.mimeTypes);
   m_sourceAction = None;
   m_performed = false;
   m_source = wl_data_device_manager_create_data_source(m_manager);
@@ -130,12 +140,23 @@ namespace {
       pipe_io::sendBytes(std::exchange(pipe->fd, -1), bytes);
     });
   }
+
+  // `source` is a Drag or a Selection.
+  void send(const auto& source, const std::string& mime, int fd) {
+    if (mime == file_transfer::kMime) {
+      return sendLater(
+          [&source](const std::string&, std::function<void(const std::string&)> reply) {
+            if (!source.dataLater) return file_transfer::key(source.data ? source.data(uri::kUriListMime) : std::string(), std::move(reply));
+            source.dataLater(uri::kUriListMime, [reply = std::move(reply)](const std::string& uris) { file_transfer::key(uris, reply); });
+          },
+          mime, fd);
+    }
+    if (source.dataLater) return sendLater(source.dataLater, mime, fd);
+    pipe_io::sendBytes(fd, source.data ? source.data(mime) : std::string());
+  }
 }
 
-void DragAndDrop::onSourceSend(const char* mime, int fd) {
-  if (m_drag.dataLater) return sendLater(m_drag.dataLater, mime, fd);
-  pipe_io::sendBytes(fd, m_drag.data ? m_drag.data(mime) : std::string());
-}
+void DragAndDrop::onSourceSend(const char* mime, int fd) { send(m_drag, mime, fd); }
 
 void DragAndDrop::onSourceDone(bool dropped) {
   if (m_source == nullptr) {
@@ -198,6 +219,7 @@ bool DragAndDrop::setSelection(std::uint32_t serial, Selection selection) {
   // empties the clipboard for a moment, and a clipboard manager then restores the old content over the new.
   wl_data_source* previous = m_selectionSource;
   m_selection = std::move(selection);
+  offerFiles(m_selection.mimeTypes);
   m_selectionSource = wl_data_device_manager_create_data_source(m_manager);
   wl_data_source_add_listener(m_selectionSource, &kSelectionListener, this);
   for (const std::string& mime : m_selection.mimeTypes) {
@@ -214,8 +236,7 @@ bool DragAndDrop::setSelection(std::uint32_t serial, Selection selection) {
 
 void DragAndDrop::onSelectionSend(const char* mime, int fd) {
   if (!std::ranges::contains(m_selection.mimeTypes, std::string_view(mime))) return pipe_io::sendBytes(fd, {});
-  if (m_selection.dataLater) return sendLater(m_selection.dataLater, mime, fd);
-  pipe_io::sendBytes(fd, m_selection.data ? m_selection.data(mime) : std::string());
+  send(m_selection, mime, fd);
 }
 
 void DragAndDrop::readOwnedSelection(const std::vector<std::string>& accepted,

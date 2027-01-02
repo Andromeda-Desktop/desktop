@@ -84,6 +84,7 @@ _sources = files(
   'src/dbus/shell1/shell_text_client.cpp',
   'src/dbus/link/link_lock_client.cpp',
   'src/dbus/link/link_phone_state.cpp',
+  'src/dbus/link/phone_apps.cpp',
   'src/dbus/network/iwd_diagnostics.cpp',
   'src/dbus/network/network_lock_client.cpp',
   'src/dbus/network/agent_registration.cpp',

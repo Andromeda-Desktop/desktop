@@ -7,6 +7,7 @@
 #include <iterator>
 #include <nlohmann/json.hpp>
 #include <ranges>
+#include <tuple>
 
 namespace android {
   namespace {
@@ -79,6 +80,9 @@ namespace android {
           .keysBound = static_cast<std::uint32_t>(number(object, "keys_bound")),
           .memory = static_cast<std::uint32_t>(number(object, "memory")),
       };
+      if (const auto rate = object.find("full_rate"); rate != object.end() && rate->is_boolean()) {
+        app.fullRate = rate->get<bool>();
+      }
       if (app.name.empty()) {
         app.name = app.package;
       }
@@ -88,11 +92,15 @@ namespace android {
               .key = text(may, "key"),
               .value = text(may, "value"),
               .choices = texts(list(may, "choices")),
+              .used = static_cast<std::int64_t>(number(may, "used")),
           });
         }
       }
       if (const auto it = object.find("size"); it != object.end() && it->is_number()) {
         app.size = it->get<double>();
+      }
+      if (const auto it = object.find("sharpness"); it != object.end()) {
+        app.sharpness = it->is_number() ? it->get<double>() : 0.0;
       }
       if (const auto it = object.find("internet"); it != object.end() && it->is_boolean()) {
         app.internet = it->get<bool>();
@@ -109,6 +117,31 @@ namespace android {
             .log = text(*it, "log"),
         };
       }
+      app.cgroup = text(object, "cgroup");
+      if (object.contains("connects_to")) {
+        app.reached.emplace();
+        for (const json& place : list(object, "connects_to")) {
+          if (place.is_object() && !text(place, "name").empty()) {
+            app.reached->push_back({
+                .name = text(place, "name"),
+                .time = static_cast<std::int64_t>(number(place, "time")),
+                .blocked = flag(place, "blocked", false),
+            });
+          }
+        }
+      }
+      if (object.contains("install_apps")) {
+        app.installApps = flag(object, "install_apps", false);
+      }
+      if (object.contains("full_access")) {
+        app.fullAccess = flag(object, "full_access", false);
+      }
+      if (object.contains("device")) {
+        app.device = text(object, "device");
+      }
+      app.vpn = flag(object, "vpn", false);
+      app.powers = text(object, "powers");
+      app.paused = flag(object, "paused", false);
       return app;
     }
 
@@ -124,6 +157,13 @@ namespace android {
           .passwordApps = named(list(object, "password_apps"), "id"),
           .blocked = texts(list(object, "blocked")),
           .fullLogs = flag(object, "full_logs", false),
+          .recordConnections = flag(object, "record_connections", false),
+          .httpProxy = text(object, "http_proxy"),
+          .socksProxy = text(object, "socks_proxy"),
+          .onlyProxy = flag(object, "only_proxy", true),
+          .device = text(object, "device"),
+          .devices = named(list(object, "devices"), "key"),
+          .drawWith = text(object, "draw_with"),
       };
       if (const auto it = object.find("folders"); it != object.end() && it->is_object()) {
         for (const auto& [key, seen] : it->items()) {
@@ -131,6 +171,15 @@ namespace android {
             every.folders[key] = seen.get<bool>();
           }
         }
+      }
+      if (object.contains("keep_closed")) {
+        every.keepClosed = flag(object, "keep_closed", true);
+      }
+      if (object.contains("own_root")) {
+        every.ownRoot = flag(object, "own_root", false);
+      }
+      if (object.contains("developer")) {
+        every.developer = flag(object, "developer", false);
       }
       return every;
     }
@@ -142,10 +191,6 @@ namespace android {
                                             : std::string(text.substr(from, text.find_last_not_of(kSpace) - from + 1));
     }
 
-    bool nameChar(char c) {
-      return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.';
-    }
-
   } // namespace
 
   const App* Runner::find(std::string_view package) const {
@@ -153,9 +198,14 @@ namespace android {
     return it == apps.end() ? nullptr : &*it;
   }
 
-  bool Runner::hasPart(std::string_view key) const {
+  const Part* Runner::part(std::string_view key) const {
     const auto it = std::ranges::find(parts, key, &Part::key);
-    return it != parts.end() && it->added;
+    return it == parts.end() ? nullptr : &*it;
+  }
+
+  bool Runner::hasPart(std::string_view key) const {
+    const Part* found = part(key);
+    return found != nullptr && found->added;
   }
 
   std::optional<Runner> parseRunner(std::string_view source) {
@@ -169,6 +219,15 @@ namespace android {
         runner.apps.push_back(readApp(app));
       }
     }
+    for (const json& helper : list(root, "helpers")) {
+      if (helper.is_object() && validPackage(text(helper, "package"))) {
+        runner.helpers.push_back({
+            .package = text(helper, "package"),
+            .name = text(helper, "name"),
+            .cgroup = text(helper, "cgroup"),
+        });
+      }
+    }
     if (const auto it = root.find("every_app"); it != root.end() && it->is_object()) {
       runner.every = readEvery(*it);
     }
@@ -178,6 +237,9 @@ namespace android {
             .key = text(part, "key"),
             .added = flag(part, "added", false),
             .downloadBytes = number(part, "download_bytes"),
+            .update = flag(part, "update", false),
+            .push = flag(part, "push", false),
+            .deviceCheck = flag(part, "device_check", false),
         });
       }
     }
@@ -201,8 +263,30 @@ namespace android {
         every.backSwipe = on;
       } else if (key == "full_logs") {
         every.fullLogs = on;
+      } else if (key == "keep_closed") {
+        every.keepClosed = on;
+      } else if (key == "own_root") {
+        every.ownRoot = on;
+      } else if (key == "developer") {
+        every.developer = on;
+      } else if (key == "record_connections") {
+        every.recordConnections = on;
+      } else if (key == "http_proxy") {
+        every.httpProxy = chosen;
+      } else if (key == "socks_proxy") {
+        every.socksProxy = chosen;
+      } else if (key == "only_proxy") {
+        every.onlyProxy = on;
+      } else if (key == "device") {
+        every.device = value;
+      } else if (key == "draw_with") {
+        every.drawWith = value;
       } else if (key == "password_app") {
         every.passwordApp = chosen;
+      } else if (key == "google.push" || key == "google.device-check") {
+        if (const auto it = std::ranges::find(runner.parts, "google", &Part::key); it != runner.parts.end()) {
+          (key == "google.push" ? it->push : it->deviceCheck) = on;
+        }
       } else if (key == "blocked") {
         every.blocked.clear();
         for (const auto part : std::views::split(value, ' ')) {
@@ -236,8 +320,24 @@ namespace android {
         number(size);
         app.size = size;
       }
+    } else if (key == "sharpness") {
+      double times = 0.0;
+      number(times);
+      app.sharpness = times;
     } else if (key == "internet") {
       app.internet = on;
+    } else if (key == "install_apps") {
+      app.installApps = on;
+    } else if (key == "full_access") {
+      app.fullAccess = on;
+    } else if (key == "vpn") {
+      app.vpn = on;
+    } else if (key == "powers") {
+      app.powers = chosen;
+    } else if (key == "paused") {
+      app.paused = on;
+    } else if (key == "device") {
+      app.device = chosen;
     } else if (key == "keep_running") {
       app.keepRunning = on;
     } else if (key == "language") {
@@ -248,6 +348,8 @@ namespace android {
       app.openLinks = on;
     } else if (key == "finger_mouse") {
       app.fingerMouse = on;
+    } else if (key == "full_rate") {
+      app.fullRate = on;
     } else if (key == "keys") {
       app.keys = on;
     } else if (key == "memory") {
@@ -255,56 +357,6 @@ namespace android {
     } else if (const auto may = std::ranges::find(app.mayUse, key, &MayUse::key); may != app.mayUse.end()) {
       may->value = value;
     }
-  }
-
-  bool validPackage(std::string_view name) {
-    return name.size() <= 255 && name.contains('.') && !name.starts_with('.') && !name.ends_with('.')
-        && !name.contains("..") && std::ranges::all_of(name, nameChar);
-  }
-
-  bool validApkName(std::string_view name) {
-    return name.size() <= 200 && name.ends_with(".apk") && !name.starts_with('.')
-        && std::ranges::all_of(name, [](char c) { return nameChar(c) || c == '-'; });
-  }
-
-  std::optional<std::vector<PhoneApp>> parsePhoneApps(std::string_view source) {
-    const json root = json::parse(source, nullptr, false);
-    if (!root.is_object() || !root.contains("apps")) {
-      return std::nullopt;
-    }
-    std::vector<PhoneApp> apps;
-    for (const json& object : list(root, "apps")) {
-      if (!object.is_object() || !validPackage(text(object, "package"))) {
-        continue;
-      }
-      PhoneApp app{
-          .package = text(object, "package"),
-          .name = trimmed(text(object, "name")),
-          .version = text(object, "version"),
-          .versionCode = number(object, "version_code"),
-          .bytes = number(object, "bytes"),
-      };
-      if (app.name.empty()) {
-        app.name = app.package;
-      }
-      if (const auto code = object.find("code"); code != object.end() && code->is_object()) {
-        for (const auto& [chip, libraries] : code->items()) {
-          if (libraries.is_array() && !libraries.empty()) {
-            app.chips.push_back(chip);
-          }
-        }
-      }
-      apps.push_back(std::move(app));
-    }
-    std::ranges::sort(apps, [](const PhoneApp& a, const PhoneApp& b) {
-      return std::ranges::lexicographical_compare(a.name, b.name, {}, ::tolower, ::tolower);
-    });
-    return apps;
-  }
-
-  bool runsHere(const PhoneApp& app, bool phoneOnlyPart) {
-    const auto made = [&app](std::string_view chip) { return std::ranges::contains(app.chips, chip); };
-    return app.chips.empty() || made("x86_64") || (phoneOnlyPart && made("arm64-v8a"));
   }
 
   Inspected parseInspected(std::string_view source) {
@@ -381,6 +433,23 @@ namespace android {
     }
     constexpr std::string_view kName = "droiduin: ";
     return last.starts_with(kName) ? last.substr(kName.size()) : last;
+  }
+
+  std::vector<Used>
+  recentlyUsed(const Runner& runner, const std::vector<std::pair<std::string, std::string>>& recording) {
+    std::vector<Used> out;
+    for (const App& app : runner.apps) {
+      for (const MayUse& may : app.mayUse) {
+        if (may.used > 0) {
+          out.push_back({.app = &app, .key = may.key, .when = may.used,
+                         .now = std::ranges::contains(recording, std::pair{app.name, may.key})});
+        }
+      }
+    }
+    std::ranges::stable_sort(out, [](const Used& a, const Used& b) {
+      return std::tie(b.now, b.when) < std::tie(a.now, a.when);
+    });
+    return out;
   }
 
 } // namespace android

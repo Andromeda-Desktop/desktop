@@ -551,10 +551,14 @@ private:
   void addPrintersContent(float scale);
   // Android apps: the line on Apps and tools, and the pages it opens. The model is made with the first of them.
   AndroidModel& androidModel();
+  void openAndroid(std::string_view package);
+  void nameAndroidApp();
   [[nodiscard]] settings::SettingsAndroidContext androidContext(float scale);
   void addAndroidContent(float scale);
   void chooseAndroidFile();
   [[nodiscard]] bool androidShown() const;
+  // Who records now: app name and "microphone" or "camera".
+  [[nodiscard]] std::vector<std::pair<std::string, std::string>> androidRecording() const;
   void addAgentsContent(float scale);
   [[nodiscard]] bool agentsShown() const;
   void onAgentsPageChanged();
@@ -629,6 +633,8 @@ private:
       bool rebuildWhenUnchanged = false
   );
   void openActionsMenu();
+  // A menu under `anchor`, or closes the one that is open; `chosen` gets the entry's id once the menu is gone.
+  void openMenu(const Node* anchor, std::vector<ContextMenuControlEntry> entries, std::function<void(int)> chosen);
   void openConfigExportDialog();
   void showDeleteAlert(std::string title, std::string body, std::string action, std::function<void()> onConfirm);
   void openBarWidgetAddPopup(const std::vector<std::string>& lanePath);
@@ -911,6 +917,7 @@ private:
   // Created when the Printers page first shows.
   std::unique_ptr<PrintersModel> m_printers;
   std::unique_ptr<AndroidModel> m_android;
+  std::vector<std::pair<std::string, std::string>> m_androidRecording; // as the page shows it
   std::unique_ptr<AgentsModel> m_agents;
   settings::AgentAtWork m_agentAtWork;
   Timer m_agentsRetry;

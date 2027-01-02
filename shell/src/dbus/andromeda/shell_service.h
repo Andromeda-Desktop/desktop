@@ -16,10 +16,14 @@ class CalculatorService;
 class AlarmService;
 class CountdownService;
 struct LockAlarm;
+struct LockCall;
 class NotificationManager;
 
 // What the lock screen shows of the alarms that ring.
 [[nodiscard]] std::vector<LockAlarm> lockAlarms(const AlarmService& alarms);
+[[nodiscard]] std::vector<LockCall> lockCalls(const NotificationManager& notifications);
+// What the call's own button does; nothing once it rings no more.
+void answerLockCall(NotificationManager& notifications, std::uint32_t id, bool accept);
 
 // org.andromeda.Shell1: what Andromeda Link's link-session needs from the shell. Do Not Disturb, read and set, with
 // PropertiesChanged; ScreenOff and ScreenOn(), with the read-only ScreenOff (every output off) and PropertiesChanged;
@@ -27,7 +31,8 @@ class NotificationManager;
 // unseen notification groups the lock screen shows, no content; lock_notice_wire.h) and LockTimers (the user's timers;
 // lock_timer_wire.h), with PropertiesChanged; StopTimer(id) and AddTimerMinute(id). For the Time app also
 // PauseTimer(id), ResumeTimer(id) and StartTimer(ms, name) -> id, 0 when it set none. LockAlarms (those that ring;
-// lock_alarm_wire.h), with PropertiesChanged; StopAlarm(id) and SnoozeAlarm(id).
+// lock_alarm_wire.h), with PropertiesChanged; StopAlarm(id) and SnoozeAlarm(id). LockCalls (those that ring in apps;
+// lock_call_wire.h), with PropertiesChanged; AnswerCall(id) and DeclineCall(id).
 // For the Viewer: SearchWeb(s text, s activation_token) and ReadText(s) on text selected in a picture or a document.
 class AndromedaShellService {
 public:
@@ -88,6 +93,7 @@ private:
   std::unique_ptr<sdbus::IObject> m_object;
   bool m_doNotDisturb;
   std::vector<LockNoticeGroup> m_lockNotices;
+  std::vector<LockCall> m_lockCalls;
   bool m_lockNoticesPending = false;
   int m_eventToken = 0;
   int m_unreadToken = 0;

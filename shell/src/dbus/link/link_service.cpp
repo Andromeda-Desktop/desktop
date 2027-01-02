@@ -1,6 +1,8 @@
 #include "dbus/link/link_service.h"
 
+#include "app_catalog/desktop_entry.h"
 #include "core/log.h"
+#include "system/app_handoff.h"
 #include "core/process/process.h"
 #include "dbus/session_bus.h"
 #include "i18n/i18n.h"
@@ -137,12 +139,12 @@ LinkService::LinkService(
     m_outcome = LinkPairingOutcome{.paired = false, .detail = reason};
     notify();
   });
-  m_link->uponSignal("SharingAnswered")
+  m_link->uponSignal("LinkApp")
       .onInterface(kLinkInterface)
-      .call([this](const std::string& deviceId, const std::string& feature, bool allowed) {
-        if (m_sharingCallback) {
-          m_sharingCallback(deviceId, feature, allowed);
-        }
+      .call([this](const std::string& /*deviceId*/, const std::string& url, const std::string& /*package*/,
+                   const std::string& label) {
+        m_appLink = url;
+        m_appLabel = label;
       });
   m_link->uponSignal("Received")
       .onInterface(kLinkInterface)
@@ -521,30 +523,89 @@ void LinkService::onReceived(const std::string& deviceId, const std::string& kin
     kLog.warn("Received with unknown kind {}", kind);
     return;
   }
-  const bool link = kind == "link" && event_link::isWebLink(text);
   const auto device = std::ranges::find(m_devices, deviceId, &LinkDevice::id);
   const std::string name = device != m_devices.end() ? device->name : deviceId;
+  if (kind == "link" && event_link::isWebLink(text)) {
+    const std::string phoneApp = text == m_appLink ? m_appLabel : std::string{};
+    app_handoff::findApp(
+        text, [this, name, text, phoneApp, alive = std::weak_ptr<int>(m_alive)](std::optional<DesktopEntry> here) {
+          if (!alive.expired()) {
+            showReceivedLink(name, text, here, phoneApp);
+          }
+        }
+    );
+    return;
+  }
+  const NoticeCode copy = [this, text](std::uint32_t, const std::string&) { (void)m_clipboard.copyText(text); };
+  const std::string label = i18n::tr("notifications.internal.link-copy");
+  (void)m_notifications.addInternal(
+      {.appName = i18n::tr("notifications.internal.link"),
+       .summary = i18n::tr("notifications.internal.link-received-text", "device", name),
+       .body = text,
+       .target = NoticeTarget::Nothing{},
+       // "default" makes a click on the toast do the same as the button.
+       .buttons = {{"default", label, copy}, {"copy", label, copy}},
+       .icon = "andromeda-glyph:device-mobile"}
+  );
+}
+
+// An address that one of the Android apps here opens goes on in that app; any other is the browser's.
+void LinkService::showReceivedLink(
+    const std::string& device, const std::string& url, const std::optional<DesktopEntry>& here,
+    const std::string& phoneApp
+) {
   ShellNotice notice{
       .appName = i18n::tr("notifications.internal.link"),
-      .summary = i18n::tr(
-          link ? "notifications.internal.link-received-link" : "notifications.internal.link-received-text", "device",
-          name
-      ),
-      .body = text,
-      .target = NoticeTarget::Nothing{},
+      .summary = i18n::tr("notifications.internal.link-received-link", "device", device),
+      .body = url,
+      .target = NoticeTarget::Link{url},
+      .persistInHistory = true,
       .icon = "andromeda-glyph:device-mobile",
   };
-  if (link) {
-    notice.target = NoticeTarget::Link{text};
-    notice.buttons = {{"open", i18n::tr("notifications.internal.link-open"), notice.target}};
-    notice.persistInHistory = true;
-  } else {
-    const NoticeCode copy = [this, text](std::uint32_t, const std::string&) { (void)m_clipboard.copyText(text); };
-    // "default" makes a click on the toast do the same as the button.
-    const std::string label = i18n::tr("notifications.internal.link-copy");
-    notice.buttons = {{"default", label, copy}, {"copy", label, copy}};
+  // The address in the body puts the button for the browser on the card (notification_link.h).
+  if (here.has_value()) {
+    const NoticeCode open = [entry = *here, url](std::uint32_t, const std::string& token) {
+      if (!app_handoff::openIn(entry, url, token)) {
+        kLog.warn("{} did not start with an address", entry.id);
+      }
+    };
+    notice.summary = i18n::tr("notifications.internal.link-continue", "app", here->name, "device", device);
+    notice.icon = here->icon;
+    notice.buttons = {
+        {"default", {}, open},
+        {"continue", i18n::tr("notifications.internal.link-continue-here"), open},
+    };
+  } else if (!phoneApp.empty()) {
+    notice.summary = i18n::tr("notifications.internal.link-continue", "app", phoneApp, "device", device);
+    notice.body = i18n::tr("notifications.internal.link-app-missing", "app", phoneApp) + "\n" + url;
+    // The Store's search also offers the phone as the source of an app that no catalog has.
+    notice.buttons = {
+        {"get", i18n::tr("notifications.internal.link-get-app"),
+         NoticeTarget::AppAction{"dev.andromeda.AppStore", "search", {phoneApp}}},
+    };
   }
   (void)m_notifications.addInternal(std::move(notice));
+}
+
+void LinkService::continueOnPhone(
+    const std::string& deviceId, const std::string& package, const std::string& appName
+) {
+  app_handoff::askAddress(package, [this, deviceId, appName, alive = std::weak_ptr<int>(m_alive)](const std::string& url) {
+    if (alive.expired()) {
+      return;
+    }
+    if (!url.empty()) {
+      share(deviceId, "link", url);
+      return;
+    }
+    (void)m_notifications.addInternal(
+        {.appName = i18n::tr("notifications.internal.link"),
+         .summary = i18n::tr("notifications.internal.link-no-address", "app", appName),
+         .body = i18n::tr("notifications.internal.link-no-address-body"),
+         .target = NoticeTarget::Nothing{},
+         .icon = "andromeda-glyph:device-mobile"}
+    );
+  });
 }
 
 std::vector<std::string> LinkService::sendFiles(const std::string& deviceId, const std::vector<std::string>& paths) {
@@ -876,22 +937,6 @@ bool LinkService::connecting(const std::string& deviceId) const {
 namespace {
 
   // The daemon's typed refusal: error org.andromeda.Link1.Error.Refused with the reason as its message.
-  LinkRefusal refusal(const sdbus::Error& error) {
-    constexpr std::string_view kPrefix = "org.andromeda.Link1.Error.";
-    const std::string name = error.getName();
-    if (name == std::string(kPrefix) + "NotConnected") {
-      return LinkRefusal::Away;
-    }
-    if (name != std::string(kPrefix) + "Refused") {
-      return LinkRefusal::Failed;
-    }
-    const std::string why = error.getMessage();
-    return why == "not-allowed" ? LinkRefusal::NotAllowed
-        : why == "not-found"    ? LinkRefusal::NotFound
-        : why == "update"       ? LinkRefusal::TooOld
-                                : LinkRefusal::Failed;
-  }
-
   bool isDenied(const sdbus::Error& error) {
     return error.getName() == "org.andromeda.Link1.Error.Refused" && error.getMessage() == "denied";
   }
@@ -1041,54 +1086,6 @@ LinkService::photoThumbnail(const std::string& deviceId, const std::string& path
         );
       });
   return nullptr;
-}
-
-void LinkService::listFiles(
-    const std::string& deviceId, const std::string& path,
-    std::function<void(std::optional<LinkRefusal>, std::vector<LinkFile>)> done
-) {
-  m_link->callMethodAsync("ListFiles")
-      .onInterface(kLinkInterface)
-      .withArguments(deviceId, path)
-      .uponReplyInvoke([done = std::move(done)](
-                           std::optional<sdbus::Error> error,
-                           std::vector<sdbus::Struct<std::string, bool, std::uint64_t, std::uint64_t>> entries
-                       ) {
-        if (error.has_value()) {
-          done(refusal(*error), {});
-          return;
-        }
-        std::vector<LinkFile> files;
-        files.reserve(entries.size());
-        for (const auto& entry : entries) {
-          files.push_back({.name = entry.get<0>(), .folder = entry.get<1>(), .size = entry.get<2>()});
-        }
-        done(std::nullopt, std::move(files));
-      });
-}
-
-void LinkService::readFile(
-    const std::string& deviceId, const std::string& path, std::uint64_t offset, std::uint32_t length,
-    std::function<void(std::optional<LinkRefusal>, std::vector<std::uint8_t>)> done
-) {
-  m_link->callMethodAsync("ReadFile")
-      .onInterface(kLinkInterface)
-      .withArguments(deviceId, path, offset, length)
-      .uponReplyInvoke([done = std::move(done)](std::optional<sdbus::Error> error, std::vector<std::uint8_t> data) {
-        done(error.has_value() ? std::optional(refusal(*error)) : std::nullopt, std::move(data));
-      });
-}
-
-void LinkService::askSharing(
-    const std::string& deviceId, const std::string& feature, std::function<void(std::optional<LinkRefusal>)> done
-) {
-  m_link->callMethodAsync("AskSharing")
-      .onInterface(kLinkInterface)
-      .withArguments(deviceId, feature)
-      .uponReplyInvoke([done = std::move(done)](std::optional<sdbus::Error> error) {
-        logFailure("AskSharing", error);
-        done(error.has_value() ? std::optional(refusal(*error)) : std::nullopt);
-      });
 }
 
 void LinkService::savePhoto(

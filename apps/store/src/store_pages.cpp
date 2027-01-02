@@ -29,6 +29,8 @@ namespace {
   // An app's page puts the facts beside the pictures from this width.
   constexpr float kTwoColumns = 760.0F;
   constexpr float kPageMost = 1280.0F;
+  constexpr float kPhoneBadge = 36.0F;
+  constexpr float kBring = 116.0F;
   constexpr float kTextMost = 720.0F;
   constexpr float kShotRatio = 10.0F / 16.0F;
   constexpr std::size_t kShelf = 8;
@@ -92,7 +94,7 @@ std::unique_ptr<Flex> StorePages::build(StoreVisit& visit, float width, float he
     app(*page, visit, inner);
     break;
   case Page::Search:
-    search(*page, route.about, inner);
+    search(*page, visit, inner);
     break;
   case Page::Updates:
     updates(*page, inner);
@@ -105,6 +107,9 @@ std::unique_ptr<Flex> StorePages::build(StoreVisit& visit, float width, float he
     break;
   case Page::Sets:
     sets(*page, visit, inner);
+    break;
+  case Page::Origins:
+    origins(*page, inner);
     break;
   case Page::Reviews:
     reviews(*page, route.about, inner);
@@ -127,7 +132,7 @@ std::unique_ptr<Flex> StorePages::closed(
   const float s = m_parts.scale();
   std::unique_ptr<Node> action;
   if (again) {
-    action = ui::button({.text = tr("again"), .controlHeight = Tokens::sizeControlM * s,
+    action = ui::button({.text = tr("again"), .fontSize = Tokens::typeBody.size * s, .controlHeight = Tokens::sizeControlM * s,
                          .onClick = [this] { m_parts.data().retry(); }});
   } else {
     action = ui::spinner({.color = colorSpecFromRole(ColorRole::Label2), .spinnerSize = Tokens::sizeControlS * s, .spinning = true});
@@ -362,13 +367,84 @@ std::unique_ptr<Node> StorePages::list(StoreVisit& visit, float width, float pad
   return view;
 }
 
-void StorePages::search(Flex& page, const std::string& text, float width) {
+void StorePages::onPhone(Flex& page, const StoreData::OnPhone& found, float width) {
   const float s = m_parts.scale();
-  const StoreData::List& found = m_parts.data().search(text);
+  auto box = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * s});
+  box->setMinWidth(width);
+  box->addChild(m_parts.heading(i18n::tr("store.search.looking", "name", found.app.name)));
+  auto plate = m_parts.plate();
+  plate->setPadding(Tokens::spaceP4 * s, Tokens::spaceP16 * s);
+  auto row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * s, .minHeight = Tokens::spaceP64 * s});
+  row->addChild(StoreParts::picture(m_parts.renderer(), {}, kPhoneBadge * s, "device-mobile"));
+  auto words = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP2 * s, .flexGrow = 1.0F});
+  words->addChild(m_parts.text(tr("search.on-phone"), Tokens::typeBody.size, ColorRole::Label1));
+  Label* about = static_cast<Label*>(words->addChild(m_parts.text({}, Tokens::typeFootnote.size, ColorRole::Label2, 2)));
+  row->addChild(std::move(words));
+  auto made = ui::button({.fontSize = Tokens::typeBody.size * s, .controlHeight = Tokens::sizeControlM * s,
+                          .variant = ButtonVariant::Primary, .minWidth = kBring * s,
+                          .radius = Tokens::sizeControlM * s / 2.0F});
+  made->setTabStop(true);
+  Button* button = made.get();
+  button->setOnClick([this, app = found.app] {
+    StoreData& data = m_parts.data();
+    const StoreData::Bringing now = data.bringing(app);
+    switch (now.step) {
+    case StoreData::Bringing::Step::No:
+      if (!now.runs) {
+        data.askPhoneOnly(m_actions.openAndroidSettings);
+        return;
+      }
+      data.bring(app.package);
+      return;
+    case StoreData::Bringing::Step::Copying:
+      data.stopBringing(app.package);
+      return;
+    case StoreData::Bringing::Step::Installing:
+      return;
+    case StoreData::Bringing::Step::Here:
+      m_parts.actions().launch("apk/" + app.package);
+    }
+  });
+  row->addChild(std::move(made));
+  plate->addChild(std::move(row));
+  box->addChild(std::move(plate));
+  page.addChild(std::move(box));
+  m_parts.watch([this, about, button, found] {
+    using Step = StoreData::Bringing::Step;
+    const StoreData::Bringing now = m_parts.data().bringing(found.app);
+    const bool idle = now.step == Step::No;
+    using Failure = PhoneApps::Failure;
+    about->setText(now.step == Step::Here         ? tr("search.phone-here")
+                   : now.step == Step::Installing ? tr("search.phone-installing")
+                   : now.step == Step::Copying    ? i18n::tr("store.search.phone-copying", "percent", std::to_string(now.percent))
+                   : !now.could                   ? tr("search.phone-never")
+                   : !now.runs                    ? tr("search.phone-stays")
+                   : now.failure == Failure::Copy ? tr("search.phone-copy-failed")
+                   : now.failure == Failure::Room ? tr("search.phone-no-room")
+                   : now.failure != Failure::None ? tr("search.phone-not-installed")
+                                                  : i18n::tr("store.search.phone-has", "phone", found.phone));
+    button->setText(now.step == Step::Here ? i18n::tr("store.open") : !idle ? tr("cancel") : now.runs ? tr("search.bring") : tr("search.phone-settings"));
+    button->setVariant(idle || now.step == Step::Here ? ButtonVariant::Primary : ButtonVariant::Default);
+    button->setControlHeight(Tokens::sizeControlM * m_parts.scale()); // a variant brings its own
+    button->setEnabled(now.step != Step::Installing);
+    button->setVisible(now.could);
+  });
+}
+
+void StorePages::search(Flex& page, StoreVisit& visit, float width) {
+  const float s = m_parts.scale();
+  const StoreData::List& found = m_parts.data().search(visit.route.about);
   if (found.loading) {
     return;
   }
+  const auto there = m_parts.data().onPhone(visit.route.about, found);
+  if (there) {
+    onPhone(page, *there, width);
+  }
   if (found.apps.empty()) {
+    if (there) {
+      return;
+    }
     auto none = ui::emptyState({.glyph = "search", .title = tr("search.nothing"), .body = tr("search.nothing-hint"), .scale = s});
     none->setMinWidth(width);
     none->setMinHeight(360.0F * s);
@@ -383,10 +459,28 @@ void StorePages::search(Flex& page, const std::string& text, float width) {
     rows(*box, {found.apps.begin(), split}, 6, width);
     page.addChild(std::move(box));
   }
-  const std::vector<StoreApp> rest(split, found.apps.end());
+  std::vector<StoreApp> rest(split, found.apps.end());
+  const auto android = [](const StoreApp& app) { return StoreData::android(app.id); };
+  const bool both = std::ranges::any_of(rest, android) && !std::ranges::all_of(rest, android);
+  if (both && visit.made != 0) {
+    std::erase_if(rest, [&](const StoreApp& app) { return android(app) != (visit.made == 2); });
+  }
   if (!rest.empty()) {
     auto box = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP4 * s});
-    box->addChild(m_parts.heading(i18n::trp("store.search.found", static_cast<long>(rest.size()))));
+    auto heading = m_parts.heading(i18n::trp("store.search.found", static_cast<long>(rest.size())));
+    if (both) {
+      heading->addChild(ui::segmented({.options = std::vector<ui::SegmentedOption>{{.label = tr("search.all")},
+                                                                                   {.label = tr("search.linux")},
+                                                                                   {.label = tr("search.android")}},
+                                       .selectedIndex = visit.made,
+                                       .scale = s,
+                                       .onChange = [this, &visit](std::size_t made) {
+                                         visit.made = made;
+                                         visit.scroll = {};
+                                         m_actions.rebuild();
+                                       }}));
+    }
+    box->addChild(std::move(heading));
     rows(*box, rest, rest.size(), width);
     page.addChild(std::move(box));
   }
@@ -450,7 +544,7 @@ void StorePages::compare(Flex& page, const std::string& id, float width) {
   }
   page.addChild(m_parts.grid(std::move(cards), columns, width, Tokens::spaceP16 * s, Tokens::spaceP16 * s));
   auto all = ui::row({.align = FlexAlign::Center});
-  all->addChild(ui::button({.text = i18n::tr("store.compare.more", "place", placeName(task->place)),
+  all->addChild(ui::button({.text = i18n::tr("store.compare.more", "place", placeName(task->place)), .fontSize = Tokens::typeBody.size * s,
                             .controlHeight = Tokens::sizeControlM * s,
                             .onClick = [this, place = task->place] { m_actions.go({.page = Page::Place, .about = place}); }}));
   page.addChild(std::move(all));
@@ -521,7 +615,7 @@ std::unique_ptr<Flex> StorePages::appHeader(const StoreApp& app, bool wide) {
   words->addChild(m_parts.maker(made, Tokens::typeBody.size));
   const StoreInstalled* installed = data.installed(app.id);
   const bool file = installed != nullptr && installed->source == "file"; // no other place knows it
-  if (!file && data.opinions() == StoreData::Opinions::Yes) {
+  if (!file && StoreData::rated(app.id) && data.opinions() == StoreData::Opinions::Yes) {
     words->addChild(standing(app, wide));
   }
   head->addChild(std::move(words));
@@ -535,13 +629,13 @@ std::unique_ptr<Flex> StorePages::appHeader(const StoreApp& app, bool wide) {
   auto act = ui::column({.align = FlexAlign::End, .gap = Tokens::spaceP8 * s});
   auto buttons = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s});
   if (data.installed(app.id) != nullptr && !data.leaving(app.id)) {
-    buttons->addChild(ui::button({.text = tr("remove"), .controlHeight = Tokens::sizeControlL * s,
+    buttons->addChild(ui::button({.text = tr("remove"), .fontSize = Tokens::typeBody.size * s, .controlHeight = Tokens::sizeControlL * s,
                                   .radius = Tokens::sizeControlL * s / 2.0F, .onClick = [this, id = app.id] { m_actions.remove({id}, false); },
                                   .configure = [](Button& b) { b.setTabStop(true); }}));
   }
   if (const StoreData::Update* fresh = data.update(app.id); fresh != nullptr && !fresh->done) {
     // One that wants more is decided about where the page says what it wants.
-    auto update = ui::button({.text = tr("updates.update"), .controlHeight = Tokens::sizeControlL * s,
+    auto update = ui::button({.text = tr("updates.update"), .fontSize = Tokens::typeBody.size * s, .controlHeight = Tokens::sizeControlL * s,
                               .radius = Tokens::sizeControlL * s / 2.0F,
                               .onClick = [this, &data, id = app.id, asks = !fresh->about.wants.empty()] {
                                 if (asks) {
@@ -559,12 +653,12 @@ std::unique_ptr<Flex> StorePages::appHeader(const StoreApp& app, bool wide) {
   }
   const std::int64_t until = installed != nullptr ? installed->until : 0;
   if (until > 0 && !data.leaving(app.id)) {
-    buttons->addChild(ui::button({.text = tr("try.keep"), .controlHeight = Tokens::sizeControlL * s,
+    buttons->addChild(ui::button({.text = tr("try.keep"), .fontSize = Tokens::typeBody.size * s, .controlHeight = Tokens::sizeControlL * s,
                                   .radius = Tokens::sizeControlL * s / 2.0F,
                                   .onClick = [&data, id = app.id] { data.keepTried(id); },
                                   .configure = [](Button& b) { b.setTabStop(true); }}));
   } else if (installed == nullptr && from.source == "flathub") {
-    auto trial = ui::button({.text = tr("try.day"), .controlHeight = Tokens::sizeControlL * s, .tooltip = tr("try.hint"),
+    auto trial = ui::button({.text = tr("try.day"), .fontSize = Tokens::typeBody.size * s, .controlHeight = Tokens::sizeControlL * s, .tooltip = tr("try.hint"),
                              .radius = Tokens::sizeControlL * s / 2.0F, .onClick = [&data, id = app.id] { data.tryOut(id); },
                              .configure = [](Button& b) { b.setTabStop(true); }});
     m_parts.watch(app.id, [b = trial.get()](const StoreData::State& state) {
@@ -590,7 +684,7 @@ std::unique_ptr<Flex> StorePages::appHeader(const StoreApp& app, bool wide) {
     note->setText(here                                                             ? tr("putting-in-place")
                   : state.kind == Kind::Installing && state.total > 0
                       ? i18n::tr("store.done-of", "done", formatFileSize(state.done), "total", formatFileSize(state.total))
-                  : state.kind == Kind::Installing && state.source != "flathub"   ? tr("waiting-password")
+                  : state.kind == Kind::Installing && state.source != "flathub" && state.source != "f-droid" ? tr("waiting-password")
                   : state.kind == Kind::Waiting || state.kind == Kind::Installing ? tr("waiting-turn")
                   : state.kind == Kind::Removing                                  ? tr("removing")
                   : state.stayed                                                  ? store_words::stayed(state.reason, state.source)
@@ -658,6 +752,7 @@ std::unique_ptr<Flex> StorePages::fact(const std::string& glyph, ColorRole color
 std::string StorePages::sourceName(const StoreSource& source) {
   return source.source == "system" ? i18n::tr("store.source.packages", "name", source.name)
       : source.source == "snap"    ? tr("source.snap")
+      : source.source == "f-droid" ? tr("source.f-droid")
                                    : tr("source.flathub");
 }
 
@@ -753,7 +848,7 @@ std::unique_ptr<Flex> StorePages::source(const StorePage& page) {
       top->addChild(m_parts.text(name, Tokens::typeBody.size, ColorRole::Label2));
     }
   } else if (data.sources(page.app.id).size() > 1) {
-    Button* pick = static_cast<Button*>(top->addChild(ui::button({.text = name, .controlHeight = Tokens::sizeControlM * s,
+    Button* pick = static_cast<Button*>(top->addChild(ui::button({.text = name, .fontSize = Tokens::typeBody.size * s, .controlHeight = Tokens::sizeControlM * s,
                               .configure = [this, app = page.app](Button& b) {
                                 b.setTabStop(true);
                                 b.setGlyph("chevron-down");
@@ -761,8 +856,20 @@ std::unique_ptr<Flex> StorePages::source(const StorePage& page) {
                                 b.setOnClick([this, app, &b] { m_actions.pickSource(app, b); });
                               }})));
     m_parts.watch(page.app.id, [pick](const StoreData::State& state) { pick->setEnabled(!state.busy()); });
+  } else if (from.source == "f-droid") {
+    top->addChild(m_parts.text(from.name.empty() ? name : from.name, Tokens::typeBody.size, ColorRole::Label2));
   }
   box->addChild(std::move(top));
+  if (from.source == "f-droid") {
+    box->addChild(fact("device-mobile", ColorRole::Label2, tr("source.android-made")));
+    box->addChild(line());
+    box->addChild(fact("shield-check", ColorRole::Success, tr("source.box")));
+    box->addChild(line());
+    box->addChild(fact("lock", ColorRole::Label2, tr("source.signed")));
+    box->addChild(line());
+    box->addChild(fact("code", ColorRole::Label2, tr(store_words::openSource(page.license) ? "source.open" : "source.shut")));
+    return box;
+  }
   if (from.source != "flathub") {
     const bool snap = from.source == "snap";
     box->addChild(fact(from.sandboxed ? "shield-check" : "lock-open", from.sandboxed ? ColorRole::Success : ColorRole::Warning,
@@ -818,7 +925,9 @@ std::unique_ptr<Flex> StorePages::access(const StoreApp& app) {
     box->addChild(line());
   }
   const bool fixed = !rows.empty() && rows.front().fixed;
+  const bool android = words->size() == 1 && words->front() == "android";
   auto note = m_parts.text(tr(rows.empty()                             ? "access.nothing"
+                              : android                                ? "access.note-android"
                               : fixed                                  ? (rows.front().wide ? "access.note-full" : "access.note-snap")
                               : data.installed(app.id) != nullptr      ? "access.note-installed"
                                                                        : "access.note"),

@@ -49,6 +49,7 @@ namespace app_access {
   std::vector<Access> list(const std::vector<std::string>& permissions) {
     Access full{.glyph = "lock-open", .label = tr("full"), .wide = true, .fixed = true};
     Access snap{.glyph = "shield", .label = tr("snap"), .fixed = true};
+    Access android{.glyph = "shield-check", .label = tr("android"), .fixed = true};
     Access outside{.glyph = "apps", .label = tr("outside"), .wide = true};
     Access everything{.glyph = "folder", .label = tr("files-all"), .wide = true};
     Access home{.glyph = "folder", .label = tr("files-home"), .wide = true};
@@ -78,6 +79,8 @@ namespace app_access {
         return full;
       case Kind::Snap:
         return snap;
+      case Kind::Android:
+        return android;
       case Kind::Outside:
         return outside;
       case Kind::AllFiles:
@@ -132,7 +135,7 @@ namespace app_access {
       row(reach).words.emplace_back(reach.word);
     }
     std::vector<Access> rows;
-    for (Access* each : {&full, &snap, &outside, &everything, &home, &session, &passwords, &keys, &folders, &devices, &microphone, &bluetooth,
+    for (Access* each : {&full, &snap, &android, &outside, &everything, &home, &session, &passwords, &keys, &folders, &devices, &microphone, &bluetooth,
                          &usb, &input, &internet, &people, &settings, &others, &screen, &computer, &machines, &printers}) {
       if (!each->words.empty()) {
         rows.push_back(std::move(*each));

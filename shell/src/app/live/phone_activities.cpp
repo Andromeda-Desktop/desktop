@@ -1,22 +1,33 @@
 #include "app/live/live_sources.h"
 #include "dbus/link/link_service.h"
 #include "i18n/i18n.h"
+#include "notification/notification_manager.h"
 #include "shell/live_activity.h"
 #include "shell/panel/panel_manager.h"
 
+#include <algorithm>
 #include <string>
 #include <utility>
 
 namespace live_sources {
 
-  void addPhone(LiveActivities& live, std::function<LinkService*()> link, PanelManager& panels) {
-    live.add(LiveRank::Call, [link, &panels](std::vector<LiveActivity>& items, bool watched) {
+  void addPhone(
+      LiveActivities& live, std::function<LinkService*()> link, PanelManager& panels, const NotificationManager& notifications
+  ) {
+    live.add(LiveRank::Call, [link, &panels, &notifications](std::vector<LiveActivity>& items, bool watched) {
       LinkService* const service = link();
       if (service == nullptr) {
         return;
       }
       const auto call = service->activeCall();
       if (!call.has_value() || (call->ringing && service->callHeld())) {
+        return;
+      }
+      if (std::ranges::any_of(notifications.calls(), [&call](const AppCall& here) {
+            // Without a caller's name only two that ring can be told to be one.
+            const bool named = !call->caller.empty() && call->caller == here.caller;
+            return (named || (call->ringing && here.ringing)) && sameCall(call->app, call->caller, here.app, here.caller);
+          })) {
         return;
       }
       LiveActivity activity{

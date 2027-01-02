@@ -253,7 +253,7 @@ namespace {
     if (const auto* hit = entries.find(key)) {
       return *hit;
     }
-    const fs::path svg = paths::assetPath("files-icons/" + asset + ".svg");
+    const fs::path svg = asset.starts_with('/') ? fs::path(asset) : fs::path(paths::assetPath("files-icons/" + asset + ".svg"));
     struct stat st{};
     if (::stat(svg.c_str(), &st) != 0) {
       return entries.put(key, std::make_shared<FileArt>());

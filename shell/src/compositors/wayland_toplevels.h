@@ -101,6 +101,7 @@ public:
   void onHandleTitle(zwlr_foreign_toplevel_handle_v1* handle, const char* title);
   void onHandleAppId(zwlr_foreign_toplevel_handle_v1* handle, const char* appId);
   void onHandleState(zwlr_foreign_toplevel_handle_v1* handle, wl_array* state);
+  void onHandleParent(zwlr_foreign_toplevel_handle_v1* handle, zwlr_foreign_toplevel_handle_v1* parent);
   void onHandleOutputEnter(zwlr_foreign_toplevel_handle_v1* handle, wl_output* output);
   void onHandleOutputLeave(zwlr_foreign_toplevel_handle_v1* handle, wl_output* output);
 
@@ -133,6 +134,7 @@ private:
   struct ToplevelState {
     std::string title;
     std::string appId;
+    zwlr_foreign_toplevel_handle_v1* parent = nullptr;
     wl_output* output = nullptr;
     std::vector<wl_output*> activeOutputs;
     bool activated = false;
@@ -149,6 +151,8 @@ private:
     std::uint64_t order = 0;
   };
 
+  // A dialog of another app's window (a file chooser, an Android app's question) is no running app of its own.
+  [[nodiscard]] bool belongsToAnotherApp(const ToplevelState& state) const;
   // A toplevel whose output the compositor never announced matches every filter; one that announced
   // an output and later left all of them does not.
   [[nodiscard]] static bool matchesOutputFilter(const ToplevelState& state, wl_output* outputFilter);

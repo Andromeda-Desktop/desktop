@@ -11,6 +11,7 @@ use flate2::bufread::GzDecoder;
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 
+use crate::queue::ANDROID;
 use crate::stand_ins;
 
 /// Flathub's file unpacks to about 50 MB; a file far beyond it is broken or hostile.
@@ -113,7 +114,7 @@ impl Node {
 }
 
 /// How well an element's language fits: 0 not at all, 1 the untranslated text, more for the user's own languages.
-fn fit(lang: &str, wanted: &[String]) -> usize {
+pub fn fit(lang: &str, wanted: &[String]) -> usize {
     if lang.is_empty() || lang == "C" || lang == "en" {
         return 1;
     }
@@ -347,6 +348,11 @@ impl Catalogue {
         Self { apps, dir: PathBuf::new() }
     }
 
+    /// The apps that `keep` takes, with the same files.
+    pub fn only(&self, keep: impl Fn(&App) -> bool) -> Self {
+        Self { apps: self.apps.iter().filter(|app| keep(app)).cloned().collect(), dir: self.dir.clone() }
+    }
+
     pub fn get(&self, id: &str) -> Option<&App> {
         self.apps.binary_search_by(|a| a.id.as_str().cmp(id)).ok().and_then(|at| self.apps.get(at))
     }
@@ -366,21 +372,26 @@ impl Catalogue {
         let apps: Vec<&App> = program.apps.iter().filter_map(|id| self.get(id)).collect();
         (!apps.is_empty()).then_some((program.name, apps))
     }
+}
 
-    /// The best matches first, at most `limit`.
-    pub fn search(&self, query: &str, limit: usize) -> Vec<&App> {
-        let query = query.trim().to_lowercase();
-        let words: Vec<&str> = query.split_whitespace().collect();
-        if words.is_empty() {
-            return Vec::new();
-        }
-        let mut found: Vec<(u32, &App)> =
-            self.apps.iter().filter_map(|app| score(app, &query, &words).map(|s| (s, app))).collect();
-        found.sort_by(|(a, x), (b, y)| {
-            b.cmp(a).then(y.verified.cmp(&x.verified)).then(x.name.len().cmp(&y.name.len())).then(x.id.cmp(&y.id))
-        });
-        found.into_iter().take(limit).map(|(_, app)| app).collect()
+/// The best matches first, at most `limit`. Of two that match alike, the one made for Linux.
+pub fn search<'a>(apps: impl IntoIterator<Item = &'a App>, query: &str, limit: usize) -> Vec<&'a App> {
+    let query = query.trim().to_lowercase();
+    let words: Vec<&str> = query.split_whitespace().collect();
+    if words.is_empty() {
+        return Vec::new();
     }
+    let mut found: Vec<(u32, &App)> =
+        apps.into_iter().filter_map(|app| score(app, &query, &words).map(|s| (s, app))).collect();
+    let android = |app: &App| app.id.starts_with(ANDROID);
+    found.sort_by(|(a, x), (b, y)| {
+        b.cmp(a)
+            .then(android(x).cmp(&android(y)))
+            .then(y.verified.cmp(&x.verified))
+            .then(x.name.len().cmp(&y.name.len()))
+            .then(x.id.cmp(&y.id))
+    });
+    found.into_iter().take(limit).map(|(_, app)| app).collect()
 }
 
 /// The rest of the app `id`, read from the file in `dir`. Blocking.
@@ -551,7 +562,7 @@ mod tests {
     #[test]
     fn search_ranks_names_over_words_in_the_summary() {
         let catalogue = catalogue();
-        let find = |q: &str| catalogue.search(q, 10).iter().map(|a| a.id.as_str()).collect::<Vec<_>>();
+        let find = |q: &str| search(&catalogue.apps, q, 10).iter().map(|a| a.id.as_str()).collect::<Vec<_>>();
         assert_eq!(find("krita"), ["org.kde.krita"]);
         assert_eq!(find("GI"), ["org.gimp.GIMP"]);
         assert_eq!(find("photo"), ["org.gimp.GIMP", "org.kde.krita"], "a keyword beats a word of the summary");

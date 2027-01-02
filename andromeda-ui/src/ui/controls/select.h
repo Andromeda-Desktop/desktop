@@ -38,6 +38,8 @@ public:
   void setGlyphSize(float size);
   // A value in a row: its own width, label_2 text, no chevron, and a field only under the pointer or focus.
   void setPlain();
+  // Stands on the accent, for a value that has to be seen among its neighbours.
+  void setAccent(bool accent);
   void setOptionIndicators(std::vector<ColorSpec> colors);
   void setColorSwatchPreviews(std::vector<ColorSwatchPreview> previews);
   void setNotifyOnReselect(bool enabled);
@@ -82,6 +84,7 @@ private:
   float m_surfaceOpacity = 1.0F;
   bool m_enabled = true;
   bool m_plain = false;
+  bool m_accent = false;
   bool m_open = false;
   float m_caretProgress = 0.0F;
   std::uint32_t m_caretAnimId = 0;

@@ -11,20 +11,23 @@ andromeda-app-file = { path = "../andromeda-app-file" }
 andromeda-packages = { path = "../andromeda-packages" }
 andromeda-rt = { path = "../andromeda-rt", features = ["network", "notify", "ureq"] }
 anyhow.workspace = true
+base64 = "0.23"
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 futures-util.workspace = true
 # Progress, sizes, permissions, typed errors and cancel come from the library; the command line prints them for people.
 libflatpak = { version = "0.7", default-features = false, features = ["v1_11_1"] }
 log.workspace = true
 quick-xml = "0.41"
+ring = "0.17"
 rustix.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 sha2 = "0.10"
 tempfile = "3"
 tokio.workspace = true
 ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
 zbus.workspace = true
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [lints]
 workspace = true

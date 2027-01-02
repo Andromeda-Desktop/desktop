@@ -295,6 +295,7 @@ namespace andromeda {
         wl_signal_add(&m_foreign->events.destroy, &m_foreignDestroy);
         updateForeignIdentity();
         updateForeignState();
+        updateForeignParent();
       }
     }
 

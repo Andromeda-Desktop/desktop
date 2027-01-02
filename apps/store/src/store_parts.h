@@ -42,6 +42,7 @@ private:
   Node* m_art = nullptr;
   Label* m_name = nullptr;
   Label* m_summary = nullptr;
+  Flex* m_android = nullptr; // says so before the summary
   Button* m_button = nullptr;
   Box* m_line = nullptr;
 };
@@ -93,6 +94,8 @@ public:
   // The first screenshot of an app.
   [[nodiscard]] std::unique_ptr<Node> cover(const std::string& id, float width, float height);
 
+  // The mark of an app made for Android.
+  [[nodiscard]] std::unique_ptr<Flex> androidTag() const;
   [[nodiscard]] std::unique_ptr<Flex> heading(const std::string& title, const std::string& note = {},
                                               const std::string& more = {}, std::function<void()> onMore = {});
   // A StoreRow that stays with `app`.

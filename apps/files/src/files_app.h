@@ -20,7 +20,9 @@
 #include "portal_sheets.h"
 #include "starred.h"
 #include "vaults.h"
+#include "android_places.h"
 #include "drives.h"
+#include "system/icon_resolver.h"
 #include "email_portal.h"
 #include "print_portal.h"
 #include "print_sheet.h"
@@ -89,6 +91,8 @@ public:
   // kept for every window, and a change reaches them through FilesWindow::placeFactsChanged.
   void readPlaceFacts();
   [[nodiscard]] const std::vector<Volume>& volumes() const noexcept { return m_volumes; }
+  [[nodiscard]] const std::vector<AndroidPlace>& androidPlaces() const noexcept { return m_androidPlaces; }
+  void readAndroidPlaces();
   [[nodiscard]] bool pinGone(const std::filesystem::path& pin) const { return m_gonePins.contains(pin); }
   // The folders of every tab of every Files window, the one used last first; in the picker, what Files told.
   [[nodiscard]] std::vector<std::filesystem::path> openFolders() const;
@@ -250,6 +254,9 @@ private:
   std::set<std::filesystem::path> m_gonePins; // a pin counts as there until a worker says otherwise
   FactRead m_volumeRead;
   FactRead m_pinRead;
+  FactRead m_androidRead;
+  std::vector<AndroidPlace> m_androidPlaces;
+  IconResolver m_appIcons;
   Vaults m_vaults;
   PhotoImport m_imports;
   std::unique_ptr<Drives> m_drives;

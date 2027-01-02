@@ -17,7 +17,7 @@ struct CalendarConfig {
   // are not stored here. id must be [a-z0-9_] because it identifies durable credential records.
   struct Account {
     std::string id;
-    std::string type; // "google" | "caldav" | "ics" | "vdir"
+    std::string type; // "google" | "caldav" | "ics" | "vdir" | "android"
     std::string displayName;
     std::string color;                  // optional "#rrggbb" override
     std::string provider;               // "icloud" | "custom" (caldav only)
@@ -29,6 +29,9 @@ struct CalendarConfig {
     std::string clientCertFile; // optional mTLS client certificate, PEM (caldav only)
     std::string clientKeyFile;  // optional mTLS client key, PEM (caldav only)
     std::string path;           // directory path for vdir/local accounts
+
+    // Read from this computer, with its changes watched.
+    [[nodiscard]] bool here() const noexcept { return type == "vdir" || type == "android"; }
 
     bool operator==(const Account&) const = default;
   };

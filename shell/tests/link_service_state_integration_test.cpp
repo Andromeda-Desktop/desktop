@@ -1,6 +1,7 @@
 // What the shell shows of a phone ends with the phone's connection and with the daemon: calls, transfers, a ringing
 // phone, and the notifications whose buttons would ask a daemon that no longer knows them.
 #include "clipboard/clipboard_service.h"
+#include "core/process/async_process_manager.h"
 #include "dbus/link/link_service.h"
 #include "dbus/link/quickshare_service.h"
 #include "dbus/session_bus.h"
@@ -9,8 +10,12 @@
 #include "security/storage_key_provider.h"
 #include "tests/test_check.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <map>
 #include <memory>
 #include <sdbus-c++/sdbus-c++.h>
@@ -42,6 +47,7 @@ namespace {
     std::map<std::string, Status> status{{"a", Status{50, false, "wifi", 3}}, {"b", Status{60, false, "wifi", 3}}};
     bool remoteControl = false; // "a" shows and drives this desktop's screen
     std::string remoteStopped;
+    std::string shared; // the last "device kind text"
 
     Daemon() {
       object
@@ -59,8 +65,14 @@ namespace {
                   .implementedAs([this](const std::string& deviceId, const std::string& /*reason*/) {
                     remoteStopped = deviceId;
                   }),
+              sdbus::registerMethod("Share").implementedAs(
+                  [this](const std::string& deviceId, const std::string& kind, const std::string& text) {
+                    shared = deviceId + " " + kind + " " + text;
+                  }
+              ),
               sdbus::registerSignal("Call")
                   .withParameters<std::string, std::string, std::string, std::string, std::string>(),
+              sdbus::registerSignal("LinkApp").withParameters<std::string, std::string, std::string, std::string>(),
               sdbus::registerSignal("Received").withParameters<std::string, std::string, std::string>(),
               sdbus::registerSignal("TransferOffered")
                   .withParameters<std::string, std::string, std::vector<OfferedFile>>(),
@@ -109,10 +121,35 @@ namespace {
       object->emitPropertiesChangedSignal(kInterface, {sdbus::PropertyName{"DeviceInfo"}});
     }
   };
+  // An Android app, "Maps", that opens every address below https://maps.example/; running, it shows `shown`.
+  class Maps {
+  public:
+    Maps() {
+      std::string path = (std::filesystem::temp_directory_path() / "andromeda-link-maps-XXXXXX").string();
+      TEST_CHECK(mkdtemp(path.data()) != nullptr);
+      m_dir = path;
+      std::filesystem::create_directories(m_dir / "data/applications");
+      std::ofstream(m_dir / "data/applications/droiduin-org.maps.desktop")
+          << "[Desktop Entry]\nType=Application\nName=Maps\nIcon=maps\nExec=droiduin run org.maps --view %u\n";
+      std::ofstream(m_dir / "droiduin") << "#!/bin/sh\ncase \"$1 $2\" in\n'opens https://maps.example/'*) echo org.maps;;\n"
+                                           "'link org.maps') cat '" << (m_dir / "shown").string() << "';;\nesac\n";
+      std::filesystem::permissions(m_dir / "droiduin", std::filesystem::perms::owner_all);
+      setenv("XDG_DATA_HOME", (m_dir / "data").c_str(), 1);
+      setenv("PATH", (m_dir.string() + ":" + std::getenv("PATH")).c_str(), 1);
+    }
+    ~Maps() { std::filesystem::remove_all(m_dir); }
+    Maps(const Maps&) = delete;
+    Maps& operator=(const Maps&) = delete;
+    void show(const std::string& url) const { std::ofstream(m_dir / "shown") << url << '\n'; }
+
+  private:
+    std::filesystem::path m_dir;
+  };
 
 } // namespace
 
 int main() {
+  const Maps maps;
   Daemon daemon;
   SessionBus bus;
   NotificationManager notifications;
@@ -126,6 +163,7 @@ int main() {
     const auto end = std::chrono::steady_clock::now() + 5s;
     while (!ready() && std::chrono::steady_clock::now() < end) {
       bus.processPendingEvents();
+      process::AsyncProcessManager::instance().pumpOnce(0ms);
       while (daemon.bus->processPendingEvent()) {
       }
       std::this_thread::sleep_for(1ms);
@@ -222,5 +260,34 @@ int main() {
   );
   pump([&] { return shown() == 1; });
   TEST_CHECK(notifications.all().front().id != first);
+  notifications.close(notifications.all().front().id);
+
+  // A link from the phone goes on in the Android app that opens it; any other link is the browser's.
+  const auto hasAction = [&](const std::string& key) { return std::ranges::contains(notifications.all().front().actions, key); };
+  daemon.emit("Received", std::string("a"), std::string("link"), std::string("https://maps.example/place/1"));
+  pump([&] { return shown() == 1; });
+  TEST_CHECK(hasAction("continue") && !hasAction("get"));
+  TEST_CHECK(notifications.all().front().body == "https://maps.example/place/1");
+  notifications.close(notifications.all().front().id);
+  daemon.emit("Received", std::string("a"), std::string("link"), std::string("https://news.example/1"));
+  pump([&] { return shown() == 1; });
+  TEST_CHECK(!hasAction("get") && !hasAction("continue"));
+  notifications.close(notifications.all().front().id);
+  daemon.emit("LinkApp", std::string("a"), std::string("https://news.example/2"), std::string("org.news"), std::string("News"));
+  daemon.emit("Received", std::string("a"), std::string("link"), std::string("https://news.example/2"));
+  pump([&] { return shown() == 1; });
+  TEST_CHECK(hasAction("get") && !hasAction("continue"));
+  notifications.close(notifications.all().front().id);
+
+  // What a running app shows goes to the phone as a link. An app that gives none, or no web address, sends nothing.
+  maps.show("https://maps.example/place/2");
+  link.continueOnPhone("a", "org.maps", "Maps");
+  pump([&] { return !daemon.shared.empty(); });
+  TEST_CHECK(daemon.shared == "a link https://maps.example/place/2" && shown() == 0);
+  daemon.shared.clear();
+  maps.show("file:///etc/passwd");
+  link.continueOnPhone("a", "org.maps", "Maps");
+  pump([&] { return shown() == 1; });
+  TEST_CHECK(daemon.shared.empty());
   return 0;
 }

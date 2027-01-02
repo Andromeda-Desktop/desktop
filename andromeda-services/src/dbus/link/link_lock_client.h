@@ -12,7 +12,7 @@ namespace sdbus {
   class IProxy;
 } // namespace sdbus
 
-// Read-only client of andromeda-linkd for `noctalia lock`: the phone row and the call card. It posts no
+// Read-only client of andromeda-linkd for `noctalia lock` (the phone row and the call card) and the Store. It posts no
 // notifications, plays no sounds and rings nothing; the shell's LinkService does that. A call that rang before this
 // client started shows from its next Call signal.
 class LinkLockClient final : public LinkPhoneState {

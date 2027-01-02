@@ -1,5 +1,6 @@
 #include "calendar/calendar_service.h"
 
+#include "calendar/android_calendars.h"
 #include "calendar/caldav_client.h"
 #include "calendar/caldav_discovery.h"
 #include "calendar/calendar_cache.h"
@@ -13,6 +14,7 @@
 #include "core/deferred_call.h"
 #include "core/idle_worker_slots.h"
 #include "core/log.h"
+#include "core/process/process.h"
 #include "core/shared_worker.h"
 #include "core/sys/secure_wipe.h"
 #include "i18n/i18n.h"
@@ -60,6 +62,8 @@ namespace {
   constexpr const char* kLocalAccountId = "this_computer";
   constexpr const char* kLocalCalendarColor = "#d13f86";
   constexpr std::size_t kMaxUndo = 50;
+  constexpr auto kAndroidTimeout = std::chrono::seconds{20};
+  constexpr std::size_t kMaxAndroidBytes = 64U * 1024U * 1024U;
 
   std::int64_t toUnix(std::chrono::system_clock::time_point tp) {
     return std::chrono::duration_cast<std::chrono::seconds>(tp.time_since_epoch()).count();
@@ -128,6 +132,7 @@ namespace {
 struct CalendarService::VdirWorker : std::enable_shared_from_this<CalendarService::VdirWorker> {
   struct Request {
     std::string accountId;
+    bool android = false;
     std::string displayName;
     std::string color;
     std::vector<std::string> configuredCalendars;
@@ -181,6 +186,46 @@ private:
     return !stopping;
   }
 
+  static FolderRead readAndroid(const Request& request, const std::stop_token& stopToken) {
+    if (!process::commandExists("droiduin")) {
+      return {.failure = calendar::SyncFailure::NotFound};
+    }
+    const auto said = process::runSyncWithTimeoutAndOutputLimit(
+        {"droiduin", "calendar", "export"}, kAndroidTimeout, kMaxAndroidBytes
+    );
+    auto found = said.exitCode == 0 ? calendar::parseAndroidCalendars(said.out) : std::nullopt;
+    if (!found.has_value()) {
+      kLog.warn("calendars of Android apps for {}: {}", request.accountId, said.err);
+      return {.failure = calendar::SyncFailure::InvalidResponse};
+    }
+    FolderRead read{.watchedPaths = {found->databases}};
+    if (found->calendars.empty()) {
+      read.failure = calendar::SyncFailure::NoCalendars;
+      return read;
+    }
+    for (const auto& each : found->calendars) {
+      read.sources.push_back(each.source);
+    }
+    const auto selected = calendar::selectedCalendarSourceIds(read.sources, request.configuredCalendars);
+    for (const auto& each : found->calendars) {
+      if (!std::ranges::contains(selected, each.source.id)) {
+        continue;
+      }
+      calendar::ICalParseControl control{.stopToken = stopToken};
+      auto result = calendar::parseICalEvents(each.ics, request.windowStart, request.windowEnd, control);
+      if (result.status != calendar::ICalParseStatus::Complete) {
+        kLog.warn("calendar {} of Android apps for {} is not read whole", each.source.id, request.accountId);
+      }
+      for (CalendarEvent& event : result.events) {
+        event.calendarId = each.source.id;
+        event.calendarName = each.source.name;
+        event.colorHex = request.color.empty() ? each.colorHex : request.color;
+        read.events.push_back(std::move(event));
+      }
+    }
+    return read;
+  }
+
   void workerLoop(std::size_t slot, std::stop_token stopToken) {
     while (true) {
       Request request;
@@ -197,6 +242,14 @@ private:
         }
         request = std::move(requests.front());
         requests.pop_front();
+      }
+
+      if (request.android) {
+        FolderRead read = readAndroid(request, stopToken);
+        if (!stopToken.stop_requested()) {
+          deliver(std::move(request), std::move(read));
+        }
+        continue;
       }
 
       std::error_code ec;
@@ -286,7 +339,7 @@ CalendarService::CalendarService(
 )
     : m_configService(configService), m_httpClient(httpClient), m_notifications(notifications), m_oauth(httpClient),
       m_google(httpClient), m_credentials(secretStore), m_storageKeyProvider(storageKeyProvider), m_caldav(httpClient),
-      m_dirs(dirs), m_vdirWorker(std::make_shared<VdirWorker>()) {}
+      m_dirs(dirs), m_vdirWorker(std::make_shared<VdirWorker>()), m_androidWorker(std::make_shared<VdirWorker>()) {}
 
 CalendarService::~CalendarService() {
   m_alive.reset(); // no answer from a worker may run from here on
@@ -646,7 +699,7 @@ void CalendarService::startRefresh() {
       fetchGoogle(account);
     } else if (account.type == "ics") {
       fetchIcs(account);
-    } else if (account.type == "vdir") {
+    } else if (account.here()) {
       fetchVdir(account);
     } else {
       kLog.warn("unknown calendar account type '{}' for id {}", account.type, account.id);
@@ -1057,17 +1110,18 @@ void CalendarService::updateVdirWatches() {
   std::unordered_set<std::string> desired;
   if (m_activeConfig.enabled) {
     for (const CalendarConfig::Account& account : m_activeConfig.accounts) {
-      if (account.type != "vdir") {
+      if (!account.here()) {
         continue;
       }
-      const std::filesystem::path rootPath =
-          account.path.empty() ? calendar::defaultVdirPath() : std::filesystem::path(account.path);
       std::error_code ec;
-      if (!std::filesystem::exists(rootPath, ec) || !std::filesystem::is_directory(rootPath, ec)) {
-        continue;
+      if (account.type == "vdir") {
+        const std::filesystem::path rootPath =
+            account.path.empty() ? calendar::defaultVdirPath() : std::filesystem::path(account.path);
+        if (!std::filesystem::exists(rootPath, ec) || !std::filesystem::is_directory(rootPath, ec)) {
+          continue;
+        }
+        desired.insert(rootPath.lexically_normal().string());
       }
-
-      desired.insert(rootPath.lexically_normal().string());
       if (auto it = m_discoveredVdirPathsByAccount.find(account.id); it != m_discoveredVdirPathsByAccount.end()) {
         for (const auto& p : it->second) {
           if (std::filesystem::is_directory(p, ec)) {
@@ -1103,9 +1157,12 @@ void CalendarService::updateVdirWatches() {
 
 bool CalendarService::readFolder(const CalendarConfig::Account& account, std::function<void(FolderRead read)> done) {
   const auto now = std::chrono::system_clock::now();
-  return m_vdirWorker
-      && m_vdirWorker->enqueue({
+  // Android's answer may take seconds; an edit's read of a folder never stands in line behind it.
+  const auto& worker = account.type == "android" ? m_androidWorker : m_vdirWorker;
+  return worker
+      && worker->enqueue({
           .accountId = account.id,
+          .android = account.type == "android",
           .displayName = account.displayName,
           .color = account.color,
           .configuredCalendars = account.calendars,
@@ -1126,7 +1183,10 @@ void CalendarService::keepFolder(const std::string& accountId, FolderRead& read)
     m_eventsByAccount[accountId].clear();
   }
   m_localCalendars[accountId] = std::move(read.calendars);
-  m_discoveredVdirPathsByAccount[accountId] = std::move(read.watchedPaths);
+  // A read that failed names no folders; the old ones tell when to read again.
+  if (!read.watchedPaths.empty() || read.failure == calendar::SyncFailure::None) {
+    m_discoveredVdirPathsByAccount[accountId] = std::move(read.watchedPaths);
+  }
   updateVdirWatches();
 }
 
@@ -1140,7 +1200,7 @@ void CalendarService::fetchVdir(const CalendarConfig::Account& account) {
   }
 }
 
-void CalendarService::refreshFolders(std::function<void()> done) {
+void CalendarService::refreshFolders(std::function<void()> done, Changed changed) {
   if (!m_activeConfig.enabled) {
     if (done) {
       done();
@@ -1160,7 +1220,7 @@ void CalendarService::refreshFolders(std::function<void()> done) {
     }
   });
   for (const CalendarConfig::Account& account : m_activeConfig.accounts) {
-    if (account.type != "vdir") {
+    if (!account.here() || (changed == Changed::Files && account.type != "vdir")) {
       continue;
     }
     (void)readFolder(account, [this, account, finished](FolderRead read) {
@@ -1224,13 +1284,16 @@ void CalendarService::addEvent(calendar::EventDraft draft, const std::filesystem
   const bool known = local != m_activeConfig.accounts.end();
   if (known && !m_localCalendars.contains(local->id)) {
     // Not read yet, right after the start.
-    refreshFolders([this, id = local->id, draft = std::move(edit.draft), done = std::move(done)]() mutable {
-      if (m_localCalendars.contains(id)) {
-        addEvent(std::move(draft), {}, std::move(done));
-      } else {
-        done({.status = calendar::EditStatus::FileError});
-      }
-    });
+    refreshFolders(
+        [this, id = local->id, draft = std::move(edit.draft), done = std::move(done)]() mutable {
+          if (m_localCalendars.contains(id)) {
+            addEvent(std::move(draft), {}, std::move(done));
+          } else {
+            done({.status = calendar::EditStatus::FileError});
+          }
+        },
+        Changed::Files
+    );
     return;
   }
   const std::filesystem::path root =
@@ -1283,7 +1346,7 @@ void CalendarService::editEvent(calendar::EventEdit edit, EditCallback done) {
         if (m_undo.size() > kMaxUndo) {
           m_undo.erase(m_undo.begin());
         }
-        refreshFolders([done = std::move(done), result = std::move(result)] { done(result); });
+        refreshFolders([done = std::move(done), result = std::move(result)] { done(result); }, Changed::Files);
       }
   );
 }
@@ -1318,7 +1381,9 @@ void CalendarService::replayEdit(
           return;
         }
         to.push_back(changes);
-        refreshFolders([done = std::move(done), changes = std::move(changes)] { done({.changes = changes}); });
+        refreshFolders(
+            [done = std::move(done), changes = std::move(changes)] { done({.changes = changes}); }, Changed::Files
+        );
       }
   );
 }

@@ -2,6 +2,7 @@
 #include "calendar/calendar_service.h"
 #include "calendar/calendar_settings.h"
 #include "calendar/vdir_reader.h"
+#include "shell/settings/android_model.h"
 #include "compositors/shell_wayland_connection.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
@@ -124,6 +125,7 @@ namespace {
     Google,
     IcsFileURL,
     Vdir,
+    Android,
   };
 
   struct CalendarAccountDraft {
@@ -190,6 +192,8 @@ namespace {
       return "ics";
     case CalendarAccountProvider::Vdir:
       return "vdir";
+    case CalendarAccountProvider::Android:
+      return "android";
     }
     return "icloud";
   }
@@ -206,6 +210,8 @@ namespace {
       return i18n::tr("settings.calendar-accounts.provider.ics");
     case CalendarAccountProvider::Vdir:
       return i18n::tr("settings.calendar-accounts.provider.vdir");
+    case CalendarAccountProvider::Android:
+      return i18n::tr("settings.calendar-accounts.provider.android");
     }
     return i18n::tr("settings.calendar-accounts.provider.icloud");
   }
@@ -223,52 +229,7 @@ namespace {
 } // namespace
 
 void SettingsWindow::openActionsMenu() {
-  if (m_wayland == nullptr
-      || m_renderContext == nullptr
-      || m_surface == nullptr
-      || m_actionsMenuButton == nullptr
-      || m_surface->xdgSurface() == nullptr) {
-    return;
-  }
-
-  if (m_actionsMenuPopup == nullptr) {
-    m_actionsMenuPopup = std::make_unique<ContextMenuPopup>(*m_wayland, *m_renderContext);
-    m_actionsMenuPopup->setOnActivate([this](const ContextMenuControlEntry& entry) {
-      switch (entry.id) {
-      case kActionSupportReport:
-        if (m_actionsMenuPopup != nullptr) {
-          m_actionsMenuPopup->close();
-        }
-        DeferredCall::callLaterIfAlive(m_aliveGuard, [this] { saveSupportReport(); });
-        break;
-      case kActionExportConfig:
-        if (m_actionsMenuPopup != nullptr) {
-          m_actionsMenuPopup->close();
-        }
-        DeferredCall::callLaterIfAlive(m_aliveGuard, [this] { openConfigExportDialog(); });
-        break;
-      case kActionResetPage:
-        if (m_actionsMenuPopup != nullptr) {
-          m_actionsMenuPopup->close();
-        }
-        requestResetPageConfirmation();
-        break;
-      case kActionToggleSidebar:
-        if (m_actionsMenuPopup != nullptr) {
-          m_actionsMenuPopup->close();
-        }
-        // The rebuild takes the menu's button away: not under the menu's own callback.
-        DeferredCall::callLaterIfAlive(m_aliveGuard, [this] {
-          m_sidebarHidden = !m_sidebarHidden;
-          requestSceneRebuild();
-        });
-        break;
-      default:
-        break;
-      }
-    });
-  } else if (m_actionsMenuPopup->isOpen()) {
-    m_actionsMenuPopup->close();
+  if (m_surface == nullptr || m_actionsMenuButton == nullptr) {
     return;
   }
 
@@ -303,10 +264,52 @@ void SettingsWindow::openActionsMenu() {
        .separator = false,
        .hasSubmenu = false}
   );
+  openMenu(m_actionsMenuButton, std::move(entries), [this](int id) {
+    switch (id) {
+    case kActionSupportReport:
+      saveSupportReport();
+      break;
+    case kActionExportConfig:
+      openConfigExportDialog();
+      break;
+    case kActionResetPage:
+      requestResetPageConfirmation();
+      break;
+    case kActionToggleSidebar:
+      m_sidebarHidden = !m_sidebarHidden;
+      requestSceneRebuild();
+      break;
+    default:
+      break;
+    }
+  });
+}
+
+void SettingsWindow::openMenu(
+    const Node* anchor, std::vector<ContextMenuControlEntry> entries, std::function<void(int)> chosen
+) {
+  if (m_wayland == nullptr
+      || m_renderContext == nullptr
+      || m_surface == nullptr
+      || anchor == nullptr
+      || m_surface->xdgSurface() == nullptr) {
+    return;
+  }
+  if (m_actionsMenuPopup == nullptr) {
+    m_actionsMenuPopup = std::make_unique<ContextMenuPopup>(*m_wayland, *m_renderContext);
+  } else if (m_actionsMenuPopup->isOpen()) {
+    m_actionsMenuPopup->close();
+    return;
+  }
+  m_actionsMenuPopup->setOnActivate([this, chosen = std::move(chosen)](const ContextMenuControlEntry& entry) {
+    // What is chosen may rebuild the page under the menu's button: not under the menu's own callback.
+    DeferredCall::callLaterIfAlive(m_aliveGuard, [chosen, id = entry.id] { chosen(id); });
+    m_actionsMenuPopup->close();
+  });
 
   float anchorAbsX = 0.0F;
   float anchorAbsY = 0.0F;
-  Node::absolutePosition(m_actionsMenuButton, anchorAbsX, anchorAbsY);
+  Node::absolutePosition(anchor, anchorAbsX, anchorAbsY);
 
   const float scale = uiScale();
   wl_output* output = m_wayland->lastPointerOutput();
@@ -328,8 +331,8 @@ void SettingsWindow::openActionsMenu() {
               PopupAnchorRect{
                   .x = static_cast<std::int32_t>(anchorAbsX),
                   .y = static_cast<std::int32_t>(anchorAbsY),
-                  .width = static_cast<std::int32_t>(m_actionsMenuButton->width()),
-                  .height = static_cast<std::int32_t>(m_actionsMenuButton->height()),
+                  .width = static_cast<std::int32_t>(anchor->width()),
+                  .height = static_cast<std::int32_t>(anchor->height()),
               },
           .parent = PopupParent{.surface = m_surface.get(), .output = m_wayland->outputId(output)},
       }
@@ -983,7 +986,7 @@ void SettingsWindow::openCalendarAccountEditor(
         || (account->type != "caldav"
             && account->type != "google"
             && account->type != "ics"
-            && account->type != "vdir")) {
+            && !account->here())) {
       return;
     }
     draft->creating = false;
@@ -1001,8 +1004,9 @@ void SettingsWindow::openCalendarAccountEditor(
       draft->provider = CalendarAccountProvider::Google;
     } else if (account->type == "ics") {
       draft->provider = CalendarAccountProvider::IcsFileURL;
-    } else if (account->type == "vdir") {
-      draft->provider = CalendarAccountProvider::Vdir;
+    } else if (account->here()) {
+      draft->provider =
+          account->type == "android" ? CalendarAccountProvider::Android : CalendarAccountProvider::Vdir;
       draft->path = account->path;
       const std::string rawDiscovery =
           m_config->stateString(kCalendarDiscoveryOwner, account->id + "_calendars").value_or(std::string{});
@@ -1088,7 +1092,11 @@ void SettingsWindow::openCalendarAccountEditor(
              std::pair{CalendarAccountProvider::Google, "brand-google"},
              std::pair{CalendarAccountProvider::IcsFileURL, "link"},
              std::pair{CalendarAccountProvider::Vdir, "folder"},
+             std::pair{CalendarAccountProvider::Android, "brand-android"},
          }) {
+      if (provider == CalendarAccountProvider::Android && draft->provider != provider && !AndroidModel::available()) {
+        continue;
+      }
       if (provider == CalendarAccountProvider::Google && draft->provider != provider && !calendar::kGoogleSignInOffered) {
         continue;
       }
@@ -1113,7 +1121,8 @@ void SettingsWindow::openCalendarAccountEditor(
               const CalendarAccountProvider provider = providers[index];
 
               draft->provider = provider;
-              if (provider == CalendarAccountProvider::Google || provider == CalendarAccountProvider::Vdir) {
+              if (provider == CalendarAccountProvider::Google || provider == CalendarAccountProvider::Vdir
+                  || provider == CalendarAccountProvider::Android) {
                 draft->credentialSource = CalendarCredentialSource::SecretService;
                 draft->passwordFile.clear();
               }
@@ -1128,7 +1137,8 @@ void SettingsWindow::openCalendarAccountEditor(
                   || draft->id == "home_nextcloud"
                   || draft->id == "personal_google"
                   || draft->id == "subscription"
-                  || draft->id == "local_calendar";
+                  || draft->id == "local_calendar"
+                  || draft->id == "android_apps";
               if (provider == CalendarAccountProvider::Google && isDefaultId) {
                 draft->id = "personal_google";
               } else if (provider == CalendarAccountProvider::CustomCalDav && isDefaultId) {
@@ -1139,6 +1149,8 @@ void SettingsWindow::openCalendarAccountEditor(
                 draft->id = "subscription";
               } else if (provider == CalendarAccountProvider::Vdir && isDefaultId) {
                 draft->id = "local_calendar";
+              } else if (provider == CalendarAccountProvider::Android && isDefaultId) {
+                draft->id = "android_apps";
               }
               if (m_editorSheetModal != nullptr) {
                 m_editorSheetModal->rebuildBody();
@@ -1185,7 +1197,8 @@ void SettingsWindow::openCalendarAccountEditor(
     Input* pathInput = nullptr;
     if (draft->provider != CalendarAccountProvider::Google
         && draft->provider != CalendarAccountProvider::IcsFileURL
-        && draft->provider != CalendarAccountProvider::Vdir) {
+        && draft->provider != CalendarAccountProvider::Vdir
+        && draft->provider != CalendarAccountProvider::Android) {
       addField(
           body, i18n::tr("settings.calendar-accounts.credential-source-label"),
           ui::segmented({
@@ -1523,6 +1536,8 @@ void SettingsWindow::openCalendarAccountEditor(
         type = "ics";
       else if (vdir)
         type = "vdir";
+      else if (draft->provider == CalendarAccountProvider::Android)
+        type = "android";
 
       overrides.push_back({{base[0], base[1], base[2], "type"}, type});
       overrides.push_back({{base[0], base[1], base[2], "name"}, draft->name});

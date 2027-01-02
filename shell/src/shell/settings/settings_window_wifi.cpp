@@ -27,6 +27,7 @@
 #include "shell/settings/settings_content_workspaces.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_page_rows.h"
+#include "shell/settings/settings_content_android.h"
 #include "shell/settings/settings_window.h"
 #include "shell/settings/speaker_tuning.h"
 #include "shell/settings/proxy_page.h"
@@ -408,6 +409,9 @@ void SettingsWindow::addSoundContent(
 
 void SettingsWindow::onAudioChanged() {
   onHomeValuesChanged();
+  if (isOpen() && m_detail.starts_with(settings::android_page::kUsed) && androidRecording() != m_androidRecording) {
+    requestContentRebuild();
+  }
   if (!isOpen() || m_selectedSection != "sound" || !m_searchQuery.empty()) {
     return;
   }

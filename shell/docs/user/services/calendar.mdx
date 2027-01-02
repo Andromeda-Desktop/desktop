@@ -19,6 +19,7 @@ The simplest path is **Settings → System → Calendar → Accounts → Add Acc
 - **CalDAV**: choose CalDAV, enter a local account id such as `home_nextcloud`, the provider's CalDAV discovery root, your username, and a provider app password.
 - **Google**: new sign-ins are not available in this version, see [Google](#google).
 - **Local (vdir)**: choose Local (vdir), enter a local account id such as `local_vdir`, and the directory path (e.g. `~/.local/share/calendars`), then press **Save**.
+- **Android apps**: shows the calendars that Android apps on this computer share, among them those a sync app such as DAVx5 keeps. An app's private calendar stays its own. They are changed in the app, not here.
 - **ICS**: choose ICS URL, enter a local account id such as `subscription`, then press **Save**.
 
 Saving an account enables `[calendar]` automatically. The GUI writes account config to `overrides.toml` using named tables like `[calendar.account.personal_icloud]`. CalDAV passwords use the account's explicit credential source: Secret Service by default, or one configured password file. Google refresh tokens are stored in Secret Service. Short-lived Google access tokens remain in memory only.
@@ -61,6 +62,12 @@ password_file = "/run/agenix/andromeda-caldav"
 type = "vdir"
 name = "Local Calendars"
 path = "~/.local/share/calendars"
+calendars = []
+
+# Calendars of Android apps
+[calendar.account.android_apps]
+type = "android"
+name = "Android apps"
 calendars = []
 
 # Example ICS configuration

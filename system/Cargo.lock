@@ -455,11 +455,13 @@ dependencies = [
  "andromeda-packages",
  "andromeda-rt",
  "anyhow",
+ "base64",
  "flate2",
  "futures-util",
  "libflatpak",
  "log",
  "quick-xml",
+ "ring",
  "rustix",
  "serde",
  "serde_json",
@@ -468,6 +470,7 @@ dependencies = [
  "tokio",
  "ureq",
  "zbus",
+ "zip",
 ]
 
 [[package]]

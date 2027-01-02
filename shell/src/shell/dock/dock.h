@@ -37,6 +37,7 @@ class NotificationManager;
 class RenderContext;
 struct DragPoint;
 struct PointerEvent;
+class LinkService;
 struct WaylandOutput;
 struct wl_surface;
 struct zwlr_foreign_toplevel_handle_v1;
@@ -104,6 +105,7 @@ public:
   [[nodiscard]] std::optional<RestPlace> restPlace(wl_output* output) const;
   void setFileOps(DesktopFileOps* ops, DirectoryWatcher* watcher);
   void setLiveActivities(const LiveActivities* activities) { m_activities = activities; }
+  void setLinkProvider(std::function<LinkService*()> link) { m_link = std::move(link); }
   // The Trash for the bar's symbol, which stands in for the dock's cell while the dock lives in the panel.
   [[nodiscard]] shell::dock::TrashAccess& trashAccess() noexcept { return m_trashAccess; }
 
@@ -207,6 +209,7 @@ private:
   std::function<void()> m_rowsChangedCallback;
   DesktopFileOps* m_fileOps = nullptr;
   const LiveActivities* m_activities = nullptr;
+  std::function<LinkService*()> m_link;
   bool m_trashFull = false;
   std::shared_ptr<int> m_alive = std::make_shared<int>(0);
 };

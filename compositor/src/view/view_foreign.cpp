@@ -46,6 +46,13 @@ namespace andromeda {
     m_model.ports.events->windowsChanged(!titleOnly);
   }
 
+  void View::updateForeignParent() {
+    if (m_foreign != nullptr) {
+      const View* parent = shellParent();
+      wlr_foreign_toplevel_handle_v1_set_parent(m_foreign, parent != nullptr ? parent->m_foreign : nullptr);
+    }
+  }
+
   void View::updateForeignState() {
     if (m_foreign == nullptr) {
       return;

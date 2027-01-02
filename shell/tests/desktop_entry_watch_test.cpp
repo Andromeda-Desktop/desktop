@@ -62,6 +62,18 @@ TEST_MAIN(desktop_entry_watch) {
   writeEntry(applications / "nested/watch-probe-later.desktop", "Later Probe");
   TEST_CHECK(watchEventPending(dirs));
 
+  // The first app a user installs makes their applications directory.
+  watch.reset();
+  setenv("XDG_DATA_HOME", (root / "new/share").c_str(), 1);
+  fs::create_directories(root / "new/share");
+  watch.emplace(dirs);
+  TEST_CHECK(runDeferredUntil([] { return !hasId(desktopEntries(), "watch-probe"); }));
+  fs::create_directories(root / "new/share/applications");
+  writeEntry(root / "new/share/applications/watch-probe-first.desktop", "First Probe");
+  TEST_CHECK(watchEventPending(dirs));
+  dirs.processEvents();
+  TEST_CHECK(runDeferredUntil([] { return hasId(desktopEntries(), "watch-probe-first"); }));
+
   watch.reset();
   std::error_code ec;
   fs::remove_all(root, ec);

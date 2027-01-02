@@ -286,7 +286,7 @@ std::unique_ptr<Node> StorePages::chosenBar(StoreVisit& visit, float width, floa
                                                   : tr("keep-files"),
                               Tokens::typeBody.size, ColorRole::Label1));
   card->addChild(std::move(keep));
-  card->addChild(ui::button({.text = i18n::tr("store.remove"), .controlHeight = Tokens::sizeControlM * s,
+  card->addChild(ui::button({.text = i18n::tr("store.remove"), .fontSize = Tokens::typeBody.size * s, .controlHeight = Tokens::sizeControlM * s,
                              .variant = ButtonVariant::Destructive, .minWidth = 84.0F * s,
                              .onClick = [this, &visit, ids] {
                                const bool ownFiles = !visit.keepFiles;
@@ -344,7 +344,7 @@ void StorePages::listed(Flex& page, const StoreVisit& visit, float width) {
   words->addChild(m_parts.text(note, Tokens::typeBody.size, ColorRole::Label2, 2));
   head->addChild(std::move(words));
   if (!fresh.empty()) {
-    auto all = ui::button({.text = i18n::trp("store.yours.install-all", static_cast<long>(fresh.size())),
+    auto all = ui::button({.text = i18n::trp("store.yours.install-all", static_cast<long>(fresh.size())), .fontSize = Tokens::typeBody.size * s,
                            .variant = ButtonVariant::Primary, .minWidth = 168.0F * s, .radius = Tokens::sizeControlL * s / 2.0F,
                            .onClick = [&data, fresh] {
                              for (const std::string& id : fresh) {

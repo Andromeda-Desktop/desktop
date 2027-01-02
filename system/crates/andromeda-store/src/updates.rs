@@ -124,6 +124,16 @@ impl Notes {
         }
     }
 
+    pub fn kept(&self, id: &str, commit: &str) -> bool {
+        self.get(id, "kept-from") == commit
+    }
+
+    /// Notes the no of `keep`, or takes it back.
+    pub fn answer(&self, id: &str, commit: &str) -> Result<()> {
+        self.keep(id, commit);
+        self.save()
+    }
+
     /// The version `commit` is the one the person does not want; empty forgets it.
     fn keep(&self, id: &str, commit: &str) {
         if commit.is_empty() {
@@ -155,7 +165,7 @@ impl Notes {
         self.notes.groups().iter().filter_map(|g| row(g.as_str())).collect()
     }
 
-    fn past(&self, now: i64) -> Vec<Past> {
+    pub fn past(&self, now: i64) -> Vec<Past> {
         let row = |id: &str| {
             let at = self.notes.int64(id, "at").ok().filter(|at| now - at < RECENT)?;
             Some(Past {
@@ -506,6 +516,15 @@ pub fn go_back(id: &str, notes: &Path, cancel: &Cancellable, progress: Box<Progr
     notes.went_back(id, &before, &now.appdata_version().unwrap_or_default());
     notes.keep(id, &from);
     notes.save()
+}
+
+/// What is noted of Android apps, after a look at those here: (id, number of the version, its name). Of a number the
+/// person said no to, `kept` tells.
+pub fn android(notes: &Path, here: &[(String, String, String)], now: i64) -> Result<Notes> {
+    let notes = Notes::open(&notes.with_file_name("android-updates"));
+    notes.look(here, now);
+    notes.save()?;
+    Ok(notes)
 }
 
 /// Says no to the version that is offered, or takes the no back.

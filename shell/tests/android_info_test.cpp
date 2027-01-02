@@ -4,6 +4,8 @@
 
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace {
 
@@ -13,15 +15,15 @@ namespace {
       {"package": "org.fossify.notes", "name": "Notes", "version": "1.6.0", "app_id": "droiduin-org.fossify.notes",
        "running": true, "app_bytes": 49283072, "data_bytes": 1024, "cache_bytes": 0,
        "may_use": [{"key": "notifications", "value": "ask", "choices": ["allow", "ask", "no"]}, {"value": "ask"}, 7],
-       "window": "auto", "keep_size": false, "size": 1.15, "keep_running": true, "language": null,
+       "window": "auto", "keep_size": false, "size": 1.15, "sharpness": 1.5, "keep_running": true, "language": null,
        "languages": [{"tag": "ne", "name": "नेपाली"}, {"name": "?"}], "look": "dark", "open_links": false,
-       "finger_mouse": true, "keys": true, "keys_bound": 4, "memory": 512, "memory_choices": [256, 512, "x"],
+       "finger_mouse": true, "full_rate": false, "keys": true, "keys_bound": 4, "memory": 512, "memory_choices": [256, 512, "x"],
        "trouble": {"why": "It stopped answering", "started": true, "time": 1767000000, "log": null}},
       {"package": "../../etc", "name": "Bad"},
       {"package": "org.example.plain", "internet": false, "name": ""},
       "nothing"
     ],
-    "every_app": {"first_answer": "ask", "place": "Kathmandu", "places": ["Kathmandu", "Paris"], "keep_size": true,
+    "every_app": {"first_answer": "ask", "place": "Kathmandu", "places": ["Kathmandu", "Paris"], "keep_size": true, "keep_closed": false,
       "keep_running": false, "folders": {"music": true, "movies": false, "odd": 3}, "back_swipe": true,
       "password_app": null, "password_apps": [{"id": "a.b/a.b.Fill", "name": "Vault"}],
       "blocked": ["ads.example.com"], "full_logs": false},
@@ -35,19 +37,57 @@ namespace {
     const android::App* notes = runner->find("org.fossify.notes");
     TEST_CHECK(notes != nullptr && notes->running && !notes->keepSize && notes->size == 1.15);
     TEST_CHECK(notes->mayUse.size() == 1 && notes->mayUse[0].choices.size() == 3);
+    TEST_CHECK(notes->sharpness == 1.5);
     TEST_CHECK(notes->language.empty() && notes->languages.size() == 1 && notes->languages[0].first == "ne");
     TEST_CHECK(!notes->internet.has_value()); // it never asks for it
     TEST_CHECK(notes->memoryChoices.size() == 2 && notes->keysBound == 4);
     TEST_CHECK(notes->trouble.has_value() && notes->trouble->log.empty());
     const android::App* plain = runner->find("org.example.plain");
     TEST_CHECK(plain != nullptr && plain->name == "org.example.plain" && plain->internet == false);
-    TEST_CHECK(!plain->trouble.has_value() && !plain->size.has_value());
+    TEST_CHECK(notes->fullRate == false && !plain->fullRate.has_value()); // only a game has it
+    TEST_CHECK(!plain->trouble.has_value() && !plain->size.has_value() && !plain->sharpness.has_value());
     TEST_CHECK(runner->every.place == "Kathmandu" && !runner->every.keepRunning && runner->every.backSwipe);
+    TEST_CHECK(runner->every.keepClosed == false && !runner->every.ownRoot); // the second: an older runner
+    TEST_CHECK(!runner->every.developer);
     TEST_CHECK(runner->every.folders.size() == 2 && !runner->every.folders.at("movies"));
     TEST_CHECK(runner->every.passwordApp.empty() && runner->every.passwordApps.size() == 1);
     TEST_CHECK(runner->hasPart("web") && !runner->hasPart("google") && !runner->hasPart("voices"));
     TEST_CHECK(!android::parseRunner("droiduin: no").has_value());
     TEST_CHECK(!android::parseRunner("[]").has_value());
+  }
+
+  void accessAndConnectionsAreRead() {
+    auto runner = android::parseRunner(R"({
+      "apps": [
+        {"package": "org.example.maps", "cgroup": "/user.slice/maps", "connects_to": [
+           {"name": "tiles.example.com", "time": 1767000000, "blocked": true}, {"time": 5}, "odd"],
+         "install_apps": false, "full_access": true, "device": "pixel_9", "vpn": true, "powers": "ask", "paused": true},
+        {"package": "org.example.offline"}],
+      "helpers": [{"package": "org.example.signin", "name": "Sign-in", "cgroup": null}, {"package": "../x"}],
+      "every_app": {"record_connections": true, "http_proxy": null, "socks_proxy": "127.0.0.1:1080",
+        "only_proxy": false, "device": "pixel_9", "devices": [{"key": "pixel_9", "name": "Pixel 9"}, {"name": "?"}],
+        "draw_with": "gl", "own_root": false, "developer": true},
+      "parts": [{"key": "google", "added": true, "update": true, "push": true, "device_check": false}]})");
+    TEST_CHECK(runner.has_value() && runner->helpers.size() == 1 && runner->helpers[0].cgroup.empty());
+    TEST_CHECK(runner->part("google")->update && runner->part("google")->push);
+    android::choose(*runner, "", "google.push", "no");
+    android::choose(*runner, "", "google.device-check", "yes");
+    TEST_CHECK(!runner->part("google")->push && runner->part("google")->deviceCheck);
+    const android::App* maps = runner->find("org.example.maps");
+    TEST_CHECK(maps->reached.has_value() && maps->reached->size() == 1 && maps->reached->front().blocked);
+    TEST_CHECK(maps->installApps == false && maps->fullAccess == true && maps->device == "pixel_9" && maps->vpn);
+    TEST_CHECK(maps->powers == "ask" && maps->paused && runner->every.ownRoot == false);
+    TEST_CHECK(runner->every.developer == true);
+    const android::App* offline = runner->find("org.example.offline");
+    TEST_CHECK(!offline->reached.has_value() && !offline->fullAccess.has_value() && !offline->device.has_value());
+    TEST_CHECK(runner->every.recordConnections && !runner->every.onlyProxy && runner->every.httpProxy.empty());
+    TEST_CHECK(runner->every.devices.size() == 1 && runner->every.drawWith == "gl");
+
+    android::choose(*runner, "", "socks_proxy", "default");
+    android::choose(*runner, "org.example.maps", "device", "default");
+    android::choose(*runner, "org.example.maps", "full_access", "no");
+    TEST_CHECK(runner->every.socksProxy.empty());
+    TEST_CHECK(maps->device == "" && maps->fullAccess == false);
   }
 
   void phoneIsRead() {
@@ -63,6 +103,10 @@ namespace {
     TEST_CHECK(android::runsHere((*apps)[1], false));
     TEST_CHECK(android::runsHere((*apps)[2], false)); // no code of its own
     TEST_CHECK(!android::parsePhoneApps("").has_value());
+    TEST_CHECK(android::named(*apps, "ALPHA") == &(*apps)[0] && android::named(*apps, " be ta") == &(*apps)[1]);
+    TEST_CHECK(android::named(*apps, "gam") == &(*apps)[2]);
+    TEST_CHECK(android::named(*apps, "al") == nullptr && android::named(*apps, "pha") == nullptr);
+    TEST_CHECK(android::named(*apps, "alpha beta") == nullptr && android::named(*apps, "") == nullptr);
   }
 
   void namesStayInTheirFolder() {
@@ -106,14 +150,35 @@ namespace {
     TEST_CHECK(android::reason("").empty());
   }
 
+  void showsWhatAppsUsed() {
+    const auto runner = android::parseRunner(R"({"format": 1, "apps": [
+      {"package": "org.talk", "name": "Talk", "may_use": [{"key": "microphone", "value": "allow", "used": 100},
+                                                          {"key": "contacts", "value": "allow", "used": 300},
+                                                          {"key": "camera", "value": "ask", "used": null}]},
+      {"package": "org.maps", "name": "Maps", "may_use": [{"key": "location", "value": "allow", "used": 200}]}
+    ]})");
+    TEST_CHECK(runner.has_value());
+    const auto shown = [&](const std::vector<std::pair<std::string, std::string>>& recording) {
+      std::string out;
+      for (const android::Used& use : android::recentlyUsed(*runner, recording)) {
+        out += use.app->name + ":" + use.key + (use.now ? "! " : " ");
+      }
+      return out;
+    };
+    TEST_CHECK(shown({}) == "Talk:contacts Maps:location Talk:microphone ");
+    TEST_CHECK(shown({{"Talk", "microphone"}, {"Other", "camera"}}) == "Talk:microphone! Talk:contacts Maps:location ");
+  }
+
 } // namespace
 
 TEST_MAIN(android_info) {
   runnerIsRead();
+  accessAndConnectionsAreRead();
   phoneIsRead();
   namesStayInTheirFolder();
   fileIsInspected();
   problemsAreFound();
   sizesAndReasons();
+  showsWhatAppsUsed();
   return 0;
 }

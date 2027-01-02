@@ -72,7 +72,7 @@ public:
     std::function<void()> onClick;
     std::string id;             // matches listingId() while that listing shows
     bool dropTrash = false;     // a drop on this row moves to the Trash
-    std::string art;            // Files art set name (files-icons/<art>.svg); empty = the glyph
+    std::string art;            // Files art set name (files-icons/<art>.svg) or a picture file; empty = the glyph
     // OpenNow: the first group, under the caption "Open now". Favourites: above home. Tags: under the caption "Tags".
     // Last: no caption (Trash).
     enum class Group : std::uint8_t { OpenNow, Favourites, Locations, Tags, Last } group = Group::Locations;
@@ -88,6 +88,15 @@ public:
   // A sidebar row for a folder, with the name and picture it has under Favourites (home, Downloads).
   [[nodiscard]] static Place placeFor(const std::filesystem::path& folder);
 
+  // What stands in an empty folder or one that could not be read, in place of the browser's own words.
+  struct EmptyPage {
+    std::string art;   // as Place::art
+    std::string title; // empty: nothing shows yet, and the host calls showEmptyAgain() when it knows
+    std::string body;
+    std::string action; // a button that runs `run`
+    std::function<void()> run;
+  };
+
   struct Host {
     std::function<void()> invalidate;                           // a node changed in place: relayout + repaint
     std::function<void()> rebuild;                              // the host builds the nodes again
@@ -97,6 +106,8 @@ public:
     std::function<void(std::size_t index, float sceneX, float sceneY)> menu; // secondary click (FB4)
     std::function<void(float sceneX, float sceneY)> backgroundMenu;           // secondary click on empty space
     std::function<void(const Place& place, float sceneX, float sceneY)> placeMenu; // secondary click on a sidebar row
+    // Asked when `folder` shows with nothing in it, or `failed`; nullopt: the browser's own words.
+    std::function<std::optional<EmptyPage>(const std::filesystem::path& folder, bool failed)> emptyPage;
     std::function<void()> placeOpened; // a click on a sidebar row opened its place
     // A search that starts with "/" or "~" is a path: the host opens its path field with the text.
     std::function<void(const std::string& path)> pathTyped;
@@ -372,6 +383,7 @@ public:
   void focusSearch(); // Ctrl+F
   void focusList();
   void reload();
+  void showEmptyAgain() { refreshRows(); } // Host::emptyPage may answer differently now
 
   [[nodiscard]] const std::filesystem::path& location() const noexcept { return m_location; }
   [[nodiscard]] const std::string& listingId() const noexcept { return m_listingId; }

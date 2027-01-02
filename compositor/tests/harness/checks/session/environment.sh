@@ -188,7 +188,7 @@ start_private() {
   local -a environment=(
     "PATH=$control_path"
     "XDG_RUNTIME_DIR=$runtime"
-    "DBUS_SESSION_BUS_ADDRESS=unix:path=$runtime/control-dbus"
+    "DBUS_SESSION_BUS_ADDRESS=unix:path=${5:-$runtime/control-dbus}"
     "SYSTEMD_BUS_ADDRESS=unix:path=$runtime/control-systemd"
     "EXPECTED_CONTROL_PATH=$control_path"
     "FIXTURE_ROOT=$runtime"
@@ -311,5 +311,13 @@ assert_autostart_environment "$NESTED"
 [[ ! -e $NESTED/trace/order ]]
 stop_private "$NESTED"
 [[ ! -e $NESTED/trace/unexpected-systemd-run ]]
+
+# A test compositor with a runtime directory of its own, started inside a login session, leaves that session alone.
+INHERITED=$WORK_ROOT/inherited
+write_fixture "$INHERITED" false
+start_private "$INHERITED" false false false "/run/user/$(id -u)/bus"
+wait_for_file "$INHERITED" "$INHERITED/autostart-environment" true
+[[ -z $(ls "$INHERITED/trace") ]] || { echo "a test compositor wrote to the session it runs in"; exit 1; }
+stop_private "$INHERITED"
 
 echo "configured environment reached systemd before target startup and remained startup-only"

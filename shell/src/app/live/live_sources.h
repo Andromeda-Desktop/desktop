@@ -21,8 +21,12 @@ class StoreProvider;
 // Each function adds what one feature runs to the live activities. A service that may be missing is asked for every time.
 namespace live_sources {
 
-  // A phone call, and a file on its way to or from a phone.
-  void addPhone(LiveActivities& live, std::function<LinkService*()> link, PanelManager& panels);
+  // A phone call, unless the same one rings in an app here, and a file on its way to or from a phone.
+  void addPhone(
+      LiveActivities& live, std::function<LinkService*()> link, PanelManager& panels, const NotificationManager& notifications
+  );
+  // Calls in the apps of this computer, from their notifications.
+  void addAppCalls(LiveActivities& live, NotificationManager& notifications, const PanelManager& panels);
   void addRecording(LiveActivities& live, std::function<ScreenRecorder*()> recorder, const RecordingInterface& controls);
   // `changed`: what the source gives changed by itself.
   void addTimers(LiveActivities& live, CountdownService& countdowns, std::function<void()> changed);

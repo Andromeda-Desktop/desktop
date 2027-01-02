@@ -23,6 +23,7 @@
 #include <unordered_map>
 #include <vector>
 
+struct DesktopEntry;
 class ClipboardService;
 class IpcService;
 class NotificationManager;
@@ -92,22 +93,6 @@ enum class LinkPhotosState : std::uint8_t {
 };
 
 enum class LinkSaveResult : std::uint8_t { Saved, Denied, Failed };
-
-// Why a phone did not give what was asked of it.
-enum class LinkRefusal : std::uint8_t {
-  NotAllowed, // its switch for this is off
-  NotFound, // nothing there; also from a phone whose Link does not know such a thing yet
-  TooOld, // its Link cannot ask its user
-  Away,
-  Failed,
-};
-
-// An entry of a folder on a phone.
-struct LinkFile {
-  std::string name;
-  bool folder = false;
-  std::uint64_t size = 0;
-};
 
 // A LocalSend device on the LAN, which takes files like a Link device does.
 struct LinkNearby {
@@ -182,6 +167,8 @@ public:
   void share(const std::string& deviceId, const std::string& kind, const std::string& text);
   // The clipboard's text, as a link when it is one.
   void shareClipboard(const std::string& deviceId);
+  // Sends the phone what the running Android app shows, as a link; says so when the app gives no address.
+  void continueOnPhone(const std::string& deviceId, const std::string& package, const std::string& appName);
   /// Opens the phone's folder under ~/Phone, which andromeda-link-mount serves while the phone allows browsing.
   void browse(const std::string& deviceId);
   /// Opens the Link app on its Mirror page, which shows the current phone's screen.
@@ -255,21 +242,6 @@ public:
   // The decoded thumbnail of a listed photo, or null while it loads (asked on the first call).
   [[nodiscard]] std::shared_ptr<const NotificationImageData>
   photoThumbnail(const std::string& deviceId, const std::string& path, std::uint16_t size);
-  // A folder on a phone, a part of a file (at most 1 MiB), and asking its user to turn a switch on ("browse", "apps");
-  // the answer to that comes through the sharing callback. `done` runs once.
-  void listFiles(
-      const std::string& deviceId, const std::string& path,
-      std::function<void(std::optional<LinkRefusal>, std::vector<LinkFile>)> done
-  );
-  void readFile(
-      const std::string& deviceId, const std::string& path, std::uint64_t offset, std::uint32_t length,
-      std::function<void(std::optional<LinkRefusal>, std::vector<std::uint8_t>)> done
-  );
-  void askSharing(
-      const std::string& deviceId, const std::string& feature, std::function<void(std::optional<LinkRefusal>)> done
-  );
-  using SharingCallback = std::function<void(const std::string& deviceId, const std::string& feature, bool allowed)>;
-  void setSharingCallback(SharingCallback callback) { m_sharingCallback = std::move(callback); }
   // Copies a listed photo into the downloads folder; `done` runs once.
   void savePhoto(const std::string& deviceId, const std::string& path, std::function<void(LinkSaveResult)> done);
   [[nodiscard]] bool phoneRinging(const std::string& deviceId) const { return m_phonesRinging.contains(deviceId); }
@@ -289,6 +261,11 @@ private:
   void detach();
   void notify();
   void onReceived(const std::string& deviceId, const std::string& kind, const std::string& text);
+  // `here` opens the link; without one, `phoneApp` is the name of the phone's app for it, or empty.
+  void showReceivedLink(
+      const std::string& device, const std::string& url, const std::optional<DesktopEntry>& here,
+      const std::string& phoneApp
+  );
   void answerHotspot(std::uint32_t notification, const std::string& deviceId, bool allow, bool always);
   void onOffered(
       const std::string& transferId, const std::string& deviceId,
@@ -331,7 +308,6 @@ private:
   std::unordered_map<std::string, Transfer> m_transfers;
   std::uint64_t m_progressVersion = 0;
   ChangeCallback m_activityCallback;
-  SharingCallback m_sharingCallback;
   std::vector<std::string> m_autoAccept;
   std::set<std::string> m_paused;
   std::map<std::string, Requested<bool>> m_connectionWishes; // by device id
@@ -392,6 +368,9 @@ private:
   LatestRequest m_pairingRequest;
   std::optional<LinkPairingOutcome> m_outcome;
   bool m_available = false;
+  // The last LinkApp: a link on its way in, and the phone's app that opens it.
+  std::string m_appLink;
+  std::string m_appLabel;
   // Last member: expires first, so a worker reply never reaches a dying service.
   std::shared_ptr<int> m_alive = std::make_shared<int>(0);
 };

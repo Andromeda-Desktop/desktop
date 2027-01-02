@@ -57,6 +57,7 @@ void LockCallCard::build(Node& parent) {
   m_declineGlyph = addGlyph(*m_group);
   m_declineLabel = addLabel(*m_group, FontWeight::SemiBold);
   m_answer = addRect(*m_group);
+  m_answerGlyph = addGlyph(*m_group);
   m_answerLabel = addLabel(*m_group, FontWeight::SemiBold);
 }
 
@@ -66,9 +67,10 @@ void LockCallCard::layout(Renderer& renderer, float cx, float bottom, float scal
   if (m_group == nullptr) {
     return;
   }
-  const bool shown = !m_state.deviceId.empty();
+  const bool shown = m_state.rings();
   m_group->setVisible(shown);
   m_declineRect = {};
+  m_answerRect = {};
   if (!shown) {
     return;
   }
@@ -109,11 +111,17 @@ void LockCallCard::layout(Renderer& renderer, float cx, float bottom, float scal
   m_title->setPosition(textX, textTop);
   m_detail->setPosition(textX, textTop + titleLine);
 
-  // Two equal capsules, g 8.
+  // Two equal capsules, g 8; one over the whole width when the call cannot be declined.
   const float by = y + pad + avatar + pad;
-  const float bw = snap((w - pad * 2.0F - 8.0F * s) * 0.5F);
-  m_declineRect = {x + pad, by, bw, button};
-  m_decline->setPosition(m_declineRect.x, by);
+  const bool declines = m_state.declines;
+  const float bw = declines ? snap((w - pad * 2.0F - 8.0F * s) * 0.5F) : w - pad * 2.0F;
+  m_decline->setVisible(declines);
+  m_declineGlyph->setVisible(declines);
+  m_declineLabel->setVisible(declines);
+  if (declines) {
+    m_declineRect = {x + pad, by, bw, button};
+  }
+  m_decline->setPosition(x + pad, by);
   m_decline->setSize(bw, button);
   m_decline->setStyle(RoundedRectStyle{.fill = lock_ink::danger(), .radius = button * 0.5F});
   m_declineLabel->setFontSize(Tokens::typeBody.size * s);
@@ -122,22 +130,37 @@ void LockCallCard::layout(Renderer& renderer, float cx, float bottom, float scal
   m_declineLabel->measure(renderer);
   const float glyphBox = 16.0F * s;
   const float declineContent = glyphBox + 8.0F * s + m_declineLabel->width();
-  const float dx = snap(m_declineRect.x + (bw - declineContent) * 0.5F);
+  const float dx = snap(x + pad + (bw - declineContent) * 0.5F);
   centreGlyph(
       renderer, m_declineGlyph, "lock", 14.0F * s, lock_ink::onAccent(), dx, by + (button - glyphBox) * 0.5F, glyphBox
   );
   m_declineLabel->setPosition(dx + glyphBox + 8.0F * s, snap(by + (button - m_declineLabel->height()) * 0.5F));
 
-  const float ax = m_declineRect.x + bw + 8.0F * s;
+  const float ax = declines ? x + pad + bw + 8.0F * s : x + pad;
   m_answer->setPosition(ax, by);
   m_answer->setSize(bw, button);
   m_answer->setStyle(RoundedRectStyle{.fill = lock_ink::success(), .radius = button * 0.5F});
   m_answerLabel->setFontSize(Tokens::typeBody.size * s);
   m_answerLabel->setColor(lock_ink::onAccent());
-  (void)m_answerLabel->setText(i18n::tr("lockscreen.call.answer-on-phone"));
-  m_answerLabel->setMaxWidth(bw - 16.0F * s);
+  const bool here = m_state.appCall != 0;
+  const float answerGlyph = here ? glyphBox + 8.0F * s : 0.0F;
+  (void)m_answerLabel->setText(i18n::tr(here ? "lockscreen.call.answer" : "lockscreen.call.answer-on-phone"));
+  m_answerLabel->setMaxWidth(bw - 16.0F * s - answerGlyph);
   m_answerLabel->measure(renderer);
-  m_answerLabel->setPosition(snap(ax + (bw - m_answerLabel->width()) * 0.5F), snap(by + (button - m_answerLabel->height()) * 0.5F));
+  const float tx = snap(ax + (bw - answerGlyph - m_answerLabel->width()) * 0.5F);
+  m_answerGlyph->setVisible(here);
+  if (here) {
+    m_answerRect = {ax, by, bw, button};
+    centreGlyph(
+        renderer, m_answerGlyph, "lock", 14.0F * s, lock_ink::onAccent(), tx, by + (button - glyphBox) * 0.5F, glyphBox
+    );
+  }
+  m_answerLabel->setPosition(tx + answerGlyph, snap(by + (button - m_answerLabel->height()) * 0.5F));
+}
+
+bool LockCallCard::answerHit(float x, float y) const {
+  const AuthRect& r = m_answerRect;
+  return !r.empty() && x >= r.x && x < r.right() && y >= r.y && y < r.bottom();
 }
 
 bool LockCallCard::declineHit(float x, float y) const {

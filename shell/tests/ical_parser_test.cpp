@@ -1,3 +1,4 @@
+#include "calendar/android_calendars.h"
 #include "calendar/calendar_reminders.h"
 #include "calendar/ical_parser.h"
 #include "render/core/color.h"
@@ -320,6 +321,28 @@ TEST_MAIN(ical_parser) {
              "timed Kyiv event converts timezone once"
          )
         && ok;
+  }
+
+  // A zone that the file names without a VTIMEZONE is the one of the time zone database. Nepal is UTC+5:45.
+  {
+    const auto said = calendar::parseAndroidCalendars(
+        R"({"databases":"/apps/calendar","calendars":[{"id":"7","name":"Work","color":"#112233","ics":")"
+        R"(BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:n\r\nSUMMARY:Call\r\n)"
+        R"(DTSTART;TZID=Asia/Kathmandu:20240705T110000\r\nDTEND;TZID=Asia/Kathmandu:20240705T120000\r\n)"
+        R"(END:VEVENT\r\nEND:VCALENDAR\r\n"}]})"
+    );
+    ok = expect(said.has_value() && said->calendars.size() == 1, "an app's calendar was not read") && ok;
+    if (said.has_value() && said->calendars.size() == 1) {
+      const auto& work = said->calendars[0];
+      ok = expect(work.source.id == "7" && work.source.name == "Work" && work.colorHex == "#112233", "its name") && ok;
+      const auto result = parseEvents(work.ics, utc(2024, 7, 1), utc(2024, 8, 1));
+      ok = expect(
+               result.events.size() == 1 && result.events[0].start == utc(2024, 7, 5, 5) + minutes{15},
+               "a zone without a VTIMEZONE counted as local"
+           )
+          && ok;
+    }
+    ok = expect(!calendar::parseAndroidCalendars("Android apps: not set up").has_value(), "no answer was one") && ok;
   }
 
   // Floating DATE-TIME values have no Z suffix and no TZID. They are local wall times, not UTC

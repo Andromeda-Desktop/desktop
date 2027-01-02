@@ -13,6 +13,7 @@
 #include "security/encrypted_file_store.h"
 #include "util/file_utils.h"
 #include "util/json_text.h"
+#include "wayland/file_transfer.h"
 #include "wayland/pipe_io.h"
 #include "wayland/primary_selection.h"
 #include "wayland/wayland_connection.h"
@@ -1370,6 +1371,7 @@ std::vector<std::string> ClipboardService::mimeTypesForPayload(const std::string
   mimeTypes.push_back(dataMimeType);
   if (dataMimeType == uri::kUriListMime) {
     mimeTypes.emplace_back(kCopiedFilesMimeType);
+    mimeTypes.emplace_back(file_transfer::kMime);
     mimeTypes.emplace_back("text/plain;charset=utf-8");
     mimeTypes.emplace_back("text/plain");
   }
@@ -1854,6 +1856,13 @@ void ClipboardService::handleSourceSend(void* source, const char* mimeType, int 
       if (queueOutgoingWrite(source, fd, kSecret)) {
         return;
       }
+    } else if (mimeIt != it->mimeTypes.end() && *mimeIt == file_transfer::kMime && fd >= 0) {
+      const bool files = it->data != nullptr && it->mimeTypes.front() == uri::kUriListMime;
+      file_transfer::key(
+          files ? std::string(it->data->begin(), it->data->end()) : std::string(),
+          [fd](const std::string& key) { pipe_io::sendBytes(fd, key); }
+      );
+      return;
     } else if (mimeIt != it->mimeTypes.end() && it->data != nullptr) {
       const bool derived = it->mimeTypes.front() == uri::kUriListMime && *mimeIt != uri::kUriListMime;
       if (queueOutgoingWrite(source, fd, derived ? copiedFilesAs(*mimeIt, *it->data) : it->data)) {

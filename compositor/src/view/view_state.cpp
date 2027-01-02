@@ -640,6 +640,7 @@ namespace andromeda {
   }
 
   void View::handleSetParent() {
+    updateForeignParent();
     if (m_xsurface != nullptr) {
       m_model.ports.focus->xwaylandHintsChanged(this);
     }

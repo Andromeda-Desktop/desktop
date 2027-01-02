@@ -302,7 +302,7 @@ Application::Application()
               .alarmsSettled = [this] { sleepAfterTimers(); },
           }
       )),
-      m_locationModule(m_services.addWaiting<LocationModule>(m_configService, m_httpClient, m_systemBus)),
+      m_locationModule(m_services.addWaiting<LocationModule>(m_configService, m_httpClient, m_systemBus, m_bus)),
       // Before idle: modules are destroyed last first, and the inhibitor lets go of logind when it goes.
       m_sessionModule(m_services.addWaiting<SessionModule>(
           m_systemBus, m_bus, m_ipcService,

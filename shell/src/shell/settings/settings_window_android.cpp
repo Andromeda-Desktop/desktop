@@ -1,29 +1,43 @@
+#include "compositors/shell_wayland_connection.h"
 #include "config/config_service.h"
 #include "core/process/process.h"
 #include "dbus/link/link_service.h"
 #include "i18n/i18n.h"
+#include "pipewire/pipewire_service.h"
 #include "render/core/texture_manager.h"
 #include "shell/settings/android_model.h"
 #include "shell/settings/settings_alert.h"
 #include "shell/settings/settings_content_android.h"
 #include "shell/settings/settings_pieces.h"
 #include "shell/settings/settings_window.h"
+#include "system/desktop_entry_launch.h"
 #include "app_catalog/desktop_entry.h"
 #include "ui/builders.h"
 #include "ui/controls/image.h"
 #include "ui/dialogs/file_dialog.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <glib.h>
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 namespace page = settings::android_page;
 
 namespace {
   constexpr std::uint16_t kPhoneIconPixels = 96;
+
+  constexpr std::string_view kStore = "dev.andromeda.AppStore";
+
+  const DesktopEntry* store() {
+    const auto& entries = desktopEntries();
+    const auto it = std::ranges::find(entries, kStore, &DesktopEntry::id);
+    return it != entries.end() ? &*it : nullptr;
+  }
 
   std::string text(const std::string& key) { return i18n::tr("settings.android." + key); }
 } // namespace
@@ -36,19 +50,84 @@ AndroidModel& SettingsWindow::androidModel() {
   if (m_android == nullptr) {
     m_android = std::make_unique<AndroidModel>(
         [this] {
+          nameAndroidApp();
           if (androidShown()) {
             requestContentRebuild();
           }
         },
-        [this] { return androidShown(); }, [this] { return m_linkProvider ? m_linkProvider() : nullptr; }
+        [this] { return androidShown(); }, [this] { return m_linkProvider ? m_linkProvider() : nullptr; },
+        m_sessionBus
     );
   }
   return *m_android;
 }
 
+void SettingsWindow::openAndroid(std::string_view package) {
+  navigateTo("android");
+  openDetail(page::mainDetail());
+  if (!package.empty()) {
+    const auto* app = androidModel().runner().find(package);
+    openDetail(page::appDetail(app != nullptr ? *app : android::App{.package = std::string(package), .name = std::string(package)}));
+  }
+}
+
+// A page opened by package before the apps were read has the package for its title until they are.
+void SettingsWindow::nameAndroidApp() {
+  const auto* app = androidModel().runner().find(page::packageOf(m_detail));
+  if (app == nullptr || m_detail == page::appDetail(*app)) {
+    return;
+  }
+  m_detail = page::appDetail(*app);
+  if (!m_navHistory.empty()) {
+    m_navHistory[m_navIndex].entry.detail = m_detail;
+  }
+  if (isOpen()) {
+    requestSceneRebuild();
+  }
+}
+
+std::vector<std::pair<std::string, std::string>> SettingsWindow::androidRecording() const {
+  std::vector<std::pair<std::string, std::string>> out;
+  const PipeWireService* audio = m_audioProvider ? m_audioProvider() : nullptr;
+  if (audio == nullptr) {
+    return out;
+  }
+  for (const PrivacyCapture& capture : audio->privacyState().captures) {
+    if (capture.kind != PrivacyCaptureKind::Screen) {
+      out.emplace_back(capture.appName, capture.kind == PrivacyCaptureKind::Camera ? "camera" : "microphone");
+    }
+  }
+  return out;
+}
+
 settings::SettingsAndroidContext SettingsWindow::androidContext(float scale) {
   AndroidModel* model = &androidModel();
   const auto entries = desktopEntriesSnapshot();
+  const auto remove = [this, model](const android::App& app) {
+    const auto away = [this, model, package = app.package](bool keepFiles) {
+      model->remove(package, keepFiles, [this] { (void)navigateUp(); });
+    };
+    settings::showSettingsAlert(
+        m_modalHost,
+        {.title = i18n::tr("settings.android.remove-title", "name", app.name),
+         .body = text("remove-body"),
+         .buttons =
+             {{.text = i18n::tr("common.actions.cancel")},
+              {.text = text("remove-keep"), .onClick = [away] { away(true); }},
+              {.text = text("remove-all"),
+               .variant = ButtonVariant::Destructive,
+               .onClick = [away] { away(false); }}},
+         .scale = uiScale()}
+    );
+  };
+  const auto reset = [this, model] {
+    const std::string package(page::packageOf(m_detail));
+    showDeleteAlert(
+        text(package.empty() ? "reset-title" : "reset-app-title"),
+        text(package.empty() ? "reset-body" : "reset-app-body"), text("reset-do"),
+        [model, package] { model->reset(package); }
+    );
+  };
   return {
       .scale = scale,
       .model = model,
@@ -90,26 +169,18 @@ settings::SettingsAndroidContext SettingsWindow::androidContext(float scale) {
             );
         return loaded ? std::move(node) : nullptr;
       },
+      .recording = m_androidRecording = androidRecording(),
       .chooseFile = [this] { chooseAndroidFile(); },
       .openLink = [] { LinkService::openApp(); },
-      .remove =
-          [this, model](const android::App& app) {
-            const auto away = [this, model, package = app.package](bool keepFiles) {
-              model->remove(package, keepFiles, [this] { (void)navigateUp(); });
-            };
-            settings::showSettingsAlert(
-                m_modalHost,
-                {.title = i18n::tr("settings.android.remove-title", "name", app.name),
-                 .body = text("remove-body"),
-                 .buttons =
-                     {{.text = i18n::tr("common.actions.cancel")},
-                      {.text = text("remove-keep"), .onClick = [away] { away(true); }},
-                      {.text = text("remove-all"),
-                       .variant = ButtonVariant::Destructive,
-                       .onClick = [away] { away(false); }}},
-                 .scale = uiScale()}
-            );
-          },
+      .openOrigins = store() == nullptr ? std::function<void()>{} : [this] {
+        if (const DesktopEntry* entry = store(); entry != nullptr) {
+          (void)desktop_entry_launch::launchAction(
+              DesktopAction{.id = "origins"}, entry->name, entry->workingDir, false,
+              {.activationToken = m_wayland->requestActivationToken(m_surface->wlSurface()),
+               .dbusActivatable = true, .dbusAppId = std::string(kStore)}
+          );
+        }
+      },
       .clearFiles =
           [this, model](const android::App& app) {
             showDeleteAlert(
@@ -133,15 +204,15 @@ settings::SettingsAndroidContext SettingsWindow::androidContext(float scale) {
                  .scale = uiScale()}
             );
           },
-      .reset =
-          [this, model] {
-            const std::string package(page::packageOf(m_detail));
-            showDeleteAlert(
-                text(package.empty() ? "reset-title" : "reset-app-title"),
-                text(package.empty() ? "reset-body" : "reset-app-body"), text("reset-do"),
-                [model, package] { model->reset(package); }
+      .appMenu =
+          [this, remove, reset](const Node* button, const android::App& app) {
+            enum : int { kReset, kRemove };
+            openMenu(
+                button, {{.id = kReset, .label = text("reset-app")}, {.id = kRemove, .label = text("remove")}},
+                [remove, reset, app](int id) { id == kRemove ? remove(app) : reset(); }
             );
           },
+      .reset = reset,
       .filter = m_androidFilter,
       .filterChanged = [this] { requestContentRebuild(); },
   };

@@ -313,6 +313,9 @@ void Application::initLockScreenAndSession() {
       .alarms = [this] { return lockAlarms(alarmService()); },
       .stopAlarm = [this](std::uint32_t id) { (void)alarmService().stop(id); },
       .snoozeAlarm = [this](std::uint32_t id) { (void)alarmService().snooze(id); },
+      .calls = [this] { return lockCalls(m_notificationManager); },
+      .answerCall = [this](std::uint32_t id) { answerLockCall(m_notificationManager, id, true); },
+      .declineCall = [this](std::uint32_t id) { answerLockCall(m_notificationManager, id, false); },
   });
   const auto updateLock = [this] {
     if (m_lockScreen.isActive()) {
@@ -1644,6 +1647,7 @@ void Application::initDockAndWidgetControllers() {
     });
   }
   m_dock.setLiveActivities(&m_liveActivities);
+  m_dock.setLinkProvider([this] { return m_linkService.get(); });
   m_dock.setFileOps(m_desktopIcons.fileOps(), &m_desktopIcons.watcher());
   m_configService.addReloadCallback(
       // The icons keep clear of the bar and the dock.

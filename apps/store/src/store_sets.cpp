@@ -99,10 +99,10 @@ std::unique_ptr<Flex> StorePages::set(StoreVisit& visit, const StoreSet& set, fl
   }
   words->addChild(m_parts.text(note, Tokens::typeBody.size, ColorRole::Label2));
   head->addChild(std::move(words));
-  auto all = ui::button({.controlHeight = Tokens::sizeControlM * s, .minWidth = 112.0F * s, .onClick = [&data, fresh] {
+  auto all = ui::button({.fontSize = Tokens::typeBody.size * s, .controlHeight = Tokens::sizeControlM * s, .minWidth = 112.0F * s, .onClick = [&data, fresh] {
                            for (const std::string& id : fresh) {
                              if (!data.state(id).busy()) {
-                               data.choose(id, "flathub");
+                               data.forgetChoice(id); // no password for each of them, while Flathub may be used
                                data.install(id);
                              }
                            }

@@ -175,6 +175,7 @@ namespace settings {
         {"android", "settings.android.first-answer", "android apps permission camera microphone location", "android"},
         {"android", "settings.android.stand-in-place", "android apps fake location gps", "android"},
         {"android", "settings.android.keep-running-all", "android apps background", "android"},
+        {"android", "settings.android.keep-closed", "android apps closed open fast memory ready", "android"},
         {"android", "settings.android.one-alert", "android apps phone notifications twice", "android"},
         {"android", "settings.android.folders", "android apps files downloads pictures", "android"},
         {"android", "settings.android.parts", "android apps google webview arm translation voices", "android"},

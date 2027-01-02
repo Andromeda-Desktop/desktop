@@ -41,6 +41,8 @@ pub enum Source {
     /// The distribution's own packages.
     System,
     Snap,
+    /// Android apps. Its installs only: one that is here is removed as `File`, wherever it came from.
+    FDroid,
     /// A downloaded `AppImage`, Debian package or Android app.
     File,
 }
@@ -51,12 +53,13 @@ impl Source {
             Self::Flathub => "flathub",
             Self::System => "system",
             Self::Snap => "snap",
+            Self::FDroid => "f-droid",
             Self::File => "file",
         }
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
-        [Self::Flathub, Self::System, Self::Snap].into_iter().find(|s| s.name() == name)
+        [Self::Flathub, Self::System, Self::Snap, Self::FDroid].into_iter().find(|s| s.name() == name)
     }
 }
 
@@ -113,9 +116,11 @@ pub type Row = (u32, String, String, String, u64, u64, String, String, String);
 
 impl Job {
     /// The system's package manager finishes what it began. It takes back only the install of a downloaded file. An
-    /// Android app is installed in place of its version before, so stopping halfway would leave neither.
+    /// Android app is installed in place of its version before, so stopping halfway would leave neither; only its
+    /// download can be stopped.
     fn cannot_stop(&self) -> bool {
         self.source == Source::System
+            || (self.source == Source::FDroid && self.total > 0 && self.done >= self.total)
             || (self.source == Source::File
                 && (matches!(self.kind, Kind::Remove { .. }) || self.app.starts_with(ANDROID)))
     }
@@ -429,6 +434,13 @@ mod tests {
             assert_eq!(queue.cancel(file), found, "{id}");
             queue.end(file, State::Done);
         }
+        let android = queue.add_from(Source::FDroid, Kind::Install, "apk/org.b.B", "");
+        assert_eq!(queue.start().map(|j| j.number), Some(android));
+        queue.progress(android, 5, 10);
+        assert_eq!(queue.cancel(android), Cancel::Stop, "while it is fetched");
+        queue.progress(android, 10, 10);
+        assert_eq!(queue.cancel(android), Cancel::Refused, "while it is put in place");
+        queue.end(android, State::Done);
     }
 
     #[test]

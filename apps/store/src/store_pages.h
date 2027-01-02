@@ -19,7 +19,7 @@ class SoftwareUpdateService;
 
 // Where the window is: one page of the store and what it is about.
 struct StoreRoute {
-  enum class Page : std::uint8_t { Home, New, Place, All, Compare, App, Search, Updates, Yours, Listed, Sets, Reviews };
+  enum class Page : std::uint8_t { Home, New, Place, All, Compare, App, Search, Updates, Yours, Listed, Sets, Origins, Reviews };
   Page page = Page::Home;
   // The place, the task, the app, the words that were typed or the file that was read.
   std::string about;
@@ -32,6 +32,7 @@ struct StoreVisit {
   StoreRoute route;
   ScrollViewState scroll;
   std::size_t shot = 0;     // the screenshot of an app's page
+  std::size_t made = 0;     // a search's apps: all, for Linux, for Android
   std::uint32_t rows = 60;  // of a long list
   // Your apps: what is ticked, and how the table stands.
   std::set<std::string> chosen;
@@ -72,12 +73,14 @@ public:
     std::function<void(const std::vector<std::string>& ids, bool ownFiles)> remove; // offers to undo it
     std::function<void()> saveApps;                      // your apps as a file
     std::function<void()> bringApps;                     // the apps of a file
+    std::function<void()> pasteCatalogue;                // adds the one whose link was copied
     std::function<void(const StoreUpdated& app)> goBack; // asks first
     std::function<void(const StoreApp& app, Node& button)> pickSource; // sourcePicker under the button
     std::function<void(const StoreApp& app)> write;      // a review
     std::function<void(const std::string& id)> takeBack; // the review from here
     std::function<SoftwareUpdateService*()> system;      // the updates that are not apps; nullptr without a service
     std::function<void()> openUpdateSettings;
+    std::function<void()> openAndroidSettings;
     std::function<void(const std::function<void()>& change)> inPlace; // changes parts of the page that shows
   };
 
@@ -125,7 +128,7 @@ private:
   void compare(Flex& page, const std::string& task, float width);
   void app(Flex& page, StoreVisit& visit, float width);
   void fromFile(Flex& page, const StoreInstalled& here, float width);
-  void search(Flex& page, const std::string& text, float width);
+  void search(Flex& page, StoreVisit& visit, float width);
   void shelf(Flex& page, const std::string& title, const std::string& note, const std::vector<StoreApp>& apps, float width,
              const std::string& more = {}, std::function<void()> onMore = {});
   void tasks(Flex& page, const std::string& place, std::size_t most, float width);
@@ -143,6 +146,7 @@ private:
   [[nodiscard]] std::unique_ptr<Flex> pair(const std::string& name, const std::string& value, Label** shown = nullptr);
   // What others make of an app: a line in its header, a part of its page, and a page with every review.
   [[nodiscard]] std::unique_ptr<Flex> standing(const StoreApp& app, bool wide);
+  void onPhone(Flex& page, const StoreData::OnPhone& found, float width);
   void ratings(Flex& page, const StoreApp& app, float width);
   void reviews(Flex& page, const std::string& id, float width);
   [[nodiscard]] std::unique_ptr<Flex> askOpinions(bool refused, float width);
@@ -153,6 +157,7 @@ private:
   void yours(Flex& page, StoreVisit& visit, float width);
   void listed(Flex& page, const StoreVisit& visit, float width);
   void sets(Flex& page, StoreVisit& visit, float width);
+  void origins(Flex& page, float width);
   [[nodiscard]] std::unique_ptr<Flex> set(StoreVisit& visit, const StoreSet& set, float width);
   [[nodiscard]] std::unique_ptr<Flex> member(StoreVisit& visit, const std::string& set, const StoreApp& app, float width);
   // What to do with the ticked apps, over the lower edge of the page.

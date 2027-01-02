@@ -108,6 +108,8 @@ Restricted clients retain the protocols needed for ordinary windows, rendering, 
 
 Trusted host services such as xdg-desktop-portal can mediate privileged operations for a sandboxed application.
 
+Android apps (sandbox engine `Droiduin`) can also attach a window to the window of the app that opened it (`zxdg_importer_v2`), so that a question one app asks for another shows over it. Attaching takes a random handle that only the other app can give away.
+
 New protocols remain hidden from restricted clients until they receive a security review.
 
 ### Overlays

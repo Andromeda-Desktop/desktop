@@ -3,6 +3,7 @@
 #include "core/log.h"
 #include "dbus/session_bus.h"
 #include "lock_notice/lock_alarm_wire.h"
+#include "lock_notice/lock_call_wire.h"
 #include "lock_notice/lock_notice_wire.h"
 #include "lock_notice/lock_timer_wire.h"
 
@@ -21,7 +22,8 @@ namespace {
   const sdbus::ObjectPath kShellPath{"/org/andromeda/Shell1"};
   constexpr auto kShellInterface = "org.andromeda.Shell1";
   constexpr auto kPropertiesInterface = "org.freedesktop.DBus.Properties";
-  constexpr std::array kProperties{lock_notice_wire::kProperty, lock_timer_wire::kProperty, lock_alarm_wire::kProperty};
+  constexpr std::array kProperties{lock_notice_wire::kProperty, lock_timer_wire::kProperty, lock_alarm_wire::kProperty,
+                                   lock_call_wire::kProperty};
 
 } // namespace
 
@@ -32,6 +34,7 @@ LockNoticeClient::LockNoticeClient(SessionBus& bus) {
         store({});
         storeTimers({});
         storeAlarms({});
+        storeCalls({});
         if (!newOwner.empty()) {
           refresh();
         }
@@ -89,6 +92,8 @@ void LockNoticeClient::take(const std::string& property, const sdbus::Variant& v
       storeTimers(lock_timer_wire::decode(value.get<std::vector<lock_timer_wire::Timer>>()));
     } else if (property == lock_alarm_wire::kProperty) {
       storeAlarms(lock_alarm_wire::decode(value.get<std::vector<lock_alarm_wire::Alarm>>()));
+    } else if (property == lock_call_wire::kProperty) {
+      storeCalls(lock_call_wire::decode(value.get<std::vector<lock_call_wire::Call>>()));
     } else {
       store(lock_notice_wire::decode(value.get<std::vector<lock_notice_wire::Group>>()));
     }
@@ -105,6 +110,9 @@ LockTimers LockNoticeClient::timers() {
       .alarms = [this] { return m_alarms; },
       .stopAlarm = [this](std::uint32_t id) { answer(lock_alarm_wire::kStop, id); },
       .snoozeAlarm = [this](std::uint32_t id) { answer(lock_alarm_wire::kSnooze, id); },
+      .calls = [this] { return m_calls; },
+      .answerCall = [this](std::uint32_t id) { answer(lock_call_wire::kAnswer, id); },
+      .declineCall = [this](std::uint32_t id) { answer(lock_call_wire::kDecline, id); },
   };
 }
 
@@ -132,6 +140,17 @@ void LockNoticeClient::storeAlarms(std::vector<LockAlarm> alarms) {
   }
   m_alarms = std::move(alarms);
   kLog.debug("lock alarms: {}", m_alarms.size());
+  if (m_changeCallback) {
+    m_changeCallback();
+  }
+}
+
+void LockNoticeClient::storeCalls(std::vector<LockCall> calls) {
+  if (calls == m_calls) {
+    return;
+  }
+  m_calls = std::move(calls);
+  kLog.debug("lock calls: {}", m_calls.size());
   if (m_changeCallback) {
     m_changeCallback();
   }

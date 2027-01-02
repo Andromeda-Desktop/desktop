@@ -461,7 +461,9 @@ uint32_t NotificationManager::storeWithImage(NotificationRequest request, Source
   auto& owner = request.owner;
   auto& sender = request.sender;
   const Urgency urgency = request.urgency;
-  int32_t timeout = request.timeout;
+  // A call rings or runs until its app says otherwise, also where the app gave its notice no time of its own.
+  const bool isCall = request.category == "call.incoming" || request.category == "call.ongoing";
+  int32_t timeout = isCall && request.timeout == kDefaultNotificationTimeout ? 0 : request.timeout;
   const NotificationOrigin origin = source.origin;
   NotificationDndPolicy dndPolicy = request.dndPolicy;
   bool transient = request.transient;
@@ -1047,6 +1049,17 @@ bool NotificationManager::close(uint32_t id, CloseReason reason) {
   }
 
   return true;
+}
+
+std::vector<AppCall> NotificationManager::calls() const {
+  std::vector<AppCall> out;
+  for (const Notification& n : m_notifications | std::views::reverse) {
+    const bool quiet = !n.announced || (doNotDisturb() && n.dndPolicy == NotificationDndPolicy::Respect);
+    if (auto call = appCall(n); call.has_value() && !(call->ringing && quiet)) {
+      out.push_back(std::move(*call));
+    }
+  }
+  return out;
 }
 
 const std::deque<Notification>& NotificationManager::all() const noexcept { return m_notifications; }

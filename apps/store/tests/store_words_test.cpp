@@ -25,6 +25,7 @@ int main() {
   assert(goes(kNow + kDay - 1, kNow) == "Goes in 23 hours" && goes(kNow + 3600, kNow) == "Goes in 1 hour");
   assert(goes(kNow + 3599, kNow) == "Goes within the hour" && goes(kNow - 9, kNow) == "Goes within the hour");
   assert(appOf("appstream:org.gimp.GIMP") == "org.gimp.GIMP" && appOf("appstream://org.telegram.desktop") == "org.telegram.desktop");
+  assert(appOf("appstream:apk/org.fossify.calendar") == "apk/org.fossify.calendar" && !appOf("appstream:apk/"));
   assert(!appOf("https://flathub.org/apps/org.gimp.GIMP") && !appOf("appstream:") && !appOf("appstream:a%20b"));
   assert(appOfUnit("app-flatpak-org.kde.krita-4711.scope") == "org.kde.krita" && appOfUnit("krita") == "krita");
   assert(appOfUnit("app-flatpak-io.github.a\\x2db.App-1.scope") == "io.github.a-b.App");
