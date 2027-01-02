@@ -814,7 +814,20 @@ fn draw_fill(ctx: &mut RenderContext, fr: &Frame, it: &Draw) {
     }
     ctx.set_transform(fr.view);
     ctx.set_paint(color(if *text_bg { fr.opts.ink_bg(*c) } else { fr.opts.ink(*c) }, *alpha));
-    ctx.fill_rect(&r);
+    let whole = if is_upright(fr.view, (ctx.width(), ctx.height())) { snap_fill(fr.view, r) } else { r };
+    ctx.fill_rect(&whole);
+}
+
+/// A filled area with its edges on whole pixels, so that two that meet, a table's shaded cells,
+/// leave no pale seam between them. A side under two pixels long stays as it is.
+fn snap_fill(view: Affine, r: kurbo::Rect) -> kurbo::Rect {
+    let [kx, _, _, ky, tx, ty] = view.as_coeffs();
+    let along = |a: f64, b: f64, k: f64, t: f64| {
+        let (pa, pb) = (a * k + t, b * k + t);
+        if k.is_normal() && (pb - pa).abs() >= 2.0 { ((pa.round() - t) / k, (pb.round() - t) / k) } else { (a, b) }
+    };
+    let ((x0, x1), (y0, y1)) = (along(r.x0, r.x1, kx, tx), along(r.y0, r.y1, ky, ty));
+    kurbo::Rect::new(x0, y0, x1, y1)
 }
 
 fn draw_line(ctx: &mut RenderContext, fr: &Frame, it: &Draw) {

@@ -2360,7 +2360,11 @@ fn cell_needs(
             if cell.props.vmerge != VMerge::Continue {
                 let text = style.map(|st| region_text(st, region_of(t, style, ri, g, cell.span(), cols.len())));
                 let cell_at = at.map(|a| [a, &[ri as u32, ci as u32]].concat());
-                let (lo, hi) = blocks_content(ctx, &cell.blocks, text.as_ref(), depth, cell_at.as_deref());
+                let (lo, hi) = if cell.props.text_direction.is_turned() {
+                    turned_content(ctx, &cell.blocks, text.as_ref())
+                } else {
+                    blocks_content(ctx, &cell.blocks, text.as_ref(), depth, cell_at.as_deref())
+                };
                 any |= hi > 0.0;
                 let mut m = cell.props.resolved_margins(margins_def);
                 // Only margins narrower than half the widest border can grow.
@@ -2434,6 +2438,18 @@ fn row_gaps(row: &Row, end: usize) -> impl Iterator<Item = (usize, usize, f32)> 
         .into_iter()
         .filter(|&(_, n, _)| n > 0)
         .filter_map(|(g, n, w)| w.filter(|w| w.is_finite() && *w > 0.0).map(|w| (g, n, w.min(1584.0))))
+}
+
+/// What a cell of turned text needs across: its lines' heights, each paragraph on one line.
+fn turned_content(ctx: &mut Ctx, blocks: &Blocks, text: Option<&CellText>) -> (f32, f32) {
+    let mut across = 0.0f32;
+    for p in blocks.iter().filter_map(|b| b.as_para()).filter(|p| !empty_unnumbered(p, ctx.doc)) {
+        let label = list_level(ctx, p).map(|l| (String::new(), l));
+        // Another width than a level paragraph's, whose measure is kept by it.
+        across += ctx.para_measured(p, UNBOUNDED / 2.0, text, label, |pl| (pl.height, pl.height)).0;
+    }
+    let across = if across.is_finite() { across.clamp(0.0, 1584.0) } else { 0.0 };
+    (across, across)
 }
 
 /// The narrowest and widest a block list can be laid out.
