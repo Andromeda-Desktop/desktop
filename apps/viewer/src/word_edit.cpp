@@ -5,6 +5,7 @@
 #include "core/input/key_modifiers.h"
 #include "core/log.h"
 #include "core/text_clipboard.h"
+#include "platform/input_events.h"
 #include "render/scene/input_area.h"
 #include "render/scene/text_input_client.h"
 #include "render/scene/text_input_service.h"
@@ -175,6 +176,12 @@ namespace viewer {
     if (m_host.helper() != nullptr) {
       ask({.msg = {.op = preview::op::Pen, .a = preview::kPenWhere}, .payload = {}, .looks = {}, .text = {}});
     }
+  }
+
+  void WordEdit::goOn() {
+    m_focused = true;
+    m_moved = false;
+    changed();
   }
 
   void WordEdit::take(const preview::HelperReply& reply, bool follow) {
@@ -409,6 +416,14 @@ namespace viewer {
     if (utf32 >= 0x20 && utf32 != 0x7F && !ctrl && !alt) {
       type(utf8(utf32));
     }
+  }
+
+  bool WordEdit::onKey(const KeyboardEvent& event) {
+    if (!m_focused || m_keys->area != nullptr || !event.pressed) {
+      return false;
+    }
+    key(event.sym, event.utf32, event.modifiers, event.preedit);
+    return true;
   }
 
   // The caret and what is selected, over the pages.

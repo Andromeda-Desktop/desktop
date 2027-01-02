@@ -19,6 +19,7 @@
 class AppWindow;
 class Box;
 class Node;
+struct KeyboardEvent;
 
 namespace viewer {
 
@@ -63,6 +64,7 @@ namespace viewer {
     [[nodiscard]] bool selecting() const { return m_selecting; }
     [[nodiscard]] bool selected() const { return !m_boxes.empty(); }
     void changed(); // the document did, in whatever way
+    void goOn();    // where the last change ended: the helper is another one than before
 
     void selectAll();
     void copy(bool cut = false);
@@ -76,6 +78,7 @@ namespace viewer {
     void build(std::size_t page, Node& sheet); // into a page that was built
     void forget();                             // the pages are gone
     void focus();
+    [[nodiscard]] bool onKey(const KeyboardEvent& event); // while the pages are not there
 
   private:
     class Keys;

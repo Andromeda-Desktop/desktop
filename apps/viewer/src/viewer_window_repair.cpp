@@ -168,6 +168,9 @@ namespace viewer {
     if (back) {
       m_keeps = true;
     }
+    if (m_wordEdit) {
+      m_wordEdit->goOn();
+    }
     keepUnsaved();
     updateTitle();
     saveWaiting();

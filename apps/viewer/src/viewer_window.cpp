@@ -421,7 +421,11 @@ namespace viewer {
     m_hideView.reset();
     m_hideDrag.reset();
     m_edit.reset();
-    m_wordEdit.reset();
+    if (!m_lost) {
+      m_wordEdit.reset();
+    } else if (m_wordEdit) {
+      m_wordEdit->forget(); // what is typed meanwhile waits in it
+    }
     m_formMaker.reset();
     if (m_tool == Tool::Form) {
       m_signTool = Tool::Type;
@@ -465,7 +469,6 @@ namespace viewer {
     m_making = false;
     m_noOffice = false;
     m_lockedOffice = false;
-    m_word = false;
     m_unlocked = false;
   }
 
@@ -473,6 +476,8 @@ namespace viewer {
     m_asleep.reset();
     m_identity = file;
     clearDocument();
+    m_word = false;
+    m_wordEdit.reset();
     ++m_document;
     m_saving = false;
     m_file.reset();
@@ -3014,6 +3019,9 @@ namespace viewer {
       return true;
     }
     if (m_edit && m_edit->onKey(event)) {
+      return true;
+    }
+    if (m_wordEdit && m_wordEdit->onKey(event)) {
       return true;
     }
     if (m_tool == Tool::Form && m_formMaker && m_formMaker->onKey(event)) {

@@ -84,6 +84,28 @@ fn main() {
                 break;
             }
         }
+        if out != "-" {
+            // What another program should find in it.
+            let said = |doc: &wordcraft_doc::Document| doc.para_paths(StoryRef::Body).iter().filter_map(|p| doc.para(StoryRef::Body, p)).map(|p| {
+                let mut at = 0; let mut s = String::new();
+                for r in &p.runs { if r.props.del.is_none() { s.push_str(&p.text[at..at + r.len]); } at += r.len; }
+                s.replace('\u{fffc}', "") }).collect::<Vec<_>>().join("\n");
+            let name = file.rsplit('/').next().unwrap();
+            std::fs::write(format!("{out}/{name}.txt"), said(&paper.doc)).unwrap();
+            std::fs::write(format!("{out}/{name}.was.txt"), said(&wordcraft_docx::read(&bytes).unwrap())).unwrap();
+            // Every other part is the same, byte for byte, and as it was packed.
+            let (mut a, mut b) = (zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap(), zip::ZipArchive::new(std::io::Cursor::new(paper.source.save().unwrap())).unwrap());
+            assert_eq!(a.len(), b.len());
+            let mut changed = 0;
+            for i in 0..a.len() {
+                let mut read = |z: &mut dyn FnMut() -> (String, Vec<u8>)| z();
+                let x = read(&mut || { let mut f = a.by_index_raw(i).unwrap(); let mut v = Vec::new(); std::io::Read::read_to_end(&mut f, &mut v).unwrap(); (f.name().unwrap().into_owned(), v) });
+                let y = read(&mut || { let mut f = b.by_index_raw(i).unwrap(); let mut v = Vec::new(); std::io::Read::read_to_end(&mut f, &mut v).unwrap(); (f.name().unwrap().into_owned(), v) });
+                assert_eq!(x.0, y.0);
+                changed += u32::from(x.1 != y.1);
+            }
+            assert!(changed <= 1, "{file}: {changed} parts changed");
+        }
         if out != "-" { std::fs::write(format!("{out}/{}", file.rsplit('/').next().unwrap()), paper.source.save().unwrap()).unwrap(); }
     }
     println!("{files} files, {done} changes, {refused} refused, {wrong} wrong");
