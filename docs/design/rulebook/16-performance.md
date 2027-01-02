@@ -12,6 +12,7 @@ Reference machine: the HD 520 laptop. Measure there, or state that the number is
 | Input to its visible result | the next frame |
 | Idle (nothing on screen changes) | 0 frames, 0 timer wakeups (§7.1 rule 9) |
 | Memory | a PSS budget stated in the spec for worst-case data; every cache has a byte cap |
+| One add-on, for work the user did not start | 1 % of a core over time; above it the shell makes it update less often and says so once |
 
 Rules:
 1. **Cost follows what is visible, not the data.** Lists and grids virtualize; documents and images render in tiles

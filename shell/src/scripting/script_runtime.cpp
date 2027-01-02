@@ -247,12 +247,17 @@ namespace scripting {
       const std::string_view id = std::string_view(runtimeName).substr(0, runtimeName.find(':'));
       if (const PluginManifest* manifest = PluginRegistry::instance().findManifest(id); manifest != nullptr) {
         permissions = PluginGrants::instance().effective(id, manifest->permissions);
+        if (!manifest->name.empty()) {
+          pluginName = manifest->name;
+        }
       }
     }
 
     mutable std::mutex mutex;
     std::condition_variable stopCv;
     std::string runtimeName;
+    // What messages to the user call it.
+    std::string pluginName = runtimeName;
     ScriptSettings settings;
     ScriptApiContext& scriptApi;
     std::filesystem::path pluginDir;
@@ -711,7 +716,8 @@ namespace scripting {
         markSlowed(runtimeName, least != std::chrono::milliseconds(0));
       }
       if (allowance.takeNotice(now)) {
-        DeferredCall::callLater([name = runtimeName] {
+        kLog.warn("'{}' keeps using processor time by itself and now updates less often", runtimeName);
+        DeferredCall::callLater([name = pluginName] {
           notify::info(
               kShellNotificationAppName, i18n::tr("plugins.slowed.title"), i18n::tr("plugins.slowed.body", "plugin", name),
               NoticeTarget::SettingsPage{"plugins"}
@@ -1113,8 +1119,7 @@ namespace scripting {
     // Surface the auto-disable to the user. Runs on the main thread (notify is not
     // worker-thread safe); fired once per unhealthy episode.
     void notifyUnhealthy(std::string reason) {
-      const std::string name = runtimeName;
-      DeferredCall::callLater([name, reason = std::move(reason)] {
+      DeferredCall::callLater([name = pluginName, reason = std::move(reason)] {
         const std::string bodyKey =
             reason == "timeouts" ? "plugins.auto-disabled.body-timeouts" : "plugins.auto-disabled.body-errors";
         notify::error(
