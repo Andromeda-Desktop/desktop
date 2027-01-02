@@ -106,6 +106,8 @@ public:
   void setOnMotion(PointerCallback callback);
   void setOnPress(PointerCallback callback);
   void setOnClick(PointerCallback callback);
+  // For the press callback, on a release that ends a drag: no click follows this release.
+  void dropClick() noexcept { m_clickDropped = true; }
   // A primary-button click at the centre for assistive-technology actions: the click callback, else press + release.
   bool activate();
   [[nodiscard]] bool clickable() const noexcept { return m_onClick || m_onPress; }
@@ -297,6 +299,7 @@ private:
   HitShape m_hitShape = HitShape::Rect;
   bool m_hovered = false;
   bool m_pressed = false;
+  bool m_clickDropped = false;
   std::uint32_t m_pressedButton = 0;
   float m_pressedSceneX = 0.0F;
   float m_pressedSceneY = 0.0F;
