@@ -4808,12 +4808,17 @@ fs::path FilesWindow::importSource() const {
 }
 
 // A DCIM under the location takes a listing, which can wait on a mount, and the commands ask on every key and click: a
-// worker looks after each change of the browser, and the menu bar follows its answer.
+// worker looks when the folder or the names in it change, and the menu bar follows its answer.
 void FilesWindow::lookForImport() {
   const fs::path here = location();
   if (m_picker || here.empty() || !enclosingDcim(here).empty()) {
     return;
   }
+  const std::uint64_t names = m_browser->namesRevision();
+  if (!m_import.again && m_import.names == names && (m_import.looking == here || m_import.here == here)) {
+    return;
+  }
+  m_import.names = names;
   if (m_import.looking == here) {
     m_import.again = true;
     return;

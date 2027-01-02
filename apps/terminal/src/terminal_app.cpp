@@ -82,6 +82,7 @@ namespace term {
                       }
                     }});
     loop().addSource(&m_thumbnails);
+    m_thumbnails.keepReleasedUntil(loop().renderContext().idleCacheExpiry());
     loop().addSource(&m_dirs);
     loop().addSource(&m_workspaces);
     m_workspaces.connect();

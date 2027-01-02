@@ -61,9 +61,15 @@ TEST_MAIN(notification_internal_history) {
   ok =
       check(historyContains(manager, "calendar-reminder"), "an opted-in internal notification was not persisted") && ok;
 
-  // Low urgency is kept in history like normal urgency.
-  (void)addInternal("low-urgency", true, Urgency::Low);
-  ok = check(historyContains(manager, "low-urgency"), "a low urgency notification was not persisted") && ok;
+  // A low one shows no banner, so the list keeps it whatever its sender says.
+  {
+    std::vector<NotificationEvent> events;
+    const int token = manager.addEventCallback([&events](const Notification&, NotificationEvent event) { events.push_back(event); });
+    (void)addInternal("low-urgency", false, Urgency::Low);
+    manager.removeEventCallback(token);
+    ok = check(events == std::vector{NotificationEvent::Listed}, "a low urgency notification showed a banner") && ok;
+    ok = check(historyContains(manager, "low-urgency"), "a low urgency notification was lost") && ok;
+  }
 
   // Calendar reminders emit timeout 0, which must mean "never expires" so they survive the user
   // stepping away from the desk.

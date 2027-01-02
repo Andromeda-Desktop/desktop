@@ -19,6 +19,7 @@
 #include "tests/test_check.h"
 #include "tests/test_main.h"
 #include "ui/controls/box.h"
+#include "ui/controls/button.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/glyph.h"
 #include "ui/controls/label.h"
@@ -95,6 +96,15 @@ namespace {
         const auto* glyph = dynamic_cast<const Glyph*>(&node);
         return glyph != nullptr && glyph->codepoint() == GlyphRegistry::lookup(name);
       }));
+    }
+    // The button that shows this glyph.
+    [[nodiscard]] const Button* button(const std::string& name) const {
+      for (const Node* node = glyph(name); node != nullptr; node = node->parent()) {
+        if (const auto* button = dynamic_cast<const Button*>(node); button != nullptr) {
+          return button;
+        }
+      }
+      return nullptr;
     }
     void click(const Node& node) {
       hover(node);
@@ -195,7 +205,10 @@ TEST_MAIN(notification_center_panel) {
 
   NotificationManager notifications;
   const auto post = [&notifications](const char* app, const char* title, const char* body) {
-    return notifications.addOrReplace(NotificationRequest{.appName = app, .summary = title, .body = body, .timeout = 0});
+    return notifications.addOrReplace(NotificationRequest{
+        .appName = app, .summary = title, .body = body, .timeout = 0,
+        .category = std::string_view(app) == "Calendar" ? "event" : std::string_view(app) == "Messages" ? "im.received" : ""
+    });
   };
   (void)post("Calendar", "Design review in 10 minutes", "Room 2, with the shell team");
   (void)post("Messages", "Sita", kLong);
@@ -271,6 +284,40 @@ TEST_MAIN(notification_center_panel) {
     TEST_CHECK(!notifications.doNotDisturb() && center.label("3 held") == nullptr);
   }
 
+  // Messages, then alerts, then one folded row for the rest. A folded message shows its newest lines.
+  notifications.clearHistory();
+  (void)post("Instagram", "maya", "sent you a reel");
+  (void)post("Calendar", "Standup", "Starts at 10:00");
+  (void)post("Messages", "Asha", "Hello\nAre you coming?\nWe are at the gate now");
+  (void)post("Mail", "Your weekly digest", "12 new stories");
+  for (const bool light : {false, true}) {
+    setPalette(tokenPalette(light));
+    Center center(context, renderer, notifications, light);
+    const Label* chat = center.label("We are at the gate now");
+    TEST_CHECK(chat != nullptr && chat->text() =="Are you coming?\nWe are at the gate now");
+    TEST_CHECK(Center::top(*center.label("Asha")) < Center::top(*center.label("Reminders and Alerts")));
+    TEST_CHECK(Center::top(*center.label("Standup")) < Center::top(*center.label("Mail, Instagram")));
+    TEST_CHECK(center.label("maya") == nullptr && center.label("weekly digest") == nullptr);
+    center.hover(*center.label("Asha"));
+    center.settle();
+    TEST_CHECK(center.glyph("bell-off") != nullptr);
+    // The marks end above the title's letters, which start below the top of their box.
+    const Button* mark = center.button("x");
+    TEST_CHECK(Center::top(*mark) + mark->height() <= Center::top(*center.label("Asha")) + 2.0F);
+    center.shot(light ? "light-8-sections" : "dark-8-sections");
+    center.click(*center.label("Quiet"));
+    TEST_CHECK(center.label("maya") != nullptr && center.label("weekly digest") != nullptr);
+    center.shot(light ? "light-9-quiet-open" : "dark-9-quiet-open");
+    center.click(*center.label("Quiet"));
+    TEST_CHECK(center.label("maya") == nullptr);
+    // The keys reach the folded row too: Asha, Standup, then Quiet.
+    TEST_CHECK(center.key(XKB_KEY_Down) && center.key(XKB_KEY_Down) && center.key(XKB_KEY_Down));
+    TEST_CHECK(center.key(XKB_KEY_Return) && center.label("maya") != nullptr);
+    TEST_CHECK(center.key(XKB_KEY_Left) && center.label("maya") == nullptr);
+    TEST_CHECK(center.key(XKB_KEY_Right) && center.label("maya") != nullptr);
+    TEST_CHECK(!center.key(XKB_KEY_Delete) && center.label("maya") != nullptr);
+  }
+
   // A picture shows across the card and an avatar stays in the tile; a running task moves its bar in place.
   notifications.clearHistory();
   const auto picture = [](std::int32_t w, std::int32_t h) {
@@ -302,6 +349,7 @@ TEST_MAIN(notification_center_panel) {
   for (const bool light : {false, true}) {
     setPalette(tokenPalette(light));
     Center center(context, renderer, notifications, light);
+    center.click(*center.label("Quiet"));
     const Label* title = center.label("Copying 12 items");
     TEST_CHECK(center.label("42%") != nullptr);
     center.shot(light ? "light-6-picture" : "dark-6-picture");
@@ -328,6 +376,7 @@ TEST_MAIN(notification_center_panel) {
   for (const bool light : {false, true}) {
     setPalette(tokenPalette(light));
     Center center(context, renderer, notifications, light);
+    center.click(*center.label("Quiet"));
     const Label* open = center.label("Open meet.example.com");
     TEST_CHECK(open != nullptr && center.label("Snooze") != nullptr && Center::left(*center.label("Snooze")) < Center::left(*open));
     TEST_CHECK(center.label("Glass, explained") != nullptr && center.label("Open blog.example") != nullptr);
