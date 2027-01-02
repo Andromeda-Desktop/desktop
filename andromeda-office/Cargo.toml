@@ -74,6 +74,7 @@ wordcraft-layout = { path = "engine/word-layout" }
 wordcraft-proof = { package = "craft-proof", path = "engine/proof" }
 wuff = "0.2.9"
 craft-csv = { path = "engine/csv" }
+craft-gridcraft-format = { path = "engine/gridcraft-format" }
 craft-odf = { path = "engine/odf" }
 craft-ods = { path = "engine/ods" }
 craft-sheet = { path = "engine/sheet" }
@@ -82,6 +83,7 @@ craft-xlsx = { path = "engine/xlsx" }
 gridcraft-calc = { path = "engine/grid-calc" }
 gridcraft-chart = { path = "engine/grid-chart" }
 gridcraft-core = { path = "engine/grid-core" }
+gridcraft-engine = { path = "engine/grid-engine" }
 gridcraft-formula = { path = "engine/grid-formula" }
 gridcraft-functions = { path = "engine/grid-functions" }
 gridcraft-model = { path = "engine/grid-model" }
@@ -93,3 +95,4 @@ regex = { version = "1", default-features = false, features = ["std", "unicode",
 sha1 = { version = "0.11", default-features = false }
 sha2 = { version = "0.11", default-features = false }
 zip = { version = "9.8.2", default-features = false, features = ["deflate"] }
+web-time = "1"
