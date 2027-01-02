@@ -40,6 +40,7 @@ struct LumaGrid {
   // Each cell's mean colour in sRGB, as `cells` is ordered; empty for a grid of greys.
   std::vector<std::array<std::uint8_t, 3>> colours = {};
   [[nodiscard]] bool empty() const noexcept { return cells.empty(); }
+  bool operator==(const LumaGrid&) const = default;
 };
 
 // Cells on a grid's longer side, at most.

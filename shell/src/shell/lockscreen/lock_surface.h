@@ -504,6 +504,7 @@ private:
   std::vector<Button*> m_sessionButtons;
   SharedTextureCache* m_textureCache = nullptr;
   SharedTextureCache::Lease m_wallpaperLease;
+  mutable ScreenLuma m_wallpaperLuma;
   SharedTextureCache::Lease m_pendingWallpaperLease;
   // A picture that rests sharp: its blurred copy, held before the column asks for it, of the picture m_blurredPath.
   SharedTextureCache::Lease m_blurredLease;

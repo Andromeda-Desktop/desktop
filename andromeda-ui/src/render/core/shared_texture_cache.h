@@ -81,6 +81,19 @@ struct SharedTextureRequest {
 [[nodiscard]] LumaGrid
 lumaGridOnScreen(const LumaGrid& picture, int imageWidth, int imageHeight, const SharedTextureScreen& screen);
 
+// Keeps the last lumaGridOnScreen(): a drag asks for it at every step, and only another picture or screen changes it.
+class ScreenLuma {
+public:
+  const LumaGrid& of(const LumaGrid& picture, int imageWidth, int imageHeight, const SharedTextureScreen& screen);
+
+private:
+  LumaGrid m_picture;
+  int m_imageWidth = 0;
+  int m_imageHeight = 0;
+  SharedTextureScreen m_screen;
+  LumaGrid m_grid;
+};
+
 // Path-keyed, refcounted cache for large image textures (wallpapers and their masks). Images are decoded on a
 // background thread and uploaded from dispatch() on the main thread, so a huge file never blocks the event loop.
 //

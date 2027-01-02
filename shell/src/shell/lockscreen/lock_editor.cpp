@@ -651,7 +651,7 @@ void LockEditor::layoutScene(float width, float height) {
   const TextureHandle sharp = m_sharpLease.texture();
   const LumaGrid sharpLuma = plain
       ? colorLumaGrid(colour)
-      : lumaGridOnScreen(
+      : m_sharpLuma.of(
             m_sharpLease.luma(), sharp.width, sharp.height,
             {.width = static_cast<int>(width),
              .height = static_cast<int>(height),

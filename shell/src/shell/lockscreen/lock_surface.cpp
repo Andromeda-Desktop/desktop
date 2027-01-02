@@ -3664,7 +3664,7 @@ LumaGrid LockSurface::wallpaperLuma(float sw, float sh) const {
     return colorLumaGrid(colour);
   }
   const TextureHandle texture = m_wallpaperLease.texture();
-  return lumaGridOnScreen(
+  return m_wallpaperLuma.of(
       m_wallpaperLease.luma(), texture.width, texture.height,
       {.width = static_cast<int>(sw),
        .height = static_cast<int>(sh),

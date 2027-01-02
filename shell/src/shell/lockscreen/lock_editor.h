@@ -395,6 +395,7 @@ private:
   SharedTextureCache::Lease m_wallpaperLease;
   // The image unblurred: what the lock shows at rest.
   SharedTextureCache::Lease m_sharpLease;
+  ScreenLuma m_sharpLuma;
   // The picture that was there before, until the new one is read and has faded in over it.
   SharedTextureCache::Lease m_beforeLease;
   bool m_beforeSharp = false;
