@@ -5957,17 +5957,24 @@ void FileBrowser::onBandEnd(bool icons) {
 }
 
 void FileBrowser::onItemActivate(std::size_t index) {
-  if (m_waiting || index >= m_rows.size() || (m_listing.has_value() && !m_listing->activatable)) {
+  // Hits in all of Home stand in for the listing's own rows and open as in a folder: This PC has no rows to open, and
+  // rows of the Trash or of an archive open by rules of their own.
+  const bool ofListing = m_listing.has_value() && !searchingEverywhere();
+  if (m_waiting || index >= m_rows.size() || (ofListing && !m_listing->activatable)) {
     return;
   }
   const FileInfo& info = *m_rows[index];
   if (!rowEnabled(info)) {
     return;
   }
-  if (m_listing.has_value() && m_listing->open && m_listing->open(info)) {
+  if (ofListing && m_listing->open && m_listing->open(info)) {
     return;
   }
   if (info.isDir && !m_listing.has_value()) {
+    if (pathOf(info) == m_location) { // a search found the folder it started in
+      closeSearch();
+      return;
+    }
     go(pathOf(info));
   } else if (info.isDir) {
     jump(pathOf(info));

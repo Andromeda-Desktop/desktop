@@ -2,7 +2,7 @@
 # Usage: tests/e2e/app_rest.sh [app...]
 # Every app of the registry (tools/app_definition.py), or the named ones, each alone and in focus in a headless session
 # of its own, against tests/app-rest-limits.tsv: wake-ups, processor time and the frames it causes while nothing
-# changes, in sight and on another workspace, and its memory; then the processor time of two scrolls, typing and a
+# changes, in sight and on another workspace, and its memory; the processor time of its start until it rests, of two scrolls, typing and a
 # drag in it, and the rest and memory it comes back to. Fails above a limit, for an app without limits, and for one that opens
 # no window. $OUT/<app>/use.txt has the frames of each use, and pictures before and after it lie beside it.
 # A limit starts at what the app does today; it only falls, and it rises only with the reason in its last column.
@@ -18,7 +18,8 @@ if [[ ${1:-} != --one ]]; then
   apps=("${@:-${all[@]}}")
   for app in "${apps[@]}"; do rm -rf "${OUT:?}/$app"; done
   printf '%s\n' "${apps[@]}" | xargs -P "${JOBS:-$(nproc)}" -I{} sh -c '"$0" --one {} > "$OUT/{}.out" 2>&1' "$0" || true
-  failed=0
+  faults=()
+  fault() { faults+=("FAIL $*") && echo "FAIL $*"; }
   # ubuntu-e2e.sh takes the pictures of a failed script from here, all into one folder.
   pictures=$ROOT/artifacts/app-rest
   for app in "${apps[@]}"; do
@@ -27,8 +28,7 @@ if [[ ${1:-} != --one ]]; then
       [[ ! -e $picture ]] || cp "$picture" "$pictures/$app-${picture##*/}"
     done
     if [[ ! -s $OUT/$app/values ]]; then
-      echo "FAIL $app: $(tail -n 1 "$OUT/$app.out")"
-      failed=1
+      fault "$app: $(tail -n 1 "$OUT/$app.out")"
       continue
     fi
     while read -r what value; do
@@ -37,17 +37,17 @@ if [[ ${1:-} != --one ]]; then
       [[ -n $row ]] || row=$(grep -P "^$app\t${what/_no_gpu/}\t" "$ROOT/tests/app-rest-limits.tsv" || true)
       IFS=$'\t' read -r _ _ limit why <<< "$row"
       if [[ -z ${limit:-} ]]; then
-        echo "FAIL $app $what $value: no limit in tests/app-rest-limits.tsv"
-        failed=1
+        fault "$app $what $value: no limit in tests/app-rest-limits.tsv"
       elif ((value > limit)); then
-        echo "FAIL $app $what $value, limit $limit${why:+: $why}"
-        failed=1
+        fault "$app $what $value, limit $limit${why:+: $why}"
       else
         echo "ok   $app $what $value (limit $limit)"
       fi
     done < "$OUT/$app/values"
   done
-  exit "$failed"
+  # GitHub's log has only the end of this.
+  ((!${#faults[@]})) || { printf '%s\n' "" "${faults[@]}" && exit 1; }
+  exit 0
 fi
 
 app=$2
@@ -118,8 +118,11 @@ case $app in
     ;;
   time)
     mkdir -p "$RUNTIME/calendars/day"
+    # A day with 100, then eight a day; none today, where the hour of the run decides how many are left to list.
+    tomorrow=$(date -d tomorrow\ 00:00 +%s)
     for n in {0..199}; do
-      start=$(date -u -d "today 08:00 +$((n / 8)) days +$((n % 8)) hours" +%Y%m%dT%H%M%SZ)
+      if ((n < 100)); then at=$((n % 24 * 3600)); else at=$(((n / 8 - 11) * 86400 + (8 + n % 8) * 3600)); fi
+      start=$(date -u -d "@$((tomorrow + at))" +%Y%m%dT%H%M%SZ)
       printf '%s\r\n' BEGIN:VCALENDAR VERSION:2.0 PRODID:-//rest//EN BEGIN:VEVENT "UID:$n@local" "DTSTAMP:$start" \
         "DTSTART:$start" DURATION:PT45M "SUMMARY:Event $n" END:VEVENT END:VCALENDAR > "$RUNTIME/calendars/day/$n.ics"
     done
@@ -206,6 +209,7 @@ measure() { # PHASE
   local cpu frame
   threads > "$OUT/before"
   cpu=$(cpu_ms) frame=$(frames)
+  [[ $1 != seen ]] || echo "start${no_gpu}_ms $cpu"
   sleep "$WINDOW_S"
   [[ -d /proc/$pid ]] || fail "it ended by itself"
   threads > "$OUT/after"
@@ -216,7 +220,14 @@ measure() { # PHASE
 }
 no_gpu=
 ! grep -q 'renderer="llvmpipe' "$OUT/app.log" || no_gpu=_no_gpu
-read -r x y w h <<< "$(run "$ANDROMEDA" windows --json | jq -r --arg id "$id" '[.. | objects | select(.app_id? == $id)][0] | "\(.x) \(.y) \(.w) \(.h)"')"
+# The compositor is late with an answer while a session starts on a busy machine. Without the place of the window every
+# click and scroll after this misses it.
+window_place() {
+  read -r x y w h <<< "$(run "$ANDROMEDA" windows --json \
+    | jq -r --arg id "$id" '[.. | objects | select(.app_id? == $id)][0] | "\(.x) \(.y) \(.w) \(.h)"')"
+  [[ $h =~ ^[0-9]+$ ]]
+}
+wait_for "the place of its window is not known" window_place
 # Where its content is: the songs, the text of the note, the button that makes a picture larger than its window.
 times=1
 case $app in

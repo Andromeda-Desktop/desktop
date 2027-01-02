@@ -1,4 +1,6 @@
-# tests/e2e/app_rest.sh: app, what, limit (wake-ups, ms and frames in 20 s at rest; ms of a scroll, a second one, typing and a drag; MiB of memory; no_gpu: where the processor draws), why it is not lower.
+# tests/e2e/app_rest.sh: app, what, limit (wake-ups, ms and frames in 20 s at rest; ms of its start until it rests, a scroll, a second one, typing and a drag; MiB of memory; no_gpu: where the processor draws), why it is not lower.
+files	start_ms	1120
+files	start_no_gpu_ms	2730
 files	seen_wakes	30
 files	seen_ms	40
 files	seen_frames	0
@@ -19,6 +21,8 @@ files	after_ms	40
 files	after_frames	0
 files	after_memory_mib	34
 files	after_memory_no_gpu_mib	64
+viewer	start_ms	1330
+viewer	start_no_gpu_ms	4850
 viewer	seen_wakes	30
 viewer	seen_ms	40
 viewer	seen_frames	0
@@ -40,6 +44,8 @@ viewer	after_ms	40
 viewer	after_frames	0
 viewer	after_memory_mib	56
 viewer	after_memory_no_gpu_mib	145
+player	start_ms	670
+player	start_no_gpu_ms	1600
 player	seen_wakes	30
 player	seen_ms	40
 player	seen_frames	0
@@ -61,6 +67,8 @@ player	after_ms	40
 player	after_frames	0
 player	after_memory_mib	51
 player	after_memory_no_gpu_mib	87
+calculator	start_ms	620
+calculator	start_no_gpu_ms	950
 calculator	seen_wakes	30
 calculator	seen_ms	40
 calculator	seen_frames	0
@@ -79,6 +87,8 @@ calculator	after_ms	40
 calculator	after_frames	0
 calculator	after_memory_mib	20
 calculator	after_memory_no_gpu_mib	42
+editor	start_ms	1360
+editor	start_no_gpu_ms	2490
 editor	seen_wakes	30
 editor	seen_ms	40
 editor	seen_frames	0
@@ -100,6 +110,8 @@ editor	after_ms	40
 editor	after_frames	0
 editor	after_memory_mib	56
 editor	after_memory_no_gpu_mib	95
+time	start_ms	930
+time	start_no_gpu_ms	1560
 time	seen_wakes	80	the clock moves to the next minute
 time	seen_no_gpu_wakes	1000	the clock moves to the next minute, and each of its frames wakes every drawing thread
 time	seen_ms	60	the clock moves to the next minute
@@ -122,6 +134,8 @@ time	after_ms	60	the clock moves to the next minute
 time	after_no_gpu_ms	160	the clock moves to the next minute
 time	after_memory_mib	28
 time	after_memory_no_gpu_mib	47
+store	start_ms	1020
+store	start_no_gpu_ms	2290
 store	seen_wakes	30
 store	seen_ms	40
 store	seen_frames	0
@@ -143,6 +157,8 @@ store	after_ms	40
 store	after_frames	0
 store	after_memory_mib	35
 store	after_memory_no_gpu_mib	69
+notes	start_ms	1010
+notes	start_no_gpu_ms	1970
 notes	seen_wakes	30
 notes	seen_ms	40
 notes	seen_frames	0
@@ -163,6 +179,8 @@ notes	after_ms	40
 notes	after_frames	0
 notes	after_memory_mib	28
 notes	after_memory_no_gpu_mib	60
+markup	start_ms	1210
+markup	start_no_gpu_ms	1470
 markup	seen_wakes	30
 markup	seen_ms	40
 markup	seen_frames	0
@@ -181,6 +199,8 @@ markup	after_ms	40
 markup	after_frames	0
 markup	after_memory_mib	73
 markup	after_memory_no_gpu_mib	114
+wallpaper	start_ms	2070
+wallpaper	start_no_gpu_ms	2120
 wallpaper	seen_wakes	30
 wallpaper	seen_ms	40
 wallpaper	hidden_wakes	15
@@ -199,6 +219,8 @@ wallpaper	after_wakes	30
 wallpaper	after_ms	40
 wallpaper	after_memory_mib	23
 wallpaper	after_memory_no_gpu_mib	49
+terminal	start_ms	990
+terminal	start_no_gpu_ms	2050
 terminal	seen_wakes	30
 terminal	seen_ms	40
 terminal	seen_frames	0

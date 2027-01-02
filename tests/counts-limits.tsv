@@ -18,6 +18,12 @@ focus_frames	<=30	screen frames while focus moves to another window: the dock's 
 focus_beside_bar_frames	<=28	shell repaints for it outside the bar; 20 seen
 title_beside_bar_frames	0	a new window title is the bar's alone
 title_shell_frames	<=2	shell repaints for a new title of the focused window; 1, and 2 when the bar's stats repaint in the same second
+window_open_1_frames	<=34	screen frames for opening a window on an empty desktop; 26 and 27 seen
+window_open_1_drawn	<=1800	what they draw, in hundredths of the screen; 1358 to 1426 seen
+window_open_2_frames	<=33	screen frames for opening a second window beside it; 25 and 26 seen
+window_open_2_drawn	<=2800	what they draw, in hundredths of the screen; 2146 to 2239 seen
+window_close_frames	<=28	screen frames for closing one of two windows; 21 and 22 seen
+window_close_drawn	<=2050	what they draw, in hundredths of the screen; 1511 to 1644 seen
 deps_rank_01	704	objects compiled after an edit of the header at this place among the most included
 deps_rank_02	698	objects compiled after an edit of the header at this place among the most included
 deps_rank_03	628	objects compiled after an edit of the header at this place among the most included
