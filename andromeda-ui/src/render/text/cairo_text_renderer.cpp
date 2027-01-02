@@ -1268,8 +1268,25 @@ PangoLayout* CairoTextRenderer::paragraphLayout(
 CairoTextRenderer::Shaped CairoTextRenderer::shapeParagraphs(
     float contentScale, std::string_view text, float fontSize, const TextFont& font, float maxWidthPxScaled
 ) const {
-  const TextSpans& spans = *font.spans;
+  static const TextSpans kNoSpans;
+  const TextSpans& spans = font.spans ? *font.spans : kNoSpans;
   const PangoDirection usual = m_baseDirRtl ? PANGO_DIRECTION_RTL : PANGO_DIRECTION_LTR;
+  ParagraphKey key;
+  key.font = font;
+  key.font.spans.reset();
+  key.sizeBits = sizeKey(fontSize);
+  key.maxWidthBits = sizeKey(maxWidthPxScaled);
+  key.scaleBits = scaleKey(contentScale);
+  const auto blankWidth = [&](std::string_view blanks) {
+    ParagraphKey own = key;
+    own.text = blanks;
+    own.maxWidthBits = sizeKey(0.0F);
+    PangoLayout* layout = paragraphLayout(std::move(own), contentScale, fontSize, 0.0F);
+    PangoRectangle logical;
+    pango_layout_get_extents(layout, nullptr, &logical);
+    g_object_unref(layout);
+    return logical.width;
+  };
   struct Run {
     std::size_t start = 0;
     std::size_t end = 0;   // short of the last paragraph's separator
@@ -1299,7 +1316,8 @@ CairoTextRenderer::Shaped CairoTextRenderer::shapeParagraphs(
     }
     Run run{start, end, reach};
     hidden.assign(end - start, false);
-    const bool blank = text.substr(start, end - start).find_first_not_of(" \t") == std::string_view::npos;
+    const std::size_t lead = text.substr(start, end - start).find_first_not_of(" \t");
+    const bool blank = lead == std::string_view::npos;
     run.blank = blank;
     for (const TextSpan* span : open) {
       if (span->conceal >= 0.0F) {
@@ -1311,6 +1329,11 @@ CairoTextRenderer::Shaped CairoTextRenderer::shapeParagraphs(
         run.hang = static_cast<int>(std::lround(span->hang * contentScale * static_cast<float>(PANGO_SCALE)));
         run.above = static_cast<int>(std::lround(span->above * m_textScale * contentScale * static_cast<float>(PANGO_SCALE)));
       }
+    }
+    if (font.hangWraps && !blank && lead > 0) {
+      run.hang = std::clamp(
+          blankWidth(text.substr(start, lead)), 0, static_cast<int>(maxWidthPxScaled * PANGO_SCALE / 2.0F)
+      );
     }
     // The first written paragraph starts the text: no gap above it.
     if (!blank && !std::exchange(written, true)) {
@@ -1361,12 +1384,6 @@ CairoTextRenderer::Shaped CairoTextRenderer::shapeParagraphs(
     run.reach = p.reach;
   }
 
-  ParagraphKey key;
-  key.font = font;
-  key.font.spans.reset();
-  key.sizeBits = sizeKey(fontSize);
-  key.maxWidthBits = sizeKey(maxWidthPxScaled);
-  key.scaleBits = scaleKey(contentScale);
   Shaped shaped;
   int y = 0;
   open.clear();
@@ -1410,7 +1427,7 @@ CairoTextRenderer::Shaped CairoTextRenderer::shape(
     int maxLines, TextAlign align, TextEllipsize ellipsize, bool useMarkup
 ) const {
   // Markup carries its own attributes and a line budget spans paragraphs: both need the one layout.
-  if (font.spans && m_caching && !font.hangWraps && !useMarkup && maxWidthPxScaled > 0.0F && maxLines == 0
+  if ((font.spans || font.hangWraps) && m_caching && !useMarkup && maxWidthPxScaled > 0.0F && maxLines == 0
       && align == TextAlign::Start) {
     return shapeParagraphs(contentScale, text, fontSize, font, maxWidthPxScaled);
   }

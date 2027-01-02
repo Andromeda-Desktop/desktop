@@ -295,6 +295,41 @@ namespace {
     return 0;
   }
 
+  // Hanging text is kept by paragraph; text that may not be kept is laid out whole. Both put every caret in one place.
+  int hangKeptCase(CairoTextRenderer& renderer) {
+    constexpr std::string_view texts[] = {
+        "one\n  two words that wrap at this width for sure\n\n\tthree words that wrap at this width too\r\nend\n",
+        "\n\n    \n  deep text that is longer than the row it starts in\nplain text that is longer than one row\n  ",
+        "  שלום עולם שלום עולם שלום עולם\n123\n  latin after it that wraps at this width as well\n",
+    };
+    TextFont font{FontWeight::Normal};
+    font.hangWraps = true;
+    for (const float spacing : {0.0F, 1.5F}) {
+      font.lineSpacing = spacing;
+      for (const std::string_view text : texts) {
+        // With two fonts each kept paragraph is spaced by its own rows, the whole text by those of its first font.
+        if (spacing > 0.0F && text == texts[2]) {
+          continue;
+        }
+        const auto kept = stopsOf(renderer, text, 180.0F, font);
+        renderer.setCaching(false);
+        const auto whole = stopsOf(renderer, text, 180.0F, font);
+        renderer.setCaching(true);
+        for (std::size_t i = 0; i < whole.size(); ++i) {
+          if (kept.size() != whole.size() || std::abs(kept[i].x - whole[i].x) > 0.01F
+              || std::abs(kept[i].y - whole[i].y) > 0.01F || std::abs(kept[i].height - whole[i].height) > 0.01F) {
+            std::println(
+                stderr, "cairo_text_renderer_test: FAIL: spacing {}: caret {} of \"{}\" at {},{} kept and {},{} whole", spacing, i, text,
+                kept[i].x, kept[i].y, whole[i].x, whole[i].y
+            );
+            return 1;
+          }
+        }
+      }
+    }
+    return 0;
+  }
+
   // A tab character spans TextFont::tabWidth space advances, and the caret stops follow the drawn tab.
   int tabWidthCase(CairoTextRenderer& renderer) {
     TextFont font{FontWeight::Normal};
@@ -518,6 +553,9 @@ TEST_MAIN(cairo_text_renderer) {
     return rc;
   }
   if (const int rc = hangWrapsCase(renderer); rc != 0) {
+    return rc;
+  }
+  if (const int rc = hangKeptCase(renderer); rc != 0) {
     return rc;
   }
   if (const int rc = tabWidthCase(renderer); rc != 0) {
