@@ -5,13 +5,80 @@
 #include "render/scene/image_node.h"
 #include "render/scene/node.h"
 #include "render/scene/rect_node.h"
+#include "render/scene/text_node.h"
 #include "render/scene/wallpaper_node.h"
 #include "tests/test_check.h"
 #include "tests/test_main.h"
 
 #include <cstdint>
 #include <memory>
+#include <string>
+#include <string_view>
 #include <vector>
+
+namespace {
+
+  // `text` as `context` draws it; with `spans` its second line is red.
+  std::vector<std::uint8_t> drawText(RenderContext& context, std::string_view text, bool spans) {
+    constexpr std::uint32_t kSide = 320;
+    RenderTarget target;
+    target.createOffscreen(context);
+    target.setContentScale(1.0F);
+    target.setLogicalSize(kSide, kSide);
+    target.resize(kSide, kSide);
+    Node root;
+    root.setSize(kSide, kSide);
+    auto node = std::make_unique<TextNode>();
+    node->setPosition(4.0F, 24.0F);
+    node->setFontSize(15.0F);
+    node->setColor(rgba(1.0F, 1.0F, 1.0F));
+    node->setMaxWidth(200.0F);
+    node->setHangWraps(true);
+    node->setText(text);
+    if (spans) {
+      const auto first = static_cast<std::uint32_t>(text.find('\n') + 1);
+      const auto last = static_cast<std::uint32_t>(text.find('\n', first));
+      node->setSpans(std::make_shared<const TextSpans>(TextSpans{{.first = first, .last = last, .ink = 0xFF0000FFU}}));
+    }
+    root.addChild(std::move(node));
+    std::vector<std::uint8_t> pixels(static_cast<std::size_t>(kSide) * kSide * 4);
+    const bool drawn = context.renderScene(target, &root) && context.readPixels(target, pixels);
+    target.destroy();
+    return drawn ? pixels : std::vector<std::uint8_t>{};
+  }
+
+  // Lines drawn before keep their glyphs: a text of them looks as it does where nothing is kept.
+  int keptGlyphsCase(GlSharedContext& shared) {
+    constexpr std::string_view kFirst =
+        "one line\n  a line that wraps because it is long enough\nहिन्दी में लिखा\nسلام عليكم\n\tsmile 🙂 end";
+    constexpr std::string_view kNext =
+        "  a line that wraps because it is long enough\nहिन्दी में लिखा\nسلام عليكم\n\tsmile 🙂 end\nnew line";
+    for (const bool spans : {false, true}) {
+      const auto alone = [&](std::string_view text) {
+        RenderContext fresh;
+        fresh.initialize(shared);
+        auto pixels = drawText(fresh, text, spans);
+        fresh.cleanup();
+        return pixels;
+      };
+      const auto first = alone(kFirst);
+      const auto next = alone(kNext);
+      TEST_CHECK(!first.empty() && !next.empty() && first != next);
+      RenderContext context;
+      context.initialize(shared);
+      TEST_CHECK(drawText(context, kFirst, spans) == first);
+      TEST_CHECK(drawText(context, kNext, spans) == next);
+      // The glyphs lie elsewhere once the page was cleared.
+      context.invalidateGlyphTexturesNextFrame();
+      TEST_CHECK(!drawText(context, "zyxw other letters first", false).empty());
+      TEST_CHECK(drawText(context, kFirst, spans) == first);
+      TEST_CHECK(drawText(context, kNext, spans) == next);
+      context.cleanup();
+    }
+    return 0;
+  }
+
+} // namespace
 
 TEST_MAIN(offscreen_render) {
   constexpr std::uint32_t kSize = 16;
@@ -176,6 +243,7 @@ TEST_MAIN(offscreen_render) {
   still.destroy();
   screen.destroy();
   context.cleanup();
+  const int rc = keptGlyphsCase(shared);
   shared.cleanup();
-  return 0;
+  return rc;
 }

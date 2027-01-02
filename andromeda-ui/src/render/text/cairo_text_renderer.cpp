@@ -54,12 +54,40 @@ void setGrayscaleFontOptions(PangoContext* context) {
   // Set on a layout whose paragraphs were cut to the line budget (see buildLayout).
   constexpr const char* kCutParagraphsKey = "desk-cut-paragraphs";
 
-  constexpr const char* kParagraphCaretsKey = "desk-paragraph-carets";
+  // A layout's glyphs where they lie in the atlases, each from its line's origin. Good for one atlas generation.
+  struct PlacedGlyphs {
+    struct Glyph {
+      std::int32_t left = 0;
+      std::int32_t top = 0;
+      std::uint16_t x = 0;
+      std::uint16_t y = 0;
+      std::uint16_t width = 0;
+      std::uint16_t height = 0;
+      std::uint32_t ink = 0;
+      bool color = false;
+    };
+    struct Line {
+      int x = 0;        // Pango units
+      int baseline = 0; // Pango units from the top of the layout
+      std::size_t end = 0;
+    };
+    std::vector<Glyph> glyphs;
+    std::vector<Line> lines;
+    const TextGlyphAtlas* atlas = nullptr;
+    std::uint64_t coverageGeneration = 0;
+    std::uint64_t colorGeneration = 0;
+    bool perGlyph = false;
+    bool overlaps = false;
+  };
 
-  // A cached paragraph's carets, so a text of them is not walked again for every caret query.
-  struct ParagraphCarets {
+  constexpr const char* kKeptParagraphKey = "desk-kept-paragraph";
+
+  // What a cached paragraph keeps beside its layout, so a text of them is not walked again for every caret query and
+  // every line that joins it.
+  struct KeptParagraph {
     std::vector<int> indices;
     std::vector<PangoRectangle> carets;
+    PlacedGlyphs placed;
   };
 
   // Byte offsets of the grapheme boundaries of `layout`'s text, the end included.
@@ -598,7 +626,7 @@ void setGrayscaleFontOptions(PangoContext* context) {
         const std::size_t local = offsets[order[k]] - std::min(offsets[order[k]], static_cast<std::size_t>(block.start));
         indices.push_back(static_cast<int>(std::min(local, length)));
       }
-      auto* kept = static_cast<ParagraphCarets*>(g_object_get_data(G_OBJECT(block.layout), kParagraphCaretsKey));
+      auto* kept = static_cast<KeptParagraph*>(g_object_get_data(G_OBJECT(block.layout), kKeptParagraphKey));
       if (kept != nullptr && kept->indices == indices) {
         carets = kept->carets;
       } else {
@@ -835,7 +863,7 @@ void CairoTextRenderer::releaseLayouts() {
 
 std::size_t CairoTextRenderer::layoutBytes(const Shaped& shaped) noexcept {
   constexpr std::size_t kLayoutBytes = 2048;
-  constexpr std::size_t kCharacterBytes = 64;
+  constexpr std::size_t kCharacterBytes = 64 + sizeof(PlacedGlyphs::Glyph);
   std::size_t bytes = 0;
   for (const auto& block : shaped.blocks) {
     bytes += kLayoutBytes + kCharacterBytes * static_cast<std::size_t>(pango_layout_get_character_count(block.layout));
@@ -1255,8 +1283,8 @@ PangoLayout* CairoTextRenderer::paragraphLayout(
     typed.spans = std::make_shared<const TextSpans>(key.spans);
     PangoLayout* layout = buildLayout(contentScale, key.text, fontSize, typed, maxWidthPxScaled, 0, TextAlign::Start);
     pango_layout_set_indent(layout, -key.hang);
-    g_object_set_data_full(G_OBJECT(layout), kParagraphCaretsKey, new ParagraphCarets, [](gpointer data) {
-      delete static_cast<ParagraphCarets*>(data);
+    g_object_set_data_full(G_OBJECT(layout), kKeptParagraphKey, new KeptParagraph, [](gpointer data) {
+      delete static_cast<KeptParagraph*>(data);
     });
     kept = &m_paragraphs.put(std::move(key), ShapedText(layout));
   }
@@ -2351,6 +2379,7 @@ bool CairoTextRenderer::buildAtlasQuads(
     const std::uint64_t generation = atlas.generation();
     const std::uint64_t coverageGeneration = m_atlas.generation();
     const std::uint64_t colorGeneration = m_colorAtlas.generation();
+    const auto now = std::chrono::steady_clock::now();
     // One run of quads per atlas and ink: the text's own, or with `perGlyph` each glyph's.
     std::vector<QuadRun> runs;
     // The glyphs last placed on the line, which the next one may lie on: joined letters share their headline or stroke,
@@ -2370,93 +2399,146 @@ bool CairoTextRenderer::buildAtlasQuads(
       }
       return runs.emplace_back(QuadRun{.color = color, .ink = ink});
     };
-    bool ok = true;
-    forEachLine(shaped, [&](PangoLayoutLine* line, const PangoRectangle& logical, int lineBaseline) {
-      // Same integer line origin as the raster path's cairo_translate.
-      const int lineX = logical.x / PANGO_SCALE + originXPx;
-      const int baseline = lineBaseline / PANGO_SCALE + extraTopPx;
-      int pen = 0;
-      std::size_t count = 0;
-      for (GSList* l = line->runs; l != nullptr && ok; l = l->next) {
-        const auto* run = static_cast<const PangoGlyphItem*>(l->data);
-        PangoFont* font = run->item->analysis.font;
-        cairo_scaled_font_t* scaled =
-            PANGO_IS_CAIRO_FONT(font) ? pango_cairo_font_get_scaled_font(PANGO_CAIRO_FONT(font)) : nullptr;
-        // A concealed range is a run of empty glyphs: it needs no font.
-        const bool blank = std::all_of(
-            run->glyphs->glyphs, run->glyphs->glyphs + run->glyphs->num_glyphs,
-            [](const PangoGlyphInfo& info) { return info.glyph == PANGO_GLYPH_EMPTY; }
-        );
-        if (scaled == nullptr && !blank) {
-          ok = false;
-          break;
-        }
-        // Markup can set a size of its own.
-        if (scaled != nullptr) {
-          cairo_matrix_t size;
-          cairo_scaled_font_get_font_matrix(scaled, &size);
-          if (size.yy > kAtlasMaxPx) {
-            ok = false;
-            break;
-          }
-        }
-        const std::uint32_t ink = perGlyph ? runInk(*run) : 0U;
-        for (int i = 0; i < run->glyphs->num_glyphs; ++i) {
-          const PangoGlyphInfo& info = run->glyphs->glyphs[i];
-          const int penAt = pen;
-          pen += info.geometry.width;
-          if (info.glyph == PANGO_GLYPH_EMPTY) {
-            continue;
-          }
-          if ((info.glyph & PANGO_GLYPH_UNKNOWN_FLAG) != 0U) {
-            ok = false;
-            break;
-          }
-          // Cairo's image backend puts a glyph at floor(x + 1/8) with phase floor(4x + 1/2) & 3.
-          const long quarter = std::lround(
-              static_cast<double>(penAt + info.geometry.x_offset) * TextGlyphAtlas::kSubpixelSteps / PANGO_SCALE
+    if (!perGlyph) {
+      std::size_t glyphs = 0;
+      for (const auto& block : shaped.blocks) {
+        glyphs += static_cast<std::size_t>(pango_layout_get_character_count(block.layout));
+      }
+      QuadRun& all = runFor(&atlas == &m_colorAtlas, 0U);
+      all.positions.reserve(glyphs * 12);
+      all.texcoords.reserve(glyphs * 12);
+    }
+    // False when a line cannot be drawn from an atlas.
+    const auto place = [&](PangoLayout* layout, PlacedGlyphs& out) {
+      out = PlacedGlyphs{
+          .atlas = &atlas,
+          .coverageGeneration = m_atlas.generation(),
+          .colorGeneration = m_colorAtlas.generation(),
+          .perGlyph = perGlyph,
+      };
+      PangoLayoutIter* iter = pango_layout_get_iter(layout);
+      bool ok = true;
+      do {
+        PangoRectangle logical;
+        pango_layout_iter_get_line_extents(iter, nullptr, &logical);
+        const PangoLayoutLine* line = pango_layout_iter_get_line_readonly(iter);
+        int pen = 0;
+        std::size_t count = 0;
+        for (GSList* l = line->runs; l != nullptr && ok; l = l->next) {
+          const auto* run = static_cast<const PangoGlyphItem*>(l->data);
+          PangoFont* font = run->item->analysis.font;
+          cairo_scaled_font_t* scaled =
+              PANGO_IS_CAIRO_FONT(font) ? pango_cairo_font_get_scaled_font(PANGO_CAIRO_FONT(font)) : nullptr;
+          // A concealed range is a run of empty glyphs: it needs no font.
+          const bool blank = std::all_of(
+              run->glyphs->glyphs, run->glyphs->glyphs + run->glyphs->num_glyphs,
+              [](const PangoGlyphInfo& info) { return info.glyph == PANGO_GLYPH_EMPTY; }
           );
-          const auto whole =
-              static_cast<long>(std::floor(static_cast<double>(quarter) / TextGlyphAtlas::kSubpixelSteps));
-          const auto phase = static_cast<int>(quarter - whole * TextGlyphAtlas::kSubpixelSteps);
-          TextGlyphAtlas& from = !perGlyph ? atlas : info.attr.is_color != 0 ? m_colorAtlas : m_atlas;
-          const TextGlyphAtlas::Glyph* glyph = from.glyph(*m_textureManager, scaled, info.glyph, phase);
-          if (glyph == nullptr) {
-            continue;
+          if (scaled == nullptr && !blank) {
+            ok = false;
+            break;
           }
-          const bool color = &from == &m_colorAtlas;
-          if (color) {
-            m_colorAtlasLastUsed = std::chrono::steady_clock::now();
-          } else {
-            m_atlasLastUsed = std::chrono::steady_clock::now();
+          // Markup can set a size of its own.
+          if (scaled != nullptr) {
+            cairo_matrix_t size;
+            cairo_scaled_font_get_font_matrix(scaled, &size);
+            if (size.yy > kAtlasMaxPx) {
+              ok = false;
+              break;
+            }
           }
-          QuadRun& quads = runFor(color, color ? 0U : ink);
-          const auto page = static_cast<float>(from.size());
-          const int left = lineX + static_cast<int>(whole) + glyph->left;
-          const int raised = static_cast<int>(std::lround(static_cast<double>(info.geometry.y_offset) / PANGO_SCALE));
-          const int top = baseline + raised + glyph->top;
-          // A page cleared during this walk voids what was placed; the walk then starts over.
-          if (!color && !overlaps && m_atlas.generation() == coverageGeneration) {
-            overlaps =
-                std::any_of(placed.begin(), placed.begin() + std::min(count, placed.size()), [&](const Placed& p) {
-                  return m_atlas.overlap(p.glyph, *glyph, left - p.x, top - p.y);
-                });
-            placed[count++ % placed.size()] = {.glyph = *glyph, .x = left, .y = top};
+          const std::uint32_t ink = perGlyph ? runInk(*run) : 0U;
+          for (int i = 0; i < run->glyphs->num_glyphs; ++i) {
+            const PangoGlyphInfo& info = run->glyphs->glyphs[i];
+            const int penAt = pen;
+            pen += info.geometry.width;
+            if (info.glyph == PANGO_GLYPH_EMPTY) {
+              continue;
+            }
+            if ((info.glyph & PANGO_GLYPH_UNKNOWN_FLAG) != 0U) {
+              ok = false;
+              break;
+            }
+            // Cairo's image backend puts a glyph at floor(x + 1/8) with phase floor(4x + 1/2) & 3.
+            const long quarter = std::lround(
+                static_cast<double>(penAt + info.geometry.x_offset) * TextGlyphAtlas::kSubpixelSteps / PANGO_SCALE
+            );
+            const auto whole =
+                static_cast<long>(std::floor(static_cast<double>(quarter) / TextGlyphAtlas::kSubpixelSteps));
+            const auto phase = static_cast<int>(quarter - whole * TextGlyphAtlas::kSubpixelSteps);
+            TextGlyphAtlas& from = !perGlyph ? atlas : info.attr.is_color != 0 ? m_colorAtlas : m_atlas;
+            const TextGlyphAtlas::Glyph* glyph = from.glyph(*m_textureManager, scaled, info.glyph, phase);
+            if (glyph == nullptr) {
+              continue;
+            }
+            const bool color = &from == &m_colorAtlas;
+            const int left = static_cast<int>(whole) + glyph->left;
+            const int raised =
+                static_cast<int>(std::lround(static_cast<double>(info.geometry.y_offset) / PANGO_SCALE));
+            const int top = raised + glyph->top;
+            // A page cleared during this walk voids what was placed; the walk then starts over.
+            if (!color && !out.overlaps && m_atlas.generation() == coverageGeneration) {
+              out.overlaps =
+                  std::any_of(placed.begin(), placed.begin() + std::min(count, placed.size()), [&](const Placed& p) {
+                    return m_atlas.overlap(p.glyph, *glyph, left - p.x, top - p.y);
+                  });
+              placed[count++ % placed.size()] = {.glyph = *glyph, .x = left, .y = top};
+            }
+            out.glyphs.push_back({
+                .left = left,
+                .top = top,
+                .x = static_cast<std::uint16_t>(glyph->x),
+                .y = static_cast<std::uint16_t>(glyph->y),
+                .width = static_cast<std::uint16_t>(glyph->width),
+                .height = static_cast<std::uint16_t>(glyph->height),
+                .ink = color ? 0U : ink,
+                .color = color,
+            });
           }
-          const auto x0 = static_cast<float>(left);
-          const auto y0 = static_cast<float>(top);
-          const float x1 = x0 + glyph->width;
-          const float y1 = y0 + glyph->height;
-          const float u0 = glyph->x / page;
-          const float v0 = glyph->y / page;
-          const float u1 = (glyph->x + glyph->width) / page;
-          const float v1 = (glyph->y + glyph->height) / page;
+        }
+        out.lines.push_back({.x = logical.x, .baseline = pango_layout_iter_get_baseline(iter), .end = out.glyphs.size()});
+      } while (ok && pango_layout_iter_next_line(iter));
+      pango_layout_iter_free(iter);
+      return ok;
+    };
+    bool ok = true;
+    for (const auto& block : shaped.blocks) {
+      auto* kept = static_cast<KeptParagraph*>(g_object_get_data(G_OBJECT(block.layout), kKeptParagraphKey));
+      PlacedGlyphs own;
+      PlacedGlyphs& text = kept != nullptr ? kept->placed : own;
+      const bool current = text.atlas == &atlas
+          && text.perGlyph == perGlyph
+          && text.coverageGeneration == m_atlas.generation()
+          && text.colorGeneration == m_colorAtlas.generation();
+      if (!current && !place(block.layout, text)) {
+        text = {};
+        ok = false;
+        break;
+      }
+      overlaps = overlaps || text.overlaps;
+      std::size_t at = 0;
+      for (const PlacedGlyphs::Line& line : text.lines) {
+        // Same integer line origin as the raster path's cairo_translate.
+        const int lineX = line.x / PANGO_SCALE + originXPx;
+        const int baseline = (line.baseline + block.y) / PANGO_SCALE + extraTopPx;
+        for (; at < line.end; ++at) {
+          const PlacedGlyphs::Glyph& glyph = text.glyphs[at];
+          (glyph.color ? m_colorAtlasLastUsed : m_atlasLastUsed) = now;
+          QuadRun& quads = runFor(glyph.color, glyph.ink);
+          const auto page = static_cast<float>((glyph.color ? m_colorAtlas : m_atlas).size());
+          const auto x0 = static_cast<float>(lineX + glyph.left);
+          const auto y0 = static_cast<float>(baseline + glyph.top);
+          const float x1 = x0 + glyph.width;
+          const float y1 = y0 + glyph.height;
+          const float u0 = glyph.x / page;
+          const float v0 = glyph.y / page;
+          const float u1 = (glyph.x + glyph.width) / page;
+          const float v1 = (glyph.y + glyph.height) / page;
           quads.positions.insert(quads.positions.end(), {x0, y0, x1, y0, x0, y1, x0, y1, x1, y0, x1, y1});
           quads.texcoords.insert(quads.texcoords.end(), {u0, v0, u1, v0, u0, v1, u0, v1, u1, v0, u1, v1});
         }
       }
-      return ok;
-    });
+    }
     const bool textures = std::ranges::all_of(runs, [this](const QuadRun& run) {
       return (run.color ? m_colorAtlas : m_atlas).texture() != 0;
     });
