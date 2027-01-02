@@ -1261,8 +1261,14 @@ impl<'a> Flow<'a> {
             });
         match forced {
             // A break with only the section's end after it ends nothing where the next section goes on in place: that one
-            // starts here, as in Word.
-            Some(LineEnd::PageBreak) if mark_with_break && self.p.section.is_some() && !pb.next_starts_page && !pb.web => {}
+            // starts here, as in Word. With text before the break the mark takes no line of its own (measured).
+            Some(LineEnd::PageBreak) if mark_with_break && self.p.section.is_some() && !pb.next_starts_page && !pb.web => {
+                if let [.., text, mark] = self.pl.lines.as_slice()
+                    && self.p.text.get(text.start..text.stop).is_some_and(|t| t.chars().any(|c| !c.is_control()))
+                {
+                    pb.y -= mark.height;
+                }
+            }
             Some(LineEnd::PageBreak) if mark_with_break => {
                 pb.new_page(block, body_top);
                 pb.after_break_mark = true;
