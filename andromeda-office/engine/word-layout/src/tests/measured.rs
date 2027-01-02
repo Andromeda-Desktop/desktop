@@ -237,3 +237,20 @@ fn a_row_makes_room_for_the_borders_of_a_cell_that_goes_on_through_it() {
         assert!((more - 1.75).abs() < 0.01, "{own} {above}: {more}");
     }
 }
+
+#[test]
+fn bordered_paragraphs_hanging_from_one_edge_share_a_box() {
+    crate::test_fonts();
+    let side = Some(Border { space: 5.0, ..Border::single(0.75) });
+    let boxed = Some(Borders { top: side, left: side, bottom: side, right: side, ..Default::default() });
+    let gap = |left: f32, first: f32| {
+        let l = lay(&body(vec![
+            with("bullet", |p| (p.props.borders, p.props.indent_left, p.props.indent_first) = (boxed, Some(78.0), Some(-21.0))),
+            with("under", |p| (p.props.borders, p.props.indent_left, p.props.indent_first) = (boxed, Some(left), Some(first))),
+        ]));
+        let all = paras(&l, 0);
+        all[1].0 - all[0].0 - all[0].1.height
+    };
+    assert!(gap(103.5, -46.5).abs() < 0.05, "{}", gap(103.5, -46.5));
+    assert!(gap(103.5, -40.0) > 5.0, "{}", gap(103.5, -40.0));
+}
