@@ -275,13 +275,20 @@ impl<'a> Builder<'a> {
         segs
     }
 
+    /// What is known of the font Word draws text in `font` in, here drawn in `face`.
+    fn office(&self, font: &str, face: &FaceRef, rc: &ResolvedChar) -> Option<&'static wordcraft_fonts::office::Office> {
+        let east_asian = face.is_east_asian();
+        let of = |f: &str| wordcraft_fonts::office::office(f, &face.family, rc.bold, rc.italic);
+        of(font).or_else(|| if east_asian { None } else { of(lookup_family_in(self.db, self.env.doc, font)) })
+    }
+
     /// Style index for a resolved char in `face` (caps-scaled `size` override for small caps,
     /// `twin_height` when a fallback char keeps a Times New Roman twin's line height).
     /// `asked`: the font the text asks for, unless a fallback draws it for lack of its characters.
     pub(super) fn style(&mut self, rc: &Arc<ResolvedChar>, face_override: Option<FaceRef>, asked: Option<&str>, small: bool, twin_height: bool) -> u32 {
         let r = wordcraft_fonts::word::resolve_in(self.db, lookup_family_in(self.db, self.env.doc, &rc.font), rc.bold, rc.italic);
         let face = face_override.unwrap_or(r.face);
-        let office = asked.and_then(|f| wordcraft_fonts::office::office(f, &face.family, rc.bold, rc.italic));
+        let office = asked.and_then(|f| self.office(f, &face, rc));
         let twin_height = twin_height && face_override.is_some() && !face.is_east_asian();
         // The display list reads every run's format (link target, strike kind, underline colour,
         // baseline shift…) from its StyleRun, so runs share one only when their formats are equal.
@@ -328,7 +335,7 @@ impl<'a> Builder<'a> {
             // fallback. Characters Times New Roman lacks too, East Asian fallback faces, and the
             // real Times New Roman keep the fallback face's height.
             None if twin_height => {
-                match wordcraft_fonts::office::office(&rc.font, &r.face.family, rc.bold, rc.italic).and_then(|o| o.line) {
+                match self.office(&rc.font, &r.face, rc).and_then(|o| o.line) {
                     Some((a, d)) => (a * face.upem, d * face.upem),
                     None => {
                         let (a, d) = wordcraft_fonts::word::line_metrics(&r.face);
@@ -672,7 +679,7 @@ impl<'a> Builder<'a> {
             };
             let k = st.size / st.face.upem.max(1.0) as f32;
             let scaled = (rc.scale - 100.0).abs() > 0.01;
-            let (letters, units) = wordcraft_fonts::office::letter_scale(&rc.font, &st.face, rc.bold, rc.scale);
+            let (letters, units) = wordcraft_fonts::office::letter_scale(lookup_family_in(self.db, self.env.doc, &rc.font), &st.face, rc.bold, rc.scale);
             // A scaled letter's width is a whole number of the font's units.
             let whole = |em: f32| if scaled { (em * units).round() / units } else { em };
             let hscale = letters * st.stretch;

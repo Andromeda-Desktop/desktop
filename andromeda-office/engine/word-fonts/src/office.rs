@@ -292,6 +292,17 @@ pub fn is_east_asian(family: &str) -> bool {
             .any(|k| name.starts_with(k))
 }
 
+/// Whether `family` is a font that comes with Word or Windows, or that Word has from its maker.
+pub fn is_words(family: &str) -> bool {
+    let name = family.trim().to_lowercase();
+    let t = tables();
+    // The ones with stand-ins of their very widths need no table.
+    if ["arial", "times new roman", "courier new", "calibri", "cambria"].contains(&name.as_str()) {
+        return true;
+    }
+    !name.is_empty() && name.len() <= 128 && (t.lines.contains_key(name.as_str()) || t.widths.contains_key(name.as_str()) || t.arabic.contains_key(name.as_str()))
+}
+
 /// What is known of `family`, for text drawn in a face of `drawn`; nothing when that is the font itself.
 pub fn office(family: &str, drawn: &str, bold: bool, italic: bool) -> Option<&'static Office> {
     type Known = HashMap<(String, bool, bool), Option<&'static Office>>;

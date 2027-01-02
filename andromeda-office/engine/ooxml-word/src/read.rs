@@ -232,6 +232,7 @@ fn read_opened_in(pkg: &Package, chunks: ChunkState) -> Result<(Document, usize,
         })
     };
 
+    r.doc.settings.listed_fonts = Some(Vec::new());
     // The font table and the fonts embedded through it ride along as opaque parts.
     if let Some(p) = part(rt::FONT_TABLE) {
         r.keep_part_tree(&p);

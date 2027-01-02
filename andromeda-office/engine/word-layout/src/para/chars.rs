@@ -147,7 +147,7 @@ pub(super) const MISSING_SANS_FONT: &str = "Calibri";
 /// 3. in [`MISSING_ROMAN_FONT`] when the font table classes it as roman, or as modern with an
 ///    alternate that can't be drawn either;
 /// 4. in [`MISSING_SANS_FONT`] otherwise: a swiss font with or without an alternate, and a modern
-///    one with none.
+///    one with none. One that the file's font table doesn't name counts as roman.
 ///
 /// With no roman or modern hint, a family with a serif or monospace fallback keeps its name so
 /// the font resolver can use that fallback instead of Calibri.
@@ -181,6 +181,11 @@ pub(super) fn lookup_script_family_in<'f>(db: &wordcraft_fonts::FontDb, doc: &'f
     lookup_in(db, doc, font, false)
 }
 
+/// The alternate the file's font table gives `font`.
+fn listed_alternate<'f>(doc: &'f Document, font: &str) -> Option<&'f str> {
+    doc.settings.font_alt_names.iter().find(|(f, _)| f.eq_ignore_ascii_case(font)).map(|(_, alt)| alt.as_str())
+}
+
 fn lookup_in<'f>(db: &wordcraft_fonts::FontDb, doc: &'f Document, font: &'f str, run_font: bool) -> &'f str {
     let settings = &doc.settings;
     // A fallback list (`Liberation Serif;Times New Roman`) is in a class when one of its
@@ -188,12 +193,21 @@ fn lookup_in<'f>(db: &wordcraft_fonts::FontDb, doc: &'f Document, font: &'f str,
     let listed = |list: &[String]| {
         !list.is_empty() && font.split(';').map(str::trim).filter(|f| !f.is_empty()).any(|f| list.iter().any(|r| r.eq_ignore_ascii_case(f)))
     };
-    let alternate = settings.font_alt_names.iter().find(|(f, _)| f.eq_ignore_ascii_case(font)).map(|(_, alt)| alt.as_str());
+    let alternate = listed_alternate(doc, font);
     let roman = listed(&settings.roman_fonts);
+    let installed = |f: &str| db.has_family(f) || db.has_family(wordcraft_fonts::word::charset_base_family(f));
+    let words = wordcraft_fonts::office::is_words;
+    // Word draws a font the file's table doesn't have as a roman one (measured), a list too when
+    // nothing in it is there: `Archivo;sans-serif` comes out in Cambria.
+    let unlisted = run_font && settings.listed_fonts.as_ref().is_some_and(|l| !l.iter().any(|f| f.eq_ignore_ascii_case(font.trim())));
+    if unlisted && font.contains(';') {
+        let had = |f: &str| installed(f) || words(f) || core_font_named_by(f).is_some();
+        let there = |f: &str| !f.is_empty() && (had(f) || listed_alternate(doc, f).is_some_and(had));
+        return if font.split(';').map(str::trim).any(there) { font } else { MISSING_ROMAN_FONT };
+    }
     if alternate.is_none() && !roman && (!run_font || font.trim().is_empty()) {
         return font;
     }
-    let installed = |f: &str| db.has_family(f) || db.has_family(wordcraft_fonts::word::charset_base_family(f));
     // A fallback list is there when one of its candidates is.
     let missing = if font.contains(';') { wordcraft_fonts::word::resolve_in(db, font, false, false).substituted } else { !installed(font) };
     if !missing {
@@ -201,10 +215,11 @@ fn lookup_in<'f>(db: &wordcraft_fonts::FontDb, doc: &'f Document, font: &'f str,
     }
     // Calibri has no list of its own because the generic sans list is its (Carlito first).
     let drawable =
-        |f: &&str| !f.is_empty() && (installed(f) || wordcraft_fonts::word::has_installed_substitute_in(db, f) || f.eq_ignore_ascii_case("Calibri"));
+        |f: &&str| !f.is_empty() && (installed(f) || words(f) || wordcraft_fonts::word::has_installed_substitute_in(db, f) || f.eq_ignore_ascii_case("Calibri"));
     // ECMA-376 calls the alternate a comma-separated list, but Word reads the whole value as one
     // name (MS-OE376 2.1.264), so a value with a comma names a font that isn't there.
-    if let Some(alt) = alternate.map(str::trim).filter(drawable) {
+    // A font Word has needs none, whatever the table says.
+    if let Some(alt) = alternate.map(str::trim).filter(|_| !words(font)).filter(drawable) {
         return alt;
     }
     let modern = listed(&settings.modern_fonts);
@@ -219,7 +234,10 @@ fn lookup_in<'f>(db: &wordcraft_fonts::FontDb, doc: &'f Document, font: &'f str,
         font
     } else if let Some(core) = run_font.then(|| core_font_named_by(font)).flatten() {
         core
-    } else if roman || (modern && alternate.is_some()) {
+    } else if font.to_ascii_lowercase().starts_with("bahnschrift") {
+        // Word finds this font of many weights but can't put it in a page (measured).
+        MISSING_SANS_FONT
+    } else if roman || (unlisted && !words(font)) || (modern && alternate.is_some()) {
         MISSING_ROMAN_FONT
     } else if run_font && !font.contains(';') && (modern || !wordcraft_fonts::word::uses_generic_serif_or_monospace_fallback(font)) {
         MISSING_SANS_FONT

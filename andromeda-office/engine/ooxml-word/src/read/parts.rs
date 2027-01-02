@@ -48,9 +48,20 @@ impl Reader<'_> {
         }
     }
 
-    /// The fonts the font table classes as roman (`w:font/w:family w:val="roman"`).
+    /// What the font table says of its fonts: their names, the alternates it gives them
+    /// (`w:altName`) and those it classes as roman or modern (`w:family`).
     pub(super) fn read_font_families(&mut self, path: &str) {
         let Ok(Some(table)) = self.xml(path) else { return };
+        let val = |f: &El, name: &str| f.child(name).and_then(|v| v.attr("w:val")).map(str::trim).filter(|v| !v.is_empty() && v.len() <= MAX_FONT_NAME).map(str::to_string);
+        let fonts = || {
+            let named = table.children("w:font").filter_map(|f| Some((f, f.attr("w:name")?.trim())));
+            named.filter(|(_, n)| !n.is_empty() && n.len() <= MAX_FONT_NAME).take(MAX_TABLE_FONTS)
+        };
+        self.doc.settings.listed_fonts = Some(fonts().map(|(_, n)| n.to_string()).collect());
+        self.doc.settings.font_alt_names = fonts().filter_map(|(f, n)| Some((n.to_string(), val(f, "w:altName")?))).collect();
+        let east_asian = |f: &El| val(f, "w:charset").is_some_and(|c| matches!(c.as_str(), "80" | "81" | "86" | "88"));
+        self.doc.settings.modern_fonts =
+            fonts().filter(|(f, _)| val(f, "w:family").as_deref() == Some("modern") && !east_asian(f)).map(|(_, n)| n.to_string()).collect();
         self.doc.settings.roman_fonts = table
             .children("w:font")
             .filter(|f| f.child("w:family").and_then(|v| v.attr("w:val")) == Some("roman"))
