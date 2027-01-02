@@ -119,12 +119,12 @@ namespace {
 
   // The text drawn widest. What stands before and after the colon repeats all day, so every text is weighed by those
   // two widths and only the widest few are shaped whole.
-  std::string widestOf(Renderer& renderer, const std::vector<std::string>& texts, const TextFont& font) {
+  std::string widestOf(Renderer& renderer, const std::vector<std::string>& texts, float size, const TextFont& font) {
     std::map<std::string_view, float> parts;
     const auto width = [&](std::string_view part) {
       const auto [it, added] = parts.try_emplace(part, 0.0F);
       if (added && !part.empty()) {
-        it->second = renderer.measureText(part, kRef, font).width;
+        it->second = renderer.measureText(part, size, font).width;
       }
       return it->second;
     };
@@ -145,7 +145,7 @@ namespace {
     float most = 0.0F;
     for (std::ptrdiff_t i = 0; i < top; ++i) {
       const std::string_view text = sums[static_cast<std::size_t>(i)].second;
-      const float measured = renderer.measureText(text, kRef, font).width;
+      const float measured = renderer.measureText(text, size, font).width;
       if (measured > most) {
         most = measured;
         widest = text;
@@ -174,7 +174,40 @@ namespace {
     std::vector<std::vector<std::string>> lines;
     // Every weekday in every month, with a day of two digits.
     std::vector<std::string> dates;
+
+    // The widest text of a list in a font. `ends`: its first and last text measure the same as long as the font draws the
+    // same.
+    struct Widest {
+      std::size_t list = 0; // a line, or lines.size() for the dates
+      TextFont font;
+      float size = 0.0F;
+      std::pair<float, float> ends;
+      std::string text;
+    };
+    mutable std::vector<Widest> widest;
   };
+
+  std::string widestOf(
+      Renderer& renderer, const SaidTexts& said, std::size_t list, float size, const TextFont& font
+  ) {
+    const std::vector<std::string>& texts = list < said.lines.size() ? said.lines[list] : said.dates;
+    const auto width = [&](const std::string& text) { return renderer.measureText(text, size, font).width; };
+    const std::pair ends{width(texts.front()), width(texts.back())};
+    const auto same = [&](const SaidTexts::Widest& kept) {
+      return kept.list == list && kept.size == size && kept.font == font;
+    };
+    auto it = std::ranges::find_if(said.widest, same);
+    if (it != said.widest.end() && it->ends == ends) {
+      return it->text;
+    }
+    std::string text = widestOf(renderer, texts, size, font);
+    constexpr std::size_t kKept = 8;
+    if (it != said.widest.end() || said.widest.size() == kKept) {
+      said.widest.erase(it != said.widest.end() ? it : said.widest.begin());
+    }
+    said.widest.push_back({.list = list, .font = font, .size = size, .ends = ends, .text = text});
+    return text;
+  }
 
   // Main thread only.
   const SaidTexts& saidTexts(const Settings& settings, bool hour24) {
@@ -239,22 +272,16 @@ namespace {
     const SaidTexts& said = saidTexts(settings, hour24);
     const TextFont digits = digitsFont(widest);
     widest.clockLines.clear();
-    for (const std::vector<std::string>& line : said.lines) {
-      widest.clockLines.push_back(widestOf(renderer, line, digits));
+    for (std::size_t line = 0; line < said.lines.size(); ++line) {
+      widest.clockLines.push_back(widestOf(renderer, said, line, kRef, digits));
     }
     widest.time = widest.clockLines.front();
     if (!settings.date) {
       return widest;
     }
-    const TextFont font{.weight = FontWeight::Medium};
-    float width = 0.0F;
-    for (const std::string& date : said.dates) {
-      const float measured = renderer.measureText(date, Tokens::typeTitle2.size * scale, font).width;
-      if (measured > width) {
-        width = measured;
-        widest.date = date;
-      }
-    }
+    widest.date = widestOf(
+        renderer, said, said.lines.size(), Tokens::typeTitle2.size * scale, TextFont{.weight = FontWeight::Medium}
+    );
     return widest;
   }
 

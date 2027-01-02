@@ -1,5 +1,6 @@
 #include "wayland/dsk_surface_client.h"
 
+#include "core/timer_manager.h"
 #include "dsk-surface-v1-client-protocol.h"
 #include "platform/surface.h"
 #include "render/core/glass_shape.h"
@@ -7,7 +8,9 @@
 #include "wayland/surface.h"
 
 #include <algorithm>
-#include <cstring>
+#include <cerrno>
+#include <chrono>
+#include <cstddef>
 #include <sys/mman.h>
 #include <unistd.h>
 #include <utility>
@@ -28,6 +31,114 @@ namespace {
     }
   }
 } // namespace
+
+// The memory of the glass masks. A clock whose size changes sends two a frame, and new memory costs more than what is
+// written to it: what the compositor released holds the next one.
+class DskSurfaceClient::MaskMemory : public std::enable_shared_from_this<MaskMemory> {
+public:
+  // A wl_shm ARGB8888 buffer holding `pixels`, destroyed when the compositor releases it; null when it cannot be made.
+  wl_buffer* buffer(wl_shm* shm, const std::vector<std::uint32_t>& pixels, int width, int height) {
+    if (shm == nullptr) {
+      return nullptr;
+    }
+    const std::span<const std::byte> bytes = std::as_bytes(std::span(pixels));
+    Block block = take(shm, bytes.size());
+    if (block.pool == nullptr || !block.write(bytes)) {
+      return nullptr;
+    }
+    wl_buffer* buffer = wl_shm_pool_create_buffer(block.pool, 0, width, height, width * 4, WL_SHM_FORMAT_ARGB8888);
+    if (buffer != nullptr) {
+      wl_buffer_add_listener(buffer, &kListener, new Lease{.memory = weak_from_this(), .block = std::move(block)});
+    }
+    return buffer;
+  }
+
+private:
+  static constexpr std::size_t kSpares = 2;
+  static constexpr std::chrono::milliseconds kKept{500};
+
+  struct Block {
+    Block() = default;
+    Block(const Block&) = delete;
+    Block& operator=(const Block&) = delete;
+    Block(Block&& other) noexcept { *this = std::move(other); }
+    Block& operator=(Block&& other) noexcept {
+      std::swap(pool, other.pool);
+      std::swap(fd, other.fd);
+      std::swap(size, other.size);
+      return *this;
+    }
+    ~Block() {
+      if (pool != nullptr) {
+        wl_shm_pool_destroy(pool);
+      }
+      if (fd >= 0) {
+        close(fd);
+      }
+    }
+
+    [[nodiscard]] bool write(std::span<const std::byte> bytes) const {
+      std::size_t done = 0;
+      while (done < bytes.size()) {
+        const ssize_t n = pwrite(fd, bytes.data() + done, bytes.size() - done, static_cast<off_t>(done));
+        if (n < 0 && errno == EINTR) {
+          continue;
+        }
+        if (n <= 0) {
+          return false;
+        }
+        done += static_cast<std::size_t>(n);
+      }
+      return true;
+    }
+
+    wl_shm_pool* pool = nullptr;
+    int fd = -1;
+    std::size_t size = 0;
+  };
+
+  struct Lease {
+    std::weak_ptr<MaskMemory> memory;
+    Block block;
+  };
+
+  static void released(void* data, wl_buffer* buffer) {
+    const std::unique_ptr<Lease> lease(static_cast<Lease*>(data));
+    wl_buffer_destroy(buffer);
+    if (const auto memory = lease->memory.lock()) {
+      memory->keep(std::move(lease->block));
+    }
+  }
+  static constexpr wl_buffer_listener kListener = {.release = released};
+
+  Block take(wl_shm* shm, std::size_t size) {
+    if (const auto it = std::ranges::find_if(m_spares, [size](const Block& spare) { return spare.size >= size; });
+        it != m_spares.end()) {
+      Block block = std::move(*it);
+      m_spares.erase(it);
+      return block;
+    }
+    Block block;
+    // Room to grow: memory that is never written is never there.
+    block.size = size + size / 4;
+    block.fd = memfd_create("desk-glass-mask", MFD_CLOEXEC);
+    if (block.fd >= 0 && ftruncate(block.fd, static_cast<off_t>(block.size)) == 0) {
+      block.pool = wl_shm_create_pool(shm, block.fd, static_cast<std::int32_t>(block.size));
+    }
+    return block;
+  }
+
+  void keep(Block block) {
+    if (m_spares.size() == kSpares) {
+      m_spares.erase(m_spares.begin());
+    }
+    m_spares.push_back(std::move(block));
+    m_rest.start(kKept, [this] { m_spares.clear(); });
+  }
+
+  std::vector<Block> m_spares;
+  Timer m_rest;
+};
 
 const dsk_surface_v1_listener DskSurfaceClient::kListener = {
     .started = handleStarted,
@@ -50,7 +161,8 @@ const dsk_surface_v1_listener DskSurfaceClient::kListener = {
 };
 
 DskSurfaceClient::DskSurfaceClient(dsk_surface_manager_v1* manager, wl_surface* surface)
-    : m_surface(dsk_surface_manager_v1_get_surface(manager, surface)), m_wlSurface(surface) {
+    : m_surface(dsk_surface_manager_v1_get_surface(manager, surface)), m_wlSurface(surface),
+      m_maskMemory(std::make_shared<MaskMemory>()) {
   dsk_surface_v1_add_listener(m_surface, &kListener, this);
 }
 
@@ -230,44 +342,6 @@ bool DskSurfaceClient::setContentRegion(wl_compositor* compositor, const std::ve
   return sent;
 }
 
-namespace {
-  // A mask buffer lives until the compositor releases it (when the next mask replaces it).
-  const wl_buffer_listener kMaskBufferListener = {
-      .release = [](void* /*data*/, wl_buffer* buffer) { wl_buffer_destroy(buffer); },
-  };
-
-  // A wl_shm ARGB8888 buffer holding `pixels`, destroyed when the compositor releases it; null when it cannot be made.
-  wl_buffer* maskBuffer(wl_shm* shm, const std::vector<std::uint32_t>& pixels, int width, int height) {
-    if (shm == nullptr) {
-      return nullptr;
-    }
-    const std::size_t size = pixels.size() * sizeof(std::uint32_t);
-    const int fd = memfd_create("desk-glass-mask", MFD_CLOEXEC);
-    if (fd < 0) {
-      return nullptr;
-    }
-    if (ftruncate(fd, static_cast<off_t>(size)) != 0) {
-      close(fd);
-      return nullptr;
-    }
-    void* map = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-    if (map == MAP_FAILED) {
-      close(fd);
-      return nullptr;
-    }
-    std::memcpy(map, pixels.data(), size);
-    munmap(map, size);
-    wl_shm_pool* pool = wl_shm_create_pool(shm, fd, static_cast<std::int32_t>(size));
-    close(fd);
-    wl_buffer* buffer = wl_shm_pool_create_buffer(pool, 0, width, height, width * 4, WL_SHM_FORMAT_ARGB8888);
-    wl_shm_pool_destroy(pool);
-    if (buffer != nullptr) {
-      wl_buffer_add_listener(buffer, &kMaskBufferListener, nullptr);
-    }
-    return buffer;
-  }
-} // namespace
-
 bool DskSurfaceClient::setGlassMask(wl_shm* shm, const GlassShape& shape) {
   if (dsk_surface_v1_get_version(m_surface) < DSK_SURFACE_V1_SET_GLASS_MASK_SINCE_VERSION) {
     return false;
@@ -277,7 +351,7 @@ bool DskSurfaceClient::setGlassMask(wl_shm* shm, const GlassShape& shape) {
     noteUncommitted(m_wlSurface);
     return true;
   }
-  wl_buffer* buffer = maskBuffer(shm, shape.pixels, shape.pixelWidth, shape.pixelHeight);
+  wl_buffer* buffer = m_maskMemory->buffer(shm, shape.pixels, shape.pixelWidth, shape.pixelHeight);
   if (buffer == nullptr) {
     return false;
   }
@@ -297,7 +371,7 @@ bool DskSurfaceClient::setGlassMaskFront(
   }
   wl_buffer* buffer = nullptr;
   if (!alpha.empty()) {
-    buffer = maskBuffer(shm, glassFront(alpha, width, height, scale), width, height);
+    buffer = m_maskMemory->buffer(shm, glassFront(alpha, width, height, scale), width, height);
     if (buffer == nullptr) {
       return false;
     }

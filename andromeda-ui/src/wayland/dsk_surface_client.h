@@ -194,6 +194,7 @@ public:
   [[nodiscard]] wl_surface* surface() const noexcept { return m_wlSurface; }
 
 private:
+  class MaskMemory;
   static const dsk_surface_v1_listener kListener;
   static void handleDocumentReceiver(void*, dsk_surface_v1*, const char*);
   static void handleDocumentOffer(void*, dsk_surface_v1*, uint32_t);
@@ -225,6 +226,7 @@ private:
 
   dsk_surface_v1* m_surface = nullptr;
   wl_surface* m_wlSurface = nullptr;
+  std::shared_ptr<MaskMemory> m_maskMemory;
   uint32_t m_nextSerial = 1;
   std::optional<Value> m_mappedClip;
   std::function<void(const Value&)> m_onClipMapped;
