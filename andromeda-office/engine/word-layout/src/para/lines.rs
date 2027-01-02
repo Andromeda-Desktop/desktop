@@ -502,6 +502,8 @@ impl<'e> Breaker<'e> {
             // An empty label (a "none" level with no text) that ends right at the left indent takes
             // no tab: the text starts there, as in Word (#4985), and not at the next stop.
             LevelSuffix::Tab if lab.width <= 0.01 && (end - self.rp.indent_left).abs() <= 0.01 => end,
+            // Nor does a number that ends right at a stop of the paragraph go past it (measured in Word).
+            LevelSuffix::Tab if self.rp.tabs.iter().any(|t| t.align == TabAlign::Left && (-0.002..=0.01).contains(&(t.pos - end))) => end,
             LevelSuffix::Tab => {
                 let t = next_tab(end, &self.rp.tabs, self.default_tab, self.hanging_at, self.tab_origin).pos;
                 // The level's own tab stop after the number, when it comes first.

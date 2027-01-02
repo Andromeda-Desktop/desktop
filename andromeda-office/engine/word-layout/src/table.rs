@@ -1340,9 +1340,9 @@ fn layout_table_rows(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], av
                 VMerge::Continue => {
                     rh = rh.max(h);
                     let above = ri.checked_sub(1).and_then(|up| t.cell_at_grid(up, g).and_then(|ci| t.rows.get(up)?.cells.get(ci)));
-                    if above.and_then(|c| c.props.borders.as_ref()).is_some_and(|b| b.bottom.is_some_and(|b| b.is_visible())) {
-                        merged_band = merged_band.max(band(cell.props.borders.as_ref().and_then(|b| b.top)));
-                    }
+                    let own = band(cell.props.borders.as_ref().and_then(|b| b.top));
+                    let upper = band(above.and_then(|c| c.props.borders.as_ref()).and_then(|b| b.bottom));
+                    merged_band = merged_band.max(own).max(upper);
                 }
                 VMerge::None => {
                     rh = rh.max(h);

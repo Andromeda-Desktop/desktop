@@ -1,7 +1,7 @@
 //! Rules measured in Word's own pages, each in the smallest document that shows it.
 
 use crate::{Arc, Block, Document, LayoutCache, LayoutOptions, ParaLayout, Placed, layout};
-use wordcraft_doc::props::{Border, CharProps, FitText, HeightRule, LineSpacing, TextAlignment};
+use wordcraft_doc::props::{Border, Borders, CharProps, FitText, HeightRule, LineSpacing, TextAlignment, VMerge};
 use wordcraft_doc::para::{Anchor, Float, Wrap};
 use wordcraft_doc::{Paragraph, Pos, Table, para_block};
 
@@ -212,4 +212,28 @@ fn a_non_breaking_hyphen_is_the_fonts_own() {
     };
     let ((h0, w0), (h1, w1)) = (line("19-45"), line("19\u{2011}45"));
     assert!((h0 - h1).abs() < 0.01 && (w0 - w1).abs() < 0.01, "{h0} {w0}, {h1} {w1}");
+}
+
+#[test]
+fn a_row_makes_room_for_the_borders_of_a_cell_that_goes_on_through_it() {
+    crate::test_fonts();
+    let height = |own: bool, above: bool| {
+        let mut t = Table::new(2, 2, 200.0);
+        let thick = Some(Border::single(2.25));
+        for (r, vmerge) in [(0, VMerge::Restart), (1, VMerge::Continue)] {
+            t.rows[r].cells[0].props.vmerge = vmerge;
+            t.rows[r].cells[0].props.borders =
+                Some(Borders { top: thick.filter(|_| r == 1 && own), bottom: thick.filter(|_| r == 0 && above), ..Default::default() });
+            t.rows[r].cells[1].blocks = vec![with("one line", |_| ())];
+        }
+        t.props.borders = Some(Borders::default());
+        let l = lay(&body(vec![Arc::new(Block::Table(t)), with("below", |_| ())]));
+        paras(&l, 0).iter().find(|(_, p)| p.text_len == 5).unwrap().0
+    };
+    let bare = height(false, false);
+    for (own, above) in [(true, false), (false, true), (true, true)] {
+        let more = height(own, above) - bare;
+        // (In place of the table's own half point.)
+        assert!((more - 1.75).abs() < 0.01, "{own} {above}: {more}");
+    }
 }
