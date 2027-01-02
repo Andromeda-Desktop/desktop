@@ -29,6 +29,8 @@ pub struct RowLayout {
     /// row's top band). Word wants it on the page too: the row fits only where its height and
     /// this border do.
     pub edge: f32,
+    /// The height the row asks for at least; what goes on on the next page takes that much again.
+    pub least: f32,
     /// The row's cells: the items each one owns and where its content ends.
     pub cells: Vec<CellPart>,
     /// What a vertical merge running over a page break adds to this row.
@@ -1073,7 +1075,7 @@ impl TableLayout {
                 part.end = part.end.map(|e| e + delta);
                 part.align = (new_dy > 0.0).then_some(CellAlign { valign: al.valign, dy: new_dy, height: al.height });
             }
-            return Some(RowLayout { height: row.height, items, bottom: row.bottom, edge: row.edge, cells, merge: row.merge.clone() });
+            return Some(RowLayout { height: row.height, items, bottom: row.bottom, edge: row.edge, least: row.least, cells, merge: row.merge.clone() });
         }
 
         // At least one turned restart cell needs re-layout at the shorter line length; rebuild
@@ -1139,7 +1141,7 @@ impl TableLayout {
             });
             cells.push(CellPart { top: part.top, items: first..items.len(), content, end, align });
         }
-        Some(RowLayout { height: row.height, items, bottom: row.bottom, edge: row.edge, cells, merge: row.merge.clone() })
+        Some(RowLayout { height: row.height, items, bottom: row.bottom, edge: row.edge, least: row.least, cells, merge: row.merge.clone() })
     }
 }
 
@@ -1732,6 +1734,9 @@ fn finish_table_rows(ctx: &mut Ctx, input: TableRows<'_>) -> TableLayout {
             items,
             bottom: bottoms.get(ri).copied().unwrap_or(0.0),
             edge: edges.get(ri).copied().unwrap_or(0.0),
+            least: t.rows.get(ri).filter(|r| r.props.height_rule != HeightRule::Exact).and_then(|r| r.props.height).filter(|h| *h > 0.0).map_or(0.0, |h| {
+                h + bottoms.get(ri).copied().unwrap_or(0.0) + parts.iter().map(|p| p.top).fold(0.0, f32::max)
+            }),
             cells: parts,
             merge,
         });
@@ -1918,7 +1923,23 @@ fn split_row_with(row: &RowLayout, cut: f32, whole_cells: bool) -> Option<(RowLa
             need = need.max(end.map_or(row.height, |e| e + row.bottom) - s);
         }
     }
-    let height = need.clamp(4.0, full);
+    let height = need.clamp(4.0, full).max(row.least.min(row.height));
+    // The part left on the page ends with what it holds, not with the page (measured).
+    let mut ends_at = 0.0f32;
+    for (items, splits) in cells.iter().zip(&splits) {
+        for (it, &split) in items.iter().zip(splits) {
+            let bottom = match it {
+                _ if background(it) => 0.0,
+                _ if it.turned_bounds().is_some() => it.turned_bounds().map_or(0.0, |r| if fits(r.bottom()) { r.bottom() } else { 0.0 }),
+                Placed::Lines { para, l0, y, .. } if split > *l0 => crate::item_bottom(*y, para, *l0, split).unwrap_or(cut),
+                Placed::Image { rect, .. } | Placed::Shape { rect, .. } | Placed::Graphic { rect, .. } | Placed::Clip { rect, .. } if fits(rect.bottom()) => rect.bottom(),
+                Placed::Cell { rect, table, .. } if Some(table.0.len()) > own_depth && rect.y < cut => rect.bottom(),
+                _ => 0.0,
+            };
+            ends_at = ends_at.max(bottom);
+        }
+    }
+    let ends_at = (ends_at + row.bottom).max(row.least).min(cut);
     // What runs to the row's bottom (cell areas, shading, side borders) ends at the
     // continuation's.
     let rest = (row.height - height).max(0.0);
@@ -1935,7 +1956,7 @@ fn split_row_with(row: &RowLayout, cut: f32, whole_cells: bool) -> Option<(RowLa
             if let Placed::Clip { rect, spin, items: pictures } = it
                 && background(it)
             {
-                let (above, below) = split_rect(*rect, cut, geo_shift(rect.bottom(), shift));
+                let (above, below) = split_rect(*rect, (cut, ends_at), geo_shift(rect.bottom(), shift));
                 a.extend(above.map(|rect| Placed::Clip { rect, spin: *spin, items: pictures.clone() }));
                 b.extend(below.map(|r| {
                     let mut pictures = pictures.clone();
@@ -2001,12 +2022,12 @@ fn split_row_with(row: &RowLayout, cut: f32, whole_cells: bool) -> Option<(RowLa
                 // Shading and cell areas: the part above the cut stays, the rest moves up with the
                 // continuation (a nested table's cell below the cut moves whole).
                 Placed::Fill { rect, color } => {
-                    let (above, below) = split_rect(*rect, cut, geo_shift(rect.bottom(), shift));
+                    let (above, below) = split_rect(*rect, (cut, ends_at), geo_shift(rect.bottom(), shift));
                     a.extend(above.map(|rect| Placed::Fill { rect, color: *color }));
                     b.extend(below.map(|rect| Placed::Fill { rect, color: *color }));
                 }
                 Placed::Cell { rect, covered, table, row: r, cell, story, clip } => {
-                    let (above, below) = split_rect(*rect, cut, geo_shift(rect.bottom(), shift));
+                    let (above, below) = split_rect(*rect, (cut, ends_at), geo_shift(rect.bottom(), shift));
                     let cell_at =
                         |rect| Placed::Cell { rect, covered: *covered, table: table.clone(), row: *r, cell: *cell, story: *story, clip: *clip };
                     a.extend(above.map(cell_at));
@@ -2019,7 +2040,7 @@ fn split_row_with(row: &RowLayout, cut: f32, whole_cells: bool) -> Option<(RowLa
                             a.push(it.clone());
                             b.push(Placed::Rule { x0: *x0, y0: 0.0, x1: *x1, y1: 0.0, border: *border });
                         } else if *y0 >= row.height - 0.01 {
-                            a.push(Placed::Rule { x0: *x0, y0: cut, x1: *x1, y1: cut, border: *border });
+                            a.push(Placed::Rule { x0: *x0, y0: ends_at, x1: *x1, y1: ends_at, border: *border });
                             b.push(Placed::Rule { x0: *x0, y0: y0 - rest, x1: *x1, y1: y1 - rest, border: *border });
                         } else if *y0 <= cut {
                             a.push(it.clone());
@@ -2028,8 +2049,8 @@ fn split_row_with(row: &RowLayout, cut: f32, whole_cells: bool) -> Option<(RowLa
                         }
                     } else {
                         let (t, bt) = (y0.min(*y1), y0.max(*y1));
-                        if t < cut {
-                            a.push(Placed::Rule { x0: *x0, y0: t, x1: *x1, y1: bt.min(cut), border: *border });
+                        if t < ends_at {
+                            a.push(Placed::Rule { x0: *x0, y0: t, x1: *x1, y1: bt.min(ends_at), border: *border });
                         }
                         if bt > cut {
                             let shift = geo_shift(bt, shift);
@@ -2045,15 +2066,16 @@ fn split_row_with(row: &RowLayout, cut: f32, whole_cells: bool) -> Option<(RowLa
     // The part left on the page is placed and never split again.
     Some((
         RowLayout {
-            height: cut,
+            height: ends_at,
             items: a,
             bottom: row.bottom,
             edge: 0.0,
+            least: 0.0,
             cells: Vec::new(),
             // Every merge in the row runs on from this part, those ending in the row too.
             merge: MergeEdges {
                 top: row.merge.top.clone(),
-                end: at_y(&row.merge.end, cut),
+                end: at_y(&row.merge.end, ends_at),
                 spans: [row.merge.spans.as_slice(), &row.merge.ends].concat(),
                 ends: Vec::new(),
             },
@@ -2063,6 +2085,7 @@ fn split_row_with(row: &RowLayout, cut: f32, whole_cells: bool) -> Option<(RowLa
             items: b,
             bottom: row.bottom,
             edge: row.edge,
+            least: row.least,
             cells: parts,
             merge: MergeEdges {
                 top: shorter(&row.merge.top, row.height - height),
@@ -2338,9 +2361,9 @@ fn hidden_mark(para: &ParaLayout, (l0, k): (usize, usize), y: f32, end: f32) -> 
 }
 
 /// The parts of `r` above `cut` and below it, the latter moved up by `shift` (onto the
-/// continuation of a row split at `cut`).
-fn split_rect(r: Rect, cut: f32, shift: f32) -> (Option<Rect>, Option<Rect>) {
-    let above = (r.y < cut).then(|| Rect::new(r.x, r.y, r.w, (r.bottom().min(cut) - r.y).max(0.0)));
+/// continuation of a row split at `cut`, whose part left behind ends at `end`).
+fn split_rect(r: Rect, (cut, end): (f32, f32), shift: f32) -> (Option<Rect>, Option<Rect>) {
+    let above = (r.y < end).then(|| Rect::new(r.x, r.y, r.w, (r.bottom().min(end) - r.y).max(0.0)));
     let top = (r.y - shift).max(0.0);
     let below = (r.bottom() > cut).then(|| Rect::new(r.x, top, r.w, (r.bottom() - shift - top).max(0.0)));
     (above, below)
