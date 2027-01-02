@@ -3,6 +3,7 @@
 # Fails when:
 #   - the sheet Share opens stands there and then pushes its Save button down, or the button is gone or jumps while
 #     another kind of copy is picked,
+#   - Home and End reach distinct page bodies without losing the words on the way,
 #   - the words on the screen go for a frame: while a page is turned, the pages are shown side by side, the view goes to
 #     full screen, the file is written anew on the disk, or the text view opens,
 #   - going to full screen and back leaves the view at another place,
@@ -35,7 +36,12 @@ side = 900
 noise = bytes(min(255, 60 + (x * 120) // side + random.randrange(50)) for _ in range(side) for x in range(side))
 objects.append(f"<< /Type /XObject /Subtype /Image /Width {side} /Height {side} /ColorSpace /DeviceGray /BitsPerComponent 8 /Length {len(noise)} >>\nstream\n".encode() + noise + b"\nendstream")
 for i in range(pages):
-    text = [f"BT /F 24 Tf 72 712 Td (Page {i + 1}) Tj ET"]
+    text = []
+    # The first and last pages carry different strips through their bodies, never just in a heading or sidebar.
+    if i in (0, pages - 1):
+        color = "0.85 0.10 0.65" if i == 0 else "0.10 0.75 0.25"
+        text.append(f"q {color} rg 300 20 28 752 re f Q")
+    text.append(f"BT /F 24 Tf 72 712 Td (Page {i + 1}) Tj ET")
     for line in range(38 if i else 12):
         text.append(f"BT /F 11 Tf 72 {680 - 16 * line} Td ({' '.join(random.choice(words) for _ in range(13))}) Tj ET")
     if i == 0:
@@ -57,19 +63,7 @@ PY
 cat > "$LOOK" <<'PY'
 # look.py HOW NAME RECORD OUT X Y W H: what the frames of one action show in the window; exit 1 when it is a fault.
 import sys
-from PIL import Image, ImageChops
-how, name, record, out = sys.argv[1:5]
-x, y, w, h = map(int, sys.argv[5:9])
-frames, times = [], []
-with open(record, "rb") as raw:
-    for line in open(record + ".idx"):
-        fw, fh, ms, form = map(int, line.split())
-        data = raw.read(fw * fh * 4)
-        if len(data) < fw * fh * 4:
-            break
-        red_first = form in (0x34324258, 0x34324241)  # XBGR8888, ABGR8888
-        frames.append(Image.frombytes("RGB", (fw, fh), data, "raw", "RGBX" if red_first else "BGRX").crop((x, y, x + w, y + h)))
-        times.append(ms)
+from PIL import Image, ImageChops, ImageDraw
 
 def fault(why, at):
     for i in range(max(0, at - 1), min(len(frames), at + 2)):
@@ -81,6 +75,85 @@ def inked(frame):  # blocks with letters or a picture in them, sharp or soft
     grey = frame.convert("L")
     edges = ImageChops.difference(grey, ImageChops.offset(grey, 3, 0)).reduce(16)
     return sum(1 for v in edges.tobytes() if v >= 2)
+
+def page_body(frame):
+    # The middle of the document view excludes the sidebar's thumbnails and the window's controls.
+    w, h = frame.size
+    return frame.crop((3 * w // 10, h // 6, 9 * w // 10, 9 * h // 10))
+
+def markers(body):
+    first = last = 0
+    px = body.reduce(2).tobytes()
+    for r, g, b in zip(px[0::3], px[1::3], px[2::3]):
+        first += r > 130 and b > 100 and r - g > 70 and b - g > 55
+        last += g > 130 and g - r > 70 and g - b > 60
+    # A full-size strip, unlike a stray coloured pixel.
+    return first >= 64, last >= 64
+
+def body_ink(body):
+    # Remove the coloured marker itself: a strip on otherwise blank paper is not the expected text.
+    r, g, b = body.split()
+    high = ImageChops.lighter(ImageChops.lighter(r, g), b)
+    low = ImageChops.darker(ImageChops.darker(r, g), b)
+    coloured = ImageChops.subtract(high, low).point(lambda n: 255 if n > 50 else 0)
+    grey = body.convert("L")
+    grey.paste(255, mask=coloured)
+    return inked(grey)
+
+def jump_problem(frames, end):
+    # A frame count proves neither motion nor a destination.
+    if len(frames) < 3:
+        return "fewer than three frames", 0
+    bodies = [page_body(f) for f in frames]
+    initial, final = (True, False), (False, True)
+    if not end:
+        initial, final = final, initial
+    start_marks, end_marks = markers(bodies[0]), markers(bodies[-1])
+    if start_marks != initial:
+        return f"wrong source page marker: {start_marks}", 0
+    if end_marks != final:
+        return f"wrong destination page marker: {end_marks}", len(frames) - 1
+    ink = [body_ink(body) for body in bodies]
+    for i, value in ((0, ink[0]), (len(frames) - 1, ink[-1])):
+        if value < 12:
+            return "no page-body text at an endpoint", i
+    least = 0.6 * min(ink[0], ink[-1])
+    for i, value in enumerate(ink):
+        if value < least:
+            return f"page-body text disappears ({value} blocks, {ink[0]} before and {ink[-1]} after)", i
+    return None
+
+def test_jump_oracle():
+    def page(colour=None, text=True, sidebar=False):
+        frame = Image.new("RGB", (1000, 700), "white")
+        draw = ImageDraw.Draw(frame)
+        if colour is not None:
+            x = 100 if sidebar else 520
+            draw.rectangle((x, 140, x + 27, 630), fill=colour)
+        if text:
+            for y in range(160, 620, 24):
+                for x in range(340, 870, 20):
+                    draw.rectangle((x, y, x + 10, y + 5), fill="black")
+        return frame
+
+    pink, green = (217, 26, 166), (26, 191, 64)
+    first, middle, last = page(pink), page(), page(green)
+    blank = page(text=False)
+    cases = [
+        ("end", [first, middle, last], True, True),
+        ("home", [last, middle, first], False, True),
+        ("no motion", [first, first, first], True, False),
+        ("all white", [blank, blank, blank], True, False),
+        ("blank in transit", [first, blank, last], True, False),
+        ("wrong direction", [last, middle, first], True, False),
+        ("markers without text", [page(pink, False), middle, page(green, False)], True, False),
+        ("thumbnail only", [first, middle, page(green, sidebar=True)], True, False),
+    ]
+    for name, frames, end, expected in cases:
+        problem = jump_problem(frames, end)
+        if (problem is None) != expected:
+            raise SystemExit(f"jump oracle control {name}: expected {expected}, got {problem}")
+        print(f"PASS jump oracle control: {name}")
 
 def button(frame):  # where the wide button in the accent colour stands: its middle row
     small = frame.reduce(4)
@@ -101,11 +174,31 @@ def yellow(frame):
     px = frame.reduce(4).tobytes()
     return sum(1 for r, g, b in zip(px[0::3], px[1::3], px[2::3]) if r - b > 50 and g - b > 35)
 
-print(f"{name}: {len(frames)} frames in {times[-1] - times[0]} ms")
+if sys.argv[1:] == ["self-test"]:
+    test_jump_oracle()
+    sys.exit(0)
+
+how, name, record, out = sys.argv[1:5]
+x, y, w, h = map(int, sys.argv[5:9])
+frames, times = [], []
+with open(record, "rb") as raw:
+    for line in open(record + ".idx"):
+        fw, fh, ms, form = map(int, line.split())
+        data = raw.read(fw * fh * 4)
+        if len(data) < fw * fh * 4:
+            break
+        red_first = form in (0x34324258, 0x34324241)  # XBGR8888, ABGR8888
+        frames.append(Image.frombytes("RGB", (fw, fh), data, "raw", "RGBX" if red_first else "BGRX").crop((x, y, x + w, y + h)))
+        times.append(ms)
+
 if len(frames) < 3:
-    print(f"FAIL: {name}: nothing moved")
+    print(f"FAIL: {name}: only {len(frames)} captured frames")
     sys.exit(1)
-if how == "blank":
+print(f"{name}: {len(frames)} frames in {times[-1] - times[0]} ms")
+if how in ("jump-end", "jump-home"):
+    if problem := jump_problem(frames, how == "jump-end"):
+        fault(*problem)
+elif how == "blank":
     ink = [inked(f) for f in frames]
     print("  ink", *ink)
     least = 0.6 * min(ink[0], ink[-1])
@@ -142,6 +235,7 @@ elif how == "mark":
         if most > 0.7 * some[-1] and now < 0.7 * some[-1]:
             fault("the highlight goes again", i)
 PY
+python3 -I "$LOOK" self-test
 
 bus_info=$(dbus-daemon --config-file="$ROOT/tests/e2e/private-bus.conf" --fork --print-address=1 --print-pid=1)
 BUS=$(sed -n 1p <<< "$bus_info")
@@ -195,8 +289,8 @@ film pdf changes 1 press 642 148
 keys -k Escape
 sleep 0.6
 
-film end blank 1 keys -k End
-film home blank 1 keys -k Home
+film end jump-end 1 keys -k End
+film home jump-home 1 keys -k Home
 keys -k Next -k Next -k Next
 sleep 1
 film turn blank 0.8 action view.turn-right
