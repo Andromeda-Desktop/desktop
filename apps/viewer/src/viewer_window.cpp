@@ -55,7 +55,6 @@
 #include <cmath>
 #include <ctime>
 #include <fcntl.h>
-#include <sys/stat.h>
 #include <system_error>
 #include <unistd.h>
 #include <utility>
@@ -2665,7 +2664,8 @@ namespace viewer {
       widths[i] = (m_model.turns().of(i) % 2 == 0 ? box.x1 - box.x0 : box.y1 - box.y0) / m_model.zoom();
     }
     SaveCopy::Host host{
-        .loop = &m_loop, .window = &m_window, .chooser = chooser, .link = link, .path = m_path, .page = currentPage(), .widths = std::move(widths),
+        .loop = &m_loop, .window = &m_window, .chooser = chooser, .link = link, .path = m_path,
+        .version = unsaved() || m_encrypted ? std::optional<FileId>() : FileId::read(m_path), .page = currentPage(), .widths = std::move(widths),
         .sealed = !m_seals.empty(),
         .document = [this](std::function<void(std::shared_ptr<preview::SharedFd>)> ready) { openCopy(std::move(ready)); },
         .anchor = [this]() -> const Node* {

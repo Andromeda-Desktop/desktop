@@ -131,8 +131,13 @@ void AppPopover::populateContent(Node* contentParent, std::uint32_t /*width*/, s
 void AppPopover::layoutSheet(float contentWidth, float contentHeight) {
   // Each face keeps its own size while the card morphs between them.
   if (m_body != nullptr) {
-    m_body->setSize(m_morphing ? std::max(1.0F, std::floor(m_request.width)) : contentWidth,
-                    m_morphing ? std::max(1.0F, std::floor(m_request.height)) : contentHeight);
+    if (auto* follower = dynamic_cast<Follower*>(m_body)) {
+      follower->cardAt(m_morphing && m_kept ? std::clamp(morphTravel(), 0.0F, 1.0F) : 1.0F);
+    }
+    // While it morphs, the surface holds the larger of the two sizes: what stays takes the card's own.
+    const float width = m_kept ? m_cardWidth : std::floor(m_request.width);
+    const float height = m_kept ? m_cardHeight : std::floor(m_request.height);
+    m_body->setSize(m_morphing ? std::max(1.0F, width) : contentWidth, m_morphing ? std::max(1.0F, height) : contentHeight);
     m_body->layout(renderer());
   }
   if (m_outgoing != nullptr) {
@@ -235,6 +240,11 @@ void AppPopover::resize(std::int32_t anchorX, std::int32_t anchorY, std::int32_t
     return;
   }
   resizePopup(after);
+  if (content == Content::Kept) {
+    focusContent();
+    requestLayout();
+    return;
+  }
   refresh();
 }
 
@@ -245,8 +255,14 @@ void AppPopover::morphTo(float width, float height, Content content) {
   m_cardWidth = card.width;
   m_cardHeight = card.height;
   m_morphing = true;
+  m_kept = content == Content::Kept && m_body != nullptr;
 
-  if (content == Content::Same) {
+  if (m_kept) {
+    if (auto* follower = dynamic_cast<Follower*>(m_body)) {
+      follower->cardLeaves();
+    }
+    m_incomingStarted = m_incomingStarted || m_outgoing == nullptr;
+  } else if (content == Content::Same) {
     // The same content at another size: the card reveals or clips it as it moves; no face crosses.
     if (m_body != nullptr) {
       m_parent->removeChild(m_body);
@@ -336,18 +352,17 @@ void AppPopover::crossFaces() {
 
 void AppPopover::onMorphStep() {
   // The new face comes in once the card has covered half its travel on the axis that moves most (7.4).
-  if (!m_incomingStarted) {
-    const float toWidth = std::max(1.0F, std::floor(m_request.width));
-    const float toHeight = std::max(1.0F, std::floor(m_request.height));
-    const float dw = std::abs(toWidth - m_fromWidth);
-    const float dh = std::abs(toHeight - m_fromHeight);
-    const float travel = dw >= dh ? (dw > 0.0F ? std::abs(m_cardWidth - m_fromWidth) / dw : 1.0F)
-                                  : std::abs(m_cardHeight - m_fromHeight) / dh;
-    if (travel >= 0.5F) {
-      startIncoming();
-    }
+  if (!m_incomingStarted && morphTravel() >= 0.5F) {
+    startIncoming();
   }
   requestLayout();
+}
+
+float AppPopover::morphTravel() const {
+  const float dw = std::abs(std::max(1.0F, std::floor(m_request.width)) - m_fromWidth);
+  const float dh = std::abs(std::max(1.0F, std::floor(m_request.height)) - m_fromHeight);
+  return dw >= dh ? (dw > 0.0F ? std::abs(m_cardWidth - m_fromWidth) / dw : 1.0F)
+                  : std::abs(m_cardHeight - m_fromHeight) / dh;
 }
 
 void AppPopover::startIncoming() {
@@ -394,6 +409,7 @@ void AppPopover::clearMotion() {
     *id = 0;
   }
   m_morphing = false;
+  m_kept = false;
   m_incomingStarted = false;
   m_outgoing = nullptr;
   m_cardGlass.reset();
