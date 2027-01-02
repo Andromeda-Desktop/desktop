@@ -1,7 +1,7 @@
 # Andromeda's engine for Office files. Word first; README.md says what each part is and where it began.
 [workspace]
 resolver = "3"
-members = ["engine/*", "word"]
+members = ["engine/*", "sheet", "word"]
 
 [workspace.package]
 version = "0.1.0"
@@ -34,7 +34,7 @@ incremental = true
 base64 = "0.23"
 brotli-decompressor = "5"
 cfb = "0.15"
-chrono = { version = "0.4.45", default-features = false, features = ["std"] }
+chrono = { version = "0.4.45", default-features = false, features = ["std", "clock"] }
 craft-cfb = { path = "engine/cfb" }
 craft-codepage = { path = "engine/codepage" }
 craft-doc-binary = { path = "engine/word-97" }
@@ -73,3 +73,23 @@ wordcraft-geom = { path = "engine/word-geom" }
 wordcraft-layout = { path = "engine/word-layout" }
 wordcraft-proof = { package = "craft-proof", path = "engine/proof" }
 wuff = "0.2.9"
+craft-csv = { path = "engine/csv" }
+craft-odf = { path = "engine/odf" }
+craft-ods = { path = "engine/ods" }
+craft-sheet = { path = "engine/sheet" }
+craft-xls = { path = "engine/xls" }
+craft-xlsx = { path = "engine/xlsx" }
+gridcraft-calc = { path = "engine/grid-calc" }
+gridcraft-chart = { path = "engine/grid-chart" }
+gridcraft-core = { path = "engine/grid-core" }
+gridcraft-formula = { path = "engine/grid-formula" }
+gridcraft-functions = { path = "engine/grid-functions" }
+gridcraft-model = { path = "engine/grid-model" }
+gridcraft-numfmt = { path = "engine/grid-numfmt" }
+gridcraft-xlsx = { path = "engine/grid-xlsx" }
+md5 = { package = "md-5", version = "0.10", default-features = false }
+quick-xml = "0.42"
+regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
+sha1 = { version = "0.11", default-features = false }
+sha2 = { version = "0.11", default-features = false }
+zip = { version = "9.8.2", default-features = false, features = ["deflate"] }

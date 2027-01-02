@@ -1,0 +1,18 @@
+[package]
+name = "andromeda-sheet"
+description = "Excel files for Andromeda: opened, calculated as Excel does, drawn, changed in place and saved."
+version.workspace = true
+edition.workspace = true
+license = "GPL-3.0-or-later"
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gridcraft-calc = { workspace = true }
+gridcraft-core = { workspace = true }
+gridcraft-formula = { workspace = true }
+gridcraft-model = { workspace = true }
+gridcraft-numfmt = { workspace = true }
+gridcraft-xlsx = { workspace = true }
