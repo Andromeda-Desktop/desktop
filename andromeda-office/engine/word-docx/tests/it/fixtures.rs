@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use wordcraft_doc::fill::Fill;
+use wordcraft_doc::freeform::FreePath;
 use wordcraft_doc::para::{Anchor, FloatAlign, NoteKind, ShapeKind, Wrap};
 use wordcraft_doc::props::{Align, Border, BorderStyle, Rgb, TextColor, Underline, VMerge};
 use wordcraft_doc::{Block, Document, InlineObject, Paragraph, RevisionKind};
@@ -156,9 +157,10 @@ fn paragraph_default_presence_survives_repeated_saves() {
     // Omission leaves paragraph defaults application-defined (ISO 29500 pPrDefault).
     // An explicitly empty container must therefore remain distinct from omission.
     for (defaults, present, after) in [
-        ("", false, None),
-        ("<w:docDefaults/>", false, None),
-        ("<w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val=\"22\"/></w:rPr></w:rPrDefault></w:docDefaults>", false, None),
+        // Without paragraph defaults a file has Word's own, 8 pt after (measured in Word).
+        ("", false, Some(8.0)),
+        ("<w:docDefaults/>", false, Some(8.0)),
+        ("<w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val=\"22\"/></w:rPr></w:rPrDefault></w:docDefaults>", false, Some(8.0)),
         ("<w:docDefaults><w:pPrDefault/></w:docDefaults>", true, None),
         ("<w:docDefaults><w:pPrDefault><w:pPr/></w:pPrDefault></w:docDefaults>", true, None),
         ("<w:docDefaults><w:pPrDefault><w:pPr><w:spacing w:after=\"160\"/></w:pPr></w:pPrDefault></w:docDefaults>", true, Some(8.0)),
@@ -3953,7 +3955,7 @@ fn vml_freeform_rule_in_header() {
         assert!(near(float.y, 30.0), "{float:?}");
         let [p] = f.paths.as_slice() else { panic!("{f:?}") };
         let pts = f.placed(0.0, 0.0, *w, *h);
-        let [(pts, _)] = pts.as_slice() else { panic!("{pts:?}") };
+        let [FreePath { pts, .. }] = pts.as_slice() else { panic!("{pts:?}") };
         assert!(p.closed && pts.len() == 2, "{pts:?}");
         assert!(near(pts[0][0], 0.0) && near(pts[0][1], 6.0) && near(pts[1][0], 360.0) && near(pts[1][1], 6.0), "{pts:?}");
         // Relative moves and lines from the origin, `nf`: an outlined triangle, half opaque.
@@ -3961,7 +3963,7 @@ fn vml_freeform_rule_in_header() {
             panic!("{tri:?}")
         };
         let placed = f.placed(0.0, 0.0, *w, *h);
-        let [(pts, true)] = placed.as_slice() else { panic!("{placed:?}") };
+        let [FreePath { pts, closed: true, .. }] = placed.as_slice() else { panic!("{placed:?}") };
         let want = [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0]];
         assert!(pts.len() == 3 && pts.iter().zip(want).all(|(a, b)| near(a[0], b[0]) && near(a[1], b[1])), "{pts:?}");
         assert!(near(f.alpha, 0.5), "{}", f.alpha);
@@ -4007,7 +4009,7 @@ fn hostile_vml_paths_stay_finite() {
                 if let InlineObject::Shape { w, h, freeform: Some(f), .. } = o {
                     assert!(w.is_finite() && h.is_finite() && f.alpha.is_finite(), "{path}");
                     assert!(f.paths.iter().flat_map(|p| &p.pts).all(|[x, y]| x.is_finite() && y.is_finite()), "{path} {size} {origin}");
-                    for (pts, _) in f.placed(0.0, 0.0, *w, *h) {
+                    for FreePath { pts, .. } in f.placed(0.0, 0.0, *w, *h) {
                         assert!(pts.iter().all(|[x, y]| x.is_finite() && y.is_finite()), "{path}");
                     }
                 }

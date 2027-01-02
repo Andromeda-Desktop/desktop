@@ -74,6 +74,9 @@ fn tiny_png() -> Vec<u8> {
 #[test]
 fn every_char_prop_round_trips() {
     let all = CharProps {
+        // Read and written on line breaks only; this text has none.
+        break_clear: None,
+        fit_text: Some(wordcraft_doc::props::FitText { id: 7, width: 60.0 }),
         style: Some("Strong".into()),
         font: Some("Georgia".into()),
         // The symbol's own font: the run is written as `w:sym` characters (#2036).
@@ -1714,7 +1717,9 @@ fn settings_core_theme_round_trip() {
     d.core.created = "2026-01-01T00:00:00Z".into();
     d.core.modified = "2026-02-01T00:00:00Z".into();
     d.core.revision = 7;
-    let r = rt(&d);
+    let mut r = rt(&d);
+    // The saved file has a font table, which a new document has not.
+    assert!(r.settings.listed_fonts.take().is_some());
     assert_eq!(r.settings, d.settings);
     assert_eq!(r.core, d.core);
     // #1290: the watermark is written as a VML text shape in the headers and read back.
@@ -2222,7 +2227,7 @@ fn ink_and_freeforms_round_trip_as_custom_geometry() {
     let triangle = Freeform {
         w: 40.0,
         h: 40.0,
-        paths: vec![FreePath { pts: vec![[0.0, 40.0], [20.0, 0.0], [40.0, 40.0]], closed: true }],
+        paths: vec![FreePath { pts: vec![[0.0, 40.0], [20.0, 0.0], [40.0, 40.0]], closed: true, ..Default::default() }],
         ..Default::default()
     };
     let tri = shape(Some(Rgb(0, 0x80, 0)), 1.0, Wrap::Square, triangle);

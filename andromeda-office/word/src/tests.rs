@@ -278,7 +278,7 @@ fn made_new(body: &str) -> Vec<u8> {
 #[test]
 fn a_box_around_letters_makes_room_for_itself() {
     let room = |border: &str| {
-        let r = format!(r#"<w:r><w:rPr>{border}</w:rPr><w:t>Boxed</w:t></w:r>"#);
+        let r = format!(r#"<w:pPr><w:spacing w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:rPr>{border}</w:rPr><w:t>Boxed</w:t></w:r>"#);
         let mut word = Word::open(&made(&format!("<w:p>{r}</w:p><w:p><w:r><w:t>Below</w:t></w:r></w:p>")), None).unwrap();
         line(&mut word, "Below").1
     };
@@ -294,9 +294,9 @@ fn a_table_that_stands_in_the_text_goes_on_on_the_next_page() {
     let mut word = Word::open(&made_new(&body), None).unwrap();
     assert_eq!(line(&mut word, "Row 0.").0, 0);
     assert_eq!(line(&mut word, "Row 23.").0, 1);
-    // Before Word 2013 it moved whole.
+    // Before Word 2013 it did as well.
     let mut word = Word::open(&made(&body), None).unwrap();
-    assert_eq!(line(&mut word, "Row 0.").0, 1);
+    assert_eq!((line(&mut word, "Row 0.").0, line(&mut word, "Row 23.").0), (0, 1));
 }
 
 #[test]

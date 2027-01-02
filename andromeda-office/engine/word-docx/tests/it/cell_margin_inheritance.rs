@@ -53,13 +53,14 @@ fn no_default_table_style_means_no_cell_margins() {
         let table = doc.body[0].as_table().unwrap();
         (table.props.cell_margins, table.rows[0].cells[0].props.resolved_margins(table.props.cell_margins.unwrap_or([0.0, 5.4, 0.0, 5.4])))
     };
-    assert_eq!(margins(None), (Some([0.0; 4]), [0.0, 0.0, 0.0, 5.4]));
-    assert_eq!(margins(Some(r#"<w:docDefaults/>"#)), (Some([0.0; 4]), [0.0, 0.0, 0.0, 5.4]));
+    // Half a point at the sides when the table has no style at all (measured in Word).
+    assert_eq!(margins(None), (Some([0.0, 0.5, 0.0, 0.5]), [0.0, 0.5, 0.0, 5.4]));
+    assert_eq!(margins(Some(r#"<w:docDefaults/>"#)), (Some([0.0, 0.5, 0.0, 0.5]), [0.0, 0.5, 0.0, 5.4]));
     // With Word's usual Normal Table the table keeps no margins of its own (the defaults apply).
     assert_eq!(margins(Some(normal_table)).0, None);
     // A style defined twice is its last definition: a default one redefined as not default leaves none.
     let redefined = format!(r#"{normal_table}<w:style w:type="table" w:styleId="TableNormal"><w:name w:val="Normal Table"/></w:style>"#);
-    assert_eq!(margins(Some(&redefined)).0, Some([0.0; 4]));
+    assert_eq!(margins(Some(&redefined)).0, Some([0.0, 0.5, 0.0, 0.5]));
     // A table that sets only some sides keeps them; the sides it omits are 0.
     let partial = body.replace("<w:tblPr>", r#"<w:tblPr><w:tblCellMar><w:left w:w="144" w:type="dxa"/></w:tblCellMar>"#);
     let doc = wordcraft_docx::read(&package(&partial, None)).unwrap();
@@ -71,7 +72,7 @@ fn no_default_table_style_means_no_cell_margins() {
     );
     let doc = wordcraft_docx::read(&package(&tracked, None)).unwrap();
     let change = doc.body[0].as_table().unwrap().props.fmt_change.as_deref().expect("a tracked table change");
-    assert_eq!(change.old.cell_margins, Some([0.0; 4]));
+    assert_eq!(change.old.cell_margins, Some([0.0, 0.5, 0.0, 0.5]));
     // A table whose own style gives margins keeps them.
     let styled = body.replace("<w:tblPr>", r#"<w:tblPr><w:tblStyle w:val="Boxed"/>"#);
     let boxed = r#"<w:style w:type="table" w:styleId="Boxed"><w:name w:val="Boxed"/><w:tblPr><w:tblCellMar><w:left w:w="144" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>"#;
@@ -84,5 +85,5 @@ fn no_default_table_style_means_no_cell_margins() {
     let xml = String::from_utf8(zip.read("word/document.xml", 16 << 20).unwrap().unwrap()).unwrap();
     assert!(xml.contains("<w:tblCellMar>"), "{xml}");
     let reopened = wordcraft_docx::read(&bytes).unwrap();
-    assert_eq!(reopened.body[0].as_table().unwrap().props.cell_margins, Some([0.0; 4]));
+    assert_eq!(reopened.body[0].as_table().unwrap().props.cell_margins, Some([0.0, 0.5, 0.0, 0.5]));
 }
