@@ -200,6 +200,15 @@ pub(super) fn break_lines(pl: &mut ParaLayout, env: &ParaEnv, mark_style: u32, l
     let mirrored = pl.rp.bidi.then(|| mirrored_exclusions(env.exclusions, width));
     let exclusions = mirrored.as_deref().unwrap_or(env.exclusions);
     let mut bk = Breaker::new(pl, (env, exclusions), mark_style, level, text);
+    // Before Word 2013 layout a paragraph of one line meets a floating table with its space after
+    // too, and goes below (measured in Word).
+    if !bk.layout_2013
+        && exclusions.iter().any(|e| e.table)
+        && !pl.clusters.iter().any(|c| matches!(c.kind, ClKind::LineBreak | ClKind::PageBreak | ClKind::ColumnBreak))
+        && pl.clusters.iter().map(|c| c.adv.max(0.0)).sum::<f32>() <= bk.base_right - bk.first_left
+    {
+        bk.table_h += pl.rp.space_after.clamp(0.0, 1584.0);
+    }
     loop {
         let mut sc = bk.begin_line(pl);
         sc.scan(&mut bk, pl);

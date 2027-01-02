@@ -165,7 +165,15 @@ fn layout_table_block(input: TableBlockContext<'_, '_, '_>) -> bool {
     let (tx, ty) = match t.props.float {
         Some(float) => {
             let place = FloatPlace { shift: table::float_offset_shift(ctx, t), modern: ctx.doc.settings.effective_compat_mode() >= 15 };
-            let (rect, area) = box_float_table_rect(frame, width, *y, &layout, &float, place, float_tables);
+            let (mut rect, mut area) = box_float_table_rect(frame, width, *y, &layout, &float, place, float_tables);
+            // A cell holds the floating tables in it: one set further left or up than its text
+            // starts where that does (measured in Word).
+            if in_cell && frame.is_none() {
+                let (dx, dy) = (if float.h_align.is_none() && float.x < 0.0 { (-rect.x).max(0.0) } else { 0.0 }, (-rect.y).max(0.0));
+                for r in [&mut rect, &mut area] {
+                    (r.x, r.y) = (r.x + dx, r.y + dy);
+                }
+            }
             exclusions.push((area, false, None, WrapText::BothSides, AreaKind::Table));
             float_tables.push(area);
             table_areas.push(area);
@@ -320,6 +328,9 @@ pub(crate) fn layout_box(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
     let mut joint: Option<Joint> = None;
     let outer_joined = ctx.joined;
     for (i, b) in blocks.iter().enumerate() {
+        if in_cell && let Some(below) = sunk_anchor(ctx.doc, blocks.get(..i).unwrap_or(&[]), prefix.len(), &mut items, table_areas.last(), width) {
+            y = y.max(below);
+        }
         last_top = y;
         mark_top = None;
         let mut path = prefix.to_vec();
@@ -523,12 +534,6 @@ pub(crate) fn layout_box(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                 prev_style = Some((pl.rp.style.clone(), ctxl));
             }
             Block::Table(t) => {
-                if in_cell
-                    && t.props.float.is_some_and(|f| f.v_rel == Anchor::Paragraph && f.v_align.is_none())
-                    && let Some(below) = sunk_anchor(ctx.doc, blocks.get(..i).unwrap_or(&[]), prefix.len(), &mut items, table_areas.last(), width)
-                {
-                    y = y.max(below);
-                }
                 if !layout_table_block(TableBlockContext {
                     ctx,
                     story,
@@ -559,10 +564,9 @@ pub(crate) fn layout_box(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
     BoxLayout { items, height: y.max(0.0), reach_above, floats_bottom, last_top: last_top.max(0.0), mark_top, table_areas, page_table_wraps }
 }
 
-/// Two floating tables in a cell placed from the same text, the first raised over the empty
-/// paragraph before it, with no room beside it: Word puts that paragraph below the first table
-/// (its line is moved there), and the second one's offset is counted from the paragraph's end,
-/// which is returned. From Word 2013 layout on only where its lines aren't spread out (measured).
+/// A floating table in a cell raised over the empty paragraph before it, with no room beside it:
+/// Word puts that paragraph below the table (its line is moved there), and what follows, another
+/// floating table's offset too, is counted from the paragraph's end, which is returned. From Word 2013 layout on only where its lines aren't spread out (measured).
 fn sunk_anchor(doc: &Document, before: &[Arc<Block>], depth: usize, items: &mut [Placed], area: Option<&Rect>, width: f32) -> Option<f32> {
     const LEAST_ROOM: f32 = 20.0;
     let [.., anchor, table] = before else { return None };

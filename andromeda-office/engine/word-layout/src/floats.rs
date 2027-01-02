@@ -3,6 +3,7 @@ use std::borrow::Cow;
 use super::ctx::Ctx;
 use super::page::{PageBuilder, PageFrame, margin_y};
 use super::placed::Placed;
+use super::headers::header_table_areas;
 use super::table_flow::footer_table_wraps;
 use super::{
     Anchor, Arc, CharProps, Document, Float, FloatAlign, HashMap, HideDeleted, InlineObject, Level, LineEnd, ParaLayout, Paragraph, Path, Point,
@@ -690,6 +691,9 @@ fn anchor_floats_but(
 
 pub(crate) fn body_wraps(ctx: &mut Ctx, pb: &PageBuilder) -> Vec<WrapArea> {
     let mut areas = footer_table_wraps(ctx, pb);
+    // And of the page's header: its floating tables keep the lines of the text clear as well.
+    let header = header_table_areas(ctx, pb);
+    areas.extend(header.into_iter().map(|r| (r, false, None, WrapText::BothSides, AreaKind::Table)));
     areas.extend_from_slice(&pb.excl);
     areas
 }
