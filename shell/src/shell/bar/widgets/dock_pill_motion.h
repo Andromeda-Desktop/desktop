@@ -113,7 +113,7 @@ private:
   void drawMark(State& state) const;
   void placeLens(bool animate);
   void fadeLens(bool in);
-  void drive(AnimationManager::Id& id, float from, float to, const Tokens::Spring& spring, Unit unit, bool spatial,
+  void drive(AnimationManager::Id& id, float from, float to, const Tokens::Spring& spring, Threshold unit, bool spatial,
              std::function<void(float)> set);
   void cancel(State& state);
   void zoomTo(float amount);
