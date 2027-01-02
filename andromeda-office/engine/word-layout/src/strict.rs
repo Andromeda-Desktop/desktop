@@ -162,7 +162,7 @@ fn collect_media(draws: &[Draw], out: &mut Vec<String>) {
         match d {
             Draw::Image { media, .. } => out.push(media.clone()),
             Draw::Figure { draws, .. } => collect_media(draws, out),
-            Draw::Turned { items, .. } | Draw::Rotated { items, .. } | Draw::Clip { items, .. } => collect_media(items, out),
+            Draw::Turned { items, .. } | Draw::Rotated { items, .. } | Draw::Clip { items, .. } | Draw::Cut { items, .. } => collect_media(items, out),
             _ => {}
         }
     }

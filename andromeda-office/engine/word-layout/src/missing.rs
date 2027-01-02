@@ -442,7 +442,7 @@ impl Found {
         match d {
             Draw::Glyphs { face, glyphs, text, ranges, .. } => self.run(face, glyphs.iter().map(|g| g.0), text, ranges),
             Draw::Image { media, .. } => self.metafile_text(doc, media),
-            Draw::Figure { draws: items, .. } | Draw::Turned { items, .. } | Draw::Rotated { items, .. } | Draw::Clip { items, .. } => {
+            Draw::Figure { draws: items, .. } | Draw::Turned { items, .. } | Draw::Rotated { items, .. } | Draw::Clip { items, .. } | Draw::Cut { items, .. } => {
                 for d in items {
                     self.walk(doc, d);
                 }

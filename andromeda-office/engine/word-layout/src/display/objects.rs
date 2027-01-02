@@ -185,6 +185,19 @@ pub(super) struct ShapeLook<'a> {
 /// under Review › Hide Ink).
 pub(super) fn shape_draws(rect: Rect, look: &ShapeLook, opts: &DisplayOptions, out: &mut Vec<Draw>) {
     let ShapeLook { kind, fill, stroke, stroke_width, effects, freeform, extra } = *look;
+    if let Some(picture) = extra.picture.as_deref().filter(|_| !kind.is_open()) {
+        // Its shadow and glow, the picture cut to its outline, then the outline.
+        let bare = wordcraft_doc::connector::ShapeExtra { picture: None, ..extra.clone() };
+        if !effects.is_empty() {
+            let under = wordcraft_doc::fill::Fill::Solid { color: Rgb(0xFF, 0xFF, 0xFF), transparency: 0.0 };
+            shape_draws(rect, &ShapeLook { fill: Some(&under), stroke: None, extra: &bare, ..*look }, opts, out);
+        }
+        out.push(cut_picture(rect, look, picture));
+        if stroke.is_some() {
+            shape_draws(rect, &ShapeLook { fill: None, effects: Default::default(), extra: &bare, ..*look }, opts, out);
+        }
+        return;
+    }
     // Freeforms are painted across the shape's frame, not each path's bounds.
     let fill = fill.and_then(|f| paint_for(f, rect));
     if kind.is_open() {
@@ -259,6 +272,52 @@ pub(super) fn shape_draws(rect: Rect, look: &ShapeLook, opts: &DisplayOptions, o
             }
         }
     }
+}
+
+/// Most copies of a repeated picture in one shape.
+const MAX_TILES: f32 = 2_500.0;
+
+/// The picture that fills a shape at `rect`, cut to the shape's outline.
+fn cut_picture(rect: Rect, look: &ShapeLook, picture: &wordcraft_doc::connector::PictureFill) -> Draw {
+    let image = |rect: Rect| Draw::Image {
+        rect,
+        media: picture.media.clone(),
+        link: None,
+        crop: picture.crop,
+        alpha: picture.fx.opacity(),
+        alt: String::new(),
+        fx: picture.fx,
+        decorative: !picture.whole,
+    };
+    let [l, t, r, b] = picture.inset;
+    let whole = || Rect::new(rect.x + l * rect.w, rect.y + t * rect.h, rect.w * (1.0 - l - r).max(0.0), rect.h * (1.0 - t - b).max(0.0));
+    let items = match picture.tile {
+        Some([x, y, w, h]) if w > 0.5 && h > 0.5 && (rect.w / w + 2.0) * (rect.h / h + 2.0) <= MAX_TILES => {
+            let first = |from: f32, step: f32| from.rem_euclid(step) - step;
+            let mut items = Vec::new();
+            let mut top = first(y, h);
+            while top < rect.h {
+                let mut left = first(x, w);
+                while left < rect.w {
+                    if left + w > 0.0 && top + h > 0.0 {
+                        items.push(image(Rect::new(rect.x + left, rect.y + top, w, h)));
+                    }
+                    left += w;
+                }
+                top += h;
+            }
+            items
+        }
+        _ => vec![image(whole())],
+    };
+    let mut segs = Vec::new();
+    if let Some(f) = look.freeform.filter(|_| look.kind == ShapeKind::Freeform) {
+        for p in f.placed(rect.x, rect.y, rect.w, rect.h).iter().filter(|p| p.closed) {
+            segs.extend(p.pts.iter().enumerate().map(|(i, [x, y])| if i == 0 { PathSeg::Move(*x, *y) } else { PathSeg::Line(*x, *y) }));
+            segs.push(PathSeg::Close);
+        }
+    }
+    Draw::Cut { rect, kind: look.kind, corner: look.extra.corner, segs, items }
 }
 
 /// The fill of a face of a solid, lighter (above 0) or darker than the shape's own.

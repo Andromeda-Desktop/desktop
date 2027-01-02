@@ -337,6 +337,7 @@ dependencies = [
  "serde_json",
  "thiserror",
  "unicode-bidi",
+ "wordcraft-geom",
  "zeroize",
  "zip",
 ]

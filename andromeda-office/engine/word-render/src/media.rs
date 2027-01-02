@@ -1166,7 +1166,7 @@ fn wanted(doc: &Document, it: &Draw, view: Affine, visible: &kurbo::Rect, jobs: 
                 jobs.push(job);
             }
         }
-        Draw::Clip { rect, items } => {
+        Draw::Clip { rect, items } | Draw::Cut { rect, items, .. } => {
             let r = super::kurbo_rect(rect);
             if !r.is_finite() || !r.overlaps(*visible) {
                 return;

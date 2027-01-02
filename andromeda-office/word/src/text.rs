@@ -43,7 +43,7 @@ fn each<'a>(draws: &'a [Draw], turn: Turn, f: &mut dyn FnMut(&'a Draw, Turn)) {
     for d in draws {
         match d {
             Draw::Figure { draws, .. } => each(draws, turn, f),
-            Draw::Clip { items, .. } => each(items, turn, f),
+            Draw::Clip { items, .. } | Draw::Cut { items, .. } => each(items, turn, f),
             Draw::Turned { x, y, turn: way, items } => {
                 let (x, y) = (f64::from(*x), f64::from(*y));
                 let m = match way {

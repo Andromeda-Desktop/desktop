@@ -59,10 +59,7 @@ impl Reader<'_> {
             return Some(InlineObject::Graphic { w, h, alt, float, graphic });
         }
         // A textbox may contain a picture; its descendant blip is not the outer payload.
-        let direct_shape = gd.child("wps:wsp").filter(|shape| {
-            // Picture fills still use the image fallback; the shape model has no image fill.
-            shape.child("wps:spPr").and_then(|props| props.child("a:blipFill")).is_none()
-        });
+        let direct_shape = gd.child("wps:wsp");
         let mut obj = if let Some(c) = gd.child("wpc:wpc") {
             self.read_canvas(sc, c, rels, w, h, float)
         } else if let Some(g) = gd.child("wpg:wgp") {
@@ -345,7 +342,81 @@ impl Reader<'_> {
             .and_then(|value| value.parse().ok())
             .unwrap_or(0);
         let fx = crate::units::blip_fx(blip).with_soft_edge_emu(radius);
+        if let Some(mut framed) = self.framed_picture(pic.find("pic:spPr")?, w, h, &float) {
+            if let InlineObject::Shape { extra, .. } = &mut framed {
+                extra.picture = Some(Arc::new(craft_wordmodel::connector::PictureFill { media, crop, fx, whole: true, ..Default::default() }));
+            }
+            framed.set_alt_text(&alt);
+            return Some(framed);
+        }
         Some(InlineObject::Image { media, w, h, alt, float, crop, fx, ole: None })
+    }
+
+    /// A picture that is more than a plain one: cut to a shape, with a line around it, or with a shadow or a glow. The
+    /// shape it is then, without the picture.
+    fn framed_picture(&mut self, sppr: &El, w: f32, h: f32, float: &Float) -> Option<InlineObject> {
+        let geom = sppr.child("a:prstGeom");
+        let prst = geom.and_then(|g| g.attr("prst")).unwrap_or("rect");
+        let theme = &self.doc.settings.theme_colors;
+        let paint = shape_paint(Some(sppr), None, theme, &self.theme_fills, None);
+        let effects = sppr.child("a:effectLst").map(|l| effect_list(l, theme)).unwrap_or_default();
+        let effects = ShapeEffects { soft_edge: None, ..effects };
+        let custom = crate::read::freeform::cust_geom(sppr, w, h);
+        if prst == "rect" && custom.is_none() && paint.stroke.is_none() && effects.is_empty() {
+            return None;
+        }
+        let ln = sppr.child("a:ln");
+        let extra = ShapeExtra {
+            dash: crate::read::shape_style::line_dash(ln),
+            cap: craft_wordmodel::connector::LineCap::from_ooxml(ln.and_then(|e| e.attr("cap")).unwrap_or("flat")),
+            outline_fill: paint.outline_fill,
+            corner: (prst == "roundRect")
+                .then(|| geom.and_then(|g| preset_adj(g, "adj")))
+                .flatten()
+                .and_then(|v| u32::try_from(v.clamp(0, i64::from(craft_wordmodel::connector::MAX_CORNER))).ok()),
+            ..ShapeExtra::default()
+        };
+        let mut kind = preset_kind(prst);
+        if kind.is_open() {
+            kind = ShapeKind::Rectangle;
+        }
+        let freeform = custom.or_else(|| {
+            let (f, _) = crate::read::freeform::preset(prst, &preset_adjust(prst, geom), w, h).filter(|_| !drawn_by_kind(prst))?;
+            Some(f)
+        });
+        if freeform.is_some() {
+            kind = ShapeKind::Freeform;
+        }
+        Some(InlineObject::Shape {
+            kind,
+            w,
+            h,
+            fill: None,
+            stroke: paint.stroke,
+            stroke_width: paint.stroke_width,
+            float: float.clone(),
+            story: None,
+            freeform: freeform.map(Arc::new),
+            effects,
+            extra,
+        })
+    }
+
+    /// The picture a shape is filled with (`a:blipFill` among its properties).
+    fn picture_fill(&mut self, sppr: Option<&El>, rels: &Rels) -> Option<craft_wordmodel::connector::PictureFill> {
+        let fill = sppr?.child("a:blipFill")?;
+        let blip = fill.child("a:blip")?;
+        let media = self.media_for(rels, blip.attr("r:embed")?)?;
+        let sides = |e: Option<&El>| ["l", "t", "r", "b"].map(|side| e.and_then(|r| r.attr(side)).and_then(int).map_or(0.0, |v| (v as f64 / 100_000.0).clamp(-10.0, 10.0) as f32));
+        let crop = sides(fill.child("a:srcRect")).map(|v| v.clamp(0.0, 1.0));
+        let inset = sides(fill.child("a:stretch").and_then(|s| s.child("a:fillRect")));
+        let tile = fill.child("a:tile").and_then(|t| {
+            let (w, h) = self.doc.media.get(&media).and_then(|b| wordcraft_geom::picture::dimensions(b))?;
+            let scale = |name: &str| t.attr(name).and_then(int).map_or(1.0, |v| (v as f64 / 100_000.0).clamp(0.001, 100.0) as f32);
+            let from = |name: &str| t.attr(name).and_then(|v| measure(v, 12_700.0)).unwrap_or(0.0);
+            Some([from("tx"), from("ty"), w as f32 * 0.75 * scale("sx"), h as f32 * 0.75 * scale("sy")])
+        });
+        Some(craft_wordmodel::connector::PictureFill { media, crop, inset, fx: crate::units::blip_fx(blip), tile, whole: false })
     }
 
     /// A `wpg:wgp` group (`w` × `h`): its pictures, shapes and text boxes, nested groups
@@ -616,6 +687,7 @@ impl Reader<'_> {
             dash: crate::read::shape_style::line_dash(ln),
             cap: craft_wordmodel::connector::LineCap::from_ooxml(ln.and_then(|e| e.attr("cap")).unwrap_or("flat")),
             outline_fill: paint.outline_fill,
+            picture: self.picture_fill(sppr, rels).map(Arc::new),
             ..ShapeExtra::default()
         };
         // A rounded rectangle's own corner (`adj`, ECMA-376 §20.1.10.56), a frame's own border
@@ -678,7 +750,9 @@ impl Reader<'_> {
             Arc::new(f)
         });
         let freeform = freeform.or_else(|| {
-            let (f, _) = drawn.filter(|_| !drawn_by_kind(prst))?;
+            // A text box of another shape than a rectangle is one too: its kind says only that it holds text.
+            let boxed = kind == ShapeKind::TextBox && matches!(prst, "roundRect" | "ellipse");
+            let (f, _) = drawn.filter(|_| boxed || !drawn_by_kind(prst))?;
             kind = ShapeKind::Freeform;
             Some(Arc::new(f))
         });

@@ -225,6 +225,27 @@ pub struct ShapeExtra {
     /// line, and is drawn across [`HorizontalRule::pct`] of it or at the shape's own width.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hr: Option<HorizontalRule>,
+    /// The picture the shape is filled with; also a picture that is cut to a shape, or has a line or a shadow.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub picture: Option<std::sync::Arc<PictureFill>>,
+}
+
+/// A picture that fills a shape (`a:blipFill`).
+#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PictureFill {
+    /// Key into the document's media.
+    pub media: String,
+    /// What is cut off at the left, top, right and bottom, of its size.
+    pub crop: [f32; 4],
+    /// Where it stands in the shape: how far inside the left, top, right and bottom, of the shape's size (below 0: outside).
+    pub inset: [f32; 4],
+    pub fx: crate::picfx::PicFx,
+    /// Repeated: the left and top of the first one, and the size of each, points.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tile: Option<[f32; 4]>,
+    /// It is a picture of its own, not the filling of a shape.
+    pub whole: bool,
 }
 
 /// How a horizontal rule sits on its line (VML `o:hrpct`, `o:hralign`), as Word draws one:

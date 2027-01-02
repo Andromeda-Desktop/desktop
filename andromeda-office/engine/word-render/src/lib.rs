@@ -476,7 +476,7 @@ fn blend_backgrounds(items: &[Draw], p: wordcraft_geom::Point, opts: &RenderOpti
                 let alpha = effects.sanitized().soft_edge.map_or(alpha, |radius| soft_fill_alpha(*rect, *kind, *corner, radius, fill, p));
                 (color, alpha)
             }
-            Draw::Clip { rect, items } if rect.contains(p) => {
+            Draw::Clip { rect, items } | Draw::Cut { rect, items, .. } if rect.contains(p) => {
                 blend_backgrounds(items, p, opts, bg, depth + 1);
                 continue;
             }
@@ -726,6 +726,23 @@ fn draw(ctx: &mut RenderContext, doc: &Document, it: &Draw, view: Affine, visibl
             }
             ctx.set_transform(view);
             ctx.push_clip_layer(&r.to_path(0.1));
+            let local = r.intersect(*visible);
+            for it in items {
+                draw(ctx, doc, it, view, &local, opts, pass);
+            }
+            ctx.pop_layer();
+        }
+        Draw::Cut { rect, kind, corner, segs, items } => {
+            let r = kurbo_rect(rect);
+            if !r.is_finite() || !r.overlaps(*visible) {
+                return;
+            }
+            let path = if segs.is_empty() { shape_path(*kind, r, *corner) } else { wordcraft_layout::display::seg_path(segs) };
+            if !path_extent_ok(view, &path) {
+                return;
+            }
+            ctx.set_transform(view);
+            ctx.push_clip_layer(&path);
             let local = r.intersect(*visible);
             for it in items {
                 draw(ctx, doc, it, view, &local, opts, pass);

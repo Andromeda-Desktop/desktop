@@ -17,6 +17,7 @@ craft-offcrypto = { workspace = true }
 craft-opc = { workspace = true }
 craft-wordmodel = { workspace = true }
 craft-xml = { workspace = true }
+wordcraft-geom = { workspace = true, features = ["image"] }
 base64 = "0.23"
 kurbo = { workspace = true }
 chrono = { version = "0.4.45", default-features = false, features = ["std"] }
