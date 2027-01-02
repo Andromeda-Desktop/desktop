@@ -103,6 +103,9 @@ struct NotificationOwner {
 // over a fullscreen window, as a critical one does, without its danger look.
 inline constexpr std::string_view kAlarmCategory = "alarm.ringing";
 
+// The desktop entry of every notification Link shows for a phone; the phone's app is its appName.
+inline constexpr std::string_view kLinkDesktopEntry = "org.andromeda.Link";
+
 struct Notification {
   uint32_t id;
   NotificationOrigin origin;

@@ -37,41 +37,45 @@ TEST_MAIN(background_activity) {
   const BackgroundContext ctx = context();
   using Finding = BackgroundVerdict::Finding;
 
-  // The trigger case: opencode, 3 h, 480 MB, 1.6 % CPU, enabled from ~/.config.
-  auto opencode = row("opencode.service", "", 480 * kMb, 1.6, 3 * kHourUsec);
-  auto v = classifyBackground(opencode, "/home/u/.config/systemd/user/opencode.service", "disabled", ctx);
-  TEST_CHECK(v.background && v.finding == Finding::UsesResources && v.notify);
-  TEST_CHECK(v.uptimeSec == 3 * 3600 && v.cpuAveragePercent > 1.59 && v.cpuAveragePercent < 1.61);
+  // A service nobody set up that takes a lot is listed, and posts nothing.
+  const auto heavy = row("heavy.service", "", 2048 * kMb, 16.0, 3 * kHourUsec);
+  auto v = classifyBackground(heavy, "/usr/x", "enabled", ctx);
+  TEST_CHECK(v.background && v.finding == Finding::UsesResources && !v.notify);
+  TEST_CHECK(v.uptimeSec == 3 * 3600 && v.cpuAveragePercent > 15.9 && v.cpuAveragePercent < 16.1);
 
-  // CPU alone crosses the line; small and young or quiet does not.
-  TEST_CHECK(classifyBackground(row("busy.service", "", 20 * kMb, 2.0, kHourUsec), "/etc/systemd/user/busy.service", "", ctx).finding == Finding::UsesResources);
-  TEST_CHECK(classifyBackground(row("young.service", "", 900 * kMb, 5.0, kHourUsec / 4), "/etc/x", "", ctx).finding == Finding::None);
-  const auto quiet = classifyBackground(row("quiet.service", "", 20 * kMb, 0.1, 5 * kHourUsec), "/etc/x", "", ctx);
+  // What the user set up, a container and a system service work as they should, whatever they take.
+  TEST_CHECK(classifyBackground(heavy, "/home/u/.config/systemd/user/heavy.service", "", ctx).finding == Finding::None);
+  TEST_CHECK(classifyBackground(heavy, "/usr/x", "disabled", ctx).finding == Finding::None);
+  auto container = row("docker-1f2e.scope", "", 4096 * kMb, 30.0, 3 * kHourUsec);
+  container.slice = UnitSlice::Other;
+  TEST_CHECK(classifyBackground(container, "", "", ctx).finding == Finding::None);
+
+  // CPU alone crosses the line; everyday use, young or quiet does not.
+  TEST_CHECK(classifyBackground(row("busy.service", "", 20 * kMb, 12.0, kHourUsec), "/usr/x", "", ctx).finding == Finding::UsesResources);
+  TEST_CHECK(classifyBackground(row("usual.service", "", 480 * kMb, 1.6, kHourUsec), "/usr/x", "", ctx).finding == Finding::None);
+  TEST_CHECK(classifyBackground(row("young.service", "", 2048 * kMb, 15.0, kHourUsec / 4), "/usr/x", "", ctx).finding == Finding::None);
+  const auto quiet = classifyBackground(row("quiet.service", "", 20 * kMb, 0.1, 5 * kHourUsec), "/usr/x", "", ctx);
   TEST_CHECK(quiet.background && quiet.finding == Finding::None);
 
   // Session plumbing never flags, whatever it costs.
   for (const char* unit : {"pipewire.service", "andromeda.service", "andromeda-index.service", "andromeda-shell.service",
                            "xdg-desktop-portal.service", "wireplumber.service", "dbus-broker.service"}) {
-    TEST_CHECK(classifyBackground(row(unit, "", 900 * kMb, 9.0, 5 * kHourUsec), "/usr/lib/systemd/user/x", "enabled", ctx).finding == Finding::None);
+    TEST_CHECK(classifyBackground(row(unit, "", 2048 * kMb, 16.0, 5 * kHourUsec), "/usr/lib/systemd/user/x", "enabled", ctx).finding == Finding::None);
   }
-  auto sessionSlice = row("gnome-thing.service", "", 900 * kMb, 9.0, 5 * kHourUsec);
+  auto sessionSlice = row("gnome-thing.service", "", 2048 * kMb, 16.0, 5 * kHourUsec);
   sessionSlice.slice = UnitSlice::Session;
   TEST_CHECK(classifyBackground(sessionSlice, "/usr/x", "enabled", ctx).finding == Finding::None);
 
   // A window, a tray icon or a terminal means the user attends it.
-  auto windowed = opencode;
+  auto windowed = heavy;
   windowed.hasWindow = true;
-  TEST_CHECK(classifyBackground(windowed, "/home/u/.config/x", "", ctx).finding == Finding::None);
+  TEST_CHECK(classifyBackground(windowed, "/usr/x", "", ctx).finding == Finding::None);
   BackgroundContext trayCtx = ctx;
-  trayCtx.trayUnits.insert("opencode.service");
-  TEST_CHECK(classifyBackground(opencode, "/home/u/.config/x", "", trayCtx).finding == Finding::None);
+  trayCtx.trayUnits.insert("heavy.service");
+  TEST_CHECK(classifyBackground(heavy, "/usr/x", "", trayCtx).finding == Finding::None);
   BackgroundContext ttyCtx = ctx;
   ttyCtx.hasTerminal = [](const ActivityRow&) { return true; };
-  TEST_CHECK(classifyBackground(opencode, "/home/u/.config/x", "", ttyCtx).finding == Finding::None);
-
-  // Vendor-enabled units from /usr are listed but never notify.
-  const auto vendor = classifyBackground(row("vendord.service", "", 480 * kMb, 0.0, 3 * kHourUsec), "/usr/lib/systemd/user/vendord.service", "enabled", ctx);
-  TEST_CHECK(vendor.finding == Finding::UsesResources && !vendor.notify);
+  TEST_CHECK(classifyBackground(heavy, "/usr/x", "", ttyCtx).finding == Finding::None);
 
   // Duplicates flag at any cost, only while the shell feature is on; autostart entries notify.
   const auto blueman = classifyBackground(

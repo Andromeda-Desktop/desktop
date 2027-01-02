@@ -14,7 +14,7 @@
 // The menu that quiets the app of one notification, from its card in the notification center or its banner.
 namespace quiet_menu {
 
-  enum Choice : std::int32_t { Hour = 1, Tomorrow, Always, Unmute, Settings };
+  enum Choice : std::int32_t { Hour = 1, Tomorrow, Always, Unmute, PopUps, Settings };
 
   // "until 15:00", or "until turned back on" without an end.
   [[nodiscard]] inline std::string untilText(const AppMute& mute) {
@@ -39,6 +39,8 @@ namespace quiet_menu {
       rows.push_back({.id = Unmute, .label = i18n::tr("notifications.quiet.unmute")});
     }
     rows.push_back({.id = -1, .separator = true});
+    rows.push_back({.id = PopUps, .label = i18n::tr("notifications.quiet.pop-ups"), .checkmark = true,
+                    .toggleState = notifications.popupsAllowed(app.app) ? 1 : 0});
     rows.push_back({.id = Settings, .label = i18n::tr("control-center.detail.focus.settings")});
     return rows;
   }
@@ -59,6 +61,14 @@ namespace quiet_menu {
     case Unmute:
       notifications.unmuteApp(app.app);
       return true;
+    case PopUps: {
+      const bool allow = !notifications.popupsAllowed(app.app);
+      notifications.setPopupsAllowed(app, allow);
+      if (allow) {
+        notifications.unmuteApp(app.app);
+      }
+      return true;
+    }
     default:
       return false;
     }

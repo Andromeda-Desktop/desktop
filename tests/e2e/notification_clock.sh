@@ -18,9 +18,8 @@ with_noctalia '
   }
   shows_time() { says "\b$(date +%-H:%M)\b" "$1" || says "\b$(date +%H:%M)\b" "$1" || says "\b$(date +%-I:%M)\b" "$1"; }
   wait_for "the bar shows no clock" shows_time "$clock"
-  for name in Alpha Bravo Charlie; do notify-send -t 3000 -a Messages "$name wrote" "Lunch at one"; sleep 0.3; done
-  # The newest first, then the two that it covered.
-  for name in Charlie Bravo Alpha; do
+  for name in Alpha Bravo Charlie; do notify-send -t 3000 -a Messages -c im.received "$name wrote" "Lunch at one"; sleep 0.3; done
+  for name in Alpha Bravo Charlie; do
     poll_for 6 says "$name" "$banner" || { echo "FAIL: $name did not show" >&2; exit 1; }
     poll_for 2 shows_time "$banner" || { echo "FAIL: no time while $name shows" >&2; exit 1; }
     shows_time "$clock" || { echo "FAIL: the clock stepped aside for $name" >&2; exit 1; }

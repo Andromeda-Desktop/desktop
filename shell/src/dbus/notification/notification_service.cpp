@@ -444,7 +444,8 @@ namespace notification_dbus {
       icon.reset();
     }
     const Urgency urgency = notifyUrgencyFromHints(hints);
-    const int32_t timeout = normalizeNotifyExpireTimeout(expire_timeout, urgency);
+    const bool resident = notifyBoolHint(hints, "x-andromeda-resident");
+    const int32_t timeout = resident ? 0 : normalizeNotifyExpireTimeout(expire_timeout, urgency);
     const auto sanitizedActions = sanitizeNotifyActions(actions);
 
     std::optional<NotificationImageData> image = notifyImageDataFromHints(hints);
@@ -471,7 +472,7 @@ namespace notification_dbus {
             .group = notifyGroupFromHints(hints),
             .settingsPage = own ? std::optional<std::string>{}
                                             : notifySettingsPageFromHints(hints, settingsPageExists),
-            .resident = notifyBoolHint(hints, "x-andromeda-resident"),
+            .resident = resident,
             .progress = notifyProgressFromHints(hints),
         }
     );

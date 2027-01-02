@@ -115,8 +115,10 @@ public:
   void setOpenPlayer(std::function<void(const std::string& busName, const std::string& desktopEntry)> openPlayer) {
     m_openPlayer = std::move(openPlayer);
   }
-  // Opens the app a banner without a default action came from, by desktop id or name; false when there is none.
-  void setOpenApp(std::function<bool(const std::string& app)> openApp) { m_openApp = std::move(openApp); }
+  // Opens what a banner without a default action came from (notification_sender::open).
+  void setOpenSender(std::function<void(const std::string& desktopEntry, const std::string& name)> openSender) {
+    m_openSender = std::move(openSender);
+  }
   // False while hover cards must stay closed: a sheet is open beside the island.
   void setHoverGate(std::function<bool()> gate) { m_hoverGate = std::move(gate); }
   // Sources of the rest content, and the click on the rest pill.
@@ -359,7 +361,7 @@ private:
     bool bannerCloseOn = false; // the close button is shown or fading in
     IslandBannerSwap bannerSwap;
     AnimationManager::Id bannerSwapId = 0;
-    std::uint32_t pressedBanner = 0; // the banner the card drew at the last press
+    std::uint32_t pressedBanner = 0; // BannerItem::card of the banner drawn at the last press
     std::string artUrl;
     std::string hoverArtUrl;
     MorphDriver morph{Face::Rest};
@@ -405,7 +407,11 @@ private:
     bool dragging = false;
     bool dragMoved = false;
     bool dragDismiss = false;
-    std::uint32_t dragBannerId = 0;
+    // P8, P9: a banner in the corner comes in over the screen's end and leaves over it, on dragSpring.
+    enum class Slide : std::uint8_t { None, In, Out };
+    Slide slide = Slide::None;
+    bool slideStarts = false; // its first frame: the time since the last one was spent at rest
+    std::uint32_t dragBannerId = 0; // BannerItem::card
     AnimationManager::Id osdAnimId = 0;
     Rect from;
     Rect to;
@@ -450,10 +456,14 @@ private:
     std::vector<std::pair<std::string, std::string>> actions;
     // The notification's own timeout, run while the banner shows; 0: it stays until acted on, closed or swiped away.
     std::int32_t timeoutMs = 0;
-    // Stays in front of normal banners, shows over a fullscreen window and always has its close button.
-    bool critical = false;
+    // Above Normal: shows over a fullscreen window and always has its close button.
+    BannerRank rank = BannerRank::Normal;
     bool danger = false; // draws the danger tile: a critical notification, not an alarm
     bool respectsDnd = true;
+    std::string thread; // the chat this message belongs to; empty: none
+    std::uint32_t card = id; // the same while one chat keeps the card
+    std::uint32_t count = 1; // messages of the chat since its card came
+    [[nodiscard]] bool adds(const BannerItem& shown) const { return !thread.empty() && thread == shown.thread && body != shown.body; }
   };
 
   void refreshNow();
@@ -482,7 +492,11 @@ private:
     // The island surface has the keyboard; the field holds the banner only then.
     bool focused = false;
     LayerShellKeyboard keyboard = LayerShellKeyboard::None; // what the field asks of its surface
+    bool behind = false; // another banner is in front of it: the field leaves the keyboard alone (syncReply)
   };
+  [[nodiscard]] bool replyTakesKeys() const noexcept {
+    return !m_reply.behind && (m_reply.phase == ReplyPhase::Typing || m_reply.phase == ReplyPhase::Failed);
+  }
   // Whose keyboard mode an island surface has; syncKeyboard alone writes it.
   enum class KeyboardOwner : std::uint8_t { None, ReplyField, ShellFocus };
   [[nodiscard]] KeyboardOwner keyboardOwner(const Instance& inst) const;
@@ -539,6 +553,9 @@ private:
   // `speed`: px/ms along the drag's axis.
   void startBannerSpring(Instance& inst, bool dismiss, float speed);
   void stepBannerSpring(Instance& inst, float deltaMs);
+  void slideBanner(Instance& inst, bool in);
+  void springSlide(Instance& inst, double speed); // from dragOffset to where `slide` ends
+  void finishSlide(Instance& inst);
   [[nodiscard]] bool bannerDragStale(const Instance& inst) const;
   void finishBannerDrag(Instance& inst, bool dismiss);
   void applyBannerOffset(Instance& inst, float offset);
@@ -717,7 +734,7 @@ private:
   std::unique_ptr<ContextMenuPopup> m_quietMenu;
   void openSpeedMenu(Instance& inst);
   static void placeLevels(Instance& inst, const std::array<float, 6>& levels);
-  std::function<bool(const std::string&)> m_openApp;
+  std::function<void(const std::string&, const std::string&)> m_openSender;
   int m_notificationToken = -1;
   // Ids the island showed as a banner: their later updates never raise a toast.
   std::unordered_set<std::uint32_t> m_consumed;

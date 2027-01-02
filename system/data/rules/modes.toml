@@ -7,7 +7,6 @@ when = "network.metered and power.on_battery"
 for = "1m"
 clear = "not network.metered or not power.on_battery"
 holds_of = ["power.low_power_plan"]
-alert = { urgency = "low", action = "undo", text = "leaving_home" }
 
 # Screen shared or mirrored: notifications stay out of sight until it ends.
 [[rule]]

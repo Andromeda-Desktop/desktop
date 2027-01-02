@@ -15,6 +15,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -27,6 +28,7 @@ inline constexpr const char* kShellNotificationAppName = "Andromeda";
 
 enum class NotificationEvent {
   Added,
+  Listed, // new, without a banner or a sound: quiet, muted or held
   Updated,
   Closed,
 };
@@ -277,6 +279,12 @@ public:
   [[nodiscard]] std::vector<AppMute> mutedApps() const;
   [[nodiscard]] std::string storeMutes() const { return m_mutes.store(); }
   void restoreMutes(std::string_view stored);
+  // Apps whose quiet notifications (notification_kind.h) show a banner too; saved with the mutes.
+  void setPopupsAllowed(const AppMute& app, bool allowed);
+  [[nodiscard]] bool popupsAllowed(std::string_view app) const;
+  [[nodiscard]] std::vector<AppMute> popupApps() const;
+  [[nodiscard]] std::string storePopupApps() const { return m_popupApps.store(); }
+  void restorePopupApps(std::string_view stored);
   // One alert for an app that is here and on the phone (one_alert.h).
   void setOneAlert(bool on) { m_oneAlert.setOn(on); }
   void setMutesChangedCallback(std::function<void()> callback) { m_mutesChangedCallback = std::move(callback); }
@@ -359,8 +367,8 @@ private:
   };
   [[nodiscard]] ExternalNotificationDispatch evaluateExternalDispatch(
       NotificationOrigin origin, Urgency urgency, std::string_view appName, const std::optional<std::string>& category,
-      const std::optional<std::string>& desktopEntry, std::string_view summary, std::string_view body, bool transient,
-      bool persistInHistory
+      const std::optional<std::string>& desktopEntry, std::string_view summary, std::string_view body,
+      std::span<const std::string> actions, bool silent, bool resident, bool& transient, bool& persistInHistory
   ) const;
   // The Added event and the sound of a live notification: when it comes, or when a replace shows one that was held.
   void announce(Notification& notification, bool sound);
@@ -397,6 +405,7 @@ private:
   std::unordered_set<uint32_t> m_popupClaims;
   std::vector<NotificationFilter> m_filters;
   AppMutes m_mutes;
+  AppMutes m_popupApps;
   OneAlert m_oneAlert;
   std::function<void()> m_mutesChangedCallback;
   /// Expired notifications with actions and a history entry: NotificationClosed deferred until dismiss, action, or

@@ -10,6 +10,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -79,9 +80,22 @@ private:
     Flex* node = nullptr;
     Label* title = nullptr;
     Label* body = nullptr;
+    std::string chat;     // a message's whole text: a folded card shows its newest lines
+    bool older = false;   // lines were left out
     bool expanded = false;
     std::shared_ptr<CardMarks> marks;
     HoverFade* hover = nullptr;
+  };
+  // What the keys act on, from the top of the list down.
+  struct Stop {
+    enum class Kind : std::uint8_t { None, Card, QuietRow };
+    Kind kind = Kind::None;
+    std::uint32_t id = 0; // the card's
+    bool operator==(const Stop&) const = default;
+  };
+  struct StopNode {
+    Stop stop;
+    Flex* node = nullptr;
   };
   // A back card of a collapsed stack: `node` clips `card` to the strip it shows under the card in front.
   struct Peek {
@@ -116,13 +130,18 @@ private:
   void requestRebuild();
   void addGroup(Flex& list, const notification_center::Group& group);
   void addHeading(Flex& list, std::string text);
+  // The row that folds and unfolds the quiet section: its apps and how many notifications it holds.
+  void addQuietRow(Flex& list, std::span<const notification_center::Group> groups, bool open);
   // What the running Focus kept from showing, with the way to end it; nothing while it held none.
   void addFocusCard(Flex& list);
   // Takes notifications off the list at once; they are removed for good after a time, on the next clear or on close.
   void clearItems(std::vector<std::uint32_t> ids);
   void commitClear();
   void undoClear();
-  void select(std::uint32_t id);
+  void select(Stop stop);
+  void setQuietOpen(bool open);
+  bool handleCardKey(std::uint32_t sym, std::uint32_t id);
+  bool handleQuietRowKey(std::uint32_t sym);
   void styleSelected();
   [[nodiscard]] std::unique_ptr<Flex> makeCard(const Notification& n);
   void activate(std::uint32_t id, const std::string& action);
@@ -162,12 +181,14 @@ private:
   std::vector<Picture> m_pictures;
   std::vector<Progress> m_progress;
   std::set<std::string> m_openGroups;
+  bool m_quietOpen = false;
   // Cards showing their whole title and body; the rest keep one title line and two body lines.
   std::set<std::uint32_t> m_expanded;
   // Cleared, but still there to take back.
   std::set<std::uint32_t> m_hidden;
   Timer m_undoTimer;
-  std::uint32_t m_selected = 0; // the card the keys act on; 0 = none
+  std::vector<StopNode> m_stops;
+  Stop m_selected;
   bool m_revealSelected = false;
   std::string m_key;
   std::uint32_t m_replyId = 0;

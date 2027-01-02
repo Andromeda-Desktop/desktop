@@ -91,8 +91,14 @@ BackgroundVerdict classifyBackground(
 
   const ShellFeature duplicate = duplicateFeatureFor(row.appId.empty() ? row.key : row.appId);
   const bool isDuplicate = duplicate != ShellFeature::None && context.enabledFeatures.contains(duplicate);
+  // XDG autostart entries are the user's choice; their generated units live in generator.late as app-*@autostart.service.
+  const bool userInstalled = (!context.homeDir.empty() && fragmentPath.starts_with(context.homeDir + "/.config/"))
+                             || fragmentPath.starts_with("/etc/") || (fragmentPath.contains("/generator.late/app-") && fragmentPath.ends_with("@autostart.service"))
+                             || unitFilePreset == "disabled";
   const auto& t = context.thresholds;
-  const bool costly = verdict.uptimeSec >= static_cast<std::uint64_t>(std::chrono::seconds(t.minUptime).count())
+  // A service the user set up, a container or a system service does the work it is there for, whatever that takes.
+  const bool costly = !userInstalled && row.slice != UnitSlice::Other
+                      && verdict.uptimeSec >= static_cast<std::uint64_t>(std::chrono::seconds(t.minUptime).count())
                       && (row.memoryBytes >= t.memoryBytes || verdict.cpuAveragePercent >= t.cpuAveragePercent);
   if (!isDuplicate && !costly) {
     verdict.background = true;
@@ -106,11 +112,6 @@ BackgroundVerdict classifyBackground(
   verdict.finding = isDuplicate ? BackgroundVerdict::Finding::Duplicate : BackgroundVerdict::Finding::UsesResources;
   verdict.duplicates = isDuplicate ? duplicate : ShellFeature::None;
 
-  // XDG autostart entries are the user's choice; their generated units live in generator.late as app-*@autostart.service.
-  const bool userInstalled = (!context.homeDir.empty() && fragmentPath.starts_with(context.homeDir + "/.config/"))
-                             || fragmentPath.starts_with("/etc/") || (fragmentPath.contains("/generator.late/app-") && fragmentPath.ends_with("@autostart.service"))
-                             || unitFilePreset == "disabled";
-  // Units from the vendor's /usr that the vendor enables list in Activity but never notify.
-  verdict.notify = userInstalled;
+  verdict.notify = isDuplicate && userInstalled;
   return verdict;
 }
