@@ -113,14 +113,14 @@ fn nested(d: &mut Document) -> &mut Table {
     nested
 }
 
-/// Characterization, unverified in Word: a floating table nested in a cell (`w:tblpPr`, no
-/// horizontal alignment) still moves out by its first cell's margin before mode 15.
+/// Measured in Word: a floating table nested in a cell (`w:tblpPr`) with neither an offset nor an
+/// alignment stands where the cell's text does, its own text in by its cell margin.
 #[test]
-fn a_floating_nested_table_still_moves_out_by_its_margin() {
+fn a_floating_nested_table_starts_where_its_cells_text_does() {
     let mut d = document(1);
     nested(&mut d).props.float = Some(TableFloat { h_rel: Anchor::Column, v_rel: Anchor::Paragraph, ..Default::default() });
     let inset = inset(&d);
-    assert!(inset.abs() < 0.01, "inner text {inset}pt in");
+    assert!((inset - 10.8).abs() < 0.01, "inner text {inset}pt in");
 }
 
 /// The reading view fits a floating nested table to its cell by the old outdent too: with a 20 pt

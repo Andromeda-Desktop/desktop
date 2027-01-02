@@ -103,7 +103,7 @@ fn spacing_in_lines_is_twelve_points_or_the_line_pitch() {
 }
 
 #[test]
-fn character_grid_places_east_asian_text_on_the_pitch() {
+fn a_character_grid_widens_every_character() {
     crate::test_fonts();
     let text = "日本語の文書abc";
     // The default font size plus 2.5 pt: a pitch unlike any font's advance.
@@ -118,21 +118,11 @@ fn character_grid_places_east_asian_text_on_the_pitch() {
     let first =
         |l: &DocLayout| l.pages[0].items.iter().find_map(|it| if let Placed::Lines { para, .. } = it { Some(para.clone()) } else { None }).unwrap();
     let (g, p) = (first(&l), first(&plain));
-    let line = &g.lines[0];
-    let latin = text.find('a').unwrap();
-    let last_asian = text[..latin].char_indices().last().unwrap().0;
-    for (k, c) in g.clusters.iter().enumerate() {
-        let x = line.xs[k] - line.xs[0];
-        if c.start < latin {
-            // Ideographs and kana sit on the pitch, one cell each; the last one before the Latin
-            // text keeps the automatic space after it, as on a line grid (#6584).
-            assert!((x - pitch * k as f32).abs() < 0.01, "cluster {k} at {x}, pitch {pitch}");
-            let auto_space = if c.start == last_asian { size / 4.0 } else { 0.0 };
-            assert!((c.adv - pitch - auto_space).abs() < 0.01, "cluster {k} advances {}", c.adv);
-        } else {
-            // Latin text keeps its own advances.
-            assert!((c.adv - p.clusters[k].adv).abs() < 0.01, "latin cluster {k}");
-        }
+    // Every character, East Asian or not, is wider by what the pitch has more than the default size
+    // (measured in Word: 1 pt under charSpace 4096, at any size).
+    assert_eq!(g.clusters.len(), p.clusters.len());
+    for (k, (c, own)) in g.clusters.iter().zip(&p.clusters).enumerate() {
+        assert!((c.adv - own.adv - 2.5).abs() < 0.01, "cluster {k} advances {}, {} without the grid", c.adv, own.adv);
     }
 }
 

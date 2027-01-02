@@ -1,8 +1,8 @@
 //! Rules measured in Word's own pages, each in the smallest document that shows it.
 
 use crate::{Arc, Block, Document, LayoutCache, LayoutOptions, ParaLayout, Placed, layout};
-use wordcraft_doc::props::{CharProps, FitText, HeightRule, LineSpacing, TextAlignment};
-use wordcraft_doc::{Paragraph, Table, para_block};
+use wordcraft_doc::props::{Border, CharProps, FitText, HeightRule, LineSpacing, TextAlignment};
+use wordcraft_doc::{Paragraph, Pos, Table, para_block};
 
 fn lay(d: &Document) -> crate::DocLayout {
     layout(d, &mut LayoutCache::new(), &LayoutOptions::default())
@@ -124,4 +124,64 @@ fn the_caret_after_an_equation_in_pieces_stands_past_all_of_them() {
     let (before, after) = (para.x_of(0, 2).unwrap(), para.x_of(0, 5).unwrap());
     let math = para.maths[0].1.width;
     assert!(after - before >= math - 0.5, "{before} to {after} for {math}");
+}
+
+#[test]
+fn a_box_round_letters_pushes_the_text_beside_it_away() {
+    crate::test_fonts();
+    let of = |border: Option<Border>| {
+        let mut d = body(vec![with("before boxed after", |_| ())]);
+        d.format_range(&Pos::body(0, 7), &Pos::body(0, 12), &|c| c.border = border).unwrap();
+        let p = paras(&lay(&d), 0)[0].1.clone();
+        [7, 8, 12, 13].map(|off| p.x_of(0, off).unwrap())
+    };
+    let (plain, boxed) = (of(None), of(Some(Border { space: 1.0, ..Border::single(1.5) })));
+    // Its line and its space before the first letter and after the last.
+    for (i, more) in [0.0, 2.5, 5.0, 5.0].into_iter().enumerate() {
+        assert!((boxed[i] - plain[i] - more).abs() < 0.01, "{plain:?} {boxed:?}");
+    }
+}
+
+#[test]
+fn hanging_by_characters_starts_the_first_line_at_the_left_indent() {
+    crate::test_fonts();
+    let text = "words that wrap ".repeat(20);
+    let d = body(vec![with(text.trim_end(), |p| (p.props.indent_left_chars, p.props.indent_first_chars) = (Some(4.0), Some(-3.0)))]);
+    let size = d.styles.resolve_char(Some("Normal"), &CharProps::default()).size;
+    let p = &paras(&lay(&d), 0)[0].1;
+    assert!((p.lines[0].xs[0] - 4.0 * size).abs() < 0.01 && (p.lines[1].xs[0] - 7.0 * size).abs() < 0.01, "{} {}", p.lines[0].xs[0], p.lines[1].xs[0]);
+}
+
+#[test]
+fn a_table_that_opens_the_document_keeps_the_line_of_its_first_mark() {
+    crate::test_fonts();
+    let table = || {
+        let mut t = Table::new(1, 1, 200.0);
+        t.rows[0].cells[0].props.hide_mark = true;
+        t.rows[0].cells[0].blocks = vec![with("", |_| ())];
+        Arc::new(Block::Table(t))
+    };
+    let top = |blocks: Vec<Arc<Block>>| {
+        let l = lay(&body(blocks));
+        let all = paras(&l, 0);
+        all.iter().find(|(_, p)| p.text_len == 5).unwrap().0 - 72.0
+    };
+    assert!(top(vec![table(), with("below", |_| ())]) > 10.0);
+    let line = top(vec![with("", |_| ()), with("below", |_| ())]);
+    assert!(top(vec![with("", |_| ()), table(), with("below", |_| ())]) - line < 2.0);
+}
+
+#[test]
+fn a_page_break_before_a_heading_leaves_its_space_before_behind() {
+    crate::test_fonts();
+    let top = |keep: bool| {
+        let text = format!("{}Heading", wordcraft_doc::para::PAGE_BREAK);
+        let l = lay(&body(vec![
+            with("before", |_| ()),
+            with(&text, |p| (p.props.space_before, p.props.keep_next) = (Some(24.0), Some(keep))),
+            with("after", |_| ()),
+        ]));
+        paras(&l, 1)[0].0
+    };
+    assert!((top(false) - top(true) - 24.0).abs() < 0.05, "{} {}", top(false), top(true));
 }

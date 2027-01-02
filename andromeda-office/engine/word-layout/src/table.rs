@@ -7,7 +7,7 @@ use std::cell::Cell;
 use wordcraft_doc::numbering::Counters;
 use wordcraft_doc::props::{Align, Border, BorderStyle, Borders, HeightRule, Rgb, TextDirection, VAlign, VMerge};
 use wordcraft_doc::styles::{PartSet, TablePart, TableStyleProps};
-use wordcraft_doc::{Block, Blocks, Paragraph, Row, StoryRef, Table};
+use wordcraft_doc::{Block, Blocks, InlineObject, Paragraph, Row, StoryRef, Table};
 use wordcraft_geom::Rect;
 
 use crate::boxes::BoxContext;
@@ -134,6 +134,14 @@ fn valign_offset(valign: VAlign, span: f32, align_h: f32) -> f32 {
         VAlign::Center => ((span - align_h) / 2.0).max(0.0),
         VAlign::Bottom => (span - align_h).max(0.0),
     }
+}
+
+/// The line of a horizontal rule whose cell hides its mark, points.
+const RULE_LINE: f32 = 5.25;
+
+/// Whether `p` holds nothing but a web page's horizontal rule.
+fn only_a_rule(p: &Paragraph) -> bool {
+    p.text.chars().count() == 1 && matches!(p.objects.as_slice(), [InlineObject::Shape { extra, .. }] if extra.hr.is_some())
 }
 
 /// The across-cell reach of a turned cell's laid-out box, cutting at the hidden end-of-cell mark
@@ -1296,8 +1304,19 @@ fn layout_table_rows(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], av
                 );
                 // A hidden end-of-cell mark: an empty last paragraph takes no room (Word for
                 // Windows: a row of empty such cells is only its borders).
-                if cell.props.hide_mark && cell.blocks.last().and_then(|b| b.as_para()).is_some_and(|p| p.text.is_empty()) {
+                let last = cell.blocks.last().and_then(|b| b.as_para());
+                // The document's first paragraph mark is never hidden: a table that opens it keeps
+                // that line (measured in Word).
+                let opens = story == StoryRef::Body && cell.blocks.len() == 1 && cpath.iter().all(|i| *i == 0);
+                if cell.props.hide_mark && !opens && last.is_some_and(|p| p.text.is_empty()) {
                     height = last_top;
+                } else if cell.props.hide_mark && ctx.doc.settings.effective_compat_mode() < 15 && last.is_some_and(only_a_rule) {
+                    // A web page's rule alone beside a hidden mark has a line of its own (measured).
+                    collapsed = false;
+                    if cell.blocks.len() == 1 {
+                        items.iter_mut().for_each(|it| it.translate(0.0, (RULE_LINE - height) / 2.0));
+                    }
+                    height = last_top + RULE_LINE;
                 } else {
                     collapsed = false;
                     // Nor does the mark's own line after a closing line break, with the space
@@ -2472,11 +2491,19 @@ fn column_content(t: &Table, grid: &[f32], needs: &Needs) -> Vec<(f32, f32)> {
     cols
 }
 
-// Share a span's extra minimum in preferred-column proportions. Each column keeps
-// its own text minimum; automatic tables share the extra equally.
+// Share a span's extra minimum: first the room each column has to its preferred width (columns that
+// hold the span stay as they are, measured in Word), then the rest in preferred-column proportions.
+// Each column keeps its own text minimum; automatic tables share the extra equally.
 fn share_span_min(cols: &mut [(f32, f32)], grid: Option<&[f32]>, need: f32) {
-    let extra = (need - cols.iter().map(|c| c.0).sum::<f32>()).max(0.0);
+    let mut extra = (need - cols.iter().map(|c| c.0).sum::<f32>()).max(0.0);
     let weight = |w: &f32| if w.is_finite() { w.clamp(0.0, UNBOUNDED) } else { 0.0 };
+    let rooms: Vec<f32> = grid.into_iter().flatten().zip(cols.iter()).map(|(w, c)| (weight(w) - c.0).max(0.0)).collect();
+    let room: f32 = rooms.iter().sum();
+    if extra > 0.0 && room > 0.0 && extra.is_finite() && room.is_finite() {
+        let taken = extra.min(room);
+        cols.iter_mut().zip(&rooms).for_each(|(c, r)| c.0 += taken * r / room);
+        extra -= taken;
+    }
     let total = grid.map_or(0.0, |grid| grid.iter().take(cols.len()).map(weight).sum::<f32>());
     if total > 0.0 {
         if let Some(grid) = grid {

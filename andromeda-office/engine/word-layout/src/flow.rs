@@ -1264,8 +1264,8 @@ impl<'a> Flow<'a> {
             }
             Some(LineEnd::PageBreak) if starts_with_break && !pb.web => {
                 pb.new_page(block, body_top);
-                // (One that keeps its lines together leaves that space behind.)
-                let keeps = !self.pl.rp.keep_lines;
+                // (One that keeps its lines together, or with the next, leaves that space behind: measured.)
+                let keeps = !self.pl.rp.keep_lines && !self.pl.rp.keep_next;
                 self.space_here = if keeps { self.pl.rp.space_before.max(0.0) } else { 0.0 };
                 pb.y += self.space_here;
             }

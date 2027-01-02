@@ -180,7 +180,7 @@ fn layout_table_block(input: TableBlockContext<'_, '_, '_>) -> bool {
             // A cell holds the floating tables in it: one set further left or up than its text
             // starts where that does (measured in Word).
             if in_cell && frame.is_none() {
-                let (dx, dy) = (if float.h_align.is_none() && float.x < 0.0 { (-rect.x).max(0.0) } else { 0.0 }, (-rect.y).max(0.0));
+                let (dx, dy) = (if float.h_align.is_none() && float.x <= 0.0 { (-rect.x).max(0.0) } else { 0.0 }, (-rect.y).max(0.0));
                 for r in [&mut rect, &mut area] {
                     (r.x, r.y) = (r.x + dx, r.y + dy);
                 }

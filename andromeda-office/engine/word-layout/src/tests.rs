@@ -6957,9 +6957,10 @@ fn character_border_draws_one_box_around_run() {
     let vert: Vec<_> = lines.iter().filter(|l| l.0 == l.2).collect();
     assert_eq!(horiz.len(), 2);
     assert_eq!(vert.len(), 2);
-    assert!(horiz.iter().any(|h| (h.1 - top).abs() < 0.01) && horiz.iter().any(|h| (h.1 - bottom).abs() < 0.01), "{lines:?}");
+    // The box has its lines half their width inside the room it takes (measured in Word).
+    assert!(horiz.iter().any(|h| (h.1 - top - 0.25).abs() < 0.01) && horiz.iter().any(|h| (h.1 - bottom + 0.25).abs() < 0.01), "{lines:?}");
     // Top and bottom run on over half the 0.5 pt side lines, closing the corners.
-    assert!(horiz.iter().all(|h| (h.0 - (gx0 - 0.25)).abs() < 0.01 && (h.2 - (gx1 + 0.25)).abs() < 0.01), "{lines:?} {gx0} {gx1}");
+    assert!(horiz.iter().all(|h| (h.0 - gx0).abs() < 0.01 && (h.2 - gx1).abs() < 0.01), "{lines:?} {gx0} {gx1}");
 }
 
 #[test]
@@ -21837,7 +21838,6 @@ fn border_break_keeps_preflight() {
 enum SpanWidth {
     Preferred,
     Automatic,
-    TextOnly,
 }
 
 fn banner_layout(width: SpanWidth) -> DocLayout {
@@ -21847,21 +21847,19 @@ fn banner_layout(width: SpanWidth) -> DocLayout {
     t.grid = widths.to_vec();
     t.props.width = match width {
         SpanWidth::Preferred => Some(300.0),
-        SpanWidth::Automatic | SpanWidth::TextOnly => None,
+        SpanWidth::Automatic => None,
     };
     t.props.cell_margins = Some([0.0; 4]);
     t.rows[0].cells.truncate(1);
     t.rows[0].cells[0].props.span = 4;
     t.rows[0].cells[0].props.width = t.props.width;
     let mut banner = wordcraft_doc::Paragraph::new();
-    if !matches!(width, SpanWidth::TextOnly) {
-        banner.insert_object(0, picture(300.0, 30.0, Default::default()), &Default::default()).unwrap();
-    }
+    banner.insert_object(0, picture(300.0, 30.0, Default::default()), &Default::default()).unwrap();
     t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(banner)];
     for (i, cell) in t.rows[1].cells.iter_mut().enumerate() {
         cell.props.width = match width {
             SpanWidth::Preferred => Some(widths[i]),
-            SpanWidth::Automatic | SpanWidth::TextOnly => None,
+            SpanWidth::Automatic => None,
         };
         cell.blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("A", Default::default()))];
     }
@@ -21871,25 +21869,13 @@ fn banner_layout(width: SpanWidth) -> DocLayout {
 
 #[test]
 fn spanning_banner_uses_weights() {
-    let text = banner_layout(SpanWidth::TextOnly);
-    let minimum = text.pages[0]
-        .items
-        .iter()
-        .find_map(|item| match item {
-            Placed::Cell { rect, row: 1, .. } => Some(rect.w),
-            _ => None,
-        })
-        .unwrap();
     let l = banner_layout(SpanWidth::Preferred);
     let actual: Vec<_> =
         l.pages[0].items.iter().filter_map(|it| if let Placed::Cell { rect, row: 1, .. } = it { Some(rect.w) } else { None }).collect();
-    // A merged cell's longest word, here the picture, is shared by its columns in proportion to
-    // what they ask and their own longest words (measured in Word), so the narrow ones gain.
-    let [a, b, c, d] = actual[..] else { panic!("{actual:?}") };
-    assert!((c - d).abs() < 0.01 && c > 25.0 && c < 25.0 + minimum, "{actual:?}, longest word {minimum}");
-    let lost = (150.0 - a) / (100.0 - b);
-    assert!(a < 150.0 && b < 100.0 && lost > 1.0, "{actual:?}");
-    assert!((a + b + c + d - 300.0).abs() < 1.0, "{actual:?}");
+    // Columns that together hold the picture over them stay as wide as they ask (measured in Word);
+    // the border's half point is shared in proportion.
+    assert_eq!(actual.len(), 4);
+    assert!(actual.iter().zip([150.0, 100.0, 25.0, 25.0]).all(|(got, want)| (got / want - 1.0).abs() < 0.003), "{actual:?}");
 }
 
 #[test]
