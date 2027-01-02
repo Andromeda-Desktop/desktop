@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Usage: tests/counts.sh [--dry-run] [--update] [--no-headers] <shell build dir>
 # Counts of the shell that do not depend on the machine, against tests/counts-limits.tsv (name, limit, why): work at
-# rest, frames and merged draw calls per scene, and objects compiled after an edit of a header (from the build's last
+# rest, frames and merged draw calls per scene, what opening and closing a window draws, and objects compiled after an edit of a header (from the build's last
 # compile, nothing is built). Fails above a limit. Only counts with a line there are checked; the rest are printed.
 # --update fills limits of "-" and lowers the others, except a "<=" ceiling, which leaves room for a count that varies; it writes nothing when a count rose. --dry-run checks tools and
 # paths and starts nothing. --no-headers leaves out the objects compiled after an edit, which need a full build. Results and logs go to $OUT (default /var/tmp/agent/counts).
@@ -101,12 +101,20 @@ session_body() {
     result "${1}_beside_bar_frames" "$(grep 'frame-stats ' "$OUT/noctalia.log" | tail -n +"$((shell0 + 1))" |
       grep -vc 'frame-stats 1280x' || true)"
   }
+  drawn() { # NAME: what the frames since the snapshot drew, in hundredths of the screen
+    result "${1}_drawn" "$(tail -n +"$((frames0 + 1))" "$OUT/frames.log" | awk '{ n += $16 } END { printf "%d", n * 100 / 1280 / 720 }')"
+  }
   local app
+  local n=0 # the first window has the screen, the second moves it aside
   for app in Files Terminal; do
+    n=$((n + 1))
+    snapshot
     foot --config=/dev/null --app-id="dev.andromeda.$app" --title="$app" bash -c \
       'trap "printf \"\e]2;Renamed\a\"" USR1; echo $$ > "$1"; while :; do sleep 600 & wait; done' _ "$OUT/$app.pid" \
       > "$OUT/$app.log" 2>&1 &
     wait_for "$app did not open" windows_are "any(.[]; .title == \"$app\" and .active)"
+    scene "window_open_$n"
+    drawn "window_open_$n"
   done
   snapshot
   "$ANDROMEDA" msg window-focus-left > /dev/null
@@ -118,6 +126,11 @@ session_body() {
   wait_for "the title did not change" windows_are 'any(.[]; .title == "Renamed")'
   scene title
   beside_bar title
+  snapshot
+  kill "$(< "$OUT/Terminal.pid")"
+  wait_for "the window did not close" windows_are 'all(.[]; .title != "Terminal")'
+  scene window_close
+  drawn window_close
   [[ $(date +%H%M) == "$minute" ]] || fail "the minute changed during the scenes"
 }
 
