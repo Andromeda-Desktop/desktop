@@ -562,7 +562,7 @@ void LinkService::showReceivedLink(
       .persistInHistory = true,
       .icon = "andromeda-glyph:device-mobile",
   };
-  const std::string browser = i18n::tr("notifications.internal.link-open-browser");
+  // The address in the body puts the button for the browser on the card (notification_link.h).
   if (here.has_value()) {
     const NoticeCode open = [entry = *here, url](std::uint32_t, const std::string& token) {
       if (!app_handoff::openIn(entry, url, token)) {
@@ -573,7 +573,6 @@ void LinkService::showReceivedLink(
     notice.icon = here->icon;
     notice.buttons = {
         {"default", {}, open},
-        {"browser", browser, notice.target},
         {"continue", i18n::tr("notifications.internal.link-continue-here"), open},
     };
   } else if (!phoneApp.empty()) {
@@ -581,12 +580,9 @@ void LinkService::showReceivedLink(
     notice.body = i18n::tr("notifications.internal.link-app-missing", "app", phoneApp) + "\n" + url;
     // The Store's search also offers the phone as the source of an app that no catalog has.
     notice.buttons = {
-        {"browser", browser, notice.target},
         {"get", i18n::tr("notifications.internal.link-get-app"),
          NoticeTarget::AppAction{"dev.andromeda.AppStore", "search", {phoneApp}}},
     };
-  } else {
-    notice.buttons = {{"open", i18n::tr("notifications.internal.link-open"), notice.target}};
   }
   (void)m_notifications.addInternal(std::move(notice));
 }

@@ -266,17 +266,17 @@ int main() {
   const auto hasAction = [&](const std::string& key) { return std::ranges::contains(notifications.all().front().actions, key); };
   daemon.emit("Received", std::string("a"), std::string("link"), std::string("https://maps.example/place/1"));
   pump([&] { return shown() == 1; });
-  TEST_CHECK(hasAction("continue") && hasAction("browser") && !hasAction("open"));
+  TEST_CHECK(hasAction("continue") && !hasAction("get"));
   TEST_CHECK(notifications.all().front().body == "https://maps.example/place/1");
   notifications.close(notifications.all().front().id);
   daemon.emit("Received", std::string("a"), std::string("link"), std::string("https://news.example/1"));
   pump([&] { return shown() == 1; });
-  TEST_CHECK(hasAction("open") && !hasAction("continue"));
+  TEST_CHECK(!hasAction("get") && !hasAction("continue"));
   notifications.close(notifications.all().front().id);
   daemon.emit("LinkApp", std::string("a"), std::string("https://news.example/2"), std::string("org.news"), std::string("News"));
   daemon.emit("Received", std::string("a"), std::string("link"), std::string("https://news.example/2"));
   pump([&] { return shown() == 1; });
-  TEST_CHECK(hasAction("get") && hasAction("browser") && !hasAction("open"));
+  TEST_CHECK(hasAction("get") && !hasAction("continue"));
   notifications.close(notifications.all().front().id);
 
   // What a running app shows goes to the phone as a link. An app that gives none, or no web address, sends nothing.

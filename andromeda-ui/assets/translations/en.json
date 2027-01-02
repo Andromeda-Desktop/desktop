@@ -2940,7 +2940,6 @@
       "link-received-link": "Link from {device}",
       "link-continue": "{app}, from {device}",
       "link-continue-here": "Continue here",
-      "link-open-browser": "Open in browser",
       "link-app-missing": "{app} is not on this computer.",
       "link-get-app": "Get the app",
       "link-no-address": "{app} can't continue on your phone",
