@@ -146,7 +146,47 @@ fn set_paint_inked(ctx: &mut RenderContext, p: &Paint, ink: impl Fn(Rgb) -> Rgb)
         Paint::Radial { c, r, stops: s } => {
             ctx.set_paint(peniko::Gradient::new_radial((f64::from(c.0), f64::from(c.1)), *r).with_stops(stops(s).as_slice()))
         }
+        // (Filled by `fill_painted`; here only what a soft edge's bands need.)
+        Paint::Box { from, to, stops: s } => {
+            let c = (f64::from(from.x + from.w / 2.0), f64::from(from.y + from.h / 2.0));
+            ctx.set_paint(peniko::Gradient::new_radial(c, (to.w.max(to.h) / 2.0).max(0.01)).with_stops(stops(s).as_slice()))
+        }
     }
+}
+
+/// Fill `path` with `p`. A box gradient is four ramps: to the left and right sides, then to the top
+/// and bottom ones over the triangles where the way down is the further one. They meet where both
+/// have the same colour.
+fn fill_painted(ctx: &mut RenderContext, path: &BezPath, p: &Paint, opts: &RenderOptions) {
+    let Paint::Box { from, to, stops } = p else {
+        set_paint(ctx, p, opts);
+        ctx.fill_path(path);
+        return;
+    };
+    ctx.push_clip_layer(path);
+    let (l, t, r, b) = (to.x, to.y, to.right(), to.bottom());
+    let (fl, ft, fr, fb) = (from.x, from.y, from.right(), from.bottom());
+    let (my, mx) = ((ft + fb) / 2.0, (fl + fr) / 2.0);
+    let ramps = [
+        ([(l, t), (mx, t), (mx, b), (l, b)], (fl, my), (l, my)),
+        ([(mx, t), (r, t), (r, b), (mx, b)], (fr, my), (r, my)),
+        ([(l, t), (r, t), (fr, ft), (fl, ft)], (mx, ft), (mx, t)),
+        ([(l, b), (r, b), (fr, fb), (fl, fb)], (mx, fb), (mx, b)),
+    ];
+    for (corners, p0, p1) in ramps {
+        if (p0.0 - p1.0).abs() + (p0.1 - p1.1).abs() < 0.01 {
+            continue;
+        }
+        let mut area = BezPath::new();
+        for (i, (x, y)) in corners.into_iter().enumerate() {
+            let at = (f64::from(x), f64::from(y));
+            if i == 0 { area.move_to(at) } else { area.line_to(at) }
+        }
+        area.close_path();
+        set_paint(ctx, &Paint::Linear { p0, p1, stops: stops.clone() }, opts);
+        ctx.fill_path(&area);
+    }
+    ctx.pop_layer();
 }
 
 fn color(c: Rgb, alpha: f32) -> peniko::Color {
@@ -1242,8 +1282,7 @@ fn draw_path(ctx: &mut RenderContext, fr: &Frame, it: &Draw) {
     }
     ctx.set_transform(fr.view);
     if let Some(f) = fill {
-        set_paint(ctx, f, fr.opts);
-        ctx.fill_path(&path);
+        fill_painted(ctx, &path, f, fr.opts);
     }
     if let Some(s) = stroke {
         // Width 0 (or none) is a hairline.
@@ -1360,8 +1399,7 @@ fn draw_shape(ctx: &mut RenderContext, fr: &Frame, it: &Draw) {
         return;
     }
     if let Some(f) = fill {
-        set_paint(ctx, f, fr.opts);
-        ctx.fill_path(&path);
+        fill_painted(ctx, &path, f, fr.opts);
     }
     if let Some(s) = stroke {
         ctx.set_paint(color(fr.opts.ink(*s), 1.0));

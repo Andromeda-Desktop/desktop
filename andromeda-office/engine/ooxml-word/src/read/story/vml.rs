@@ -305,6 +305,7 @@ impl Reader<'_> {
         let stroke = freeform_stroke.filter(|_| !transparent);
         let stroke_width = attr("strokeweight").and_then(|v| measure(v, 1.0)).unwrap_or(0.75).clamp(0.0, 100.0);
         let fill = vml_fill(shape, shapetype);
+        let picture = if fill.is_some() { self.vml_picture_fill(shape, shapetype, rels).map(Arc::new) } else { None };
         let cap = match stroke_prop("endcap", None) {
             Some("square") => craft_wordmodel::connector::LineCap::Square,
             Some("round") => craft_wordmodel::connector::LineCap::Round,
@@ -434,7 +435,7 @@ impl Reader<'_> {
                 story,
                 freeform,
                 effects: Default::default(),
-                extra: ShapeExtra { cap, ..Default::default() },
+                extra: ShapeExtra { cap, picture, ..Default::default() },
             });
         }
         // A freeform: its `path`, in its `coordsize` space; a `v:fill` with no opacity
@@ -463,12 +464,12 @@ impl Reader<'_> {
                 story: None,
                 freeform: Some(Arc::new(f)),
                 effects: Default::default(),
-                extra: ShapeExtra { cap, ..Default::default() },
+                extra: ShapeExtra { cap, picture, ..Default::default() },
             });
         }
         let freeform = drawn.and_then(|(f, _, by_kind)| (!by_kind).then_some(f));
         let kind = if freeform.is_some() { ShapeKind::Freeform } else { kind? };
-        let mut extra = ShapeExtra { cap, ..Default::default() };
+        let mut extra = ShapeExtra { cap, picture, ..Default::default() };
         // A horizontal rule (`o:hr`, a pasted `<hr>`): across `o:hrpct` tenths of a percent of its
         // line, or its own width (`o:hrpct="0"`); a width of 0 with no percentage is the whole
         // line. `o:hralign` places a shorter one (Word, measured: 50 % centred, left, right).
@@ -540,6 +541,21 @@ impl Reader<'_> {
             effects: Default::default(),
             extra,
         })
+    }
+
+    /// The picture a shape is filled with: its `v:fill`'s, across the whole shape (`type="frame"`)
+    /// or repeated at its own size (`tile`, `pattern`).
+    fn vml_picture_fill(&mut self, shape: &El, shapetype: Option<&El>, rels: &Rels) -> Option<craft_wordmodel::connector::PictureFill> {
+        let f = shape.child("v:fill").or_else(|| shapetype.and_then(|t| t.child("v:fill")))?;
+        let tiled = match f.attr("type")? {
+            "frame" => false,
+            "tile" | "pattern" => true,
+            _ => return None,
+        };
+        let media = self.media_for(rels, f.attr("r:id").or_else(|| f.attr("o:relid"))?)?;
+        let size = if tiled { self.doc.media.get(&media).and_then(|b| wordcraft_geom::picture::dimensions(b)) } else { None };
+        let tile = size.map(|(w, h)| [0.0, 0.0, w as f32 * 0.75, h as f32 * 0.75]);
+        Some(craft_wordmodel::connector::PictureFill { media, tile, ..Default::default() })
     }
 
     /// An OLE object (`w:object`, ECMA-376 §17.3.3.19): shown as its picture (VML, or a DrawingML
