@@ -1,0 +1,17 @@
+[package]
+name = "deckcraft-fonts"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The fonts of slides: Andromeda's office fonts as PowerPoint uses them, with fallback by cluster and shaping by item"
+
+[lints]
+workspace = true
+
+[dependencies]
+harfrust = { workspace = true }
+kurbo = { workspace = true }
+log = { workspace = true }
+skrifa = { workspace = true }
+unicode-bidi = { workspace = true }
+wordcraft-fonts = { workspace = true }

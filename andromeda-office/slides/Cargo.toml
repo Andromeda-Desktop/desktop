@@ -1,0 +1,20 @@
+[package]
+name = "andromeda-slides"
+version = "0.1.0"
+edition = "2024"
+rust-version.workspace = true
+license = "GPL-3.0-or-later"
+publish = false
+description = "PowerPoint files for Andromeda: opened, drawn as PowerPoint does, edited, presented, and saved with everything nobody touched kept byte for byte"
+
+[lints]
+workspace = true
+
+[dependencies]
+deckcraft-fonts = { workspace = true }
+deckcraft-model = { workspace = true }
+deckcraft-pptx = { workspace = true }
+deckcraft-ppt = { workspace = true }
+deckcraft-render = { workspace = true }
+deckcraft-text = { workspace = true }
+kurbo = { workspace = true }

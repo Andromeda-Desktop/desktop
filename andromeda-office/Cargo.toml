@@ -1,7 +1,7 @@
 # Andromeda's engine for Office files. Word first; README.md says what each part is and where it began.
 [workspace]
 resolver = "3"
-members = ["engine/*", "word"]
+members = ["engine/*", "slides", "word"]
 
 [workspace.package]
 version = "0.1.0"
@@ -44,9 +44,19 @@ craft-math = { path = "engine/math" }
 craft-metafile = { path = "engine/metafile" }
 craft-offcrypto = { path = "engine/offcrypto" }
 craft-opc = { path = "engine/opc" }
+craft-pptx = { path = "engine/ooxml-slides" }
 craft-wordmodel = { path = "engine/wordmodel" }
 craft-xml = { path = "engine/xml" }
 craft-zip = { path = "engine/zip" }
+deckcraft-anim = { path = "engine/slide-anim" }
+deckcraft-color = { path = "engine/slide-color" }
+deckcraft-fonts = { path = "engine/slide-fonts" }
+deckcraft-geom = { path = "engine/slide-geom" }
+deckcraft-model = { path = "engine/slide-model" }
+deckcraft-ppt = { path = "engine/slide-ppt" }
+deckcraft-pptx = { path = "engine/slide-pptx" }
+deckcraft-render = { path = "engine/slide-render" }
+deckcraft-text = { path = "engine/slide-text" }
 encoding_rs = "0.8"
 harfrust = "0.15"
 image = { version = "0.25", default-features = false }
@@ -60,9 +70,11 @@ skrifa = "0.47"
 thiserror = "2"
 unicode-bidi = "0.3"
 unicode-linebreak = "0.1"
+unicode-properties = { version = "0.1", features = ["general-category"] }
 unicode-script = "0.5"
 unicode-segmentation = "1"
 url = "2.5"
+vello_common = { version = "0.2", default-features = false }
 vello_cpu = "0.2"
 wordcraft-doc = { path = "engine/word-doc" }
 wordcraft-docbin = { path = "engine/word-docbin" }
