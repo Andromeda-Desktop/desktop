@@ -219,6 +219,9 @@ void PluginShortcut::handleResult(const scripting::ScriptResult& result) {
   if (patch.updateIntervalMs.has_value()) {
     m_updateTimer.setInterval(*patch.updateIntervalMs);
   }
+  if (patch.minUpdateIntervalMs.has_value()) {
+    m_updateTimer.setLeastInterval(*patch.minUpdateIntervalMs);
+  }
   if (changed) {
     // The control center polls our state each update pass; kick one.
     PanelManager::instance().refresh();

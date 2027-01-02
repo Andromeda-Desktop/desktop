@@ -136,6 +136,8 @@ namespace scripting {
     std::optional<ScriptColorPatch> glyphColor;
     std::optional<bool> visible;
     std::optional<int> updateIntervalMs;
+    // From the runtime, not the script: no update sooner than this while its processor time is spent; 0 for none.
+    std::optional<int> minUpdateIntervalMs;
 
     // Control-center shortcut fields (the `shortcut.*` namespace).
     std::optional<std::string> label;
@@ -168,6 +170,7 @@ namespace scripting {
           && !glyphColor.has_value()
           && !visible.has_value()
           && !updateIntervalMs.has_value()
+          && !minUpdateIntervalMs.has_value()
           && !label.has_value()
           && !iconOn.has_value()
           && !iconOff.has_value()
@@ -269,6 +272,9 @@ namespace scripting {
     bool coalesce = false;
     // This call may be dropped when the queue is full.
     bool droppable = false;
+    // A frame the script draws by itself, not for something the user does: it is charged to the script's processor
+    // time, and left out while that is spent.
+    bool frame = false;
     // Coalescing stream this call belongs to; empty means the callback name.
     // Callbacks whose relative order matters (a graph's pointer position and
     // its pointer leave) share one key so the newest event always wins.
@@ -297,6 +303,7 @@ namespace scripting {
     // When true, this event may be dropped to make room once the queue is full
     // (state-echo callbacks such as onHover, where a missed edge is harmless).
     bool droppable = false;
+    bool frame = false;
     int callbackRef = 0;
     process::RunResult commandResult;
     // AsyncFileResult payload.

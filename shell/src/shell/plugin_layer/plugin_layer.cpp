@@ -168,8 +168,9 @@ bool PluginLayer::initialize(const scripting::PluginLayerConfig& config) {
       return;
     }
     // Coalesced like the desktop-widget path: a slow script only ever sees the latest frame.
-    (void)m_runtime->enqueueCallStrings(
-        "onFrameTick", std::format("{:.3F}", deltaMs), {}, makeScriptSnapshot(), /*coalesce=*/true
+    (void)m_runtime->enqueueCallArgs(
+        "onFrameTick", {std::format("{:.3F}", deltaMs), std::string()}, makeScriptSnapshot(),
+        {.coalesce = true, .frame = true}
     );
     m_surface->requestRedraw();
   });
@@ -456,6 +457,9 @@ void PluginLayer::handleScriptResult(const scripting::ScriptResult& result) {
   }
   if (patch.updateIntervalMs.has_value()) {
     m_updateTimer.setInterval(*patch.updateIntervalMs);
+  }
+  if (patch.minUpdateIntervalMs.has_value()) {
+    m_updateTimer.setLeastInterval(*patch.minUpdateIntervalMs);
   }
   if (patch.uiTree.has_value() && (!m_tree.has_value() || *patch.uiTree != *m_tree)) {
     m_tree = *patch.uiTree;
