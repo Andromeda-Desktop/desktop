@@ -163,6 +163,10 @@ pub struct Settings {
     /// natural spacing; by default Word stretches it to the margin like a wrapped line.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub do_not_expand_shift_return: bool,
+    /// `w:adjustLineHeightInTable`: the section's document grid sets the line pitch of text in
+    /// table cells too; without it, Word lays out cell text off the grid.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub adjust_line_height_in_table: bool,
     /// Keep contextual paragraph spacing inside legacy table cells (`allowSpaceOfSameStyleInTable`).
     /// Word ignores the layout override in compatibility mode 15, but the flag still round-trips.
     pub allow_space_of_same_style_in_table: bool,
@@ -375,6 +379,7 @@ impl Default for Settings {
             asian_space_breaks: false,
             no_default_table_style: false,
             do_not_expand_shift_return: false,
+            adjust_line_height_in_table: false,
             allow_space_of_same_style_in_table: false,
             do_not_suppress_indentation: false,
             grid_h: DEFAULT_GRID,

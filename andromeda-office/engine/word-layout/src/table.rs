@@ -953,13 +953,25 @@ fn table_frame(ctx: &mut Ctx, t: &Table, avail: f32, depth: usize, in_cell: bool
 }
 
 pub fn layout_table(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], avail: f32, depth: usize, in_cell: bool) -> TableLayout {
-    layout_table_rows(ctx, story, t, path, avail, depth, RowScope::All { in_cell })
+    off_grid(ctx, |ctx| layout_table_rows(ctx, story, t, path, avail, depth, RowScope::All { in_cell }))
+}
+
+/// Lay out text in cells: its lines stand on the section's line grid only where the file asks for
+/// it (`w:adjustLineHeightInTable`, which East Asian versions of Word write).
+fn off_grid<T>(ctx: &mut Ctx, lay: impl FnOnce(&mut Ctx) -> T) -> T {
+    let grid = ctx.grid;
+    if !ctx.doc.settings.adjust_line_height_in_table {
+        ctx.grid.line = None;
+    }
+    let out = lay(ctx);
+    ctx.grid = grid;
+    out
 }
 
 /// Lay out only the first `count` rows of `t`, keeping column widths, borders, and vertical-merge
 /// boundaries true to the whole table (for look-ahead checks like `table_start_need`).
 pub(crate) fn layout_table_prefix(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], avail: f32, depth: usize, count: usize) -> TableLayout {
-    layout_table_rows(ctx, story, t, path, avail, depth, RowScope::Prefix(count))
+    off_grid(ctx, |ctx| layout_table_rows(ctx, story, t, path, avail, depth, RowScope::Prefix(count)))
 }
 
 #[derive(Clone, Copy)]
