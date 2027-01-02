@@ -1990,12 +1990,12 @@ notes = "Entry is a directory. Own meson tree (apps/player/meson.build). Without
 
 [[feature]]
 name = "apps: Viewer"
-keywords = ["viewer", "image viewer", "pdf", "document viewer", "photo", "print a document", "recent documents", "keep reading", "highlight color", "remove highlight", "rotate a page", "turn a page", "read a note", "comment", "fill in a form", "sign a pdf", "save a copy", "compress pdf", "pdf password", "merge pdf", "split pdf", "reorder pages", "page numbers", "watermark", "crop pages", "read a pdf aloud", "fit the text to the window", "reading view"]
+keywords = ["viewer", "image viewer", "pdf", "document viewer", "photo", "print a document", "recent documents", "keep reading", "highlight color", "remove highlight", "rotate a page", "turn a page", "read a note", "comment", "fill in a form", "sign a pdf", "save a copy", "compress pdf", "pdf password", "merge pdf", "split pdf", "reorder pages", "page numbers", "watermark", "crop pages", "read a pdf aloud", "fit the text to the window", "reading view", "word file", "docx", "edit a word file", "office"]
 module = "shell"
 entry = ["apps/viewer/src", "apps/viewer/meson.build", "andromeda-app-kit/src/app/print_dialog.cpp", "andromeda-preview/helper/src/edit.rs", "andromeda-preview/helper/src/copy.rs", "andromeda-preview/pdf/src"]
 test = "tests/e2e/viewer_pdf.sh"
 build = "shell"
-notes = "Entry is a directory. Own meson tree (apps/viewer/meson.build)."
+notes = "Entry is a directory. Own meson tree (apps/viewer/meson.build). Word files: src/word_edit.cpp, andromeda-preview/helper/src/word.rs and the engine in andromeda-office (README.md there), tests/e2e/viewer_word.sh."
 
 [[feature]]
 name = "apps: Calculator"
