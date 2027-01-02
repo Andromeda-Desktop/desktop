@@ -341,6 +341,12 @@ impl PropCtx {
                         _ => VertAlign::Baseline,
                     })
                 }
+                "w:fitText" => {
+                    c.fit_text = tw(k, "w:val").filter(|w| *w > 0.0).map(|width| craft_wordmodel::props::FitText {
+                        id: k.attr("w:id").and_then(int).and_then(|v| i32::try_from(v).ok()).unwrap_or(0),
+                        width: width.min(1584.0),
+                    });
+                }
                 "w:eastAsianLayout" => {
                     let l = east_asian_layout(k);
                     c.east_asian_layout = (l != EastAsianLayout::default()).then_some(l);

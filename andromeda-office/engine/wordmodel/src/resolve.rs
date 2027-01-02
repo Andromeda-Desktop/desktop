@@ -44,6 +44,8 @@ pub struct ResolvedChar {
     /// A mark over or under each character (Font › Emphasis mark).
     #[serde(default)]
     pub emphasis: crate::props::EmphasisMark,
+    /// Text that fills a width of its own (see `CharProps`).
+    pub fit_text: Option<crate::props::FitText>,
     /// OpenType ligatures (`w14:ligatures`); `None` = the shaper's default (standard and
     /// contextual).
     #[serde(default)]
@@ -106,6 +108,7 @@ impl ResolvedChar {
             position: c.position.unwrap_or(0.0).clamp(-800.0, 800.0),
             kern: c.kern.filter(|k| k.is_finite()).unwrap_or(0.0).clamp(0.0, 1638.0),
             emphasis: c.emphasis.unwrap_or_default(),
+            fit_text: c.fit_text.filter(|f| f.width.is_finite() && f.width > 0.0),
             ligatures: c.ligatures,
             outline: c.outline.unwrap_or(false),
             shadow: c.shadow.unwrap_or(false),

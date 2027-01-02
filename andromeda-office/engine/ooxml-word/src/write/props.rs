@@ -147,6 +147,10 @@ pub fn rpr_inner(w: &mut W, c: &CharProps) {
     if let Some(s) = c.shading {
         w.empty("w:shd", &[("w:val", "clear"), ("w:color", "auto"), ("w:fill", &s.hex())]);
     }
+    if let Some(f) = c.fit_text.filter(|f| f.width.is_finite() && f.width > 0.0) {
+        let (val, id) = (((f.width * 20.0).round() as i32).to_string(), f.id.to_string());
+        w.empty("w:fitText", &[("w:val", &val), ("w:id", &id)]);
+    }
     if let Some(v) = c.vert_align {
         w.val(
             "w:vertAlign",

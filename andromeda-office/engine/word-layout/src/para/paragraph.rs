@@ -2,7 +2,7 @@ use wordcraft_doc::para::Wrap;
 use super::bidi::{Dir, bidi_levels, visual_order};
 use super::builder::{Builder, left_out, overstrike};
 use super::chars::caps_char;
-use super::grid::{auto_space, balance_widths, snap_chars};
+use super::grid::{auto_space, balance_widths, fit_text, snap_chars};
 use super::justify::hyphenation_points;
 use super::lines::break_lines;
 use super::model::{ClKind, Cluster, Enclosed, Glyph, Label, LabelRun, ParaEnv, RubyLayout, StyleRun, undrawable_bullet};
@@ -131,7 +131,9 @@ fn paragraph_props(p: &Paragraph, env: &ParaEnv) -> ResolvedPara {
             1.0
         };
         let grid = env.grid.chars.map_or(0.0, |c| c - env.grid.font_size);
-        rp.set_char_units(normal + grid, rc.size * scale + rc.spacing + grid);
+        // Word saves half the gap it gave text that fills a width.
+        let spacing = rc.spacing * if rc.fit_text.is_some() { 2.0 } else { 1.0 };
+        rp.set_char_units(normal + grid, rc.size * scale + spacing + grid);
     }
     // Spacing in lines: a line is the section's line pitch when it has a line grid.
     if rp.space_lines.iter().any(|l| *l != 0.0) {
@@ -822,6 +824,7 @@ pub(crate) fn layout_para_in(p: &Paragraph, env: &ParaEnv, db: &wordcraft_fonts:
     if rp.snap_to_grid {
         snap_chars(&mut sh.b, &p.text, &env.grid);
     }
+    fit_text(&mut sh.b);
     // Text snapping to every cell of a character grid (`snapToChars`) keeps to its cells. On a
     // `linesAndChars` grid Word keeps the automatic space, as on a line grid (#6584).
     let auto_space = if rp.snap_to_grid && env.grid.snap_all && env.grid.chars.is_some() {

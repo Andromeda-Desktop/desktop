@@ -113,6 +113,50 @@ pub(super) fn balance_widths(b: &mut Builder, p: &Paragraph, doc: &Document) {
     }
 }
 
+/// Text that fills a width of its own (`w:fitText`): its letters stand in equal gaps that make the
+/// runs of one region exactly as wide, none after the last, whatever spacing the file saved for
+/// them. Text too wide for it is drawn narrower, by whole percents, with what is left after the
+/// last letter (measured in Word).
+pub(super) fn fit_text(b: &mut Builder) {
+    let region = |b: &Builder, k: usize| {
+        let c = b.clusters.get(k).filter(|c| matches!(c.kind, ClKind::Text | ClKind::Space))?;
+        b.styles.get(c.style as usize)?.rc.fit_text
+    };
+    let mut at = 0;
+    while at < b.clusters.len() {
+        let Some(fit) = region(b, at) else {
+            at += 1;
+            continue;
+        };
+        let end = (at..b.clusters.len()).find(|k| region(b, *k) != Some(fit)).unwrap_or(b.clusters.len());
+        let n = end - at;
+        let own = |b: &Builder, k: usize| {
+            let c = b.clusters.get(k)?;
+            Some((c.adv - b.styles.get(c.style as usize)?.rc.spacing).max(0.0))
+        };
+        let natural: f32 = (at..end).filter_map(|k| own(b, k)).sum();
+        if n > 1 && natural > 0.0 && natural.is_finite() {
+            let squeeze = if natural > fit.width { ((fit.width / natural * 100.0).round() / 100.0).max(0.01) } else { 1.0 };
+            let rest = fit.width - natural * squeeze;
+            let gap = if squeeze < 1.0 { 0.0 } else { rest / (n - 1) as f32 };
+            let mut narrowed: Vec<u32> = Vec::new();
+            for k in at..end {
+                let Some(wide) = own(b, k) else { continue };
+                let last = k + 1 == end;
+                let Some(c) = b.clusters.get_mut(k) else { continue };
+                c.adv = wide * squeeze + if !last { gap } else if squeeze < 1.0 { rest } else { 0.0 };
+                if squeeze < 1.0 && !narrowed.contains(&c.style) {
+                    narrowed.push(c.style);
+                    if let Some(st) = b.styles.get_mut(c.style as usize) {
+                        Arc::make_mut(&mut st.rc).scale *= squeeze;
+                    }
+                }
+            }
+        }
+        at = end;
+    }
+}
+
 /// The room automatic spacing leaves after a Latin character drawn in `st`: half its face's
 /// average character width, the figure a platform's text metrics report. Times New Roman gives
 /// 0.199 of the font size, Calibri 0.258, Cambria 0.304 (see [`auto_space`]). A face that is

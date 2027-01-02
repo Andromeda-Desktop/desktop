@@ -368,6 +368,9 @@ pub struct CharProps {
     /// Kept for round trip; layout doesn't apply it yet.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub east_asian_layout: Option<EastAsianLayout>,
+    /// The text is spread or squeezed to a width (`w:fitText`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fit_text: Option<FitText>,
     /// Hyperlink target: a URL, or `#bookmark` for an internal link.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub link: Option<String>,
@@ -380,6 +383,14 @@ pub struct CharProps {
     /// Tracked formatting change (`w:rPrChange`): the formatting before it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fmt_change: Option<Box<PropChange<CharProps>>>,
+}
+
+/// `w:fitText`: runs next to each other with the same `id` fill `width` points together.
+#[derive(Clone, Copy, Debug, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct FitText {
+    pub id: i32,
+    pub width: f32,
 }
 
 /// East Asian typography settings of a run (ISO/IEC 29500-1 §17.3.2.10, `w:eastAsianLayout`):
@@ -582,7 +593,7 @@ impl CharProps {
     }
 
     fn minus_run_visibility(&mut self, base: &CharProps) {
-        drop_same_fields!(self, base; web_hidden, snap_to_grid, emphasis);
+        drop_same_fields!(self, base; web_hidden, snap_to_grid, emphasis, fit_text);
     }
 
     fn minus_script_style(&mut self, base: &CharProps) {
@@ -622,7 +633,7 @@ impl CharProps {
     }
 
     fn overlay_run_visibility(&mut self, patch: &CharProps) {
-        overlay_fields!(self, patch; web_hidden, snap_to_grid, emphasis);
+        overlay_fields!(self, patch; web_hidden, snap_to_grid, emphasis, fit_text);
     }
 
     fn overlay_script_style(&mut self, patch: &CharProps) {
