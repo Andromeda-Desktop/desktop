@@ -112,6 +112,9 @@ install_symlink(_old_nepali,
   pointing_to: get_option('prefix') / get_option('datadir') / 'fontconfig' / 'conf.avail' / _old_nepali,
 )
 
+# The name and icon of its window in the bar and the dock. It opens from a file, so no launcher lists it.
+install_data('data/andromeda-preview.desktop', install_dir: get_option('datadir') / 'applications')
+
 configure_file(
   input: 'data/org.gnome.NautilusPreviewer.service.in',
   output: 'org.gnome.NautilusPreviewer.service',
