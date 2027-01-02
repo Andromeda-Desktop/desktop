@@ -50,6 +50,21 @@ killed() {
   ((got == 12)) || { echo "FAIL: after a killed build only $got jobs run at once"; return 1; }
 }
 
+killed_beside() { # a killed build's jobs come back while another one goes on
+  machine 16 32000 20000
+  mkdir own
+  (cd own && project f 700)
+  project c 200
+  run c & sleep 0.6
+  DESKTOP_BUILD_POOL=$PWD/pool "$build" ninja -C own/f > f.out 2>&1 & going=$!
+  sleep 0.6
+  kill -9 "$(head -n 1 pool.users)"
+  sleep 13
+  got=$(awk '{ n += $1 } END { print n }' own/log)
+  kill "$going" && wait "$going" || true
+  ((got >= 11 && got <= 13)) || { echo "FAIL: beside a killed build $got jobs run at once, not 12"; return 1; }
+}
+
 sized() { # <cores> <total MB> <jobs>
   machine "$1" "$2" "$(($2 / 2))"
   project a 30
@@ -91,6 +106,24 @@ short() { # <function that takes the room away> <number of its arguments> <arg..
   wait "$running"
 }
 
+few() { # both slots are taken: a build of a few files runs all the same, one of many waits
+  unset DESKTOP_BUILD_MEMINFO DESKTOP_BUILD_CORES CI
+  export DESKTOP_BUILD_SLOTS=$PWD/slot
+  sources() { # <dir> <files>
+    mkdir "$1"
+    printf 'rule c\n  command = touch $out\n  description = Compiling $out\n' > "$1/build.ninja"
+    for ((i = 0; i < $2; i++)); do echo "build o$i: c"; done >> "$1/build.ninja"
+  }
+  sources few 3; sources many 40
+  flock slot.0.lock sleep 9 & flock slot.1.lock sleep 9 &
+  sleep 0.5
+  timeout 6 "$build" ninja -C few > few.out 2>&1 || { echo "FAIL: a build of 3 files waits for a slot"; cat few.out; return 1; }
+  [[ -f few/o2 ]] || { echo "FAIL: the small build built nothing"; return 1; }
+  timeout 2 "$build" ninja -C many > many.out 2>&1 && { echo "FAIL: a build of 40 files does not wait for a slot"; return 1; }
+  [[ ! -f many/o0 ]] || { echo "FAIL: a build of 40 files ran without a slot"; return 1; }
+  wait
+}
+
 parts=()
 part() { # <name> <function> [arg...]
   mkdir "$work/$1"
@@ -99,6 +132,7 @@ part() { # <name> <function> [arg...]
 }
 part shared shared
 part killed killed
+part killed_beside killed_beside
 part small sized 4 8000 2
 part middle sized 16 16000 6
 part little_memory sized 16 8000 2
@@ -106,6 +140,7 @@ part little_memory_clang env_sized 1000 16 8000 4
 part least sized 2 2000 1
 part short_memory short machine 3 8 32000 1000
 part near_the_limit short slice 1 15500
+(($(nproc) < 8)) || part few few
 failed=0
 for p in "${parts[@]}"; do wait "$p" || failed=1; done
 ((failed == 0)) || exit 1
