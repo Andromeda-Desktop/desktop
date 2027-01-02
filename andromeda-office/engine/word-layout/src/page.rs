@@ -47,6 +47,9 @@ pub(crate) struct PageBuilder<'a> {
     /// The previous paragraph ended with a page break (its mark stayed with the break): the next
     /// paragraph, first on the new page, gets no space before (Word).
     pub(crate) after_break_mark: bool,
+    /// A floating table too tall for its page just ended here, run on like one in the text: a line
+    /// that only asks to start below it stands beside it (Word).
+    pub(crate) beside_table: bool,
     /// A continuous section started on this page right under the paragraph above (`prev`): not
     /// under a taller column of the section before.
     pub(crate) prev_at_top: bool,

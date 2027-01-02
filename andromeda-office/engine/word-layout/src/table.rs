@@ -1754,10 +1754,13 @@ fn split_row_with(row: &RowLayout, cut: f32, whole_cells: bool) -> Option<(RowLa
     let mut kept_cells = vec![false; cells.len()];
     let mut cut_through = vec![false; cells.len()];
     for ((((items, splits), m), kept), through) in cells.iter().zip(&splits).zip(&mut moved).zip(&mut kept_cells).zip(&mut cut_through) {
+        // Where the text above ends in the cell.
+        let mut above = f32::MAX;
         for (it, &split) in items.iter().zip(splits) {
             if background(it) {
                 continue;
             }
+            let over = std::mem::replace(&mut above, if let Placed::Lines { para, l0, l1, y, .. } = it { crate::item_bottom(*y, para, *l0, *l1).unwrap_or(f32::MAX) } else { f32::MAX });
             let mut runs_over = |top: f32, bottom: f32| *through |= top < limit - 0.01 && bottom > limit + 0.01;
             let top = if let Some(r) = it.turned_bounds() {
                 // Turned text moves as a whole, like a picture.
@@ -1776,7 +1779,10 @@ fn split_row_with(row: &RowLayout, cut: f32, whole_cells: bool) -> Option<(RowLa
                         (split < *l1).then(|| {
                             let Some(l) = para.lines.get(split) else { return *y };
                             runs_over(y + l.top - base, y + l.top - base + l.height);
-                            y + l.top - base
+                            // A paragraph that moves on whole keeps its space before in a table
+                            // (Word: only outside one does the top of a page take it away).
+                            let gap = if split == 0 { (y - over).clamp(0.0, para.rp.space_before.max(0.0)) } else { 0.0 };
+                            y + l.top - base - gap
                         })
                     }
                     Placed::Image { rect, .. } | Placed::Shape { rect, .. } | Placed::Graphic { rect, .. } | Placed::Clip { rect, .. } => {

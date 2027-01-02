@@ -347,6 +347,7 @@ fn row_can_start(
 }
 
 pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, t: &wordcraft_doc::Table, block: usize, body_top: f32) {
+    let mut ran_on = false;
     pb.prev = None;
     // A page break before the first row's paragraph moves the whole table to a new page, as
     // Word does (and as an ODT table starting a page opens). Before the table is laid out, so
@@ -376,6 +377,7 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, t: &wordcraft_doc
         // Too tall for a page: Word lets it run across pages like a table in the text, from its
         // own left edge.
         tl.x = float_table_x(pb, tl.width, &f, legacy, ctx.mirror) - pb.col_x();
+        ran_on = true;
     }
     // Its own space above (ODT), not at the top of a page.
     if !pb.at_top() {
@@ -730,6 +732,7 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, t: &wordcraft_doc
     }
     // Its own space below (ODT).
     pb.y += table_space(t.props.space_after);
+    pb.beside_table = ran_on;
 }
 
 /// The most space a table's own space above or below can add, points (22 inches, Word's

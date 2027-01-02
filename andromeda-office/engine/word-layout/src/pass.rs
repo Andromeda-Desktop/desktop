@@ -239,6 +239,7 @@ fn new_page_builder<'p>(
         orig_bottom: 0.0,
         prev: None,
         after_break_mark: false,
+        beside_table: false,
         prev_at_top: false,
         joint: None,
         next_starts_page: false,

@@ -1450,6 +1450,13 @@ fn place_para_in_flow(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block:
     let top_moved = (pb.top - section_top).abs() > 0.01;
     f.fresh_at = f.fresh(pb).then(|| spot(pb));
     pb.y += before;
+    if std::mem::take(&mut pb.beside_table)
+        && let Some(l) = f.pl.lines.first()
+        && l.end == LineEnd::LineBreak
+        && p.text.get(l.start..l.stop).is_some_and(|t| t.trim_matches(wordcraft_doc::para::LINE_BREAK).is_empty())
+    {
+        pb.y -= (before + l.height).min(pb.y - pb.top);
+    }
     let mut rooms = Rooms::of(ctx, block, &f.pl);
     let applied_before = f.keep_together(ctx, pb, rooms, before);
     // A different top only matters when there is something to wrap around, or when the
