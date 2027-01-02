@@ -249,6 +249,34 @@ pub const SELECT_WORD: u32 = 1;
 pub const SELECT_LINE: u32 = 2;
 
 /// a = kind (KIND_*), b = page count, c/d = first page size in 1/100 pt.
+/// A Word file: where somebody writes, what is selected, how it looks there. a = `PEN_*`. Reply `OP_PEN_REPLY`; `PEN_TEXT`:
+/// `OP_SELECT_REPLY` with the words that are selected.
+pub const OP_PEN: u32 = 96;
+/// Changes a Word file. a = `PEN_WRITE`..., b = what of it, c = 1: a step of its own, though it goes on with the typing
+/// before it; fd = the place as `OP_PEN_REPLY` gave it or nothing for where the last change ended, a line break, how typed
+/// text looks (as `pen_looks` reads it), a line break, then the text. Reply `OP_EDIT_REPLY`.
+pub const OP_PEN_CHANGE: u32 = 97;
+/// Nothing moves.
+pub const PEN_WHERE: u32 = 0;
+/// b = 0 the caret, 1 up to here, 2 a word, 3 a paragraph; c = page; payload = 2 f32 in points.
+pub const PEN_PRESS: u32 = 1;
+/// b = the key, in the order of `andromeda_word::pen::Key`, c = 1: the selection goes along.
+pub const PEN_KEY: u32 = 2;
+pub const PEN_TEXT: u32 = 3;
+/// The text in place of what is selected.
+pub const PEN_WRITE: u32 = 0;
+/// A new paragraph.
+pub const PEN_ENTER: u32 = 1;
+/// b = 0 back, 1 forward, 2 a word back, 3 a word forward.
+pub const PEN_RUB: u32 = 2;
+/// What is selected looks as the second line says.
+pub const PEN_LOOK: u32 = 3;
+/// a = bytes of the place, b = rectangles of the selection, c = 1: it can be written in, 2: it holds something the file
+/// doesn't; fd = u32 the caret's page (`u32::MAX`: none), 3 f32 its x, top and height in points, u32 how the text there
+/// looks (1 bold, 2 italic, 4 under, 8 struck, then 2 bits for above and below, 2 for how it is set, 1 when it has a
+/// colour), f32 its size or 0, u32 that colour, u32 bytes of its font and of its style, then u32 page and 4 f32 for each
+/// rectangle, then the place, the font and the style.
+pub const OP_PEN_REPLY: u32 = 0xac;
 pub const OP_INFO_REPLY: u32 = 0x81;
 /// a = page, b = width, c = height, d = stride; fd = ARGB32 premultiplied pixels (cairo layout).
 pub const OP_PAGE: u32 = 0x82;
@@ -374,6 +402,8 @@ pub const OP_ERROR: u32 = 0xff;
 
 pub const KIND_TEXT: u32 = 1;
 pub const KIND_PDF: u32 = 2;
+/// A Word file: the info reply is as for a PDF.
+pub const KIND_WORD: u32 = 4;
 /// Info reply for media: b = width, c = height, d = duration in ms, e = FLAG_* bits.
 pub const KIND_MEDIA: u32 = 3;
 pub const FLAG_VIDEO: u32 = 1;

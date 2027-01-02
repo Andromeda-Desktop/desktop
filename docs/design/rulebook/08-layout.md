@@ -146,6 +146,9 @@
   which shows with one tab too, so opening a second never moves the files. A tab is as wide as its
   name, at most 240, with the room of its close button kept while it is alone; with too little room the widest give
   way first (user, 2026-12-28).
+  In the Viewer the caption keeps what every document needs in one place, whatever tool is in hand: Undo and Redo before
+  the name, and after the tools Print, Share and Save last. Save is a split capsule, accent while there are changes and
+  fill_2 without; the button beside it saves a copy, and Share only shares (user, 2027-01-02).
 - **Sidebars never collapse for good:** each has a toggle in the caption (F9) and a key that reopens it into its main
   task (Ctrl+F opens the Viewer sidebar with focus in search).
 - **Narrow windows keep a strip of the sidebar** (user, 2026-11-08 and 2026-12-28), in every app, from the shared window:

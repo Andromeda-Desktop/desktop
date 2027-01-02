@@ -10,4 +10,7 @@ namespace preview {
   // Picks the renderer for a shared-mime-info content type (docs/search.md §5 renderer table).
   [[nodiscard]] FileKind kindForContentType(std::string_view contentType);
 
+  // A Word file that our own engine opens.
+  [[nodiscard]] bool isWordType(std::string_view contentType);
+
 } // namespace preview

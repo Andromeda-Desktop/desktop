@@ -214,6 +214,12 @@ namespace preview {
     inline constexpr std::uint32_t Compare = 65;
     // a = a pair of pages of Compared: what else looks different on them -> CompareLooked.
     inline constexpr std::uint32_t CompareLook = 66;
+    // A Word file: a = kPen*, b and c as for that kind -> PenReply, or SelectReply with the words for kPenText.
+    inline constexpr std::uint32_t Pen = 96;
+    // Changes a Word file: a = kPen*, b = what of it, c = 1: no one step with the typing before; fd = the place of the
+    // last PenReply or nothing for where the last change ended, a line break, looks with a tab after each, a line break,
+    // the text -> EditReply.
+    inline constexpr std::uint32_t PenChange = 97;
     inline constexpr std::uint32_t InfoReply = 0x81;
     inline constexpr std::uint32_t Page = 0x82;
     inline constexpr std::uint32_t TextReply = 0x83;
@@ -238,6 +244,9 @@ namespace preview {
     inline constexpr std::uint32_t LinksReply = 0x8d;
     // a = pictures; data (a > 0) = 2 u32 each: its page, and 1 for a JPEG or 0 for a PNG.
     inline constexpr std::uint32_t CopyInsideReply = 0xa9;
+    // a = bytes of the place, b = boxes, c = 1: it can be written in; data = what WordEdit::take() in
+    // apps/viewer/src/word_edit.cpp reads.
+    inline constexpr std::uint32_t PenReply = 0xac;
     // a = page, b = texts; data (b > 0) = what readFlow() in apps/viewer/src/spoken_text.h reads.
     inline constexpr std::uint32_t FlowReply = 0xaa;
     // a = page, b = blocks; data (b > 0) = what flowing::read() in apps/viewer/src/flowing_text.h reads.
@@ -314,6 +323,18 @@ namespace preview {
   inline constexpr std::uint32_t kScanLit = 8;
   inline constexpr std::uint32_t kScanNone = 16;  // no scan
   inline constexpr std::uint32_t kScanWords = 32; // its data ends with the words the page had, as ScanKeep takes them
+  // op::Pen: nothing moves; a press (b = 0 the caret, 1 up to here, 2 a word, 3 a paragraph, c = page, payload = 2 f32 in
+  // points); a key (c = 1: the selection goes along); the words that are selected.
+  inline constexpr std::uint32_t kPenWhere = 0;
+  inline constexpr std::uint32_t kPenPress = 1;
+  inline constexpr std::uint32_t kPenKey = 2;
+  inline constexpr std::uint32_t kPenText = 3;
+  // op::PenChange: text in place of what is selected; a new paragraph; takes something out (b = 0 back, 1 forward, 2 a word
+  // back, 3 a word forward); another look.
+  inline constexpr std::uint32_t kPenWrite = 0;
+  inline constexpr std::uint32_t kPenEnter = 1;
+  inline constexpr std::uint32_t kPenRub = 2;
+  inline constexpr std::uint32_t kPenLook = 3;
   inline constexpr std::uint32_t kPasswordRequired = 7;
   inline constexpr std::uint32_t kNotPdf = 8;
   inline constexpr std::uint32_t kDamaged = 9;
@@ -359,7 +380,7 @@ namespace preview {
   inline constexpr std::uint32_t kHiddenFiles = 16;
   inline constexpr std::uint32_t kHiddenScripts = 32;
 
-  enum class HelperKind : std::uint8_t { Text, Pdf, Media, MediaSoftware, Font, Copy, Compare };
+  enum class HelperKind : std::uint8_t { Text, Pdf, Word, Media, MediaSoftware, Font, Copy, Compare };
 
   // Closes the fd when the last copy goes away.
   class SharedFd {

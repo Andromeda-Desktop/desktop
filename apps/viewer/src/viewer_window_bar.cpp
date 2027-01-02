@@ -136,7 +136,6 @@ namespace viewer {
   }
 
   void ViewerWindow::forgetTools() {
-    m_undoButton = nullptr;
     m_toolSwitch = nullptr;
     m_filledLabel = nullptr;
     m_saveButton = nullptr;
@@ -238,13 +237,9 @@ namespace viewer {
       m_hideView->addTools(*bar, wide);
       return bar;
     }
-    bar->addChild(ui::button({.out = &m_undoButton, .glyph = std::string("arrow-back-up"), .glyphSize = Tokens::sizeSymbol * s,
-                              .enabled = m_depth > 0, .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("viewer.commands.undo"),
-                              .radius = Tokens::sizeControlM * s / 2.0F, .width = Tokens::sizeControlM * s,
-                              .height = Tokens::sizeControlM * s, .onClick = [this] { undo(); }}));
     if (arranging()) {
       m_pagesView->addTools(*bar, wide);
-      bar->addChild(ui::button({.text = i18n::tr("viewer.commands.save-copy"), .variant = ButtonVariant::Primary,
+      bar->addChild(ui::button({.text = i18n::tr("viewer.commands.save-copy"), .variant = ButtonVariant::Default,
                                 .radius = Tokens::sizeControlM * s / 2.0F, .height = Tokens::sizeControlM * s,
                                 .onClick = [this] { m_window.commands().run("file.save-copy"); }}));
       return bar;
@@ -320,7 +315,7 @@ namespace viewer {
                                 .radius = Tokens::sizeControlM * s / 2.0F, .height = Tokens::sizeControlM * s,
                                 .onClick = [this] { showNextEmpty(); }}));
     }
-    bar->addChild(ui::button({.out = &m_saveButton, .text = i18n::tr("viewer.commands.save-copy"), .variant = ButtonVariant::Primary,
+    bar->addChild(ui::button({.out = &m_saveButton, .text = i18n::tr("viewer.commands.save-copy"), .variant = ButtonVariant::Default,
                               .radius = Tokens::sizeControlM * s / 2.0F, .height = Tokens::sizeControlM * s,
                               .onClick = [this] { m_window.commands().run("file.save-copy"); }}));
     return bar;

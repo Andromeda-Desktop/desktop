@@ -132,6 +132,8 @@ namespace {
     // floor no longer fit beside the labelled one.
     Node* update = nullptr;
     Node* updateFolded = nullptr;
+    Flex* lead = nullptr;   // holds the app's controls before the title; out of the row while there are none
+    Node* yields = nullptr; // leaves the row when the title needs the room
 
     Node* spacer = nullptr; // holds the accessory's place while it is on the line under the header
 
@@ -242,7 +244,7 @@ namespace {
         if (!child->visible() || !child->participatesInLayout()) {
           continue;
         }
-        if (child.get() == update || child.get() == updateFolded) {
+        if (child.get() == update || child.get() == updateFolded || child.get() == yields) {
           continue;
         }
         ++shown;
@@ -257,6 +259,11 @@ namespace {
       const bool fitUpdate = update != nullptr && update->participatesInLayout();
       if (fitUpdate) {
         ++shown;
+      }
+      // Measured while it shows: a hidden node has no size.
+      if (yields != nullptr) {
+        yields->setVisible(true);
+        yields->setParticipatesInLayout(true);
       }
       used += gap() * static_cast<float>(std::max(0, shown - 1));
       if (title != nullptr) {
@@ -274,6 +281,14 @@ namespace {
         update->setVisible(!fold);
         updateFolded->setVisible(fold);
         used += fold ? updateFolded->measure(renderer, {}).width : wide;
+      }
+      if (yields != nullptr) {
+        const float wide = yields->measure(renderer, {}).width + gap();
+        // The title comes first, until it has half as much again as its minimum.
+        const bool room = w - used - wide >= std::min(natural, 1.5F * titleMin) + widths.floor;
+        yields->setVisible(room);
+        yields->setParticipatesInLayout(room);
+        used += room ? wide : 0.0F;
       }
       // Narrow windows: the accessory gives up room down to nothing before the title drops under its minimum, and
       // the window buttons never leave the row.
@@ -2163,6 +2178,13 @@ void AppWindow::rebuildHeaderAccessory() {
       header->insertChildAt(index, takeHeaderAccessory(*header));
       return removed;
     });
+    if (header->lead != nullptr) {
+      swapPart([&] {
+        auto removed = header->lead->children().empty() ? nullptr : header->lead->removeChild(header->lead->children().front().get());
+        fillHeaderLead(*header);
+        return removed;
+      });
+    }
   });
 }
 
@@ -2514,6 +2536,16 @@ std::unique_ptr<Node> AppWindow::takeHeaderAccessory(Flex& row) {
   return accessory;
 }
 
+void AppWindow::fillHeaderLead(Flex& row) {
+  Flex& lead = *static_cast<HeaderRow&>(row).lead;
+  auto controls = m_headerLead();
+  lead.setVisible(controls != nullptr);
+  lead.setParticipatesInLayout(controls != nullptr);
+  if (controls != nullptr) {
+    lead.addChild(std::move(controls));
+  }
+}
+
 void AppWindow::wireTitleArea(InputArea& area) {
   const float s = m_uiScale;
   area.setCursorShape(CursorShape::Text);
@@ -2627,6 +2659,10 @@ std::unique_ptr<Flex> AppWindow::buildHeader() {
       header->addChild(std::move(toggle));
     }
   }
+  if (m_headerLead) {
+    header->addChild(ui::row({.out = &header->lead, .align = FlexAlign::Center}));
+    fillHeaderLead(*header);
+  }
   const auto& titleType = m_config.contentCard ? Tokens::typeHeadline : Tokens::typeTitle3;
   auto title = ui::row({.align = FlexAlign::Center, .clipChildren = true});
   header->titleRow = title.get();
@@ -2694,6 +2730,7 @@ std::unique_ptr<Flex> AppWindow::buildHeader() {
   if (m_config.moreMenu) {
     auto more = buildMoreButton(i18n::tr("desk.window.more"), [this](float, float) { openMoreMenu(); });
     m_moreButton = more.get();
+    header->yields = m_config.moreMenuYields ? m_moreButton : nullptr;
     header->addChild(std::move(more));
   }
 

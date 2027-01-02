@@ -1,0 +1,26 @@
+[package]
+name = "andromeda-word"
+version = "0.1.0"
+edition = "2024"
+rust-version.workspace = true
+license = "GPL-3.0-or-later"
+publish = false
+description = "Word files for Andromeda: opened, laid out as Word does, drawn, searched, and saved with everything nobody touched kept byte for byte"
+
+[lints]
+workspace = true
+
+[dependencies]
+craft-zip = { workspace = true }
+craft-xml = { workspace = true }
+wordcraft-doc = { workspace = true }
+wordcraft-docx = { workspace = true }
+wordcraft-docbin = { workspace = true }
+wordcraft-geom = { workspace = true }
+wordcraft-fonts = { workspace = true }
+wordcraft-layout = { workspace = true }
+wordcraft-render = { workspace = true }
+zip = { version = "9.8.2", default-features = false, features = ["deflate-flate2"] }
+
+[dev-dependencies]
+serde_json = "1"

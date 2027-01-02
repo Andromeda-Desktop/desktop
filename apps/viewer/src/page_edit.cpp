@@ -678,12 +678,9 @@ namespace viewer {
     if (x1 <= x0 || y1 <= y0 || m_host.helper() == nullptr) {
       return;
     }
-    struct Drawn {
-      std::vector<std::pair<RectF, preview::HelperReply>> tiles;
-      WordPlaces places;
-    };
     auto drawn = std::make_shared<Drawn>();
     drawn->places = std::move(places);
+    drawn->caret = caret;
     for (std::uint32_t y = y0; y < y1; y += kMostTile) {
       for (std::uint32_t x = x0; x < x1; x += kMostTile) {
         const std::uint32_t w = std::min(kMostTile, x1 - x);
@@ -691,7 +688,7 @@ namespace viewer {
         const RectF box{static_cast<float>(x) / scale, static_cast<float>(y) / scale, static_cast<float>(x + w) / scale, static_cast<float>(y + h) / scale};
         const bool last = x + w == x1 && y + h == y1;
         m_host.helper()->request({.op = preview::op::RenderTile, .a = m_host.renderPage(open->page), .b = wide, .c = x, .d = y, .e = w << 16U | h},
-                                 [this, open, drawn, box, w, h, last, caret, alive = std::weak_ptr<bool>(m_alive)](const preview::HelperReply& reply) {
+                                 [this, open, drawn, box, w, h, last, alive = std::weak_ptr<bool>(m_alive)](const preview::HelperReply& reply) {
           if (alive.expired()) {
             return;
           }
@@ -713,27 +710,53 @@ namespace viewer {
           if (!std::ranges::contains(m_patches, open->patch)) {
             return;
           }
-          dropPatch(*open->patch);
-          open->patch->pieces.clear();
-          open->words.setPlaces(std::move(drawn->places));
-          open->caret = open->more || open->writing ? caret : std::nullopt;
-          m_host.window->updateInPlace([&](Renderer& renderer) {
-            for (const auto& [at, tile] : drawn->tiles) {
-              const auto bytes = tile.data->bytes();
-              open->patch->pieces.push_back({.box = at, .texture = renderer.textureManager().loadFromRaw(
-                                                            bytes.data(), bytes.size(), static_cast<int>(tile.msg.b), static_cast<int>(tile.msg.c),
-                                                            static_cast<int>(tile.msg.d), PixmapFormat::BGRA)});
-            }
-            paint(open->page);
-          });
-          if (open == m_open) {
-            follow();
-            m_keys->tell(TextInputChangeCause::Other);
-          }
-          m_host.window->invalidate();
+          m_uploads.clear();
+          wear(open, drawn);
         });
       }
     }
+  }
+
+  void PageEdit::wear(const std::shared_ptr<Open>& open, const std::shared_ptr<Drawn>& drawn) {
+    std::vector<Piece> pieces;
+    bool worn = false;
+    m_host.window->updateInPlace([&](Renderer& renderer) {
+      for (const auto& [at, tile] : drawn->tiles) {
+        const auto bytes = tile.data->bytes();
+        pieces.push_back({.box = at, .texture = renderer.textureManager().loadFromRaw(
+                                         bytes.data(), bytes.size(), static_cast<int>(tile.msg.b), static_cast<int>(tile.msg.c),
+                                         static_cast<int>(tile.msg.d), PixmapFormat::BGRA)});
+        if (!pieces.back().texture.valid()) {
+          return;
+        }
+      }
+      // All of it is there: the letters before it go, and the caret moves.
+      dropPatch(*open->patch);
+      open->patch->pieces = std::move(pieces);
+      open->words.setPlaces(std::move(drawn->places));
+      open->caret = open->more || open->writing ? drawn->caret : std::nullopt;
+      paint(open->page);
+      worn = true;
+    });
+    m_again.stop();
+    if (!worn) {
+      for (const Piece& piece : pieces) {
+        m_host.drop(piece.texture);
+      }
+      if (m_uploads.failed(0, std::chrono::steady_clock::now())) {
+        m_again.start(*m_uploads.wait(std::chrono::steady_clock::now()), [this, open, drawn] {
+          if (std::ranges::contains(m_patches, open->patch)) {
+            wear(open, drawn);
+          }
+        });
+      }
+      return;
+    }
+    if (open == m_open) {
+      follow();
+      m_keys->tell(TextInputChangeCause::Other);
+    }
+    m_host.window->invalidate();
   }
 
   void PageEdit::finish() {
@@ -1204,7 +1227,9 @@ namespace viewer {
       for (const auto& patch : m_patches) {
         for (const Piece& piece : patch->page == page ? patch->pieces : std::vector<Piece>{}) {
           auto image = ui::image({.fit = ImageFit::Stretch, .width = (piece.box.x1 - piece.box.x0) * zoom, .height = (piece.box.y1 - piece.box.y0) * zoom});
-          image->setExternalTexture(renderer, piece.texture);
+          if (piece.texture.generation == renderer.textureManager().generation()) { // else it went with its GL context
+            image->setExternalTexture(renderer, piece.texture);
+          }
           place(std::move(image), {piece.box.x0 * zoom, piece.box.y0 * zoom, piece.box.x1 * zoom, piece.box.y1 * zoom});
         }
       }
@@ -1279,6 +1304,7 @@ namespace viewer {
   }
 
   void PageEdit::syncBar() {
+    m_host.history();
     if (const Bar now = barNow(); now != m_bar) {
       m_bar = now;
       m_host.bars();

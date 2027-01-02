@@ -23,6 +23,7 @@
 #include "image_loader.h"
 #include "page_text.h"
 #include "page_edit.h"
+#include "word_edit.h"
 #include "flow_view.h"
 #include "pages_view.h"
 #include "scan_pages.h"
@@ -34,6 +35,7 @@
 #include "ui/controls/multi_click.h"
 #include "ui/controls/zoom_area.h"
 #include "ui/palette.h"
+#include "upload_retry.h"
 
 #include <array>
 #include <chrono>
@@ -44,6 +46,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <variant>
 #include <vector>
 
@@ -193,10 +196,13 @@ namespace viewer {
     [[nodiscard]] std::unique_ptr<Node> build(Renderer& renderer, float width, float height);
     // The caption's tools: the words, print and share; a find button while the sidebar is hidden.
     [[nodiscard]] std::unique_ptr<Node> buildCaption();
+    [[nodiscard]] std::unique_ptr<Node> buildHistory(); // undo and redo, before the title; null without a PDF
     void fitCaption(Renderer& renderer, Node& caption, float available);
     // The sidebar's search capsule; null when the document cannot be searched.
     [[nodiscard]] std::unique_ptr<Node> buildSearch();
-    [[nodiscard]] bool isPdf() const noexcept { return m_mode == Mode::Pdf; }
+    [[nodiscard]] bool isPdf() const noexcept { return m_mode == Mode::Pdf && !m_word; }
+    // A Word file, which shows its pages as a PDF does.
+    [[nodiscard]] bool isWord() const noexcept { return m_mode == Mode::Pdf && m_word; }
     // Its file is a PDF, whether its pages are there yet or not.
     [[nodiscard]] bool holdsPdf() const;
     // The file opens when it is first shown: one of many must not cost what an open one does.
@@ -297,8 +303,11 @@ namespace viewer {
       std::uint32_t height = 0;
       std::uint32_t stride = 0;
       std::uint32_t requestedWidth = 0;
-      // Uploaded on the next build; the pixels are then dropped.
+      // The pixels go once they are a texture. That one waits in `next` until it can take the place of what is shown.
+      TextureHandle next;
       TextureHandle texture;
+      int nextTurn = 0; // of the page when the pixels, or `next`, were drawn
+      int turn = 0;     // when `texture` was
     };
     struct Job {
       enum class Kind : std::uint8_t { Page, Tile, Thumb };
@@ -317,6 +326,7 @@ namespace viewer {
     struct Tile {
       std::size_t page = 0;
       std::uint32_t pageWidth = 0; // 0 after an edit: rendered again on the next pass
+      std::uint32_t drawn = 0;     // the page width its texture is for
       std::uint32_t x = 0;
       std::uint32_t y = 0;
       Page px;
@@ -467,7 +477,19 @@ namespace viewer {
     void dropHelper();
     // All that belongs to the pages on screen goes; the changes and what is saved of them stay.
     void clearDocument();
-    void layOutPages(const preview::HelperMsg& info);
+    void layOutPages(const preview::HelperMsg& info, const std::vector<PageSize>& sizes = {}); // without them it asks
+    [[nodiscard]] static std::vector<PageSize> sizesIn(const preview::HelperReply& reply);
+    // What the pages showed of the version before: each stays until its page of this one is drawn.
+    struct Before {
+      std::vector<Page> pages;
+      std::vector<Page> thumbs;
+      std::vector<float> shapes; // width by height
+    };
+    std::optional<Before> m_before;
+    void lendThumbs(); // to the pages side by side, which draw their own larger
+    void takeThumbs(); // and theirs, back
+    void keepBefore();
+    void wearBefore();
     // The helper ended while the document is open (viewer_window_repair.cpp): another one gets the file as it was
     // opened and every change again. Until it has them m_lost is true, and new changes wait in m_again.
     void watchHelper();
@@ -481,13 +503,26 @@ namespace viewer {
     void queueTiles();
     void queueThumbs();
     void pump();
+    static constexpr UploadRetry::Key kPhotoKey = 2ULL << 32U;
+    [[nodiscard]] static UploadRetry::Key thumbKey(std::size_t page) { return 1ULL << 32U | page; }
     [[nodiscard]] static std::uint64_t tileKey(std::size_t page, std::uint32_t tx, std::uint32_t ty);
     void dropTile(Tile& tile);
     void requestTile(const Job& job);
+    void arrivedFor(std::size_t page); // what was on its way for it
     void showTile(Tile& tile);
     [[nodiscard]] Image* placeTile(const Tile& tile);
     void requestRender(std::vector<Page>& cache, std::size_t page, std::uint32_t width);
     void dropPage(Page& page);
+    // One that is not needed now.
+    void releasePage(std::vector<Page>& cache, std::size_t page);
+    // A page shows its texture, or its small picture until that one comes, turned as the page is now.
+    void dressPage(Renderer& renderer, std::size_t page);
+    void dressImage(Renderer& renderer, Image* image, std::size_t page, const Page& own, const Page& other) const;
+    // After an edit or a zoom a page keeps what it shows until all of the new is there, then it changes in one frame:
+    // its picture, the tiles in view, and the ink that stood for what was not drawn yet.
+    void swapPage(std::size_t page) { m_swaps.insert(page); }
+    void finishSwap(std::size_t page);
+    void dropOldTiles(std::optional<std::size_t> page = std::nullopt); // of every page without one
     void showRender(std::vector<Page>& cache, std::size_t page);
     void fillMarks(std::size_t page);
     void addInkSegment(Node* layer, const annot::Point& a, const annot::Point& b, float pen, std::uint32_t rgb);
@@ -495,7 +530,19 @@ namespace viewer {
     void refreshMarks();
     void refreshLabels();
     void revealThumb(std::size_t page);
-    [[nodiscard]] TextureHandle pageTexture(Renderer& renderer, Page& page);
+    // Forgets textures that went with their GL context; true when the picture has to be drawn again.
+    [[nodiscard]] static bool lostPicture(Renderer& renderer, Page& page);
+    void unloadDropped(Renderer& renderer);
+    // Makes the pixels a texture, next to the one that is shown. False when that failed: nothing changed then.
+    [[nodiscard]] bool stagePicture(Renderer& renderer, Page& page);
+    void wearPicture(Page& page); // the staged one in place of the other
+    // Both, for a picture that changes alone; with `key` it waits its turn after a failure.
+    void freshenPicture(Renderer& renderer, Page& page, UploadRetry::Key key);
+    [[nodiscard]] bool stageTile(Renderer& renderer, Tile& tile);
+    void wearTile(Renderer& renderer, Tile& tile);
+    void uploadFailed(UploadRetry::Key key);
+    void retryUploads();
+    void requestSoon();
     void onScroll();
     void search(const std::string& query);
     void scanNext();
@@ -550,7 +597,10 @@ namespace viewer {
     void changeLater(const Change& change); // for the next helper
     // Edit: the text and pictures of the pages (viewer_window_edit.cpp).
     void enterEdit();
+    void enterWord();
+    void keepInView(std::size_t page, const RectF& area); // scrolls as far as it takes
     std::unique_ptr<PageEdit> m_edit;
+    std::unique_ptr<WordEdit> m_wordEdit; // of a Word file
     // The Pages view (viewer_window_pages.cpp).
     [[nodiscard]] bool arranging() const { return m_mode == Mode::Pdf && m_tool == Tool::Arrange && m_pagesView; }
     void enterPages();
@@ -571,6 +621,8 @@ namespace viewer {
     void setFlowSize(int step);
     std::unique_ptr<FlowView> m_flow;
     bool m_flowing = false;       // chosen for this document
+    Timer m_flowWait;        // until its first page is read
+    bool m_flowRead = false; // it is, or takes too long
     float m_flowWheel = 0.0F;     // turns that made no whole step yet
     std::size_t m_restoreBlock = 0; // of the page to restore
     float m_restoreDown = 0.0F;   // below the top of that page, in points of the file
@@ -581,6 +633,7 @@ namespace viewer {
     bool m_noOffice = false; // what makes one is not here
     bool m_makeAgain = false; // though there is one
     bool m_unlocked = false;     // opened with a password
+    bool m_word = false;
     bool m_lockedOffice = false; // the password is for the Office file
     Button* m_makePdfButton = nullptr;
     std::function<void(const DocumentGroup&)> m_makePdf;
@@ -773,6 +826,7 @@ namespace viewer {
     // Forget the scene nodes of one build part: the tree they were in is gone.
     void forgetNodes();
     void forgetCaption();
+    void forgetCaptionEnd(); // the part after the title
     void forgetSidebar();
     // What a save writes to: the file, only while it is the version `over`, or a copy beside it.
     struct SaveTo {
@@ -787,7 +841,9 @@ namespace viewer {
       std::unique_ptr<OpenedFile> file;
       std::unique_ptr<preview::HelperClient> helper;
       bool withPassword = false;
+      std::vector<PageSize> sizes; // of its pages, as far as they were read
     };
+    void readSizes(const preview::HelperMsg& info, std::uint64_t look); // of m_next, then shows it
     void follow(); // watches m_path
     void sayChanged();
     void readAgain(std::unique_ptr<OpenedFile> file, bool withPassword = false);
@@ -853,6 +909,23 @@ namespace viewer {
     AppLoop& m_loop;
     AppWindow& m_window;
     Button* m_shareButton = nullptr;
+    Flex* m_saveBar = nullptr; // Save and the button beside it, in one capsule
+    Button* m_saveNow = nullptr;
+    Button* m_saveMore = nullptr;
+    Box* m_saveLine = nullptr;
+    Button* m_undoButton = nullptr;
+    Button* m_redoButton = nullptr;
+    enum class SaveLook : std::uint8_t { Unchanged, Unsaved, Saved };
+    std::optional<SaveLook> m_saveLook; // of m_saveBar
+    bool m_savedHere = false;           // since the document was opened
+    std::unique_ptr<Node> buildSave();
+    void syncSave();
+    void syncHistory();
+    [[nodiscard]] bool canUndo() const;
+    [[nodiscard]] bool canRedo() const;
+    void fileToShare(std::function<void(const std::filesystem::path&)> ready);
+    void writeTo(const std::filesystem::path& path, std::function<void(bool ok)> done); // the document with its changes
+    void saveWordCopy(desk::FileChooser* chooser);
     Button* m_printButton = nullptr; // a PDF's; these two hide with the share button
     Button* m_viewButton = nullptr;
     StateStore& m_state;
@@ -945,7 +1018,16 @@ namespace viewer {
     [[nodiscard]] const PageLink* linkAt(std::size_t page, float x, float y) const;
     void follow(const PageLink& link);
     std::unordered_map<std::uint64_t, Tile> m_tiles; // by tileKey
+    std::vector<Tile> m_oldTiles; // of the zoom before, under the new ones until all of those are there
+    std::unordered_set<std::size_t> m_swaps;
+    std::unordered_map<std::size_t, int> m_coming;             // renders under way that a swap waits for, by page
+    std::unordered_map<std::size_t, std::uint64_t> m_drawnAt; // the render a page shows, or will with its swap
+    UploadRetry m_uploads; // by page, its tiles with it, and by thumbKey
+    Timer m_uploadAgain;
+    bool m_requestsSoon = false;
     std::vector<Job> m_jobs;
+    Timer m_sharpen; // a zoom that came to rest
+    bool m_exact = false;
     float m_pixels = 1.0F;    // device px per logical px m_jobs was last made for
     float m_queuedTop = 0.0F; // the scroll offset m_jobs was last made for
     bool m_scrollsUp = false;
@@ -975,7 +1057,9 @@ namespace viewer {
     Button* m_zoomIn = nullptr;
     Button* m_findButton = nullptr;
     Segmented* m_wordSwitch = nullptr; // the words of a caption with room for them; null in a split pane
-    bool m_wordsFolded = false; // into one button
+    enum class CaptionFit : std::uint8_t { All, Close, OneWord, NoShare, SaveAlone };
+    CaptionFit m_captionFit = CaptionFit::All;
+    [[nodiscard]] CaptionFit captionFit(float width) const;
     Button* m_wordButton = nullptr;    // the word in hand in a split pane's caption
     Node* m_root = nullptr;            // what build() made
     Node* m_bars = nullptr;            // over the pages
@@ -988,7 +1072,6 @@ namespace viewer {
     Segmented* m_toolSwitch = nullptr; // the tools of the word in hand
     Button* m_filledLabel = nullptr;
     Button* m_saveButton = nullptr;
-    Button* m_undoButton = nullptr;
     void forgetTools(); // the bar that held them is going
     std::vector<Node*> m_colorRings; // of the mark tool's colours
     void zoomMenu();
@@ -1004,6 +1087,8 @@ namespace viewer {
     std::array<AnimationManager::Id, 3> m_columnAnims{}; // scale, shift x, shift y
     bool m_columnSettles = false; // the next page column springs to rest
     void holdColumn();
+    // The pages get another width without a column to lead over: what is in the middle of the view stays there.
+    void keepPlace(float viewHeight, const std::function<void()>& apply);
     void settleColumn();
     void showColumn();
     void resetColumn();
@@ -1050,6 +1135,7 @@ namespace viewer {
     // How many changes the helper's document holds, and how many when the file on disk, or a copy, last matched; empty
     // once undo went below that and another change came.
     std::size_t m_depth = 0;
+    std::size_t m_lastDepth = 0; // after the last change that was not taken back
     std::optional<std::size_t> m_savedDepth = 0;
     std::optional<std::size_t> m_copiedDepth;
     int m_changing = 0; // changes on their way to the helper

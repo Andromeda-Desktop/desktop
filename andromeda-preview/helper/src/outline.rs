@@ -74,7 +74,7 @@ impl Pdf {
 }
 
 /// Chapters as `OP_OUTLINE_REPLY` says.
-fn listed(chapters: &[Chapter]) -> Result<(u32, Option<OwnedFd>), u32> {
+pub(crate) fn listed(chapters: &[Chapter]) -> Result<(u32, Option<OwnedFd>), u32> {
     let (mut rows, mut titles, mut count) = (Vec::new(), Vec::new(), 0);
     for c in chapters {
         let title: String = c.title.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();

@@ -2213,6 +2213,14 @@ namespace andromeda {
     return nlohmann::json{{"ok", std::move(commits)}};
   }
 
+  nlohmann::json IpcCommands::outputFrames(Server& server, std::string_view /*arg*/) {
+    nlohmann::json frames = nlohmann::json::object();
+    for (const auto& output : server.outputs()) {
+      frames[output->wlr()->name] = output->takeFrameTimes([&server, wlr = output->wlr()] { return server.recorderReady(wlr); });
+    }
+    return nlohmann::json{{"ok", std::move(frames)}};
+  }
+
   nlohmann::json IpcCommands::windowCommits(Server& server, std::string_view /*arg*/) {
     nlohmann::json windows = nlohmann::json::object();
     for (const auto& view : server.views()) {
@@ -2521,6 +2529,11 @@ namespace andromeda {
        IpcCommandGroup::Harness, true, &IpcCommands::displayPixel, nullptr},
       {"output-commits", "", "committed frame count per output", IpcCommandGroup::Harness, false,
        &IpcCommands::outputCommits, nullptr},
+      {"output-frames", "",
+       "per output: when each frame that changed something was committed, in ns, since the last call, as a capture's "
+       "presentation time names it; the first call begins, and a frame then waits up to 50 ms for a capture that did not "
+       "ask for it yet (harness only)",
+       IpcCommandGroup::Harness, false, &IpcCommands::outputFrames, nullptr},
       {"window-commits", "", "per window: frames drawn, and commits that laid its frame out again (harness only)",
        IpcCommandGroup::Harness, false, &IpcCommands::windowCommits, nullptr},
       {"output-test-modes", "<output> <mode>...",

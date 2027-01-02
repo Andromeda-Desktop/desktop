@@ -124,6 +124,21 @@ Files: andromeda-ui/assets/emoji.json andromeda-ui/assets/unicode.json
 Copyright: 1991-2026 Unicode, Inc.
 License: Unicode-3.0
 
+Files: andromeda-office/engine/*
+Copyright: 2026 ArtCraft Team and the WordCraft and craft-libs contributors
+           2026 The Andromeda authors
+License: Expat or Apache-2.0
+Comment: Began from https://github.com/storytold/wordcraft and https://github.com/storytold/craft-libs.
+
+Files: andromeda-office/engine/word-fonts/src/office_fonts.txt
+Copyright: 2026 Elia Hilse, The OpenOOXML Project
+License: Apache-2.0
+Comment: Out of the tables of https://github.com/openooxml/betteroffice.
+
+Files: andromeda-office/engine/word-fonts/fonts/*
+Copyright: The authors that the OFL file of each font names
+License: OFL-1.1
+
 Files: andromeda-preview/pdf/data/glyphs.txt
 Copyright: 2002-2019 Adobe (http://www.adobe.com/)
 License: BSD-3-Clause

@@ -8,6 +8,7 @@
 #include "page_words.h"
 #include "render/core/texture_handle.h"
 #include "ui/controls/multi_click.h"
+#include "upload_retry.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -57,6 +58,7 @@ namespace viewer {
       std::function<void(TextureHandle)> drop;    // no longer shown
       std::function<bool()> changing;             // other changes are on their way
       std::function<void()> bars;                 // what they say changed
+      std::function<void()> history;              // the typing has another step to take back, or to make again
       std::function<void(std::string text)> toast;
       std::function<desk::FileChooser*()> chooser;
     };
@@ -83,11 +85,13 @@ namespace viewer {
     // A step inside the open words; false: there is none.
     bool undo();
     bool redo();
+    [[nodiscard]] bool writing() const { return m_open != nullptr; }
+    [[nodiscard]] bool canUndo() const { return m_open && m_open->words.canUndo(); }
+    [[nodiscard]] bool canRedo() const { return m_open && m_open->words.canRedo(); }
 
     void build(std::size_t page, Node& sheet); // into a page that was built
     void forget();                             // the pages are gone
     void forgetBar();
-    [[nodiscard]] bool writing() const { return m_open != nullptr; }
     void addTools(Flex& bar, bool wide);
 
   private:
@@ -108,6 +112,11 @@ namespace viewer {
     struct Piece {
       RectF box;
       TextureHandle texture;
+    };
+    struct Drawn { // of the words as they are now
+      std::vector<std::pair<RectF, preview::HelperReply>> tiles;
+      WordPlaces places;
+      std::optional<std::size_t> caret;
     };
     struct Patch {
       std::size_t page = 0;
@@ -161,6 +170,7 @@ namespace viewer {
     void moved();  // the caret did
     void write(const std::shared_ptr<Open>& open);
     void show(const std::shared_ptr<Open>& open, WordPlaces places, std::optional<std::size_t> caret);
+    void wear(const std::shared_ptr<Open>& open, const std::shared_ptr<Drawn>& drawn);
     void close(const std::shared_ptr<Open>& open);
     void refuse(std::uint32_t error);
     void key(std::uint32_t sym, std::uint32_t utf32, std::uint32_t modifiers, bool preedit);
@@ -208,6 +218,8 @@ namespace viewer {
     std::vector<Node*> m_layers; // on the sheets, by page; the patches and then the marks
     Box* m_caret = nullptr;
     Timer m_blink;
+    UploadRetry m_uploads;
+    Timer m_again;
     bool m_caretShown = true;
     std::unique_ptr<Keys> m_keys;
     Bar m_bar;
