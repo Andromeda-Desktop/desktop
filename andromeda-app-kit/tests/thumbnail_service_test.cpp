@@ -190,6 +190,51 @@ TEST_MAIN(thumbnail_service) {
   turn(0);
   expect(kept.peek("photo").id.value() == 0, "a release with no acquire in its turn drops the texture");
 
+  // A window goes away while its picture is being read, and comes back after: the picture is read again.
+  Gate away;
+  FakeTextures awayTextures;
+  ThumbnailService returning(
+      [&away](const std::string& path, int) {
+        std::unique_lock lock(away.mutex);
+        away.calls.push_back(path);
+        away.entered = true;
+        away.cv.notify_all();
+        away.cv.wait_for(lock, std::chrono::seconds(3), [&] { return away.open; });
+        return std::optional<thumbnail_pipeline::Pixels>(thumbnail_pipeline::Pixels{.rgba = {1, 2, 3, 255}, .width = 1, .height = 1});
+      },
+      1
+  );
+  const auto returningTurn = [&] {
+    std::vector<pollfd> fds;
+    const std::size_t start = returning.addPollFds(fds);
+    const bool woken = ::poll(fds.data(), fds.size(), 3000) > 0;
+    returning.dispatch(fds, start);
+    return woken;
+  };
+  (void)returning.acquire("video");
+  {
+    std::unique_lock lock(away.mutex);
+    expect(away.cv.wait_for(lock, std::chrono::seconds(3), [&] { return away.entered; }), "the worker takes the video");
+  }
+  returning.release("video");
+  expect(returningTurn(), "the release wakes the loop");
+  {
+    std::scoped_lock lock(away.mutex);
+    away.open = true;
+  }
+  away.cv.notify_all();
+  expect(returningTurn(), "the result nobody waits for wakes the loop");
+  (void)returning.acquire("video");
+  const auto returningUntil = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+  while (returning.peek("video").id.value() == 0 && std::chrono::steady_clock::now() < returningUntil) {
+    std::vector<pollfd> fds;
+    const std::size_t start = returning.addPollFds(fds);
+    ::poll(fds.data(), fds.size(), 100);
+    returning.dispatch(fds, start);
+    (void)returning.uploadPending(awayTextures);
+  }
+  expect(returning.peek("video").id.value() != 0, "a picture released while it was read shows when it is wanted again");
+
   // Scrolled out of sight and back: no second decode, until the idle cutoff passes the release or the file changes.
   int looks = 0;
   FakeTextures scrolledTextures;

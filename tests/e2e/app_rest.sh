@@ -18,7 +18,9 @@ if [[ ${1:-} != --one ]]; then
   apps=("${@:-${all[@]}}")
   for app in "${apps[@]}"; do rm -rf "${OUT:?}/$app"; done
   printf '%s\n' "${apps[@]}" | xargs -P "${JOBS:-$(nproc)}" -I{} sh -c '"$0" --one {} > "$OUT/{}.out" 2>&1' "$0" || true
-  failed=0
+  # Each failure comes again at the end: a run on GitHub shows only the last lines.
+  failures=()
+  failed() { failures+=("FAIL $1") && echo "FAIL $1"; }
   # ubuntu-e2e.sh takes the pictures of a failed script from here, all into one folder.
   pictures=$ROOT/artifacts/app-rest
   for app in "${apps[@]}"; do
@@ -27,8 +29,7 @@ if [[ ${1:-} != --one ]]; then
       [[ ! -e $picture ]] || cp "$picture" "$pictures/$app-${picture##*/}"
     done
     if [[ ! -s $OUT/$app/values ]]; then
-      echo "FAIL $app: $(tail -n 1 "$OUT/$app.out")"
-      failed=1
+      failed "$app: $(tail -n 1 "$OUT/$app.out")"
       continue
     fi
     while read -r what value; do
@@ -37,17 +38,17 @@ if [[ ${1:-} != --one ]]; then
       [[ -n $row ]] || row=$(grep -P "^$app\t${what/_no_gpu/}\t" "$ROOT/tests/app-rest-limits.tsv" || true)
       IFS=$'\t' read -r _ _ limit why <<< "$row"
       if [[ -z ${limit:-} ]]; then
-        echo "FAIL $app $what $value: no limit in tests/app-rest-limits.tsv"
-        failed=1
+        failed "$app $what $value: no limit in tests/app-rest-limits.tsv"
       elif ((value > limit)); then
-        echo "FAIL $app $what $value, limit $limit${why:+: $why}"
-        failed=1
+        failed "$app $what $value, limit $limit${why:+: $why}"
       else
         echo "ok   $app $what $value (limit $limit)"
       fi
     done < "$OUT/$app/values"
   done
-  exit "$failed"
+  ((${#failures[@]})) || exit 0
+  printf '%s\n' "${failures[@]}"
+  exit 1
 fi
 
 app=$2

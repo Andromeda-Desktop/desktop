@@ -1,0 +1,30 @@
+# The Andromeda login screen was the one in use: without this, nothing shows a login screen after the next start. The
+# one that the computer had before takes over, from the next start: greetd runs on until then, since the session that
+# removes it may be its own.
+other_login_screen() {
+  local link=/etc/systemd/system/display-manager.service
+  case $(readlink "$link") in
+    */greetd.service) ;;
+    *) return 0 ;;
+  esac
+  # Another greetd has the unit.
+  [ ! -e "$link" ] || return 0
+  rm -f "$link"
+  # Debian and Ubuntu keep their choice in a file.
+  local chosen name unit
+  chosen=$(sed -n '1s|.*/||p' /etc/X11/default-display-manager 2> /dev/null) || chosen=
+  for name in $chosen gdm sddm plasmalogin lightdm cosmic-greeter ly lxdm; do
+    # Ubuntu's gdm3.service is a link to gdm.service.
+    unit=$(readlink -e "/usr/lib/systemd/system/$name.service") || continue
+    # Debian's lightdm and sddm have no [Install]: their packages make this link.
+    systemctl enable -f "${unit##*/}" > /dev/null 2>&1 || true
+    [ -e "$link" ] || ln -sf "$unit" "$link"
+    echo "The next start shows the login screen of ${unit##*/}."
+    return 0
+  done
+  echo 'No other login screen is installed: the next start shows a text login.'
+}
+
+post_remove() {
+  other_login_screen
+}

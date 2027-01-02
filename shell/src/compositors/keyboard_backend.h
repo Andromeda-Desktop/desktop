@@ -9,6 +9,9 @@
 struct KeyboardLayoutState {
   std::vector<std::string> names;
   int currentIndex = -1;
+  // The layout to type a password with: another one than the current only while that types no Latin letters. -1 when the
+  // compositor does not say.
+  int passwordIndex = -1;
 };
 
 class KeyboardLayoutBackend {

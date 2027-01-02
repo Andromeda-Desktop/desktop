@@ -8,3 +8,12 @@ status = "active"
 [package_name]
 arch = "andromeda-kit-git"
 deb = "andromeda-kit"
+
+# The design font (design-tokens.toml font.family).
+[runtime]
+arch = [
+  "inter-font",
+]
+deb = [
+  "fonts-inter-variable",
+]

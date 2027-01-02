@@ -38,7 +38,8 @@ with_noctalia '
   below() { local kl kt kr kb wl wt wr wb; read -r kl kt kr kb < <(case_box); read -r wl wt wr wb < <(window_box); ((wt >= kb && wt - kb < 40)); }
   whole() { [[ $(window_box) == "$full" ]]; }
 
-  foot > /dev/null 2>&1 &
+  # No title bar: the window is measured against the keyboard, and the bar above it does not count as its own.
+  foot -o csd.preferred=none > /dev/null 2>&1 &
   has_window() { [[ -n $(window_box) ]]; }
   wait_for "foot did not open" has_window
   "$ANDROMEDA" msg window-toggle-maximize > /dev/null

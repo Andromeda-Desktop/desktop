@@ -1,0 +1,9 @@
+[Unit]
+Description=Notice when Andromeda Desktop cannot start on this computer
+After=greetd.service
+
+[Service]
+ExecStart=/usr/lib/andromeda-live/watch
+
+[Install]
+WantedBy=graphical.target

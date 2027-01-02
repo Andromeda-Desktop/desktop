@@ -1,0 +1,9 @@
+# Trying changes nothing on the computer: its own disks can be read, never written. USB drives and SD cards stay as usual.
+ACTION=="remove", GOTO="live_disks_end"
+SUBSYSTEM!="block", GOTO="live_disks_end"
+KERNEL!="sd*|nvme*|vd*|xvd*|mmcblk*|md*", GOTO="live_disks_end"
+ENV{ID_BUS}=="usb", GOTO="live_disks_end"
+ATTRS{type}=="SD", GOTO="live_disks_end"
+ENV{UDISKS_MOUNT_OPTIONS_DEFAULTS}="ro"
+ACTION=="add", RUN+="/usr/bin/blockdev --setro $devnode"
+LABEL="live_disks_end"

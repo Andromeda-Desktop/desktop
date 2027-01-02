@@ -1,0 +1,24 @@
+#!/bin/bash
+# Runs once, in the image, after its packages are in (zzzz98-andromeda-live.hook); nothing of it is left afterwards.
+set -euo pipefail
+
+# The system names itself: what it is built from may not lend its name (README.md, "Arch Linux").
+rm /etc/os-release
+mv /usr/share/andromeda-live/os-release /etc/os-release
+ln -sf /usr/share/zoneinfo/UTC /etc/localtime
+
+systemctl enable NetworkManager.service ModemManager.service bluetooth.service systemd-timesyncd.service greetd.service andromeda-live-watch.service
+# They write to the firmware of the computer: a random seed, an entry of a hibernated system, its crash records.
+systemctl mask systemd-boot-random-seed.service systemd-boot-update.service systemd-hibernate-clear.service systemd-pstore.service
+# Someone else's first console questions, and a keyring that needs a secret of its own on every stick.
+systemctl mask systemd-firstboot.service
+rm -rf /etc/pacman.d/gnupg
+
+# The font list again from nothing: every date in the image is the same one, so the list made when the first fonts
+# came in passes for current, and the desktop knows none of the later ones (Inter, every script but Latin).
+rm -rf /var/cache/fontconfig/*
+fc-cache -s -f
+fc-list : family | grep -q '^Inter Variable' && fc-list :lang=ne family | grep -q Devanagari
+
+xdg-icon-resource forceupdate 2> /dev/null || true
+rm -rf /etc/pacman.d/hooks /usr/lib/andromeda-live/finish

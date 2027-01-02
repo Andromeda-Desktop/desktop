@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install Andromeda Desktop</title>
+<style>
+  :root { color-scheme: light dark; --line: light-dark(#0002, #fff2); --soft: light-dark(#5b5f70, #a9adbd); --card: light-dark(#fff, #1c1d24); }
+  body { margin: 0; background: light-dark(#f4f4f7, #121318); font: 16px/1.55 "Noto Sans", sans-serif; }
+  main { max-width: 42rem; margin: 0 auto; padding: 4rem 1.5rem; }
+  img { width: 72px; height: 72px; }
+  h1 { font-size: 2rem; line-height: 1.2; margin: 1rem 0 .5rem; }
+  h2 { font-size: 1.15rem; margin: 2.5rem 0 .5rem; }
+  p { margin: .5rem 0; }
+  .soft { color: var(--soft); }
+  ol, ul { padding-left: 1.25rem; }
+  li { margin: .5rem 0; }
+  .command { display: flex; gap: .75rem; align-items: center; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: .9rem 1rem; margin: 1rem 0; }
+  code { font: 14px/1.5 "Fira Code", monospace; overflow-wrap: anywhere; flex: 1; }
+  button { font: inherit; font-size: 14px; border: 0; border-radius: 8px; padding: .45rem .9rem; background: #4b5bdc; color: #fff; cursor: pointer; }
+</style>
+<main>
+  <img src="/usr/share/icons/hicolor/scalable/apps/andromeda.svg" alt="">
+  <h1>Keep Andromeda Desktop</h1>
+  <p class="soft">You are trying it from a USB stick. Nothing on this computer has changed, and what you do here is gone after you shut down.</p>
+
+  <h2>Installing it</h2>
+  <p>Andromeda Desktop is added to a Linux system. This stick only lets you try it, so you need one of these on the computer first:</p>
+  <ul>
+    <li>Arch Linux</li>
+    <li>Ubuntu 26.04, Linux Mint 27 or Pop!_OS 26.04</li>
+    <li>Debian testing or sid, or Kali</li>
+  </ul>
+  <p>Then open a terminal there and run this one command:</p>
+  <div class="command">
+    <code id="command">curl -fsSL https://github.com/Andromeda-Desktop/desktop/releases/latest/download/install.sh | bash</code>
+    <button type="button" id="copy">Copy</button>
+  </div>
+  <p>Log out, choose <b>Andromeda</b> on the login screen, and log in.</p>
+  <p class="soft">It is an early preview. Expect bugs, and keep the desktop you have beside it.</p>
+
+  <h2>What is different on this stick</h2>
+  <ul>
+    <li><b>Your files:</b> the computer's own drives open to read and to copy from, and can't be changed. USB drives work as usual.</li>
+    <li><b>NVIDIA graphics:</b> the stick has the open driver. Games and some effects are slower here than with NVIDIA's own driver on an installed system.</li>
+    <li><b>Sleep:</b> it is off while you try.</li>
+    <li><b>Password:</b> there is none. If a screen asks for one, leave it empty.</li>
+  </ul>
+
+  <h2>More</h2>
+  <p>The code, the full list of supported systems and the place to report a problem: <a href="https://github.com/Andromeda-Desktop/desktop">github.com/Andromeda-Desktop/desktop</a></p>
+  <p class="soft">Andromeda Desktop on this stick runs on packages from Arch Linux. It is not made or endorsed by the Arch Linux project.</p>
+</main>
+<script>
+  const button = document.getElementById('copy')
+  button.onclick = () => {
+    const text = document.getElementById('command')
+    getSelection().selectAllChildren(text)
+    document.execCommand('copy')
+    button.textContent = 'Copied'
+  }
+</script>

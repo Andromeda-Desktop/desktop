@@ -51,6 +51,9 @@ with_noctalia '
   "$NOCTALIA" msg theme-mode-set light > /dev/null
   picture cool-light
   "$NOCTALIA" msg theme-mode-set dark > /dev/null
+  # The page is built again in the new colors, and a press while that goes on is lost.
+  sleep 1
+  settle_shell
   press 480 290
   poll_for 5 limited 0.0 || fail "Smooth keeps the limit"
 

@@ -1,0 +1,17 @@
+# The greeter's own config (session/greetd/config-greeter-mode.toml), and a first session that asks for no password.
+[terminal]
+vt = 1
+graphics = true
+handoff = true
+
+[general]
+service = "andromeda-greeter"
+
+[initial_session]
+command = "start-andromeda"
+user = "live"
+
+[default_session]
+command = "/usr/lib/andromeda/andromeda-greeter-session"
+user = "greeter"
+service = "greetd"

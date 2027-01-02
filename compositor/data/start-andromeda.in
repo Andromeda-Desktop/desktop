@@ -83,6 +83,18 @@ if systemctl --user --quiet is-active andromeda.service; then
   systemctl --user start --job-mode=replace-irreversibly andromeda-shutdown.target
 fi
 
+# A login right after a log out: the last session may still stop a unit, and its stop jobs cannot be replaced, so a start
+# now is refused and the user is back at the login screen. The shell gives up after 15 s.
+last_session_stops() {
+  systemctl --user list-jobs --no-legend 2>/dev/null |
+    awk '$2 ~ /^andromeda[.-]/ && $3 == "stop" { found = 1 } END { exit !found }'
+}
+waits=0
+while [ "$waits" -lt 200 ] && last_session_stops; do
+  waits=$((waits + 1))
+  sleep 0.1
+done
+
 systemctl --user reset-failed
 systemctl --user unset-environment WAYLAND_DISPLAY WAYLAND_SOCKET DISPLAY \
   XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP XDG_SESSION_TYPE ANDROMEDA_SOCKET

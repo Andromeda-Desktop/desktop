@@ -70,6 +70,13 @@ fi
 if [ "${3:-}" = "is-active" ]; then
   exit 1
 fi
+if [ "${2:-}" = "list-jobs" ]; then
+  # The last session is still stopping when the first two questions come.
+  echo asked >> "$HOME/job-questions"
+  echo '7 other.service stop running'
+  [ "$(wc -l < "$HOME/job-questions")" -gt 2 ] || echo '8 andromeda-shell.service stop running'
+  exit 0
+fi
 if [ "${2:-}" = "import-environment" ]; then
   printf '%s\n' "$@" > "$ANDROMEDA_TEST_IMPORT_TRACE"
   service_path=$ANDROMEDA_TEST_MANAGER_PATH
@@ -83,6 +90,7 @@ if [ "${2:-}" = "import-environment" ]; then
   exit 0
 fi
 if [ "${3:-}" = "start" ] && [ "${4:-}" = "andromeda.service" ]; then
+  [ ! -e "$HOME/job-questions" ] || wc -l < "$HOME/job-questions" > "$HOME/job-questions-before-start"
   printf '%s\n' "${ANDROMEDA_LOGIN_PROFILE_MARKER:-missing}" > "$ANDROMEDA_TEST_SERVICE_ENV"
   printf '%s\n' "${XDG_CONFIG_DIRS-unset}" > "$HOME/service-config-dirs"
   {
@@ -179,6 +187,10 @@ if [[ ! -f $PROFILE_TRACE || $(< "$PROFILE_TRACE") != profile ]]; then
 fi
 if [[ ! -f $TEST_HOME/shutdown-calls || $(wc -l < "$TEST_HOME/shutdown-calls") != 1 || -e $TEST_HOME/stopped ]]; then
   echo "the signals of a session's end did not leave exactly one start of the shutdown target"
+  exit 1
+fi
+if [[ $(< "$TEST_HOME/job-questions-before-start") -ne 3 ]]; then
+  echo "the session started while the last one was still stopping"
   exit 1
 fi
 
