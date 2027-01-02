@@ -224,6 +224,10 @@ fn place_page_text_frame(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, blo
 
 /// Whether a frame that isn't placed from the page's corner says enough to stand apart from the text.
 fn in_text_frame(fr: &TextFrame) -> bool {
+    // From the top of the page or its margin with no distance: it stays in the text, as one from the page's corner does.
+    if fr.v_anchor == "page" && fr.y.abs() < 0.01 && fr.y_align.is_none() {
+        return false;
+    }
     fr.w.is_some() || fr.h.is_some() || fr.x_align.is_some() || fr.y_align.is_some() || fr.x.abs() >= 0.1 || fr.y.abs() >= 0.1
 }
 
@@ -305,6 +309,10 @@ fn place_text_frame(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, fr: &Tex
         }
     }
     pb.content_bottom = pb.content_bottom.max(rect.bottom());
+    // Of another style, it parts two paragraphs of the same style above and below it all the same.
+    if let Some((style, contextual, ..)) = pb.prev.as_mut().filter(|prev| prev.0 != pl.rp.style) {
+        (*style, *contextual) = (pl.rp.style.clone(), false);
+    }
     pb.open_frame = Some(crate::page::OpenFrame { frame: fr.clone(), block, at: (pb.pages.len(), pb.col), rect, text, after, area });
     true
 }
@@ -1192,7 +1200,9 @@ impl<'a> Flow<'a> {
             }
             Some(LineEnd::PageBreak) if starts_with_break && !pb.web => {
                 pb.new_page(block, body_top);
-                self.space_here = 0.0;
+                // (One that keeps its lines together leaves that space behind.)
+                let keeps = !self.pl.rp.keep_lines;
+                self.space_here = if keeps { self.pl.rp.space_before.max(0.0) } else { 0.0 };
                 pb.y += self.space_here;
             }
             Some(LineEnd::PageBreak) => pb.new_page(block, body_top),

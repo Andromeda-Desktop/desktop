@@ -10,7 +10,7 @@ use wordcraft_doc::{CharProps, Paragraph};
 use wordcraft_fonts::FontDb;
 
 /// Has no check box characters.
-const INTER: &[u8] = include_bytes!("../../../../assets/fonts/Inter-Regular.ttf");
+const INTER: &[u8] = include_bytes!("../../../word-fonts/fonts/Inter-Regular.ttf");
 
 /// The bundled test fonts and `font`, installed as `family`.
 fn fonts_and(font: Vec<u8>, family: &str) -> FontDb {

@@ -48,7 +48,7 @@ fn missing_after_placements(bytes: Vec<u8>, copies: usize) -> wordcraft_layout::
 /// Give the known Symbol alias its own raw-code glyph, distinct from its Unicode glyph.
 /// The format-12 cmap layout follows the public OpenType cmap specification.
 fn named_symbol_fixture(raw: u32, unicode: u32) -> Vec<u8> {
-    let mut data = include_bytes!("../../../../assets/fonts/SourceSans3-Regular.ttf").to_vec();
+    let mut data = include_bytes!("../../../word-fonts/fonts/SourceSans3-Regular.ttf").to_vec();
     for (from, to) in [
         ("Source Sans 3".as_bytes().to_vec(), "Symbol (PCL6)".as_bytes().to_vec()),
         ("Source Sans 3".encode_utf16().flat_map(u16::to_be_bytes).collect(), "Symbol (PCL6)".encode_utf16().flat_map(u16::to_be_bytes).collect()),

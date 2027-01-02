@@ -15,7 +15,7 @@ fn renamed(file: &str) -> Vec<u8> {
 /// A bundled Source Sans 3 file renamed `family` (13 characters, as long as the original name).
 pub(crate) fn renamed_to(file: &str, family: &str) -> Vec<u8> {
     assert_eq!(family.len(), "Source Sans 3".len());
-    let mut data = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts").join(file)).unwrap();
+    let mut data = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("fonts").join(file)).unwrap();
     let utf16 = |s: &str| s.encode_utf16().flat_map(u16::to_be_bytes).collect::<Vec<u8>>();
     for (from, to) in [(utf16("Source Sans 3"), utf16(family)), (b"Source Sans 3".to_vec(), family.as_bytes().to_vec())] {
         let mut i = 0;
@@ -627,7 +627,7 @@ fn coverage_of_installed_fonts_is_what_their_loaded_faces_map() {
 /// A bundled font renamed by a `name` table holding just its family names: (Windows language id,
 /// name) pairs, English (0x0409) first, as SimSun's names 宋体 for Simplified Chinese.
 fn with_family_names(file: &str, names: &[(u16, &str)]) -> Vec<u8> {
-    let data = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts").join(file)).unwrap();
+    let data = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("fonts").join(file)).unwrap();
     let font = skrifa::FontRef::new(&data).unwrap();
     // Records sorted by language, then name ID: family (1) and subfamily (2, English only).
     let mut records: Vec<(u16, u16, Vec<u8>)> =
@@ -812,7 +812,7 @@ fn catalog_full_names() {
 
 /// Give an OFL test face a complete synthetic name table without adding a font asset.
 fn named_face(file: &str, family: &str) -> Vec<u8> {
-    let mut data = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts").join(file)).unwrap();
+    let mut data = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("fonts").join(file)).unwrap();
     let style = if file.contains("Bold") { "Bold" } else { "Regular" };
     let names =
         [(1, family.to_string()), (2, style.to_string()), (4, format!("{family} {style}")), (6, format!("{}-{style}", family.replace(' ', "")))];

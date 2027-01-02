@@ -125,6 +125,7 @@ fn a_ligatures_kerning_pair_sits_on_its_last_cluster() {
         let st = Arc::make_mut(&mut d.styles);
         st.default_chr.font = Some("Source Serif 4".into());
         st.default_chr.size = Some(14.0);
+        st.default_chr.ligatures = wordcraft_doc::props::Ligatures::from_ooxml("standard");
         st.default_chr.kern = Some(1.0);
         d.format_paragraphs(&Pos::body(0, 0), &Pos::body(0, 0), &|p| p.indent_right = Some(indent_right)).unwrap();
         d
@@ -150,6 +151,7 @@ fn a_ligatures_kerning_pair_sits_on_its_last_cluster() {
     let st3 = Arc::make_mut(&mut d3.styles);
     st3.default_chr.font = Some("Source Serif 4".into());
     st3.default_chr.size = Some(14.0);
+    st3.default_chr.ligatures = wordcraft_doc::props::Ligatures::from_ooxml("standard");
     st3.default_chr.kern = Some(1.0);
     let l3 = lay(&d3);
     let p3 = l3.pages[0].items.iter().find_map(|it| if let Placed::Lines { para, .. } = it { Some(para.clone()) } else { None }).unwrap();
@@ -337,6 +339,10 @@ fn a_justified_line_adjusts_spaces_without_the_line_end_pair() {
 
 #[test]
 fn auto_hyphenation_uses_the_unkerned_width_before_a_negative_pair() {
+    // The patterns come with the language data (word-proof's build.rs), which this build may not have.
+    if wordcraft_proof::hyphen::hyphen_points("consideration", &Default::default()).is_empty() {
+        return;
+    }
     crate::test_fonts();
     let text = "word consideration";
     let family = legacy_kern_family("Kerhy", 'n', 's', -300);

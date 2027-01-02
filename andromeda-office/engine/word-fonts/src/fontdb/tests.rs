@@ -381,7 +381,7 @@ fn collection_of(font: &[u8], members: u32) -> Vec<u8> {
 /// JetBrains Mono renamed "MingLiU JBMono" (a name the interpreter is required for), with its
 /// `maxp` twilight-zone size set to `twilight`.
 fn hint_reliant_font(twilight: u16) -> Vec<u8> {
-    let mut data = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/fonts/JetBrainsMono-Regular.ttf")).unwrap();
+    let mut data = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/fonts/JetBrainsMono-Regular.ttf")).unwrap();
     let utf16 = |s: &str| s.encode_utf16().flat_map(u16::to_be_bytes).collect::<Vec<u8>>();
     for (from, to) in [(utf16("JetBrains Mono"), utf16("MingLiU JBMono")), (b"JetBrains Mono".to_vec(), b"MingLiU JBMono".to_vec())] {
         while let Some(at) = data.windows(from.len()).position(|w| w == from) {

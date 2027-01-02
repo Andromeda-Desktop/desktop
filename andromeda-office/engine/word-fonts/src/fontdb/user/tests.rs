@@ -5,7 +5,7 @@ const FAMILY: &str = "Userfont Sans";
 /// A bundled Source Sans 3 file renamed `family` (as long as the original name).
 pub(crate) fn renamed(file: &str, family: &str) -> Vec<u8> {
     assert_eq!(family.len(), "Source Sans 3".len());
-    let mut data = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts").join(file)).unwrap();
+    let mut data = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("fonts").join(file)).unwrap();
     let utf16 = |s: &str| s.encode_utf16().flat_map(u16::to_be_bytes).collect::<Vec<u8>>();
     for (from, to) in [(utf16("Source Sans 3"), utf16(family)), (b"Source Sans 3".to_vec(), family.as_bytes().to_vec())] {
         let mut i = 0;
@@ -270,7 +270,7 @@ fn an_added_font_is_listed_resolved_and_measured() {
 fn the_bundled_baseline_is_never_replaced() {
     let db = db();
     let before = db.face("Source Sans 3", "Regular").id();
-    let bytes = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts/SourceSans3-Regular.ttf")).unwrap();
+    let bytes = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("fonts/SourceSans3-Regular.ttf")).unwrap();
     assert!(matches!(db.install_font("x.ttf", &bytes), Err(UserFontError::AlreadyAvailable(_))));
     assert_eq!(db.face("Source Sans 3", "Regular").id(), before);
     assert!(db.user_fonts().is_empty());

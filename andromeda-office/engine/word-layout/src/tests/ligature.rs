@@ -26,7 +26,10 @@ fn para_layout(l: &DocLayout) -> &ParaLayout {
 fn doc(text: &str) -> Document {
     let mut d = Document::from_text(text);
     let end = d.body.first().and_then(|b| b.as_para()).map_or(0, |p| p.text.len());
-    let _ = d.format_range(&Pos::body(0, 0), &Pos::body(0, end), &|c| c.font = Some(LIGATURE_FONT.into()));
+    let _ = d.format_range(&Pos::body(0, 0), &Pos::body(0, end), &|c| {
+        c.font = Some(LIGATURE_FONT.into());
+        c.ligatures = wordcraft_doc::props::Ligatures::from_ooxml("standard");
+    });
     d
 }
 
@@ -46,7 +49,7 @@ fn has_fi_ligature(l: &DocLayout) -> bool {
 fn caret_between_the_letters_of_a_ligature_is_inside_it() {
     crate::test_fonts();
     let l = lay(&doc("fi"));
-    assert!(has_fi_ligature(&l), "the default font should draw fi as a ligature");
+    assert!(has_fi_ligature(&l), "the font should draw fi as a ligature");
     let (a, b, c) = (caret_x(&l, 0), caret_x(&l, 1), caret_x(&l, 2));
     assert!(a < b && b < c, "caret x before, inside and after fi: {a} {b} {c}");
     assert!((b - a - (c - b)).abs() < 0.05, "an even split: {a} {b} {c}");
@@ -65,7 +68,7 @@ fn fi_width_with_spacing(sp: Option<f32>) -> (DocLayout, f32) {
 fn character_spacing_inside_a_ligature_is_kept() {
     crate::test_fonts();
     let (l0, plain) = fi_width_with_spacing(None);
-    assert!(has_fi_ligature(&l0), "the default font should draw fi as a ligature");
+    assert!(has_fi_ligature(&l0), "the font should draw fi as a ligature");
     for sp in [3.0_f32, -0.5] {
         let (l, w) = fi_width_with_spacing(Some(sp));
         assert!(has_fi_ligature(&l), "fi stays a ligature with spacing {sp}");
@@ -93,7 +96,7 @@ fn clicks_inside_a_ligature_land_between_its_letters() {
 fn every_letter_of_a_three_letter_ligature_has_its_own_caret() {
     crate::test_fonts();
     let l = lay(&doc("ffi"));
-    assert!(has_fi_ligature(&l), "the default font should draw ffi as a ligature");
+    assert!(has_fi_ligature(&l), "the font should draw ffi as a ligature");
     let xs: Vec<f32> = (0..=3).map(|o| caret_x(&l, o)).collect();
     assert!(xs.windows(2).all(|w| w[0] < w[1]), "{xs:?}");
 }
@@ -305,7 +308,7 @@ fn a_long_word_never_wraps_inside_a_ligature() {
             }
         }
     }
-    assert!(seen_ligature, "the default font should draw ffi as a ligature");
+    assert!(seen_ligature, "the font should draw ffi as a ligature");
 }
 
 #[test]
