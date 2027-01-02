@@ -2213,6 +2213,13 @@ namespace settings {
     return isMonitorWidgetListPath(lanePath) && !monitorWidgetListHasExplicitValue(cfg, lanePath);
   }
 
+  std::optional<BarCapsuleGroupStyle>
+  barLaneGroup(const Config& cfg, const std::vector<std::string>& lanePath, std::string_view groupId) {
+    const auto groups = capsuleGroupsForLanePath(cfg, lanePath);
+    const BarCapsuleGroupStyle* group = findCapsuleGroupStyle(groups, groupId);
+    return group != nullptr ? std::optional(*group) : std::nullopt;
+  }
+
   void moveBarLaneEntry(
       const BarWidgetEditorContext& ctx, const std::vector<std::string>& firstLanePath, std::size_t from,
       std::size_t index, std::size_t to, std::size_t at

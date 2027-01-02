@@ -1,11 +1,13 @@
 #pragma once
 
+#include "bar/bar_settings.h"
 #include "shell/settings/settings_registry.h"
 
 #include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 class Button;
@@ -77,6 +79,10 @@ namespace settings {
 
   // Whether the lane is a screen's that still follows the bar's.
   [[nodiscard]] bool barLaneInherited(const Config& cfg, const std::vector<std::string>& lanePath);
+
+  // The group `groupId` of the bar a lane stands in.
+  [[nodiscard]] std::optional<BarCapsuleGroupStyle>
+  barLaneGroup(const Config& cfg, const std::vector<std::string>& lanePath, std::string_view groupId);
 
   // Moves entry `index` of lane `from` (0 to 2) to before `at` of lane `to`, as a drag in the lane lists does.
   // `firstLanePath` is the first lane's.

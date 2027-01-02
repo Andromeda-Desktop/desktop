@@ -124,6 +124,19 @@ TEST_MAIN(bar_shown_lanes) {
       TEST_CHECK(info.kind == WidgetReferenceKind::BuiltIn && info.title != name);
     }
   }
+  // So does every widget that comes with a layout; one the user made or changed keeps the name it was given.
+  Config seeded = fresh;
+  auto& widgets = seeded.features.get<BarWidgets>().byName;
+  for (const auto& [name, widget] : widgets) {
+    TEST_CHECK(!widgetReferenceInfo(seeded, name).title.contains('_'));
+  }
+  TEST_CHECK(widgetReferenceInfo(seeded, "macos_clock").title == widgetReferenceInfo(seeded, "clock").title);
+  TEST_CHECK(widgetReferenceInfo(seeded, "task_view").title != widgetReferenceInfo(seeded, "start").title);
+  widgets["my_clock"].type = "clock";
+  widgets["macos_clock"].type = "media";
+  TEST_CHECK(widgetReferenceInfo(seeded, "my_clock").title == "my_clock");
+  TEST_CHECK(widgetReferenceInfo(seeded, "macos_clock").title == "macos_clock");
+
   TEST_CHECK(widgetTypeForReference(fresh, "island_app") == "active_window");
   TEST_CHECK(widgetTypeForReference(fresh, "island_break").empty());
   return 0;
