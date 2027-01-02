@@ -2167,6 +2167,8 @@ fn line_split(para: &ParaLayout, (l0, l1): (usize, usize), y: f32, limit: f32, e
         let bottom = match end {
             Some(e) if hidden_mark(para, (l0, k), y, e) => e,
             Some(e) if k + 1 == n => e.max(bottom),
+            // The space after a paragraph has to fit too.
+            None if k + 1 == n => bottom + para.rp.space_after.max(0.0),
             _ => bottom,
         };
         if bottom > limit + 0.01 {

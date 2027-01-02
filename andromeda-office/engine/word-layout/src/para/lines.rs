@@ -615,10 +615,7 @@ impl<'e> Breaker<'e> {
             let object = if let ClKind::Object(o) = c.kind { Some(o) } else { None };
             let math = object.is_some_and(|o| pl.maths.iter().any(|(k, _)| *k == o));
             let check_box = object.is_some_and(|o| pl.check_boxes.contains(&o));
-            // A text box (or a shape with text in it) is no picture: Word keeps the font's
-            // descent below a line of them, alone or beside pictures (#2454).
-            let holds_text = object.is_some_and(|o| pl.text_objects.contains(&o));
-            // So it does below an underlined picture, whose underline is drawn there (Word, 40 pt
+            // The font's descent stays below an underlined picture, whose underline is drawn there (Word, 40 pt
             // pictures alone on their lines: 3.3 pt more with Tahoma 16 pt, 5.1 pt with Arial 24 pt).
             // That is no text: the line's spacing treats it as pictures only (`measure`).
             let underlined = object.is_some() && st.rc.underline != wordcraft_doc::props::Underline::None;
@@ -664,7 +661,7 @@ impl<'e> Breaker<'e> {
             // Text needs its descent below the line; so do inline math (an object with its own
             // descent) and a check box. A line break ending the line is no text.
             ex.text |=
-                math || check_box || holds_text || !matches!(c.kind, ClKind::Object(_) | ClKind::LineBreak | ClKind::PageBreak | ClKind::ColumnBreak);
+                math || check_box || !matches!(c.kind, ClKind::Object(_) | ClKind::LineBreak | ClKind::PageBreak | ClKind::ColumnBreak);
             ex.underlined |= underlined;
         }
         if !any {

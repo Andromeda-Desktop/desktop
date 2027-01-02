@@ -80,7 +80,6 @@ struct Shaped<'a> {
     drop_cap_w: f32,
     maths: Vec<(usize, Arc<crate::math::MathLayout>)>,
     check_boxes: Vec<usize>,
-    text_objects: Vec<usize>,
     enclosures: Vec<(usize, Enclosed)>,
     rubies: Vec<RubyLayout>,
     displays: Vec<(usize, wordcraft_doc::math::MathJc)>,
@@ -207,7 +206,6 @@ impl<'a> Shaped<'a> {
             drop_cap_w: 0.0,
             maths: Vec::new(),
             check_boxes: Vec::new(),
-            text_objects: Vec::new(),
             enclosures: Vec::new(),
             rubies: Vec::new(),
             displays: Vec::new(),
@@ -435,11 +433,6 @@ impl<'a> Shaped<'a> {
             // makes a 30 pt line); `obj_h` is then negative. Word's positions run to 1584 pt.
             let raise = if raise.is_finite() { raise.clamp(-1584.0, 1584.0) } else { 0.0 };
             self.b.clusters.push(slot.cluster(ClKind::Object(k), w * s + el + er + 2.0 * px, (tall + raise, -raise)));
-            if let InlineObject::Shape { kind, story, .. } = o
-                && (*kind == wordcraft_doc::para::ShapeKind::TextBox || story.is_some())
-            {
-                self.text_objects.push(k);
-            }
         } else {
             self.push(slot, ClKind::Object(k), 0.0, 0.0);
             // One the text goes around gives a line of nothing else its run's height too (see `extents`).
@@ -811,7 +804,6 @@ pub(crate) fn layout_para_in(p: &Paragraph, env: &ParaEnv, db: &wordcraft_fonts:
         drop_cap_w,
         maths,
         check_boxes,
-        text_objects,
         enclosures,
         rubies,
         displays,
@@ -842,7 +834,6 @@ pub(crate) fn layout_para_in(p: &Paragraph, env: &ParaEnv, db: &wordcraft_fonts:
         drop_cap_w,
         maths,
         check_boxes,
-        text_objects,
         rubies,
         displays,
         ptabs,
