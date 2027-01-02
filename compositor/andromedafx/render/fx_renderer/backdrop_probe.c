@@ -39,6 +39,7 @@ struct probe_fence {
 // The pack buffer one batch reads its samples into, shared by the probes of that batch.
 struct probe_readback {
   GLuint pack_buffer;
+  int columns; // samples in a row of the buffer: kLongWidth only with a long probe in the batch
   int refs;
 };
 
@@ -435,9 +436,13 @@ static void flush_batch(
   glVertexAttribPointer(shader->pos, 2, GL_FLOAT, GL_FALSE, 0, quad);
   glEnableVertexAttribArray(shader->pos);
   const int64_t now = monotonic_ns();
+  readback->columns = kProbeWidth;
   for (int i = 0; i < batch.count; i++) {
     struct fx_backdrop_probe* probe = batch.queued[i];
     const struct wlr_box* box = &probe->box;
+    if (probe->is_long) {
+      readback->columns = kLongWidth;
+    }
     glViewport(0, i * kProbeHeight, probe->is_long ? kLongWidth : kProbeWidth, kProbeHeight);
     // Each probe pixel center samples one point of a grid over the box, of 4x2, or for a long probe of 2 across and
     // kLongWidth along; the grid is symmetric in y, so the texture's row order does not move it.
@@ -457,11 +462,11 @@ static void flush_batch(
   }
   glDisableVertexAttribArray(shader->pos);
   // The pass submit fences this copy with the draws, so poll maps the buffer only once the GPU finished it.
-  const GLsizeiptr bytes = (GLsizeiptr)batch.count * kLongWidth * kProbeHeight * 4;
+  const GLsizeiptr bytes = (GLsizeiptr)batch.count * readback->columns * kProbeHeight * 4;
   glGenBuffers(1, &readback->pack_buffer);
   glBindBuffer(GL_PIXEL_PACK_BUFFER, readback->pack_buffer);
   glBufferData(GL_PIXEL_PACK_BUFFER, bytes, NULL, GL_STREAM_READ);
-  glReadPixels(0, 0, kLongWidth, kProbeHeight * batch.count, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+  glReadPixels(0, 0, readback->columns, kProbeHeight * batch.count, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
   glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
   readback->refs = batch.count;
   batch.count = 0;
@@ -562,7 +567,8 @@ bool fx_backdrop_probe_poll(struct fx_backdrop_probe* probe, struct fx_backdrop_
     return false;
   }
   bool done = false;
-  const GLsizeiptr bytes = kLongWidth * kProbeHeight * 4;
+  const int stride = probe->readback->columns;
+  const GLsizeiptr bytes = (GLsizeiptr)stride * kProbeHeight * 4;
   glBindBuffer(GL_PIXEL_PACK_BUFFER, probe->readback->pack_buffer);
   const GLubyte* pixels = glMapBufferRange(GL_PIXEL_PACK_BUFFER, probe->slot * bytes, bytes, GL_MAP_READ_BIT);
   if (pixels != NULL) {
@@ -573,7 +579,7 @@ bool fx_backdrop_probe_poll(struct fx_backdrop_probe* probe, struct fx_backdrop_
     double sum = 0.0;
     double sorted[kLongWidth * kProbeHeight];
     for (int i = 0; i < count; i++) {
-      const GLubyte* p = &pixels[(i / columns * kLongWidth + i % columns) * 4];
+      const GLubyte* p = &pixels[(i / columns * stride + i % columns) * 4];
       double rgb[3];
       for (int c = 0; c < 3; c++) {
         const double v = p[c] / 255.0;
