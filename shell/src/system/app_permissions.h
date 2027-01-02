@@ -36,11 +36,13 @@ public:
   [[nodiscard]] static const std::vector<Kind>& kinds();
 
   void load(const Kind& kind, std::function<void(Grants)> done);
-  // A single-entry kind stores the answer for the app ("yes"/"no"; location "EXACT"/"NONE"); a token kind can only
-  // be revoked, which deletes the app's saved tokens.
+  // A single-entry kind stores the answer for the app ("yes"/"no"; location: its accuracy or "NONE", and allowing it
+  // again gives the accuracy it had); a token kind can only be revoked, which deletes the app's saved tokens.
   void setAllowed(const Kind& kind, const Grant& grant, bool allowed, std::function<void(bool ok)> done);
 
 private:
+  void setLocation(const Kind& kind, const Grant& grant, bool allowed, std::function<void(bool ok)> done);
+
   std::unique_ptr<sdbus::IProxy> m_store;
   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
 };

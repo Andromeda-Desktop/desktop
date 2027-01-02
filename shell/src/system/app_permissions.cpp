@@ -13,6 +13,8 @@ namespace {
   const sdbus::ServiceName kStoreName{"org.freedesktop.impl.portal.PermissionStore"};
   const sdbus::ObjectPath kStorePath{"/org/freedesktop/impl/portal/PermissionStore"};
   constexpr auto kStoreInterface = "org.freedesktop.impl.portal.PermissionStore";
+  // Our own table in the store: the accuracy each app had when its location was turned off.
+  constexpr auto kLocationBefore = "andromeda-location-before";
 
   using Table = std::map<std::string, std::vector<std::string>>;
 
@@ -128,6 +130,10 @@ void AppPermissions::setAllowed(const Kind& kind, const Grant& grant, bool allow
     done(false);
     return;
   }
+  if (kind.table == "location") {
+    setLocation(kind, grant, allowed, std::move(done));
+    return;
+  }
   auto pending = std::make_shared<std::pair<std::size_t, bool>>(grant.ids.size(), true);
   auto reply = [pending, done, alive = std::weak_ptr<bool>(m_alive)](std::optional<sdbus::Error> e) {
     if (alive.expired()) {
@@ -141,16 +147,9 @@ void AppPermissions::setAllowed(const Kind& kind, const Grant& grant, bool allow
       done(pending->second);
     }
   };
-  const std::string answer = kind.table == "location" ? (allowed ? "EXACT" : "NONE") : (allowed ? "yes" : "no");
+  const std::vector<std::string> stored{allowed ? "yes" : "no"};
   try {
-    for (std::size_t i = 0; i < grant.ids.size(); ++i) {
-      const std::string& id = grant.ids[i];
-      // The location portal reads exactly two values: accuracy and the last-use timestamp, which stays.
-      std::vector<std::string> stored{answer};
-      if (kind.table == "location") {
-        const auto& old = i < grant.values.size() ? grant.values[i] : std::vector<std::string>{};
-        stored.push_back(old.size() > 1 ? old[1] : std::string{"0"});
-      }
+    for (const std::string& id : grant.ids) {
       if (kind.id.empty()) {
         m_store->callMethodAsync("Delete").onInterface(kStoreInterface).withArguments(kind.table, id).uponReplyInvoke(
             reply
@@ -164,6 +163,72 @@ void AppPermissions::setAllowed(const Kind& kind, const Grant& grant, bool allow
     }
   } catch (const sdbus::Error& e) {
     kLog.info("permission not revoked: {}", e.what());
+    done(false);
+  }
+}
+
+void AppPermissions::setLocation(
+    const Kind& kind, const Grant& grant, bool allowed, std::function<void(bool ok)> done
+) {
+  if (allowed == grant.allowed) {
+    done(true);
+    return;
+  }
+  const std::vector<std::string> old = grant.values.empty() ? std::vector<std::string>{} : grant.values.front();
+  const std::weak_ptr<bool> alive = m_alive;
+  // The location portal reads exactly two values: accuracy and the last-use timestamp, which stays.
+  auto store = [this, kind, app = grant.app, time = old.size() > 1 ? old[1] : std::string{"0"}, done,
+                alive](const std::string& accuracy) {
+    m_store->callMethodAsync("SetPermission")
+        .onInterface(kStoreInterface)
+        .withArguments(kind.table, false, kind.id, app, std::vector<std::string>{accuracy, time})
+        .uponReplyInvoke([done, alive](std::optional<sdbus::Error> e) {
+          if (alive.expired()) {
+            return;
+          }
+          if (e.has_value()) {
+            kLog.info("location permission not changed: {}", e->what());
+          }
+          done(!e.has_value());
+        });
+  };
+  try {
+    if (!allowed) {
+      m_store->callMethodAsync("SetPermission")
+          .onInterface(kStoreInterface)
+          .withArguments(std::string{kLocationBefore}, true, kind.id, grant.app, std::vector<std::string>{old.front()})
+          .uponReplyInvoke([](std::optional<sdbus::Error> e) {
+            if (e.has_value()) {
+              kLog.warn("the app's location accuracy is not remembered: {}", e->what());
+            }
+          });
+      store("NONE");
+      return;
+    }
+    m_store->callMethodAsync("Lookup")
+        .onInterface(kStoreInterface)
+        .withArguments(std::string{kLocationBefore}, kind.id)
+        .uponReplyInvoke([store, done, alive, app = grant.app](std::optional<sdbus::Error> e, const Table& before,
+                                                               const sdbus::Variant&) {
+          if (alive.expired()) {
+            return;
+          }
+          // No entry: the app was refused when it asked, and the portal asks for the exact location.
+          std::string accuracy = "EXACT";
+          if (!e.has_value()) {
+            if (const auto it = before.find(app); it != before.end() && !it->second.empty()) {
+              accuracy = it->second.front();
+            }
+          }
+          try {
+            store(accuracy);
+          } catch (const sdbus::Error& error) {
+            kLog.info("location permission not changed: {}", error.what());
+            done(false);
+          }
+        });
+  } catch (const sdbus::Error& e) {
+    kLog.info("location permission not changed: {}", e.what());
     done(false);
   }
 }

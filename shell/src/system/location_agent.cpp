@@ -3,9 +3,12 @@
 #include "core/log.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <sdbus-c++/sdbus-c++.h>
+#include <string>
+#include <string_view>
 #include <utility>
 
 namespace {
@@ -18,6 +21,28 @@ namespace {
   constexpr auto kAgent = "org.freedesktop.GeoClue2.Agent";
   constexpr std::uint32_t kNone = 0;
   constexpr std::uint32_t kExact = 8;
+
+  // The accuracies the permission store names, as GClueAccuracyLevel numbers them.
+  constexpr std::array<std::pair<std::string_view, std::uint32_t>, 6> kLevels = {{
+      {"NONE", kNone},
+      {"COUNTRY", 1},
+      {"CITY", 4},
+      {"NEIGHBORHOOD", 5},
+      {"STREET", 6},
+      {"EXACT", kExact},
+  }};
+
+  // What `app` gets when it asks for `requested`: never finer than its stored accuracy, and nothing when either of the
+  // two is not a known accuracy.
+  std::uint32_t allowedLevel(const AppPermissions::Grants& grants, const std::string& app, std::uint32_t requested) {
+    const auto grant = std::ranges::find(grants, app, &AppPermissions::Grant::app);
+    if (grant == grants.end() || grant->values.empty() || grant->values.front().empty()) {
+      return kNone;
+    }
+    const auto stored = std::ranges::find(kLevels, grant->values.front().front(), [](const auto& l) { return l.first; });
+    const bool known = std::ranges::any_of(kLevels, [requested](const auto& l) { return l.second == requested; });
+    return stored != kLevels.end() && known ? std::min(stored->second, requested) : kNone;
+  }
 
 } // namespace
 
@@ -41,10 +66,9 @@ LocationAgent::LocationAgent(sdbus::IConnection& system, SessionBus* session) : 
                 const auto kind = std::ranges::find(kinds, "location", &AppPermissions::Kind::table);
                 auto reply = std::make_shared<sdbus::Result<bool, std::uint32_t>>(std::move(result));
                 m_permissions->load(*kind, [reply, app = std::move(app), level](AppPermissions::Grants grants) {
-                  const auto grant = std::ranges::find(grants, app, &AppPermissions::Grant::app);
-                  const bool allowed = grant != grants.end() && grant->allowed;
-                  kLog.info("{} {}", app, allowed ? "may use the location" : "has no permission for the location");
-                  reply->returnResults(allowed, allowed ? level : kNone);
+                  const std::uint32_t allowed = allowedLevel(grants, app, level);
+                  kLog.info("{} asked for location accuracy {} and gets {}", app, level, allowed);
+                  reply->returnResults(allowed != kNone, allowed);
                 });
               })
       )
