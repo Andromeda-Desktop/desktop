@@ -6,6 +6,7 @@ BetterOffice's tables (Apache-2.0, crates/ooxml-text/src/family_metrics.rs and w
 twin of the same widths out of that twin (packages/fonts/assets, OFL). Numbers only, no shapes.
 
 T|names, with commas|units of an em|ascent|descent|gap|1: East Asian|how much wider than what stands in for it, or 1
+A|name|how wide the words of ARABIC in office.rs are in it, in ems|in its bold
 B|the same for the bold face, where it is another
 W|name|b, i, bi or nothing|ascent|descent|gap, in thousandths of an em|95 widths from the space on|code:width of others
 """

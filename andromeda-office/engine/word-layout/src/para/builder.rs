@@ -359,7 +359,7 @@ impl<'a> Builder<'a> {
             synth_bold,
             synth_italic,
             office,
-            stretch: office.map_or(1.0, |o| o.stretch(&face)),
+            stretch: office.map_or_else(|| wordcraft_fonts::office::arabic_like_arial(&rc.font, rc.bold, &face), |o| o.stretch(&face)),
             rc: rc.clone(),
             ascent: (a * k) as f32,
             descent: (d * k) as f32,

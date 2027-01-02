@@ -1,6 +1,7 @@
 //! Andromeda's own: how wide the letters of Office's fonts are and how tall their lines, so a document keeps its lines
 //! and pages on a computer without those fonts. The numbers are in office_fonts.txt, made by
-//! andromeda-office/tools/office_fonts.py mostly out of BetterOffice's tables (Apache-2.0).
+//! andromeda-office/tools/office_fonts.py mostly out of BetterOffice's tables (Apache-2.0), and in word_fonts.txt, made by
+//! fonts_in_pdfs.py out of PDFs that Word wrote: the fonts of Nepali, Hindi and Arabic, and others that those lack.
 
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock, PoisonError};
@@ -13,6 +14,31 @@ pub struct Office {
     widths: Option<&'static Widths>,
     /// How much wider than what stands in for it.
     wider: f32,
+    /// How wide ARABIC is in it, in ems: Arabic letters change with their neighbours, so they are held together.
+    arabic: f32,
+}
+
+/// How wide ARABIC is in Arial, and in its bold.
+const ARIAL: (f32, f32) = (12.15, 12.75);
+
+/// Words that hold the common letters in all their forms.
+const ARABIC: &str = "\u{627}\u{644}\u{639}\u{631}\u{628}\u{64a}\u{629} \u{648}\u{627}\u{644}\u{645}\u{62f}\u{64a}\u{646}\u{629} \u{641}\u{64a} \u{643}\u{62a}\u{627}\u{628} \u{645}\u{646} \u{627}\u{644}\u{633}\u{644}\u{627}\u{645} \u{62d}\u{642} \u{647}\u{630}\u{627}";
+
+/// How much wider than its own the Arabic letters of `face` are drawn to be as wide as `wanted` says.
+fn arabic(face: &crate::FontFace, wanted: f32) -> f32 {
+    let own: f32 = ARABIC.split(' ').flat_map(|w| crate::shape(face, w, &[], |c| c)).map(|g| g.x_advance as f32).sum();
+    let own = own / face.upem.max(1.0) as f32;
+    if own > 0.0 { (wanted / own).clamp(0.6, 1.6) } else { 1.0 }
+}
+
+/// The same for a font nobody here has, or that has no Arabic letters: Word takes those of Arial.
+pub fn arabic_like_arial(family: &str, bold: bool, face: &crate::FontFace) -> f32 {
+    static KNOWN: OnceLock<Mutex<HashMap<(u32, bool), f32>>> = OnceLock::new();
+    if !face.family.contains("Arabic") || family.eq_ignore_ascii_case(&face.family) {
+        return 1.0;
+    }
+    let mut known = KNOWN.get_or_init(Mutex::default).lock().unwrap_or_else(PoisonError::into_inner);
+    *known.entry((face.id(), bold)).or_insert_with(|| arabic(face, if bold { ARIAL.1 } else { ARIAL.0 }))
 }
 
 #[derive(Debug)]
@@ -41,6 +67,10 @@ impl Office {
             if matches!(c, '\u{300}'..='\u{36f}' | '\u{200b}'..='\u{200f}' | '\u{fe00}'..='\u{fe0f}') {
                 continue;
             }
+            // Joined letters are not as wide as each alone.
+            if matches!(c, '\u{600}'..='\u{dff}') {
+                return None;
+            }
             all = Some(all.unwrap_or(0.0) + widths.of(c)?);
         }
         all
@@ -66,7 +96,16 @@ impl Office {
     fn stretched(&self, face: &crate::FontFace) -> f32 {
         let Some(widths) = self.widths else { return self.wider };
         let (mut named, mut own) = (0.0, 0.0);
-        for c in "aabcdeeefghiijklmnnooprrssttuvwxyzAEST".chars() {
+        let family = &face.family;
+        // What stands in for a font is another face for each script: each is held against letters of its own.
+        let letters = if family.contains("Devanagari") || matches!(family.as_str(), "Mukta" | "Kalimati") {
+            "कककगचजटडतततथदनननपपबभमममयययरररररलववसससहा\u{93e}\u{93e}\u{93e}\u{93e}\u{940}\u{940}\u{93f}"
+        } else if family.contains("Arabic") {
+            return arabic(face, self.arabic);
+        } else {
+            "aabcdeeefghiijklmnnooprrssttuvwxyzAEST"
+        };
+        for c in letters.chars() {
             let Some(w) = widths.of(c) else { continue };
             let Some(g) = crate::shape(face, c.encode_utf8(&mut [0; 4]), &[], |c| c).first().map(|g| g.x_advance as f32) else { continue };
             named += w;
@@ -83,13 +122,14 @@ struct Tables {
     bold_lines: HashMap<&'static str, (f64, f64)>,
     /// By name and by bold + 2 * italic.
     widths: HashMap<&'static str, [Option<(&'static Widths, (f64, f64))>; 4]>,
+    arabic: HashMap<&'static str, (f32, f32)>,
 }
 
 fn tables() -> &'static Tables {
     static TABLES: OnceLock<Tables> = OnceLock::new();
     TABLES.get_or_init(|| {
-        let mut t = Tables { lines: HashMap::new(), bold_lines: HashMap::new(), widths: HashMap::new() };
-        for line in include_str!("office_fonts.txt").lines() {
+        let mut t = Tables { lines: HashMap::new(), bold_lines: HashMap::new(), widths: HashMap::new(), arabic: HashMap::new() };
+        for line in include_str!("office_fonts.txt").lines().chain(include_str!("word_fonts.txt").lines()) {
             let part: Vec<&'static str> = line.split('|').collect();
             let number = |i: usize| part.get(i).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
             match part.first() {
@@ -129,6 +169,9 @@ fn tables() -> &'static Tables {
                         *slot = Some((widths, m));
                     }
                 }
+                Some(&"A") => {
+                    t.arabic.insert(part.get(1).copied().unwrap_or_default(), (number(2) as f32, number(3) as f32));
+                }
                 _ => {}
             }
         }
@@ -154,7 +197,7 @@ pub fn office(family: &str, drawn: &str, bold: bool, italic: bool) -> Option<&'s
         _ => {}
     }
     let t = tables();
-    if !t.lines.contains_key(name.as_str()) && !t.widths.contains_key(name.as_str()) {
+    if !t.lines.contains_key(name.as_str()) && !t.widths.contains_key(name.as_str()) && !t.arabic.contains_key(name.as_str()) {
         return None;
     }
     let mut known = KNOWN.get_or_init(Mutex::default).lock().unwrap_or_else(PoisonError::into_inner);
@@ -166,7 +209,9 @@ pub fn office(family: &str, drawn: &str, bold: bool, italic: bool) -> Option<&'s
         let line = t.lines.get(name.as_str());
         let bold_line = t.bold_lines.get(name.as_str()).filter(|_| bold);
         let m = bold_line.copied().or(line.map(|l| l.0)).or(widths.map(|w| w.1));
-        Some(Box::leak(Box::new(Office { line: m, widths: widths.map(|w| w.0), wider: line.map_or(1.0, |l| l.1) })))
+        let arabic = t.arabic.get(name.as_str()).copied().unwrap_or(ARIAL);
+        let arabic = if bold { arabic.1 } else { arabic.0 };
+        Some(Box::leak(Box::new(Office { line: m, widths: widths.map(|w| w.0), wider: line.map_or(1.0, |l| l.1), arabic })))
     })
 }
 
