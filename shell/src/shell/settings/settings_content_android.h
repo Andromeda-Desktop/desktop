@@ -57,6 +57,7 @@ namespace settings {
     std::function<std::unique_ptr<Node>(const std::string& package, float size)> phoneIcon;
     std::function<void()> chooseFile;
     std::function<void()> openLink;
+    std::function<void()> openOrigins; // the store's page for where apps come from; null without the store
     std::function<void(const android::App&)> clearFiles;
     std::function<void(const android::App&)> tellTrouble;
     // What else can be done with an app, in a menu under the button.

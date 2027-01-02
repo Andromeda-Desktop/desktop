@@ -545,6 +545,9 @@ namespace settings {
       const android::EveryApp& every = model->runner().every;
       content.addChild(pieces::heading(text("more"), scale));
       Rows rows;
+      if (ctx.openOrigins) {
+        rows.push_back(openRow("world", text("origins"), {}, scale, ctx.openOrigins));
+      }
       std::vector<Option> passwords{{.value = "default", .label = text("none")}};
       for (const auto& [id, name] : every.passwordApps) {
         passwords.push_back({.value = id, .label = name});

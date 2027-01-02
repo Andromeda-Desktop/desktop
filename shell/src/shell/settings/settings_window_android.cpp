@@ -1,3 +1,4 @@
+#include "compositors/shell_wayland_connection.h"
 #include "config/config_service.h"
 #include "core/process/process.h"
 #include "dbus/link/link_service.h"
@@ -8,22 +9,33 @@
 #include "shell/settings/settings_content_android.h"
 #include "shell/settings/settings_pieces.h"
 #include "shell/settings/settings_window.h"
+#include "system/desktop_entry_launch.h"
 #include "app_catalog/desktop_entry.h"
 #include "ui/builders.h"
 #include "ui/controls/image.h"
 #include "ui/dialogs/file_dialog.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <glib.h>
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace page = settings::android_page;
 
 namespace {
   constexpr std::uint16_t kPhoneIconPixels = 96;
+
+  constexpr std::string_view kStore = "dev.andromeda.AppStore";
+
+  const DesktopEntry* store() {
+    const auto& entries = desktopEntries();
+    const auto it = std::ranges::find(entries, kStore, &DesktopEntry::id);
+    return it != entries.end() ? &*it : nullptr;
+  }
 
   std::string text(const std::string& key) { return i18n::tr("settings.android." + key); }
 } // namespace
@@ -142,6 +154,14 @@ settings::SettingsAndroidContext SettingsWindow::androidContext(float scale) {
       },
       .chooseFile = [this] { chooseAndroidFile(); },
       .openLink = [] { LinkService::openApp(); },
+      .openOrigins = store() == nullptr ? std::function<void()>{} : [this] {
+        if (const DesktopEntry* entry = store(); entry != nullptr) {
+          (void)desktop_entry_launch::launchEntry(
+              *entry, {.activationToken = m_wayland->requestActivationToken(m_surface->wlSurface()),
+                       .dbusActivatable = true, .dbusAppId = std::string(kStore), .desktopActionId = "origins"}
+          );
+        }
+      },
       .clearFiles =
           [this, model](const android::App& app) {
             showDeleteAlert(

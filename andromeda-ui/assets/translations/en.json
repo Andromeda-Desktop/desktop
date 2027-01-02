@@ -3614,6 +3614,7 @@
       "show": "Show",
       "stop-app": "Stop {name}",
       "advanced": "Advanced",
+      "origins": "Where apps come from",
       "running-now": "Running now",
       "running-none": "No Android app is open.",
       "processor": "Processor",
