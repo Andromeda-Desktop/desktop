@@ -104,6 +104,11 @@ impl StyleRun {
         // Emphasis marks sit above the characters (or below), and the line makes room for them
         // (see `display::lines::emphasis_mark`).
         let size = if self.rc.size.is_finite() { self.rc.size.clamp(0.0, 1638.0) } else { 0.0 };
+        // A border around the letters stands outside them, and the line makes room for it.
+        if let Some(b) = self.rc.border {
+            let room = (b.width + b.space).clamp(0.0, 31.0);
+            (a, d) = (a + room, d + room);
+        }
         match self.rc.emphasis {
             wordcraft_doc::props::EmphasisMark::None => {}
             wordcraft_doc::props::EmphasisMark::UnderDot => d = d.max(size * 0.42 + (-raise).max(0.0)),

@@ -363,7 +363,13 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, t: &wordcraft_doc
         // half its border in.
         let legacy = table::float_offset_shift(ctx, t);
         let h: f32 = tl.rows.iter().map(|r| r.height).sum();
-        if h <= pb.uncapped_bottom() - pb.top + 0.01 {
+        // From Word 2013 on, one that stands in the text and runs out of the page goes on on the next one.
+        let goes_on = f.v_rel == Anchor::Paragraph
+            && f.v_align.is_none()
+            && ctx.doc.settings.effective_compat_mode() >= wordcraft_doc::COMPAT_MODE_CURRENT
+            && pb.y + f.y.max(0.0) + h > pb.bottom + 0.01
+            && tl.rows.len() > 1;
+        if !goes_on && h <= pb.uncapped_bottom() - pb.top + 0.01 {
             place_floating_table(ctx, pb, &tl, &f, legacy, block, body_top);
             return;
         }
