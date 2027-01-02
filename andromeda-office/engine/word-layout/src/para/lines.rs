@@ -220,6 +220,9 @@ pub(super) fn break_lines(pl: &mut ParaLayout, env: &ParaEnv, mark_style: u32, l
     loop {
         let mut sc = bk.begin_line(pl);
         sc.scan(&mut bk, pl);
+        if sc.narrowed && !sc.skip && bk.skipped < 50 && bk.spaces_overrun(pl, &sc) {
+            sc.skip = true;
+        }
         if sc.skip {
             bk.skip_row(&sc);
             continue;
@@ -551,6 +554,15 @@ impl<'e> Breaker<'e> {
             (LineSpacing::Multiple(m), Some(g)) => g.spaced(self.est_h / m.max(f32::EPSILON), m),
             (LineSpacing::Multiple(..), None) => self.est_h,
         }
+    }
+
+    /// Whether the line is a paragraph's last text and nothing but spaces that the span beside an object is
+    /// too narrow for, though a whole line is not: they go below the object as a word does (measured in Word).
+    fn spaces_overrun(&self, pl: &ParaLayout, sc: &Scan) -> bool {
+        let Some(rest) = pl.clusters.get(sc.c0..).filter(|_| sc.j >= self.n) else { return false };
+        let blank = |c: &Cluster| matches!(c.kind, ClKind::Space | ClKind::Marker) || (matches!(c.kind, ClKind::Object(_)) && c.adv == 0.0);
+        let wide: f32 = rest.iter().map(|c| c.adv).sum();
+        rest.iter().all(blank) && wide > sc.right_edge - sc.line_start_x + 0.01 && wide <= self.base_right - sc.row_lo + 0.01
     }
 
     /// No room on the row beside objects that all are Tight or Through, the first ending at
