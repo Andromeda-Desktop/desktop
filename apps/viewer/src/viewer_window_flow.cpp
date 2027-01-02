@@ -167,7 +167,7 @@ namespace viewer {
       m_flow->start(*m_restorePage, 0.0F, std::exchange(m_restoreBlock, 0));
       m_restorePage.reset();
     }
-    return m_flow->build(barSpace());
+    return m_flow->build(barSpace(true));
   }
 
   std::vector<FlowView::Tint> ViewerWindow::flowTints(std::size_t page) const {

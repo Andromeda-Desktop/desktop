@@ -317,6 +317,13 @@ namespace viewer {
         dropPage((*cache)[page]);
       }
     }
+    std::set<std::size_t> chosen; // the same pages, where they are now
+    for (std::size_t i = 0; i < was.size(); ++i) {
+      if (m_thumbChosen.contains(was[i])) {
+        chosen.insert(i);
+      }
+    }
+    m_thumbChosen = std::move(chosen);
     m_links.assign(was.size(), {}); // they lead to pages by number
     m_cameFrom.clear();
     m_marks.assign(was.size(), {});

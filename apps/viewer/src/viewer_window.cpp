@@ -75,9 +75,9 @@ namespace viewer {
     constexpr std::chrono::milliseconds kSharpen{160}; // the zoom rests before its pages are drawn to the pixel
     constexpr std::size_t kMaxResultRows = 200;
     constexpr float kThumbWidth = 104.0F;
-    // Logical px of the header. Narrower, the title has no room beside all of the caption: the words stand closer, then
-    // one button says them, then Print and Share are in the menus alone, then all but Save.
-    constexpr std::array kCaptionSteps{940.0F, 800.0F, 600.0F, 520.0F};
+    // Logical px of the header. Narrower, the title has no room beside all of the caption: Print and Share are in the menus
+    // alone, then all but Save.
+    constexpr std::array kCaptionSteps{480.0F, 400.0F};
     constexpr std::uint32_t kMaxRenderWidth = 8192;
     // Device px: a whole page renders at most this wide; past it, kTile x kTile tiles show the part in view.
     constexpr std::uint32_t kBaseWidth = 2048;
@@ -453,6 +453,7 @@ namespace viewer {
     releaseJobs();
     m_pendingInk.clear();
     m_comment.reset();
+    m_thumbChosen.clear();
     dropPhoto();
     dropPhotoLeft();
     m_photoAhead.reset();
@@ -1981,6 +1982,7 @@ namespace viewer {
     if (hiding() || m_tool == Tool::Link || m_linking) {
       drawHide(*layer, i);
     }
+    syncChosenBar();
     addFieldMarks(*layer, i);
     drawComparison(*layer, i);
     drawPlaces(*layer, i);
@@ -2052,6 +2054,7 @@ namespace viewer {
     if (m_mode != Mode::Pdf) {
       return;
     }
+    placeChosenBar();
     const std::size_t page = currentPage();
     // Scrolling does not overwrite a page number the user is typing.
     if (m_pageInput != nullptr && m_window.input().focusedArea() != m_pageInput->inputArea()) {
@@ -2177,10 +2180,6 @@ namespace viewer {
 
   void ViewerWindow::search(const std::string& query) {
     const bool wasOpen = !m_searchText.empty();
-    if (hiding()) {
-      m_hideView->type(query); // it looks for them to hide
-      return;
-    }
     if (arranging() && !query.empty()) {
       setWord(Word::Read); // where the results show
     }
@@ -2734,6 +2733,17 @@ namespace viewer {
   }
 
   void ViewerWindow::focusSearch() {
+    if (hiding()) { // what is looked for then is what has to go
+      if (m_hideInput == nullptr) {
+        toggleHidePanel();
+      }
+      DeferredCall::callLaterIfAlive(m_alive, [this] {
+        if (m_hideInput != nullptr) {
+          m_window.input().setFocus(m_hideInput->inputArea());
+        }
+      });
+      return;
+    }
     m_window.revealSidebar();
     if (m_searchInput != nullptr) {
       m_window.input().setFocus(m_searchInput->inputArea());
@@ -2843,7 +2853,7 @@ namespace viewer {
 
   void ViewerWindow::resizePane(float width) {
     if (m_mode == Mode::Pdf) {
-      relayoutColumn([this, width] { m_model.setViewportWidth(pagesWidth(width)); }, width, -1.0F, -1.0F);
+      relayoutColumn([this, width] { m_model.setViewportWidth(pagesWidth(width)); }, width - besideWidth(width), -1.0F, -1.0F);
     }
     rebuild(kPages);
   }
@@ -3140,6 +3150,12 @@ namespace viewer {
     m_ghost.reset();
     m_root = nullptr;
     m_bars = nullptr;
+    m_chosenBar = nullptr;
+    m_hideSide = nullptr;
+    m_hideInput = nullptr;
+    if (m_hideView) {
+      m_hideView->forgetSidebar();
+    }
     forgetTools();
     if (m_mode != Mode::Image) { // a photo has them in the caption
       m_pageInput = nullptr;
@@ -3187,8 +3203,6 @@ namespace viewer {
     m_saveLine = nullptr;
     m_printButton = nullptr;
     m_findButton = nullptr;
-    m_wordSwitch = nullptr;
-    m_wordButton = nullptr;
   }
 
   void ViewerWindow::forgetSidebar() {
@@ -3199,10 +3213,6 @@ namespace viewer {
     m_listNode = nullptr;
     if (m_pagesView) {
       m_pagesView->forgetSidebar();
-    }
-    m_hideSide = nullptr;
-    if (m_hideView) {
-      m_hideView->forgetSidebar();
     }
     forgetLists();
   }
@@ -3217,6 +3227,9 @@ namespace viewer {
     }
     m_thumbImages.assign(m_thumbs.size(), nullptr);
     m_thumbFrames.assign(m_thumbs.size(), nullptr);
+    m_thumbMarks.assign(m_thumbs.size(), nullptr);
+    endThumbDrag();
+    m_thumbLine = nullptr;
     m_resultRows.clear();
     m_resultList = nullptr;
     m_resultCount = nullptr;
@@ -3261,12 +3274,20 @@ namespace viewer {
       root->addChild(buildPhoto(renderer));
       break;
     case Mode::Pdf:
-      root->addChild(arranging() ? m_pagesView->build(renderer, width, height, barSpace()) : flows() ? buildFlow() : buildPages(renderer));
+      if (besideWidth(width) > 0.0F) {
+        auto both = ui::row({.align = FlexAlign::Stretch, .flexGrow = 1.0F});
+        both->addChild(buildPages(renderer));
+        both->addChild(buildHidePanel(besideWidth(width), height));
+        root->addChild(std::move(both));
+        break;
+      }
+      root->addChild(arranging() ? m_pagesView->build(renderer, width, height, barSpace(false)) : flows() ? buildFlow() : buildPages(renderer));
       break;
     }
     m_onScreen = true;
     m_root = root.get();
     if (m_mode == Mode::Pdf) {
+      addHidePanel(renderer);
       addBars(renderer);
     }
     if (m_mode == Mode::Image || m_mode == Mode::Pdf) {
@@ -3529,13 +3550,13 @@ namespace viewer {
 
   ViewerWindow::CaptionFit ViewerWindow::captionFit(float width) const {
     if (m_window.contentCards()) {
-      return CaptionFit::OneWord; // fitCaption() sees to the rest
+      return CaptionFit::All; // fitCaption() sees to the rest
     }
     const auto less = std::ranges::count_if(kCaptionSteps, [&](float step) { return width < step * m_window.uiScale(); });
     return static_cast<CaptionFit>(less);
   }
 
-  void ViewerWindow::fitWords(float width) {
+  void ViewerWindow::fitButtons(float width) {
     if (m_mode == Mode::Pdf && m_captionFit != captionFit(width)) {
       rebuild(kCaption);
     }
@@ -3610,23 +3631,7 @@ namespace viewer {
       bar->addChild(buildHistory());
     }
     bar->addChild(ui::row({.flexGrow = 1.0F}));
-    // A split pane and a narrow window have room for one button: it says the word in hand and opens the others as a menu.
     m_captionFit = captionFit(m_window.contentSize().first);
-    if (m_captionFit >= CaptionFit::OneWord) {
-      bar->addChild(ui::button({.out = &m_wordButton, .text = wordName(wordOf(m_tool)), .glyph = std::string("chevron-down"),
-                                .glyphSize = Tokens::sizeSymbolInline * s, .variant = ButtonVariant::Ghost,
-                                .radius = Style::scaledRadius(Tokens::radiusR8, s), .height = Tokens::sizeControlM * s,
-                                .onClick = [this] { wordMenu(); }, .configure = [](Button& b) { b.setGlyphTrailing(true); }}));
-    } else {
-      std::vector<ui::SegmentedOption> words;
-      for (const Word word : captionWords()) {
-        words.push_back({.label = wordName(word)});
-      }
-      bar->addChild(ui::segmented({.out = &m_wordSwitch, .options = std::move(words),
-                                   .selectedIndex = captionIndex(wordOf(m_tool)), .scale = s,
-                                   .compact = m_captionFit == CaptionFit::Close,
-                                   .onChange = [this](std::size_t i) { setWord(captionWords()[i]); }}));
-    }
     if (const Sealed how = standing(m_seals); how != Sealed::None) {
       const bool bad = how >= Sealed::Altered;
       const Seal& last = m_seals.back();
@@ -3743,10 +3748,10 @@ namespace viewer {
     m_window.invalidate();
   }
 
-  float ViewerWindow::pageAreaWidth() const { return m_areaWidth; }
+  float ViewerWindow::pageAreaWidth() const { return m_areaWidth - besideWidth(m_areaWidth); }
 
   float ViewerWindow::pagesWidth(float paneWidth) const {
-    return std::max(100.0F, paneWidth - 2.0F * Tokens::componentPagePadding * m_window.uiScale());
+    return std::max(100.0F, paneWidth - besideWidth(paneWidth) - 2.0F * Tokens::componentPagePadding * m_window.uiScale());
   }
 
   std::unique_ptr<Node> ViewerWindow::buildPages(Renderer& renderer) {
@@ -3913,7 +3918,7 @@ namespace viewer {
     m_column = column;
     scroll->content()->addChild(std::move(hscroll));
     // The end of the last page comes out from under the bars.
-    scroll->content()->addChild(ui::node({.height = barSpace()}));
+    scroll->content()->addChild(ui::node({.height = barSpace(true)})); // the end of the last page can clear the strip too
     scroll->setOnScrollChanged([this](float) {
       onScroll();
       m_window.invalidate();
@@ -3943,29 +3948,24 @@ namespace viewer {
                                    .glyphSize = Tokens::sizeSymbolInline * s, .variant = ButtonVariant::Ghost,
                                    .tooltip = i18n::tr(forward ? "viewer.search.next" : "viewer.search.previous"),
                                    .radius = Tokens::sizeControlS * s / 2.0F, .width = Tokens::sizeControlS * s,
-                                   .height = Tokens::sizeControlS * s, .visible = !hiding() && !m_searchText.empty(),
+                                   .height = Tokens::sizeControlS * s, .visible = !m_searchText.empty(),
                                    .onClick = [this, forward] { moveHit(forward); }}));
     }
     auto capsule = ui::searchCapsule({
         .out = &m_searchInput,
-        .placeholder = i18n::tr(hiding() ? "viewer.hide.type" : "viewer.search.placeholder"),
+        .placeholder = i18n::tr("viewer.search.placeholder"),
         .height = Tokens::sizeControlL,
         .scale = m_window.uiScale(),
-        .value = hiding() ? std::string{} : m_searchText,
+        .value = m_searchText,
         .onChange = [this](const std::string& text) { search(text); },
-        .onSubmit = [this](const std::string& text) {
-          if (hiding()) {
-            m_hideView->take(text);
-            m_searchInput->setValue("");
-            return;
-          }
+        .onSubmit = [this](const std::string&) {
           moveHit((m_loop.wayland().keyboardModifiers() & KeyMod::Shift) == 0);
         },
         .onKeyEvent = [this](std::uint32_t sym, std::uint32_t) {
           if (sym != XKB_KEY_Escape) {
             return false;
           }
-          if (hiding() ? m_searchInput->value().empty() : m_searchText.empty()) {
+          if (m_searchText.empty()) {
             return m_window.closeSidebarOverlay();
           }
           m_searchInput->setValue("");
@@ -3998,12 +3998,6 @@ namespace viewer {
     }
     if (arranging()) {
       return m_pagesView->buildSidebar(width);
-    }
-    if (hiding()) {
-      m_sidebarWidth = width;
-      auto side = ui::column({.out = &m_hideSide, .align = FlexAlign::Stretch, .flexGrow = 1.0F});
-      side->addChild(m_hideView->buildSidebar(width));
-      return side;
     }
     auto column = ui::column({.out = &m_sidebarColumn, .align = FlexAlign::Stretch,
                               .gap = Tokens::spaceP8 * m_window.uiScale(), .flexGrow = 1.0F});
@@ -4038,7 +4032,7 @@ namespace viewer {
     if (m_mode != Mode::Pdf) {
       return {.sections = {{.symbol = "files", .name = i18n::tr("viewer.tabs.documents")}}};
     }
-    if (arranging() || hiding()) { // the sidebar is that task's own
+    if (arranging()) { // the sidebar is that task's own
       return {.sections = {sectionOf(SidebarView::Pages)}};
     }
     SidebarSections out;
@@ -4268,15 +4262,9 @@ namespace viewer {
       const bool shown = i >= first && i <= last;
       const float w = kThumbWidth * s;
       const float h = w * (box.y1 - box.y0) / std::max(1.0F, box.x1 - box.x0);
-      auto thumb = ui::inputArea({.width = w, .height = h, .onClick = [this, i](const InputArea::PointerData&) {
-        if (flows()) {
-          goToPage(i);
-        } else if (m_scroll != nullptr) {
-          m_scroll->glideTo(m_model.pageBox(i).y0);
-          onScroll();
-        }
-        m_window.sidebarChosen();
-      }});
+      auto thumb = ui::inputArea({.acceptedButtons = InputArea::buttonMask({BTN_LEFT, BTN_RIGHT}), .width = w, .height = h,
+                                  .onMotion = [this](const InputArea::PointerData& d) { thumbMotion(d); },
+                                  .onPress = [this, i](const InputArea::PointerData& d) { thumbPress(i, d); }});
       auto paper = ui::box({.fill = paperSpec(m_paper), .width = w, .height = h});
       paper->setParticipatesInLayout(false);
       thumb->addChild(std::move(paper));
@@ -4292,9 +4280,12 @@ namespace viewer {
       frame->setParticipatesInLayout(false);
       m_thumbFrames[i] = frame.get();
       thumb->addChild(std::move(frame));
+      thumb->addChild(buildThumbChoice(i, w, h));
       scroll->content()->addChild(std::move(thumb));
     }
     scroll->setOnScrollChanged([this](float) { requestThumbs(); });
+    scroll->content()->addChild(ui::box({.out = &m_thumbLine, .fill = colorSpecFromRole(ColorRole::Accent), .radius = 1.5F * s, .width = kThumbWidth * s,
+                                         .height = 3.0F * s, .visible = false, .participatesInLayout = false}));
     if (current < m_thumbFrames.size()) {
       scroll->requestScrollIntoView(m_thumbFrames[current]);
     }
@@ -4320,11 +4311,6 @@ namespace viewer {
       lendThumbs();
     }
     if (word == Word::Hide && before != word) {
-      if (!m_searchText.empty()) { // the results are of reading
-        m_tool = Tool::Select;
-        search({});
-        m_tool = tool;
-      }
       if (!m_hideView) {
         enterHide();
       }
@@ -4336,17 +4322,13 @@ namespace viewer {
     }
     if (word == Word::Mark) {
       m_markTool = tool;
-      if (isShape(markKind(tool))) {
-        m_shapeTool = tool;
+      if (tool <= Tool::Strike) {
+        m_wordTool = tool;
+      } else if (tool >= Tool::Draw && tool <= Tool::Circle) {
+        m_drawTool = tool;
       }
     } else if (word == Word::Sign && tool != Tool::Form) { // a form is made once, and filled in after that
       m_signTool = tool;
-    }
-    if (m_wordSwitch != nullptr) {
-      m_wordSwitch->setSelectedIndex(captionIndex(word));
-    }
-    if (m_wordButton != nullptr) {
-      m_wordButton->setText(wordName(word));
     }
     m_hideDrag.reset();
     if (tool != last && (tool == Tool::Link || last == Tool::Link)) {
@@ -4382,7 +4364,8 @@ namespace viewer {
       rebuild(kPages | kSidebar);
     } else if (word != before && (word == Word::Hide || before == Word::Hide)) {
       refreshMarks();
-      rebuild(kSidebar);
+      m_hideShown = m_areaWidth >= kHideBeside * m_window.uiScale();
+      rebuild(kPages);
     }
     if (word != before) {
       turnFlow(flowed, readPage, readDown);

@@ -142,7 +142,7 @@ namespace viewer {
     m_window.setContentSizeCallback([this](float width, float height) {
       if (ViewerWindow* tab = active()) {
         tab->syncFindButton();
-        tab->fitWords(width);
+        tab->fitButtons(width);
       }
       m_split.resize(width, height);
       m_toast.resize(width, height);

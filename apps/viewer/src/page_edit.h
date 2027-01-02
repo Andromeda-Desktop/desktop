@@ -92,6 +92,7 @@ namespace viewer {
     void forget();                             // the pages are gone
     void forgetBar();
     void addTools(Flex& bar, bool wide);
+    void addPicture(); // a file the user picks, into the page in view
 
   private:
     struct Block {
@@ -182,7 +183,6 @@ namespace viewer {
     void placePicture(const RectF& box);
     void choosePicture(const char* title, std::function<void(std::vector<std::uint8_t> body, float shape)> then); // body as PictureSwap takes it
     void swapPicture();
-    void addPicture();
     void remove(); // the open words or the picture
     void syncBar();
     [[nodiscard]] Bar barNow() const;

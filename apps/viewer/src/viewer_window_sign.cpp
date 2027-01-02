@@ -395,7 +395,7 @@ namespace viewer {
       refreshMarks();
     }
     // Past the last box is what comes next: saving it.
-    m_window.input().setKeyboardFocus(forward && m_saveButton != nullptr ? m_saveButton->inputArea() : nullptr);
+    m_window.input().setKeyboardFocus(forward && m_saveNow != nullptr ? m_saveNow->inputArea() : nullptr);
   }
 
   void ViewerWindow::showNextEmpty() {
