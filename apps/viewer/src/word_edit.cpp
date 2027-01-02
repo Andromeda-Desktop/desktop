@@ -324,6 +324,8 @@ namespace viewer {
     });
   }
 
+  void WordEdit::pageBreak() { type("\f"); }
+
   void WordEdit::erase() {
     if (selected()) {
       change(preview::kPenRub);

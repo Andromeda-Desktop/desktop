@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ui/controls/button.h"
+
 #include <functional>
 #include <memory>
 
@@ -16,6 +18,8 @@ namespace viewer {
   [[nodiscard]] std::unique_ptr<Node> barDivider(float scale);
   // The capsule with its shadow, laid out at its own size.
   [[nodiscard]] std::unique_ptr<Node> floatingBar(Renderer& renderer, std::unique_ptr<Flex> card, float scale);
+  // Of a tool in a bar that has many: what is on is tinted, not filled, as Save beside them is the one to press.
+  [[nodiscard]] Button::ButtonPalette litPalette();
   // A colour to press; `ring` gets what shows that it is the one in hand.
   [[nodiscard]] std::unique_ptr<Node> colorDot(const HighlightColor& color, Node** ring, float scale, std::function<void()> run);
 

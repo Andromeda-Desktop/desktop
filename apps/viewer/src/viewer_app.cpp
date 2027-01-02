@@ -181,6 +181,14 @@ namespace viewer {
     add("view.zoom-actual", i18n::tr("viewer.commands.zoom-actual"), "View", XKB_KEY_1, KeyMod::Ctrl, &ViewerWindow::zoomActual);
     add("view.zoom-page", i18n::tr("viewer.commands.zoom-page"), "View", XKB_KEY_2, KeyMod::Ctrl, &ViewerWindow::zoomFitPage);
     add("view.back", i18n::tr("viewer.commands.back"), "View", 0, 0, &ViewerWindow::back); // Alt+Left, where no list has it
+    commands().add({.id = "view.office", .label = i18n::tr("viewer.office.mode-command"), .group = "View",
+                    .shortcut = KeyChord{XKB_KEY_F1, KeyMod::Ctrl}, // as Word shows and hides its own
+                    .enabled = [this] { return active() != nullptr && active()->isWord(); },
+                    .run = [this] {
+                      if (ViewerWindow* w = active(); w != nullptr) {
+                        w->toggleOffice();
+                      }
+                    }});
     add("view.page-view", i18n::tr("viewer.commands.page-view"), "View", 0, 0, &ViewerWindow::openPageView);
     add("view.two-pages", i18n::tr("viewer.commands.two-pages"), "View", XKB_KEY_3, KeyMod::Ctrl, &ViewerWindow::toggleSpreads);
     add("view.text", i18n::tr("viewer.commands.text"), "View", XKB_KEY_4, KeyMod::Ctrl, &ViewerWindow::toggleFlowing);

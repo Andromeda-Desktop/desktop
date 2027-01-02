@@ -24,6 +24,7 @@
 #include "page_text.h"
 #include "page_edit.h"
 #include "word_edit.h"
+#include "word_tools.h"
 #include "flow_view.h"
 #include "pages_view.h"
 #include "scan_pages.h"
@@ -150,6 +151,7 @@ namespace viewer {
     void turnAllRight() { turnAll(1); }
     // One page or two, the paper and the turns, as pictures under the toolbar button.
     void openPageView();
+    void toggleOffice();
     [[nodiscard]] bool canPrint() const noexcept { return m_mode == Mode::Pdf; }
     // Opens the system print dialog with the pages as they show, unsaved annotations included.
     void print(desk::PrintDialog& dialog);
@@ -430,7 +432,8 @@ namespace viewer {
     void markSelection(std::uint32_t kind, std::function<void(std::size_t page, std::uint32_t id)> done = {});
     // The bars that float over the lower edge of the pages: the tools, page and zoom, and above them a strip for the tool in hand.
     void addBars(Renderer& renderer);
-    void refreshBars(); // after the event that asked
+    void refreshBars();
+    void refillBars(Renderer& renderer); // after the event that asked
     [[nodiscard]] std::unique_ptr<Flex> buildToolBar(int fit);
     [[nodiscard]] std::unique_ptr<Flex> buildStrip(bool wide);
     [[nodiscard]] std::unique_ptr<Flex> buildToolStrip(bool wide);
@@ -949,6 +952,7 @@ namespace viewer {
       bool spreads = false;
       PageTurns turns;
       bool flowing = false;
+      bool office = false;
       std::size_t block = 0; // at the top of the text
       bool operator==(const ViewState&) const = default;
     };
@@ -1137,27 +1141,47 @@ namespace viewer {
       Button* font = nullptr;
       Input* size = nullptr;
       Button* sizes = nullptr;
-      Button* bold = nullptr;
-      Button* italic = nullptr; // this and the next: null in little room
-      Button* under = nullptr;
+      std::array<Button*, kWordToolCount> tools{}; // null where it is in a menu
       Button* letters = nullptr;
       Button* color = nullptr;
       Box* ink = nullptr;
-      Button* align = nullptr;
+      Button* marker = nullptr;
+      Button* paragraph = nullptr;
+      Button* lines = nullptr;
       bool few = false;
     };
     WordBar m_wordBar;
     [[nodiscard]] std::unique_ptr<Flex> buildWordBar(int fit);
+    [[nodiscard]] std::unique_ptr<Button> wordButton(WordTool tool, float radius);
+    [[nodiscard]] std::unique_ptr<Button> wordMore(Button** out, const char* tip, void (ViewerWindow::*run)(), float radius);
+    [[nodiscard]] std::unique_ptr<Button> wordFontWell(float wide, float radius);
+    [[nodiscard]] std::unique_ptr<Input> wordSizeField();
+    [[nodiscard]] std::unique_ptr<Button> wordInk(bool marker, float radius);
     void syncWordBar();
+    // Office mode (viewer_window_toolbar.cpp).
+    bool m_office = false; // the file is to show so; office() says whether it does
+    Node* m_officeBar = nullptr;
+    float m_officeHeight = 0.0F;
+    Button* m_officeButton = nullptr;
+    [[nodiscard]] bool office() const;
+    [[nodiscard]] std::unique_ptr<Flex> buildOfficeTools(int fit);
+    [[nodiscard]] std::unique_ptr<Node> buildOffice(Renderer& renderer);
+    [[nodiscard]] std::unique_ptr<Button> buildOfficeButton();
+    void addOffice(Renderer& renderer, Node& root);
     void showWordLooks();
     void wordLook(const std::string& look);
+    void useWordTool(WordTool tool);
+    void pickWordEntry(std::int32_t id);
     void takeWordSize(const std::string& text);
     void wordMenuAt(Node* button, std::vector<ContextMenuControlEntry> entries, std::function<void(std::int32_t)> picked);
     void wordFonts();
     void wordSizes();
     void wordLetters();
     void wordColors();
+    void wordMarkers();
+    void wordInks(Node* button, bool inks, bool markers);
     void wordParagraph();
+    void wordLines();
     void wordTextMenu(std::size_t page, const annot::Point& at, float x, float y);
     Button* m_filledLabel = nullptr;
     void forgetTools(); // the bar that held them is going

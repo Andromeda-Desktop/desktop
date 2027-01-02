@@ -75,6 +75,7 @@ namespace viewer {
     void copy(bool cut = false);
     void paste();
     void erase();
+    void pageBreak();
     // What is selected looks so from now on, or what is typed next. As `look` in andromeda-preview/helper/src/word.rs
     // reads it: a letter and its value.
     void look(const std::string& what);

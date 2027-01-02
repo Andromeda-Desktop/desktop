@@ -1107,6 +1107,7 @@ namespace viewer {
       page = it->value("page", std::size_t{0});
       spreads = it->value("spreads", false);
       m_flowing = it->value("flowing", false);
+      m_office = it->value("office", false);
       m_restoreBlock = m_flowing ? it->value("block", std::size_t{0}) : 0;
       turns.all = it->value("turn", 0) & 3;
       for (const auto& own : it->value("turned", std::vector<std::pair<std::size_t, int>>{})) {
@@ -1143,7 +1144,7 @@ namespace viewer {
     }
     // Where a scroll under way ends: the window may close before it gets there.
     const ViewState view{.page = targetPage(), .fit = m_model.fit(), .zoom = m_model.zoom(), .spreads = m_model.spreads(),
-                         .turns = m_model.turns(), .flowing = m_flowing, .block = flows() ? m_flow->block() : 0};
+                         .turns = m_model.turns(), .flowing = m_flowing, .office = m_office, .block = flows() ? m_flow->block() : 0};
     if (m_savedView == view) {
       return;
     }
@@ -1161,6 +1162,9 @@ namespace viewer {
     if (view.flowing) {
       entry["flowing"] = true;
       entry["block"] = view.block;
+    }
+    if (view.office) {
+      entry["office"] = true;
     }
     // For Keep reading. The state file is JSON, which holds UTF-8 alone.
     if (const std::string path = m_path.string(); g_utf8_validate(path.data(), static_cast<gssize>(path.size()), nullptr)) {
@@ -3253,6 +3257,7 @@ namespace viewer {
     if (m_hideView) {
       m_hideView->forgetSidebar();
     }
+    m_officeBar = nullptr;
     forgetTools();
     if (m_mode != Mode::Image) { // a photo has them in the caption
       m_pageInput = nullptr;
@@ -3299,6 +3304,7 @@ namespace viewer {
     m_saveNow = m_saveMore = nullptr;
     m_saveLine = nullptr;
     m_printButton = nullptr;
+    m_officeButton = nullptr;
     m_findButton = nullptr;
   }
 
@@ -3368,6 +3374,9 @@ namespace viewer {
       root->addChild(buildPhoto(renderer));
       break;
     case Mode::Pdf:
+      if (office()) {
+        addOffice(renderer, *root);
+      }
       if (besideWidth(width) > 0.0F) {
         auto both = ui::row({.align = FlexAlign::Stretch, .flexGrow = 1.0F});
         both->addChild(buildPages(renderer));
@@ -3735,6 +3744,11 @@ namespace viewer {
                                 .radius = Style::scaledRadius(Tokens::radiusR8, s), .width = Tokens::sizeControlM * s,
                                 .height = Tokens::sizeControlM * s, .onClick = [this] { openSeals(m_sealButton); }}));
     }
+    // The narrowest windows have room for it or for the sign of Find, which is in Office mode's own row then.
+    const bool tight = m_captionFit >= CaptionFit::NoShare;
+    if (isWord() && (!tight || m_office)) {
+      bar->addChild(buildOfficeButton());
+    }
     auto send = ui::row({.align = FlexAlign::Center});
     if (desk::PrintDialog::supported()) {
       send->addChild(ui::button({.out = &m_printButton, .glyph = std::string("printer"), .glyphSize = Tokens::sizeSymbol * s,
@@ -3749,10 +3763,12 @@ namespace viewer {
     } else {
       m_printButton = m_shareButton = nullptr;
     }
-    bar->addChild(ui::button({.out = &m_findButton, .glyph = std::string("search"), .glyphSize = Tokens::sizeSymbol * s,
+    if (!tight || !isWord() || !m_office) {
+      bar->addChild(ui::button({.out = &m_findButton, .glyph = std::string("search"), .glyphSize = Tokens::sizeSymbol * s,
                               .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("viewer.commands.find"),
                               .radius = Style::scaledRadius(Tokens::radiusR8, s), .width = Tokens::sizeControlM * s,
                               .height = Tokens::sizeControlM * s, .onClick = [this] { focusSearch(); }}));
+    }
     syncFindButton();
     bar->addChild(buildSave());
     return bar;
