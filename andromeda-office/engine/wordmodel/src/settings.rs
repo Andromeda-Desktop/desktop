@@ -145,6 +145,10 @@ pub struct Settings {
     /// more character on a line.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub compress_punctuation: bool,
+    /// `w:balanceSingleByteDoubleByteWidth`: beside East Asian text, and where there are several, a
+    /// space is half an em wide whatever its font's is.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub balance_widths: bool,
     /// East Asian text breaks at spaces only: a settings part of before Word 2010 layout.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub asian_space_breaks: bool,
@@ -353,6 +357,7 @@ impl Default for Settings {
             roman_fonts: Vec::new(),
             sum_paragraph_spacing: false,
             compress_punctuation: false,
+            balance_widths: false,
             asian_space_breaks: false,
             no_default_table_style: false,
             do_not_expand_shift_return: false,

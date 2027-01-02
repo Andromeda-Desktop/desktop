@@ -50,6 +50,7 @@ impl Reader<'_> {
                     if let Some(m) = mode.and_then(u32_of) {
                         s.compat_mode = Some(m.clamp(11, 99));
                     }
+                    s.balance_widths = k.children("w:balanceSingleByteDoubleByteWidth").any(on_off);
                     s.sum_paragraph_spacing = k.children("w:doNotUseHTMLParagraphAutoSpacing").any(on_off);
                     s.do_not_expand_shift_return = k.children("w:doNotExpandShiftReturn").any(on_off);
                     s.adjust_line_height_in_table = k.children("w:adjustLineHeightInTable").any(on_off);

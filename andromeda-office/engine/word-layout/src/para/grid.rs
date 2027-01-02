@@ -1,6 +1,6 @@
 use super::builder::Builder;
 use super::model::{ClKind, StyleRun};
-use super::{Arc, CharProps, Document, WrapText};
+use super::{Arc, CharProps, Document, Paragraph, WrapText};
 
 /// The section's document grid as layout applies it (`w:docGrid`, ECMA-376 §17.6.5).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -78,6 +78,38 @@ pub(super) fn snap_chars(b: &mut Builder, text: &str, grid: &Grid) {
         c.adv = adv;
         // The snapped advance no longer includes the shaped kerning adjustment.
         c.kern = 0.0;
+    }
+}
+
+/// `w:balanceSingleByteDoubleByteWidth`, in a document whose default East Asian font is one: a
+/// space is half an em wide unless it stands alone between two characters that aren't East Asian,
+/// and spacing counts twice for a full width character in a run of nothing else (measured in Word).
+pub(super) fn balance_widths(b: &mut Builder, p: &Paragraph, doc: &Document) {
+    if !doc.settings.balance_widths {
+        return;
+    }
+    let default = doc.styles.resolve_char(None, &doc.styles.default_chr);
+    if !super::chars::east_asian_font(doc, &default).is_some_and(wordcraft_fonts::office::is_east_asian) {
+        return;
+    }
+    let text = p.text.as_str();
+    let wide: Vec<std::ops::Range<usize>> = p
+        .run_ranges()
+        .map(|(r, _)| r)
+        .filter(|r| text.get(r.clone()).is_some_and(|t| !t.is_empty() && t.chars().all(is_east_asian)))
+        .collect();
+    let latin = |c: Option<char>| c.is_some_and(|c| !c.is_control() && c != '\u{3000}' && !is_east_asian(c));
+    for c in b.clusters.iter_mut() {
+        let Some(st) = b.styles.get(c.style as usize) else { continue };
+        if c.kind == ClKind::Space && text.get(c.start..c.end) == Some(" ") {
+            let before = text.get(..c.start).and_then(|t| t.chars().next_back());
+            let after = text.get(c.end..).and_then(|t| t.chars().next());
+            if before == Some(' ') || after == Some(' ') || !(latin(before) && latin(after)) {
+                c.adv = st.size * 0.5 + st.rc.spacing;
+            }
+        } else if c.kind == ClKind::Text && st.rc.spacing != 0.0 && wide.iter().any(|r| r.contains(&c.start)) {
+            c.adv += st.rc.spacing;
+        }
     }
 }
 

@@ -3,7 +3,7 @@
 //! andromeda-office/tools/office_fonts.py mostly out of BetterOffice's tables (Apache-2.0), and in word_fonts.txt, made by
 //! fonts_in_pdfs.py out of PDFs that Word wrote: the fonts of Nepali, Hindi and Arabic, and others that those lack.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 /// What is known of a font that isn't here. Everything is in ems.
@@ -128,12 +128,13 @@ struct Tables {
     /// By name and by bold + 2 * italic.
     widths: HashMap<&'static str, [Option<(&'static Widths, (f64, f64))>; 4]>,
     arabic: HashMap<&'static str, (f32, f32)>,
+    asian: HashSet<&'static str>,
 }
 
 fn tables() -> &'static Tables {
     static TABLES: OnceLock<Tables> = OnceLock::new();
     TABLES.get_or_init(|| {
-        let mut t = Tables { lines: HashMap::new(), bold_lines: HashMap::new(), widths: HashMap::new(), arabic: HashMap::new() };
+        let mut t = Tables { lines: HashMap::new(), bold_lines: HashMap::new(), widths: HashMap::new(), arabic: HashMap::new(), asian: HashSet::new() };
         for line in include_str!("office_fonts.txt").lines().chain(include_str!("word_fonts.txt").lines()) {
             let part: Vec<&'static str> = line.split('|').collect();
             let number = |i: usize| part.get(i).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
@@ -146,6 +147,9 @@ fn tables() -> &'static Tables {
                     let held = if number(6) > 0.0 { ((ascent + descent) * 0.15, (ascent + descent) * 0.15) } else { (gap, 0.0) };
                     let m = (ascent + held.0, descent + held.1);
                     for name in part.get(1).into_iter().flat_map(|n| n.split(',')) {
+                        if number(6) > 0.0 {
+                            t.asian.insert(name);
+                        }
                         if kind == "T" {
                             t.lines.insert(name, (m, number(7) as f32));
                         } else {
@@ -204,6 +208,17 @@ pub fn letter_scale(family: &str, face: &crate::FontFace, bold: bool, percent: f
     }
     let scaled = (percent.round() * average / 100.0 + 1e-3).floor();
     if scaled < 1.0 { plain } else { (scaled / average, upem.max(1.0)) }
+}
+
+/// Whether `family` is by its name a font for Chinese, Japanese or Korean text.
+pub fn is_east_asian(family: &str) -> bool {
+    let name = family.trim().to_lowercase();
+    name == "arial unicode ms"
+        || name.chars().any(|c| matches!(c as u32, 0x1100..=0x11FF | 0x2E80..=0xD7FF | 0xF900..=0xFAFF | 0xFF01..=0xFFEF))
+        || tables().asian.contains(name.as_str())
+        || ["noto sans cjk", "noto serif cjk", "source han", "hiragino", "stsong", "stkaiti", "stheiti", "stfangsong", "stzhongsong"]
+            .iter()
+            .any(|k| name.starts_with(k))
 }
 
 /// What is known of `family`, for text drawn in a face of `drawn`; nothing when that is the font itself.
