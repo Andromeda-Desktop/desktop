@@ -70,7 +70,7 @@ private:
   [[nodiscard]] bool speaks() const noexcept;
   // Lays the words out at their final width; the pill springs there from the width it is drawn with.
   void place(Renderer& renderer, float height);
-  void showPresence();
+  void showPresence(bool animate);
 
   bool m_covered = false;
   float m_width = 0.0F; // of its words

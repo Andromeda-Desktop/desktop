@@ -76,6 +76,8 @@ void LivePillWidget::doLayout(Renderer& renderer, float containerWidth, float /*
 }
 
 void LivePillWidget::place(Renderer& renderer, float height) {
+  // The bar builds its pills anew on every change of a setting: one that had something to say is simply there.
+  const bool first = m_drawn <= 0.0F;
   const float to = width(renderer);
   m_view->layout(renderer, root()->x(), to, height);
   const bool comes = speaks() && !std::exchange(m_there, speaks());
@@ -109,16 +111,16 @@ void LivePillWidget::place(Renderer& renderer, float height) {
   root()->setClipChildren(m_widthId != 0);
   m_view->holdEnd(m_drawn);
   root()->setSize(m_drawn, height);
-  showPresence();
+  showPresence(!first);
 }
 
-void LivePillWidget::showPresence() {
+void LivePillWidget::showPresence(bool animate) {
   const float to = speaks() ? 1.0F : 0.0F;
   const auto apply = [this](float v) {
     m_presence = std::clamp(v, 0.0F, 1.0F);
     layoutBoundsNode()->setOpacity(m_presence);
   };
-  if (m_animations == nullptr) {
+  if (m_animations == nullptr || !animate) {
     apply(to);
     return;
   }
