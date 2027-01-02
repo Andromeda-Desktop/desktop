@@ -37,6 +37,9 @@ cfb = "0.15"
 chrono = { version = "0.4.45", default-features = false, features = ["std"] }
 craft-cfb = { path = "engine/cfb" }
 craft-codepage = { path = "engine/codepage" }
+craft-flow = { path = "engine/flow" }
+craft-html = { path = "engine/html" }
+craft-mime = { path = "engine/mime" }
 craft-doc-binary = { path = "engine/word-97" }
 craft-docx = { path = "engine/ooxml-word" }
 craft-drawingml = { path = "engine/drawingml" }

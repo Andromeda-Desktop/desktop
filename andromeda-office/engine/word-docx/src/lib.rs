@@ -4,6 +4,7 @@
 //! between the shared `craft-wordmodel` and WordCraft's application document model.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
+mod bring;
 mod fit;
 mod model_bridge;
 
@@ -67,7 +68,7 @@ pub fn read_with(bytes: &[u8], opts: &ReadOptions) -> Result<wordcraft_doc::Docu
     };
 
     let shared_opts =
-        craft_docx::ReadOptions { password: opts.password, chunks: opts.chunks.as_ref().map(|_| &bridge_importer as craft_docx::ChunkImporter) };
+        craft_docx::ReadOptions { password: opts.password, chunks: Some(if opts.chunks.is_some() { &bridge_importer } else { &bring::chunk }) };
 
     let shared = craft_docx::read_with(bytes, &shared_opts)?;
     from_shared_model(shared)

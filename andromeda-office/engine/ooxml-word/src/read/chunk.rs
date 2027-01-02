@@ -68,6 +68,10 @@ impl Reader<'_> {
             log::warn!("docx: alternative format chunk {part} ({ct}) is in a format WordCraft can't bring in");
             return;
         };
+        // Its paragraphs are not ones of this file's own text, which `nth` counts.
+        for b in &mut doc.body {
+            uncount(Arc::make_mut(b), 0);
+        }
         // The chunk flows in the section it stands in; its own section breaks don't come along.
         for b in &mut doc.body {
             if let Block::Para(p) = &**b
@@ -145,6 +149,19 @@ impl Reader<'_> {
         let extensions: usize = doc.comments.values().filter_map(|c| c.extensions.as_ref()).map(String::len).sum();
         self.chunks.extensions = self.chunks.extensions.saturating_sub(extensions);
         Some(doc)
+    }
+}
+
+/// Forgets where in their file a block's paragraphs stand.
+fn uncount(b: &mut Block, depth: usize) {
+    match b {
+        Block::Para(p) => p.nth = 0,
+        Block::Table(t) if depth < crate::xml::MAX_DEPTH => {
+            for b in t.rows.iter_mut().flat_map(|r| &mut r.cells).flat_map(|c| &mut c.blocks) {
+                uncount(Arc::make_mut(b), depth + 1);
+            }
+        }
+        Block::Table(_) => {}
     }
 }
 

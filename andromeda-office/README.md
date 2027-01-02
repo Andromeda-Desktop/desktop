@@ -33,7 +33,7 @@ With a folder of Word files, one command each:
 | Folder | From |
 | --- | --- |
 | `engine/word-doc`, `word-docx`, `word-docbin`, `word-fonts`, `word-geom`, `word-layout`, `word-render` | [WordCraft](https://github.com/storytold/wordcraft) fe0abc2 |
-| `engine/ooxml-word` (craft-docx), `wordmodel`, `word-97` (craft-doc-binary), `opc`, `xml`, `zip`, `cfb`, `codepage`, `drawingml`, `math`, `metafile`, `offcrypto`, `proof` | [craft-libs](https://github.com/storytold/craft-libs) c09cc99 |
+| `engine/ooxml-word` (craft-docx), `wordmodel`, `word-97` (craft-doc-binary), `opc`, `xml`, `zip`, `cfb`, `codepage`, `drawingml`, `flow`, `html`, `math`, `metafile`, `mime` (its reading half), `offcrypto`, `proof` | [craft-libs](https://github.com/storytold/craft-libs) c09cc99 |
 | `engine/word-fonts/src/office_fonts.txt` | the tables of [BetterOffice](https://github.com/openooxml/betteroffice) 581fca2 |
 
 The engine keeps their licence, MIT or Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`); `word/` is GPL-3.0-or-later like the

@@ -354,6 +354,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-flow"
+version = "0.1.0"
+dependencies = [
+ "craft-wordmodel",
+ "image",
+ "log",
+]
+
+[[package]]
+name = "craft-html"
+version = "0.1.0"
+dependencies = [
+ "craft-codepage",
+ "craft-flow",
+ "craft-math",
+ "craft-wordmodel",
+ "encoding_rs",
+ "proptest",
+]
+
+[[package]]
 name = "craft-math"
 version = "0.1.0"
 dependencies = [
@@ -372,6 +393,14 @@ dependencies = [
  "image",
  "kurbo",
  "thiserror",
+]
+
+[[package]]
+name = "craft-mime"
+version = "0.1.0"
+dependencies = [
+ "craft-codepage",
+ "encoding_rs",
 ]
 
 [[package]]
@@ -1984,6 +2013,8 @@ dependencies = [
  "base64",
  "cfb",
  "craft-docx",
+ "craft-html",
+ "craft-mime",
  "craft-wordmodel",
  "craft-xml",
  "craft-zip",
