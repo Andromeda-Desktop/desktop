@@ -239,7 +239,7 @@ fn core_font_named_by(font: &str) -> Option<&'static str> {
         return None;
     }
     let f = font.trim().to_ascii_lowercase();
-    [("arial", "Arial"), ("helv", "Arial"), ("times", "Times New Roman"), ("courier", "Courier New"), ("segoe ui", "Segoe UI")]
+    [("arial", "Arial"), ("helv", "Arial"), ("times", "Times New Roman"), ("courier", "Courier New"), ("segoe ui", "Segoe UI"), ("cg times", "Times New Roman"), ("tms rmn", "Times New Roman")]
         .into_iter()
         .find(|(prefix, _)| f.starts_with(prefix))
         .map(|(_, core)| core)

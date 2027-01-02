@@ -78,11 +78,41 @@ impl FontDb {
         if let Some((face, n)) = self.ballot_box_fallback(&[c], exclude) {
             return (Some(face), n);
         }
+        if let Some(face) = self.letter_fallback(c, exclude) {
+            return (Some(face), self.read_faces().len());
+        }
         let (found, n) = self.loaded_fallback(c, exclude);
         if found.is_some() {
             return (found, n);
         }
         self.system_search(c, exclude)
+    }
+
+    /// Andromeda's own: a Cyrillic, Greek or rare Latin letter that the font lacks comes from a font of the same kind,
+    /// with or without serifs.
+    fn letter_fallback(&self, c: char, exclude: u32) -> Option<Arc<FontFace>> {
+        if !matches!(u32::from(c), 0xC0..=0x52F | 0x1E00..=0x1FFF | 0x2C60..=0x2C7F | 0xA640..=0xA69F | 0xA720..=0xA7FF) {
+            return None;
+        }
+        let serif = self.read_faces().iter().find(|f| f.id == exclude)?.is_serif();
+        let families: [&str; 3] = if serif { ["Times New Roman", "Liberation Serif", "Tinos"] } else { ["Arial", "Liberation Sans", "Arimo"] };
+        for family in families {
+            let find = || self.find(family, "Regular").filter(|f| f.id != exclude && f.covers(c));
+            if let Some(face) = find() {
+                return Some(face);
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let enabled = self.sys.lock().unwrap_or_else(std::sync::PoisonError::into_inner).enabled;
+                if enabled && self.family_maps(family, c) {
+                    self.load_cataloged(family);
+                    if let Some(face) = find() {
+                        return Some(face);
+                    }
+                }
+            }
+        }
+        None
     }
 
     fn circle_fallback(&self, c: char, exclude: u32) -> Option<Arc<FontFace>> {

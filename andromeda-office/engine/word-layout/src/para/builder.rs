@@ -575,7 +575,16 @@ impl<'a> Builder<'a> {
                 Some(_) => None,
             };
             let si = self.style(rc, face, asked, small, key.twin_height);
-            let Some(st) = self.styles.get(si as usize).cloned() else { continue };
+            let Some(mut st) = self.styles.get(si as usize).cloned() else { continue };
+            // The round bullet of the Symbol font is larger than the one of a font for text that stands in for it.
+            let dot = sym.is_some() && requested_missing && rc.font.trim().eq_ignore_ascii_case("Symbol") && sub.chars().all(|c| show(c) == '\u{2022}');
+            let si = if dot {
+                st.size *= 1.64;
+                self.styles.push(st.clone());
+                u32::try_from(self.styles.len() - 1).unwrap_or(si)
+            } else {
+                si
+            };
             let upper = rc.caps || small;
             // All Caps and Small Caps draw a letter's full capital, which can be several
             // characters (ß → SS, ﬀ → FF, ŉ → ʼN), as Word does (#1581). A symbol-font run
@@ -679,7 +688,15 @@ impl<'a> Builder<'a> {
                 }
                 let s = shape_text.get(gs..ge).unwrap_or("");
                 // The width of the font the text asks for, with the letter in the middle of its place.
-                if let Some(wanted) = st.office.filter(|_| gi > gi0 && adv > 0.0).and_then(|o| o.width(s)) {
+                if dot && adv > 0.0 {
+                    // It is 0.46 em wide and its middle 0.29 em up, where the smaller one had its own.
+                    let wanted = rc.draw_size() * 0.46 * rc.scale / 100.0;
+                    for g in self.glyphs.get_mut(g0 as usize..).unwrap_or_default() {
+                        g.dx += (wanted - adv) / 2.0;
+                        g.dy -= rc.draw_size() * 0.19;
+                    }
+                    adv = wanted;
+                } else if let Some(wanted) = st.office.filter(|_| gi > gi0 && adv > 0.0).and_then(|o| o.width(s)) {
                     let wanted = wanted * st.size * rc.scale / 100.0;
                     if s == "_" && wanted > adv {
                         // A row of these is a line to write on: no gaps in it.
