@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=Office
+Comment=Write documents, with every tool in view
+Exec=andromeda-viewer --action=office %U
+Icon=dev.andromeda.Office
+Terminal=false
+StartupNotify=true
+StartupWMClass=dev.andromeda.Office
+Categories=Office;WordProcessor;
+Keywords=word;write;letter;report;document;docx;docs;कागजात;निवेदन;
+MimeType=application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.openxmlformats-officedocument.wordprocessingml.template;application/vnd.ms-word.document.macroEnabled.12;application/msword;
+Actions=new-document;
+
+[Desktop Action new-document]
+Name=New Document
+Exec=andromeda-viewer --action=new-document

@@ -1,7 +1,7 @@
 //! A Word file, opened and laid out by our own engine (`andromeda-office`). It answers what a PDF does when the window
 //! shows it: its pages, their text, links and headings.
 
-use crate::decode::{MAX_HEIGHT, MAX_RECTS, MAX_TILE, MAX_TILE_SCALE_WIDTH, MAX_WIDTH, centi_points, pixels, push_rect, sealed};
+use crate::decode::{MAX_HEIGHT, MAX_RECTS, MAX_THUMBNAIL, MAX_TILE, MAX_TILE_SCALE_WIDTH, MAX_WIDTH, centi_points, pixels, push_rect, sealed};
 use crate::paper::Paper;
 use crate::proto::{
     ERR_BAD_REQUEST, ERR_DAMAGED, ERR_DECODE, ERR_NOT_PDF, ERR_PASSWORD, ERR_RANGE, ERR_TOO_LARGE, KIND_WORD, LINK_PAGE, LINK_URI, MAX_SIZES,
@@ -313,6 +313,26 @@ impl WordFile {
             self.paper.apply(&mut data, stride as usize, w as usize, &keep);
         }
         Ok((Msg::new(OP_PAGE, index, w, h, stride), Some(sealed("preview-page", &data)?)))
+    }
+
+    /// The first page fitted in a `size` x `size` box, as PNG (the freedesktop thumbnailer contract).
+    ///
+    /// # Errors
+    /// `ERR_RANGE` without pages, `ERR_TOO_LARGE` for a size over `MAX_THUMBNAIL`, `ERR_DECODE` when writing fails.
+    pub fn thumbnail_png(&self, size: u32, out: &mut impl Write) -> Result<(), u32> {
+        let (pw, ph) = self.size(0)?;
+        if size == 0 || size > MAX_THUMBNAIL || pw <= 0.0 || ph <= 0.0 {
+            return Err(ERR_TOO_LARGE);
+        }
+        let scale = f64::from(size) / pw.max(ph);
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let side = |length: f64| ((length * scale).round() as u32).max(1);
+        let (w, h) = (side(pw), side(ph));
+        let data = self.word.draw(0, [scale, 0.0, 0.0, scale, 0.0, 0.0], w, h).ok_or(ERR_DECODE)?;
+        let whole = |length: u32| i32::try_from(length).map_err(|_| ERR_TOO_LARGE);
+        let surface =
+            cairo::ImageSurface::create_for_data(data, cairo::Format::Rgb24, whole(w)?, whole(h)?, whole(w * 4)?).map_err(|_| ERR_DECODE)?;
+        surface.write_to_png(out).map_err(|_| ERR_DECODE)
     }
 
     fn letters(&mut self, index: u32) -> Result<Option<&Letters>, u32> {

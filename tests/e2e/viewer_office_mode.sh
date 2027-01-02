@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Viewer: Office mode, every tool of a Word file in a bar across the top, and back.
+# Viewer: Office mode, every tool of a Word file in a bar as wide as the window, and back.
 # Fails when:
 #   - going to it or back moves the line in view, puts the caret elsewhere or breaks the one Undo,
 #   - a tool in it does not do its work in the saved file, or does not say how the words at the caret look,
@@ -40,7 +40,7 @@ BUS=$(sed -n 1p <<< "$bus_info")
 BUS_PID=$(sed -n 2p <<< "$bus_info")
 trap 'kill "$BUS_PID" 2> /dev/null || true; kill $(jobs -p) 2> /dev/null || true; wait 2> /dev/null; rm_runtime' EXIT
 WAIT_S=10
-spawn env DBUS_SESSION_BUS_ADDRESS="$BUS" ANDROMEDA_PREVIEW_HELPER="$PREVIEW_HELPER" ANDROMEDA_LOG_LEVEL=debug \
+spawn env DBUS_SESSION_BUS_ADDRESS="$BUS" ANDROMEDA_PREVIEW_HELPER="$PREVIEW_HELPER" ANDROMEDA_LOG_LEVEL=debug MALLOC_PERTURB_=165 \
   "$VIEWER" "$FILE" > "$OUT/viewer.log" 2>&1
 count() { grep -c "$1" "$OUT/viewer.log" || true; }
 logged() { (($(count "$1") >= ${2:-1})); }
@@ -66,7 +66,7 @@ says() {
 wait_for "page 1 was not rendered" logged "shown pdf page 1"
 run "$ANDROMEDA" settle > /dev/null
 read -r X Y W H < <(run "$ANDROMEDA" windows --json | jq -r "[.. | objects | select(.app_id? == \"$APP\")][0] | \"\(.x) \(.y) \(.w) \(.h)\"")
-ROW=(0 $((Y + 72)) $((Y + 108))) # the middle of the two rows of tools
+ROW=($((Y + 66)) $((Y + 99)) $((Y + 136))) # the middle of the names of the sections and of the two rows of tools
 run "$ANDROMEDA" settle > /dev/null
 
 keys "My "
@@ -103,36 +103,36 @@ line() {
 }
 
 line 2
-press 317 2
-press 425 2
+press 131 2
+press 240 2
 says Forest "<w:b/>.*<w:strike/>" "Bold and Strikethrough"
 lit() { # X ROW: the button there is tinted
   run "$ANDROMEDA" settle > /dev/null
   run grim -g "$((X + $1 - 13)),$((ROW[$2] - 13)) 4x4" "$RUNTIME/lit.png"
   python3 -I -c 'import sys; from PIL import Image; r, g, b = Image.open(sys.argv[1]).convert("RGB").getpixel((1, 1)); sys.exit(b - g < 15)' "$RUNTIME/lit.png"
 }
-wait_for "Bold does not show that it is on" lit 317 2
+wait_for "Bold does not show that it is on" lit 131 2
 keys -k Down
 dark() { ! lit "$@"; }
-wait_for "Bold shows on a line without it" dark 317 2
+wait_for "Bold shows on a line without it" dark 131 2
 
 line 3
-press 563 1 # from 12 points to 14
+press 378 1 # from 12 points to 14
 says Meadow '<w:sz w:val="28"/>' "Larger"
-press 690 2
+press 534 2
 says Meadow '<w:jc w:val="center"/>' "Centered"
-press 726 1
+press 571 1
 sleep 0.5
 keys -k Down -k Down -k Down -k Return
 says Meadow '<w:spacing [^>]*w:line="360"' "a line and a half"
 line 2
-press 605 2
+press 450 1
 says Forest "^( |<w:rPr></w:rPr>)*(<w:pPr>.*)?$" "Clear formatting"
 # By what people call it, in Nepali too. Its key, Alt+Q, closes the window here: the compositor of a test has Alt for Super.
 by_name() {
   action view.find-tool
   sleep 0.4
-  run wtype "$1"
+  run wtype -s 60 "$1"
   sleep 0.4
   run grim "$OUT/3-find.png"
   keys -k Return
@@ -145,7 +145,8 @@ says School '<w:jc w:val="both"/>' "Justified by another name"
 
 line 5
 keys -k Home
-press 850 2
+press 110 0 # Insert
+press 700 1
 wait_for "Page break made no second page" logged "pdf 2 pages\|2 pages"
 run grim "$OUT/3-tools.png"
 save
@@ -163,8 +164,8 @@ start() {
 cp "$FILE" "$RUNTIME/home/Other.docx"
 start "$FILE" again
 run grim "$OUT/4-again.png"
-lit 690 2 || lit 654 2 || fail "the file does not open in Office mode, where it was left"
+lit 534 2 || lit 499 2 || fail "the file does not open in Office mode, where it was left"
 start "$RUNTIME/home/Other.docx" other
 run grim "$OUT/5-other.png"
-! lit 654 2 || fail "another file opens in Office mode"
+! lit 499 2 || fail "another file opens in Office mode"
 echo PASS

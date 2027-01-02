@@ -129,7 +129,7 @@ namespace viewer {
   }
 
   float ViewerWindow::barSpace(bool strip) const {
-    const float bars = strip ? 2.0F * kBarHeight + Tokens::spaceP8 : kBarHeight;
+    const float bars = m_officeBar != nullptr ? (strip ? kBarHeight : 0.0F) : strip ? 2.0F * kBarHeight + Tokens::spaceP8 : kBarHeight;
     return m_mode == Mode::Pdf ? (bars + barInset()) * m_window.uiScale() : 0.0F;
   }
 
@@ -254,7 +254,8 @@ namespace viewer {
 
   void ViewerWindow::fillBars(Renderer& renderer) {
     const float s = m_window.uiScale();
-    const float between = office() ? 0.0F : Tokens::spaceP8 * s;
+    const bool apart = m_officeBar != nullptr; // the tools are at the top, and the page and zoom at the foot
+    const float between = apart ? 0.0F : Tokens::spaceP8 * s;
     const float edge = Tokens::spaceP12 * s;
     const float room = m_areaWidth - 2.0F * edge;
     forgetTools(); // Read has none of them
@@ -264,8 +265,8 @@ namespace viewer {
     std::unique_ptr<Node> tools;
     std::unique_ptr<Node> page;
     for (int fit = 0; fit < 5; ++fit) {
-      tools = office() ? ui::node({}) : floatingBar(renderer, buildToolBar(fit), s); // its tools are at the top
-      page = floatingBar(renderer, buildPageBar(fit), s);
+      tools = apart ? ui::node({}) : floatingBar(renderer, buildToolBar(fit), s);
+      page = apart ? ui::node({}) : floatingBar(renderer, buildPageBar(fit), s);
       if (tools->width() + between + page->width() <= room) {
         break;
       }
@@ -452,6 +453,17 @@ namespace viewer {
     return zoom;
   }
 
+  void ViewerWindow::goToTyped(const std::string& text) {
+    std::size_t number = 0;
+    const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), number);
+    if (ec == std::errc{} && end == text.data() + text.size() && number > 0) {
+      goToPage(number - 1);
+    }
+    if (m_pageInput != nullptr) {
+      m_pageInput->setValue(std::to_string(targetPage() + 1));
+    }
+  }
+
   std::unique_ptr<Flex> ViewerWindow::buildPageBar(int fit) {
     const float s = m_window.uiScale();
     const bool wide = fit < 2;
@@ -475,14 +487,7 @@ namespace viewer {
         .textAlign = TextAlign::End,
         .width = Tokens::spaceP12 * s + digit * static_cast<float>(count.size()),
         .onSubmit =
-            [this](const std::string& text) {
-              std::size_t number = 0;
-              const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), number);
-              if (ec == std::errc{} && end == text.data() + text.size() && number > 0) {
-                goToPage(number - 1);
-              }
-              m_pageInput->setValue(std::to_string(targetPage() + 1));
-            },
+            [this](const std::string& text) { goToTyped(text); },
         .onFocusLoss =
             [this] {
               if (m_pageInput != nullptr) { // null when the bar with the field left the scene

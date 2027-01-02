@@ -18,6 +18,9 @@
 class AppLoop;
 class AppWindow;
 class Node;
+class Button;
+class InputArea;
+struct ContextMenuControlEntry;
 class Renderer;
 struct wl_surface;
 
@@ -56,6 +59,11 @@ namespace viewer {
     std::function<desk::FileChooser*()> chooser;
     [[nodiscard]] ViewerWindow* active() const;
     void select(std::uint64_t id);
+    // The window of Office: it starts with its page, and a Word file has every tool in view.
+    void setOffice();
+    [[nodiscard]] bool office() const { return m_office; }
+    // A new document from this page, in a tab.
+    void newDocument(const std::filesystem::path& from);
     void next() { step(1); }
     void previous() { step(-1); }
     // Focus moves to the split pane nearest in direction (dx, dy).
@@ -79,6 +87,19 @@ namespace viewer {
     [[nodiscard]] std::unique_ptr<Node> build(Renderer& renderer, float width, float height);
     [[nodiscard]] std::unique_ptr<Node> buildSidebar(Renderer& renderer, float width);
     [[nodiscard]] std::unique_ptr<Node> buildDocuments(float width);
+    // The open files in the title line (viewer_tabs_strip.cpp); null while the title shows.
+    [[nodiscard]] std::unique_ptr<Node> buildTabs();
+    // The window has the toolbar of Office mode, or not, as the document that shows wants it. True: it builds again.
+    bool syncBars();
+    void setToolbar(bool on);
+    std::optional<bool> m_toolbar; // not known before the first Word file
+    void otherTabs();
+    void newTabMenu();
+    void menuUnder(Node* button, std::vector<ContextMenuControlEntry> entries, std::function<void(std::int32_t)> picked);
+    // What the pointer does on the row or the tab of a document.
+    void wireDocument(InputArea& area, Node& row, std::uint64_t id);
+    Button* m_moreTabs = nullptr;
+    Button* m_newTab = nullptr;
     // Full screen hides the sidebar; leaving it brings back the user's choice.
     void syncImmersive();
     [[nodiscard]] std::optional<std::uint64_t> firstUnsaved() const;
@@ -150,6 +171,8 @@ namespace viewer {
     Timer m_toastTimer;
     // A window with no tab shows this never-opened one: the toolbar and the open-or-drop message.
     std::unique_ptr<ViewerWindow> m_blank;
+    [[nodiscard]] KeepReading& keepReading();
+    bool m_office = false;
     std::unique_ptr<KeepReading> m_keepReading; // in its place, once there are documents to go back to
     Node* m_caption = nullptr; // the header accessory of the last build
     wl_surface* m_dropSurface = nullptr;

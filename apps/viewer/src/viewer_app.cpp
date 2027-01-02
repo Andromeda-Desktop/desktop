@@ -1,4 +1,5 @@
 #include "viewer_app.h"
+#include "new_document.h"
 #include "new_file.h"
 #include "new_scans.h"
 
@@ -76,6 +77,7 @@ namespace viewer {
       });
     }
     addCommands();
+    clearNew(state(), UnsavedChanges::waiting(unsavedFolder(state())));
   }
 
   namespace {
@@ -277,6 +279,10 @@ namespace viewer {
       commands().add({.id = id, .label = label, .group = "File", .shortcut = KeyChord{sym, KeyMod::Ctrl},
                       .run = [this] { chooseFile(); }});
     };
+    commands().add({.id = "file.new", .label = i18n::tr("viewer.commands.new-document"), .group = "File",
+                    .shortcut = KeyChord{.sym = XKB_KEY_n, .modifiers = KeyMod::Ctrl},
+                    .enabled = [this] { return activeTabs() != nullptr; },
+                    .run = [this] { newDocument(*activeWindow()); }});
     open("file.open", i18n::tr("viewer.commands.open"), XKB_KEY_o);
     open("file.new-tab", i18n::tr("viewer.commands.new-tab"), XKB_KEY_t);
     // F11 belongs to the shared window.fullscreen command.
@@ -340,8 +346,10 @@ namespace viewer {
     });
   }
 
-  AppWindow& ViewerApp::createWindow() {
-    AppWindow& window = addWindow({.appId = info().id, .title = info().name, .width = 1220, .height = 800,
+  AppWindow& ViewerApp::createWindow() { return makeWindow(false); }
+
+  AppWindow& ViewerApp::makeWindow(bool office) {
+    AppWindow& window = addWindow({.appId = office ? std::string(kOfficeId) : info().id, .title = office ? i18n::tr("viewer.start.name") : info().name, .width = 1220, .height = 800,
                                        .minWidth = 480,
                                        .sidebarWidth = Tokens::componentSidebarWidth,
                                        .material = AppWindow::Material::Glass,
@@ -352,11 +360,37 @@ namespace viewer {
                                        .moreMenuYields = true,
                                        .sidebarToggle = true});
     m_windows[&window] = std::make_unique<ViewerTabs>(loop(), window, state(), m_text, m_files);
+    if (office) {
+      m_windows.at(&window)->setOffice();
+    }
     m_windows.at(&window)->openDropped = [this, target = &window](const auto& paths) {
       return openPaths(target, paths, {});
     };
     m_windows.at(&window)->chooser = [this] { return chooser(); };
     return window;
+  }
+
+  AppWindow* ViewerApp::windowOf(bool office) const {
+    if (AppWindow* window = activeWindow(); window != nullptr && m_windows.contains(window) && m_windows.at(window)->office() == office) {
+      return window;
+    }
+    const auto it = std::ranges::find_if(m_windows, [&](const auto& one) { return one.second->office() == office; });
+    return it != m_windows.end() ? it->first : nullptr;
+  }
+
+  void ViewerApp::show(bool office, const std::string& token) {
+    AppWindow* window = windowOf(office);
+    if (window == nullptr) {
+      window = &makeWindow(office);
+      window->open();
+    }
+    window->activate(token);
+  }
+
+  void ViewerApp::newDocument(AppWindow& window) {
+    if (const auto all = starters(); !all.empty()) {
+      m_windows.at(&window)->newDocument(all.front().path);
+    }
   }
 
   void ViewerApp::activate(const std::string& activationToken) {
@@ -366,7 +400,7 @@ namespace viewer {
         return;
       }
     }
-    DeskApp::activate(activationToken);
+    show(false, activationToken);
   }
 
   void ViewerApp::open(const std::vector<std::string>& uris, const std::string& activationToken) {
@@ -379,17 +413,18 @@ namespace viewer {
       }
       paths.push_back(path);
     }
-    openPaths(activeWindow(), paths, activationToken);
+    openPaths(windowOf(false), paths, activationToken);
   }
 
-  bool ViewerApp::openPaths(AppWindow* target, const std::vector<std::filesystem::path>& paths, const std::string& token) {
-    if (target == nullptr && !m_windows.empty()) {
-      target = m_windows.begin()->first;
+  bool ViewerApp::openPaths(AppWindow* target, const std::vector<std::filesystem::path>& paths, const std::string& token,
+                            bool office) {
+    if (target == nullptr) {
+      target = windowOf(office);
     }
     // A drop or chooser brings no token: the window the user acted in mints one to raise another window.
     std::string activation = token;
     if (activation.empty() && target != nullptr && target->wlSurface() != nullptr) {
-      activation = loop().wayland().requestActivationToken(target->wlSurface(), info().id);
+      activation = loop().wayland().requestActivationToken(target->wlSurface(), m_windows.at(target)->office() ? kOfficeId : info().id);
     }
     // A folder of scans becomes one PDF, and one of PDFs opens them.
     std::vector<std::filesystem::path> files;
@@ -402,7 +437,7 @@ namespace viewer {
       }
       const bool fresh = target == nullptr;
       if (fresh) {
-        target = &createWindow();
+        target = &makeWindow(office);
         target->open();
       }
       const auto pictures = NewScans::picturesIn(path);
@@ -445,7 +480,7 @@ namespace viewer {
       }
       const bool fresh = target == nullptr;
       if (fresh) {
-        target = &createWindow();
+        target = &makeWindow(office);
       }
       const auto id = m_windows.at(target)->add(path, file, group, first != nullptr && groups.size() > kAtOnce);
       if (!first) {
@@ -468,6 +503,23 @@ namespace viewer {
   }
 
   void ViewerApp::action(const std::string& name, const std::vector<std::string>& parameter, const std::string& token) {
+    if (name == "office") { // dev.andromeda.Office.desktop: with files, or without
+      std::vector<std::filesystem::path> paths;
+      for (const std::string& uri : parameter) {
+        if (auto path = pathFromUri(uri); !path.empty()) {
+          paths.push_back(std::move(path));
+        }
+      }
+      if (paths.empty() || !openPaths(windowOf(true), paths, token, true)) {
+        show(true, token);
+      }
+      return;
+    }
+    if (name == "new-document") {
+      show(true, token);
+      newDocument(*windowOf(true));
+      return;
+    }
     if (name == "search" && parameter.size() == 1) {
       if (ViewerWindow* w = active(); w != nullptr) {
         w->searchFor(parameter.front());

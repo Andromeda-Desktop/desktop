@@ -157,6 +157,7 @@ namespace viewer {
     const float s = m_window.uiScale();
     const float round = Tokens::sizeControlM * s / 2.0F;
     auto bar = barCapsule(s);
+    m_wordBar = {}; // what a wider form had is gone
     m_wordBar.few = fit >= 2;
     bar->addChild(wordFontWell(fit == 0 ? 152.0F : fit < 3 ? 120.0F : fit < 4 ? 96.0F : 80.0F, round));
     bar->addChild(wordSizeField());
@@ -189,7 +190,8 @@ namespace viewer {
   void ViewerWindow::showWordLooks() {
     const WordBar& bar = m_wordBar;
     const WordEdit::Looks looks = m_wordEdit ? m_wordEdit->looks() : WordEdit::Looks{};
-    bar.font->setText(looks.font.empty() ? i18n::tr("viewer.word.several") : looks.font);
+    const bool several = looks.font.empty() && m_wordEdit && m_wordEdit->known();
+    bar.font->setText(several ? i18n::tr("viewer.word.several") : looks.font);
     if (bar.size->inputArea() == nullptr || !bar.size->inputArea()->focused()) {
       bar.size->setValue(sizeText(looks.size));
     }

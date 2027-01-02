@@ -14,6 +14,11 @@ namespace viewer {
 
   struct HighlightColor;
 
+  // A window narrower than this has less in the line at the foot of Office mode.
+  inline constexpr float kFootNarrow = 620.0F;
+  // With less than this beside the sidebar Redo leaves the title line of Office mode.
+  inline constexpr float kRedoFrom = 480.0F;
+
   [[nodiscard]] std::unique_ptr<Flex> barCapsule(float scale);
   [[nodiscard]] std::unique_ptr<Node> barDivider(float scale);
   // The capsule with its shadow, laid out at its own size.

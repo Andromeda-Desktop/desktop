@@ -25,6 +25,7 @@ namespace viewer {
   class ViewerApp final : public DeskApp {
   public:
     static constexpr const char* kAppId = "dev.andromeda.Viewer";
+    static constexpr const char* kOfficeId = "dev.andromeda.Office";
     ViewerApp();
     ~ViewerApp() override;
 
@@ -44,7 +45,14 @@ namespace viewer {
     void chooseFile();
     void chooseScans(); // a folder of them
     [[nodiscard]] desk::FileChooser* chooser(); // null without a session bus
-    bool openPaths(AppWindow* target, const std::vector<std::filesystem::path>& paths, const std::string& token);
+    // `office`: a window that has to be made for them is one of Office.
+    bool openPaths(AppWindow* target, const std::vector<std::filesystem::path>& paths, const std::string& token, bool office = false);
+    // Office is the Viewer under a name and a sign of its own (dev.andromeda.Office.desktop): its windows start with a
+    // page to start from, and show every tool of a Word file.
+    AppWindow& makeWindow(bool office);
+    [[nodiscard]] AppWindow* windowOf(bool office) const; // the one in use, else another; null when there is none
+    void show(bool office, const std::string& token);
+    void newDocument(AppWindow& window);
 
     std::unique_ptr<desk::FileChooser> m_chooser;
     std::unique_ptr<desk::PrintDialog> m_printDialog; // outlives the windows: their print calls point at it

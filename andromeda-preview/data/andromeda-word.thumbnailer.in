@@ -1,0 +1,4 @@
+[Thumbnailer Entry]
+TryExec=@helper@
+Exec=@helper@ thumbnail-word %s %i %o
+MimeType=application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.openxmlformats-officedocument.wordprocessingml.template;application/vnd.ms-word.document.macroEnabled.12;application/msword;

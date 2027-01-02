@@ -31,6 +31,36 @@ namespace viewer {
     constexpr float kFontWide = 184.0F;
     constexpr float kNamesFrom = 760.0F; // the width of a window whose title line has room for the word
 
+    constexpr float kSectionHigh = 28.0F;
+
+    struct OfficeTool {
+      const char* id; // as Find a tool has it
+      const char* glyph;
+      const char* name;
+    };
+
+    std::vector<OfficeTool> toolsOf(ViewerWindow::Section section) {
+      switch (section) {
+      case ViewerWindow::Section::Write: return {{"edit.find", "search", "viewer.commands.find"}};
+      case ViewerWindow::Section::Insert: return {{"word.page-break", "page-break", "viewer.word.page-break"}};
+      }
+      return {};
+    }
+
+    const char* nameOf(ViewerWindow::Section section) {
+      return section == ViewerWindow::Section::Insert ? "viewer.office.insert" : "viewer.office.write";
+    }
+
+    // The open one of a few names beside each other: a quiet ground, as it is no button to press.
+    Button::ButtonPalette tabPalette() {
+      Button::ButtonPalette p = litPalette();
+      for (Button::ButtonStateColors* state : {&p.normal, &p.hover, &p.pressed}) {
+        state->label = colorSpecFromRole(ColorRole::Label2);
+      }
+      p.selected = {.bg = colorSpecFromRole(ColorRole::Fill2), .border = clearColorSpec(), .label = colorSpecFromRole(ColorRole::Label1)};
+      return p;
+    }
+
     std::unique_ptr<Node> groupLine(float s, bool two) {
       return ui::row({.align = FlexAlign::Center, .paddingH = Tokens::spaceP8 * s},
                      ui::box({.fill = colorSpecFromRole(ColorRole::Separator), .width = std::max(1.0F, 0.5F * s),
@@ -49,17 +79,22 @@ namespace viewer {
     return p;
   }
 
-  bool ViewerWindow::office() const { return m_office && isWord() && !flows() && !m_window.fullscreen(); }
+  // In the window of Office the frame stands before the file is there, so that it doesn't come in later.
+  bool ViewerWindow::office() const {
+    const bool word = isWord() || (m_mode == Mode::Loading && m_word && m_officeWindow.value_or(false));
+    return m_office && word && !flows() && !m_window.fullscreen();
+  }
 
-  // `fit`: 0 with names, 1 without them, 2 in one row, where the rest is in the menus beside what stays.
-  std::unique_ptr<Flex> ViewerWindow::buildOfficeTools(int fit) {
+  // `form`: 0 two rows with names in the section, 1 two rows without them, 2 one row, where the rest is in the menus beside
+  // what stays, 3 the same in the least room. Clipboard, letters and paragraphs stand first and look the same whichever
+  // section is open.
+  std::unique_ptr<Flex> ViewerWindow::buildOfficeTools(int form) {
     const float s = m_window.uiScale();
     const float side = Tokens::sizeControlM * s;
     const float round = Style::scaledRadius(Tokens::radiusR8, s);
     const float gap = Tokens::spaceP4 * s;
     m_wordBar = {};
     auto bar = ui::row({.align = FlexAlign::Center});
-    bar->setPadding(gap, Tokens::spaceP12 * s, Tokens::spaceP8 * s, Tokens::spaceP12 * s);
     const auto command = [&](const char* glyph, const char* name, bool named, std::function<void()> run) {
       return ui::button({.text = named ? std::optional(i18n::tr(name)) : std::nullopt, .glyph = std::string(glyph), .glyphSize = Tokens::sizeSymbol * s,
                          .contentAlign = named ? ButtonContentAlign::Start : ButtonContentAlign::Center, .variant = ButtonVariant::Ghost,
@@ -85,18 +120,15 @@ namespace viewer {
       both->addChild(std::move(below));
       bar->addChild(std::move(both));
     };
-    const auto words = [this](void (WordEdit::*run)()) {
-      return [this, run] {
-        if (m_wordEdit) {
-          ((*m_wordEdit).*run)();
-          m_wordEdit->focus();
-        }
-      };
+    const auto lines = [&] {
+      return ui::button({.out = &m_wordBar.lines, .glyph = std::string("line-height"), .glyphSize = Tokens::sizeSymbol * s, .variant = ButtonVariant::Ghost,
+                         .tooltip = i18n::tr("viewer.word.line-space"), .radius = round, .width = side, .height = side, .onClick = [this] { wordLines(); }});
     };
+    const auto tool = [this](const char* id) { return [this, id] { runTool(id); }; };
 
-    if (fit >= 2) {
-      const bool few = m_wordBar.few = fit >= 3;
-      bar->setGap(few ? 0.0F : Tokens::spaceP4 * s);
+    if (form >= 2) {
+      const bool few = m_wordBar.few = form >= 3;
+      bar->setGap(few ? 0.0F : gap);
       bar->addChild(wordFontWell(few ? 96.0F : 120.0F, round));
       bar->addChild(ui::node({.width = gap}));
       bar->addChild(sizes());
@@ -112,21 +144,19 @@ namespace viewer {
                                 .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("viewer.word.paragraph"), .radius = round, .width = side,
                                 .height = side, .onClick = [this] { wordParagraph(); }}));
       bar->addChild(groupLine(s, false));
-      bar->addChild(command("clipboard", "desk.edit.paste", false, words(&WordEdit::paste)));
-      bar->addChild(command("search", "viewer.commands.find", false, [this] { m_window.commands().run("edit.find"); }));
+      bar->addChild(command("clipboard", "desk.edit.paste", false, tool("word.paste")));
+      bar->addChild(ui::button({.out = &m_wordBar.rest, .glyph = std::string("dots"), .glyphSize = Tokens::sizeSymbol * s, .variant = ButtonVariant::Ghost,
+                                .tooltip = i18n::tr("viewer.office.rest"), .radius = round, .width = side, .height = side,
+                                .onClick = [this] { officeRest(); }}));
       showWordLooks();
       return bar;
     }
 
     auto above = row();
     auto below = row();
-    above->addChild(command("clipboard", "desk.edit.paste", false, words(&WordEdit::paste)));
-    below->addChild(command("copy", "desk.edit.copy", false, [this] {
-      if (m_wordEdit) {
-        m_wordEdit->copy();
-        m_wordEdit->focus();
-      }
-    }));
+    above->addChild(command("clipboard", "desk.edit.paste", form == 0, tool("word.paste")));
+    below->addChild(command("scissors", "desk.edit.cut", false, tool("word.cut")));
+    below->addChild(command("copy", "desk.edit.copy", false, tool("word.copy")));
     two(std::move(above), std::move(below));
     bar->addChild(groupLine(s, true));
 
@@ -134,52 +164,160 @@ namespace viewer {
     below = row();
     above->addChild(wordFontWell(kFontWide, round));
     above->addChild(sizes());
-    put(*above, {WordTool::Larger, WordTool::Smaller});
-    put(*below, {WordTool::Bold, WordTool::Italic, WordTool::Under, WordTool::Struck, WordTool::Above, WordTool::Below});
+    put(*above, {WordTool::Larger, WordTool::Smaller, WordTool::Plain});
+    put(*below, {WordTool::Bold, WordTool::Italic, WordTool::Under, WordTool::Struck, WordTool::Below, WordTool::Above});
     below->addChild(wordInk(false, round));
     below->addChild(wordInk(true, round));
-    put(*below, {WordTool::Plain});
     two(std::move(above), std::move(below));
     bar->addChild(groupLine(s, true));
 
     above = row();
     below = row();
     put(*above, {WordTool::Out, WordTool::In});
-    above->addChild(ui::button({.out = &m_wordBar.lines, .glyph = std::string("line-height"), .glyphSize = Tokens::sizeSymbol * s,
-                                .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("viewer.word.line-space"), .radius = round, .width = side,
-                                .height = side, .onClick = [this] { wordLines(); }}));
+    above->addChild(lines());
     put(*below, {WordTool::Left, WordTool::Center, WordTool::Right, WordTool::Justified});
     two(std::move(above), std::move(below));
-    bar->addChild(groupLine(s, true));
 
-    above = row();
-    below = row();
-    above->addChild(command("search", "viewer.commands.find", fit == 0, [this] { m_window.commands().run("edit.find"); }));
-    below->addChild(command("page-break", "viewer.word.page-break", fit == 0, [this] { insertPageBreak(); }));
-    two(std::move(above), std::move(below));
+    // What the section has, two by two.
+    const auto section = toolsOf(m_section);
+    for (std::size_t i = 0; i < section.size(); i += 2) {
+      if (i == 0) {
+        bar->addChild(groupLine(s, true));
+      }
+      above = row();
+      below = row();
+      above->addChild(command(section[i].glyph, section[i].name, form == 0, tool(section[i].id)));
+      if (i + 1 < section.size()) {
+        below->addChild(command(section[i + 1].glyph, section[i + 1].name, form == 0, tool(section[i + 1].id)));
+      } else {
+        below->addChild(ui::node({.height = side}));
+      }
+      two(std::move(above), std::move(below));
+    }
     showWordLooks();
     return bar;
   }
 
-  std::unique_ptr<Node> ViewerWindow::buildOffice(Renderer& renderer) {
+  // The sections by name; the one that is open is marked.
+  std::unique_ptr<Flex> ViewerWindow::buildSections() {
     const float s = m_window.uiScale();
-    std::unique_ptr<Flex> tools;
-    for (int fit = 0; fit < 4; ++fit) {
-      tools = buildOfficeTools(fit);
-      if (tools->measure(renderer, {}).width <= m_areaWidth) {
-        break;
-      }
+    auto row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP2 * s});
+    for (const Section section : {Section::Write, Section::Insert}) {
+      const bool on = section == m_section;
+      auto button = ui::button({.text = i18n::tr(nameOf(section)), .fontSize = Style::fontSizeBody * s, .selected = on, .variant = ButtonVariant::Ghost,
+                                .customPalette = tabPalette(), .paddingV = 0.0F, .paddingH = Tokens::spaceP12 * s, .radius = Style::scaledRadius(Tokens::radiusR8, s),
+                                .height = kSectionHigh * s, .onClick = [this, section] {
+                                  if (std::exchange(m_section, section) != section) {
+                                    DeferredCall::callLaterIfAlive(m_alive, [this] { m_window.rebuildBars(); });
+                                  }
+                                }});
+      button->label()->setFontWeight(on ? FontWeight::SemiBold : FontWeight::Medium);
+      button->inputArea()->setTabFocusKey(nameOf(section));
+      row->addChild(std::move(button));
     }
+    return row;
+  }
+
+  // The tools under the title line, as wide as the window.
+  std::unique_ptr<Node> ViewerWindow::buildOffice(Renderer& renderer, float width) {
+    const float s = m_window.uiScale();
+    auto edgeLine = ui::box({.fill = colorSpecFromRole(ColorRole::Separator), .height = std::max(1.0F, 0.5F * s)});
+    if (!office()) { // a PDF beside Word files: the line with the files stays, and its tools are in the bar over the pages
+      auto line = ui::column({.align = FlexAlign::Stretch});
+      line->setPadding(Tokens::spaceP4 * s, 0.0F, 0.0F, 0.0F);
+      line->addChild(std::move(edgeLine));
+      return line;
+    }
+    const float edge = Tokens::spaceP12 * s;
+    const float room = width - 2.0F * edge;
+    std::unique_ptr<Flex> tools;
+    // The same width always gives the same form: the section has the room that the tools before it leave, and two rows
+    // stay as long as that is enough for its signs.
+    m_officeForm = officeForm(renderer, room);
+    tools = buildOfficeTools(m_officeForm);
     auto both = ui::column({.align = FlexAlign::Stretch});
-    both->addChild(std::move(tools));
-    both->addChild(ui::box({.fill = colorSpecFromRole(ColorRole::Separator), .height = std::max(1.0F, 0.5F * s)}));
+    auto inner = ui::column({.align = FlexAlign::Start, .gap = Tokens::spaceP4 * s});
+    inner->setPadding(0.0F, edge, Tokens::spaceP8 * s, edge);
+    if (m_officeForm < 2) {
+      inner->addChild(buildSections());
+    }
+    inner->addChild(std::move(tools));
+    both->addChild(std::move(inner));
+    both->addChild(std::move(edgeLine));
+    m_officeBar = both.get();
     return both;
   }
 
-  void ViewerWindow::addOffice(Renderer& renderer, Node& root) {
-    auto bar = buildOffice(renderer);
-    m_officeHeight = bar->measure(renderer, {.maxWidth = m_areaWidth, .hasMaxWidth = true}).height;
-    m_officeBar = root.insertChildAt(0, std::move(bar));
+  int ViewerWindow::officeForm(Renderer& renderer, float room) {
+    const float s = m_window.uiScale();
+    if (m_officeNeeds.scale != s) { // measured once: the widths do not hang on the text
+      const Section open = m_section;
+      std::array<float, 3> needs{};
+      for (const Section section : {Section::Write, Section::Insert}) {
+        m_section = section;
+        for (int form = 0; form < 3; ++form) {
+          needs[static_cast<std::size_t>(form)] = std::max(needs[static_cast<std::size_t>(form)], buildOfficeTools(form)->measure(renderer, {}).width);
+        }
+      }
+      m_section = open;
+      m_officeNeeds = {.scale = s, .forms = needs};
+    }
+    int form = 0;
+    while (form < 3 && m_officeNeeds.forms[static_cast<std::size_t>(form)] > room) {
+      ++form;
+    }
+    return form;
+  }
+
+  // The window has another width.
+  void ViewerWindow::fitOffice(float width) {
+    if (m_officeBar == nullptr || m_officeNeeds.scale <= 0.0F) {
+      return;
+    }
+    const float room = width - 2.0F * Tokens::spaceP12 * m_window.uiScale();
+    int form = 0;
+    while (form < 3 && m_officeNeeds.forms[static_cast<std::size_t>(form)] > room) {
+      ++form;
+    }
+    if (form != m_officeForm || (width < kFootNarrow * m_window.uiScale()) != m_footNarrow) {
+      DeferredCall::callLaterIfAlive(m_alive, [this] { m_window.rebuildBars(); });
+    }
+  }
+
+  // What has no room in one row, by name.
+  void ViewerWindow::officeRest() {
+    std::vector<ContextMenuControlEntry> entries;
+    std::vector<std::string> ids;
+    const auto add = [&](const OfficeTool& tool) {
+      entries.push_back({.id = static_cast<std::int32_t>(ids.size()), .label = i18n::tr(tool.name), .glyph = tool.glyph});
+      ids.emplace_back(tool.id);
+    };
+    add({"word.cut", "scissors", "desk.edit.cut"});
+    add({"word.copy", "copy", "desk.edit.copy"});
+    for (const Section section : {Section::Write, Section::Insert}) {
+      entries.push_back({.separator = true});
+      for (const OfficeTool& tool : toolsOf(section)) {
+        add(tool);
+      }
+    }
+    wordMenuAt(m_wordBar.rest, std::move(entries), [this, ids = std::move(ids)](std::int32_t id) {
+      if (static_cast<std::size_t>(id) < ids.size()) {
+        runTool(ids[static_cast<std::size_t>(id)]);
+      }
+    });
+  }
+
+  void ViewerWindow::forgetOffice() {
+    if (m_officeFoot != nullptr) {
+      m_pageInput = nullptr;
+      m_viewButton = nullptr;
+      m_zoomLabel = m_zoomOut = m_zoomIn = nullptr;
+      m_zoomSlider = nullptr;
+    }
+    m_officeBar = nullptr;
+    m_officeFoot = nullptr;
+    m_wordBar = {};
+    forgetSearch();
   }
 
   void ViewerWindow::toggleOffice() {
@@ -191,29 +329,11 @@ namespace viewer {
     if (m_officeButton != nullptr) {
       m_officeButton->setSelected(m_office);
     }
-    if (m_toolField != nullptr) {
-      m_toolField->setVisible(m_office);
+    // The line in view stays where it is on the screen: the pages begin lower, or higher, by what the toolbar takes.
+    m_keepLine = true;
+    if (!m_frameChanged || !m_frameChanged()) {
+      rebuild(kAllParts);
     }
-    syncFindButton();
-    if (m_root == nullptr || m_scroll == nullptr || m_bars == nullptr) {
-      rebuild(kPages);
-      return;
-    }
-    m_window.updateInPlace([this](Renderer& renderer) {
-      const float was = m_officeBar != nullptr ? m_officeHeight : 0.0F;
-      std::unique_ptr<Node> old;
-      if (m_officeBar != nullptr) {
-        old = m_root->removeChild(std::exchange(m_officeBar, nullptr));
-      }
-      m_wordBar = {};
-      if (office()) {
-        addOffice(renderer, *m_root);
-      }
-      // The line in view stays where it is on the screen: the pages begin lower, or higher, by the height of the bar.
-      m_scroll->requestScrollToOffset(std::max(0.0F, m_scroll->scrollOffset() + (m_officeBar != nullptr ? m_officeHeight : 0.0F) - was));
-      refillBars(renderer);
-    });
-    m_window.input().syncPointerHover();
   }
 
   void ViewerWindow::insertPageBreak() {
@@ -245,11 +365,8 @@ namespace viewer {
     constexpr float kFindHigh = 380.0F;
   } // namespace
 
-  // Every tool and command by what people call it; Enter does it.
-  void ViewerWindow::findTool() {
-    if (!isWord() || !m_wordEdit) {
-      return;
-    }
+  // Every tool and command.
+  std::vector<SearchPickerOption> ViewerWindow::allTools() const {
     std::vector<SearchPickerOption> options;
     const auto add = [&](std::string id, std::string name, const char* glyph, std::string place, const std::optional<KeyChord>& key) {
       if (key && key->sym != 0) {
@@ -270,11 +387,24 @@ namespace viewer {
         add(command.id, command.label, "chevron-right", m_window.commands().groupTitle(command.group), command.shortcut);
       }
     }
-    const Node* anchor = m_toolField != nullptr && m_toolField->visible() ? m_toolField : m_officeButton;
+    return options;
+  }
+
+  // By what people call them; Enter does it. With the toolbar the one field for the text finds them too.
+  void ViewerWindow::findTool() {
+    if (!isWord() || !m_wordEdit) {
+      return;
+    }
+    if (m_searchOnTop && m_searchInput != nullptr) {
+      m_toolsFirst = true;
+      m_window.input().setFocus(m_searchInput->inputArea());
+      return;
+    }
+    const Node* anchor = m_officeButton;
     if (anchor == nullptr) {
       return;
     }
-    m_window.openPopover(anchor, kFindWide, kFindHigh, [this, options = std::move(options)](float s) {
+    m_window.openPopover(anchor, kFindWide, kFindHigh, [this, options = allTools()](float s) {
       auto picker = std::make_unique<SearchPicker>();
       picker->setFill(colorSpecFromRole(ColorRole::Popover)); // the page lies under it
       picker->setRadius(Style::scaledMenuRadius(s));
@@ -321,29 +451,15 @@ namespace viewer {
       wordLines();
     } else if (id == "word.page-break") {
       insertPageBreak();
-    } else if (id == "word.cut") {
-      m_wordEdit->copy(true);
+    } else if (id == "word.cut" || id == "word.copy") {
+      m_wordEdit->copy(id == "word.cut");
+      m_wordEdit->focus();
     } else if (id == "word.paste") {
       m_wordEdit->paste();
       m_wordEdit->focus();
     } else {
       m_window.commands().run(id);
     }
-  }
-
-  std::unique_ptr<Button> ViewerWindow::buildToolField() {
-    const float s = m_window.uiScale();
-    const float side = Tokens::sizeControlM * s;
-    const ColorSpec clear = clearColorSpec();
-    const Button::ButtonStateColors rest{.bg = colorSpecFromRole(ColorRole::Fill1), .border = clear, .label = colorSpecFromRole(ColorRole::Label2)};
-    Button::ButtonPalette look{.normal = rest, .hover = rest, .pressed = rest, .disabled = rest, .selected = rest};
-    look.hover.bg = look.pressed.bg = colorSpecFromRole(ColorRole::Fill2);
-    auto field = ui::button({.out = &m_toolField, .text = i18n::tr("viewer.office.find"), .glyph = std::string("search"), .glyphSize = Tokens::sizeSymbol * s,
-                             .contentAlign = ButtonContentAlign::Start, .variant = ButtonVariant::Ghost, .customPalette = look,
-                             .tooltip = i18n::tr("viewer.office.find-tip"), .radius = side / 2.0F, .width = 144.0F * s, .height = side,
-                             .onClick = [this] { m_window.commands().run("view.find-tool"); }});
-    field->setVisible(m_office);
-    return field;
   }
 
   std::unique_ptr<Button> ViewerWindow::buildOfficeButton() {

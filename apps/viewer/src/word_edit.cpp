@@ -1,6 +1,7 @@
 #include "word_edit.h"
 
 #include "app/app_window.h"
+#include "app/command_table.h"
 #include "core/deferred_call.h"
 #include "core/input/key_modifiers.h"
 #include "core/log.h"
@@ -373,6 +374,10 @@ namespace viewer {
     }
     if (!std::exchange(m_preedit, {}).empty()) {
       paintAll();
+    }
+    if (sym >= XKB_KEY_F1 && sym <= XKB_KEY_F35) { // they write nothing, and a command of the window can have them
+      (void)m_host.window->commands().handleKey(sym, modifiers);
+      return;
     }
     const auto turn = [&](char what, bool on) { look(std::format("{}{}", what, on ? 0 : 1)); };
     if (ctrl && !alt) {

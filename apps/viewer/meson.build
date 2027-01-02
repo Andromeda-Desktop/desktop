@@ -119,6 +119,16 @@ if not get_option('tests').disabled()
     dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep'), _gnutls, dependency('glib-2.0')], cpp_args: _warnings))
 endif
 
+# What a new document starts from.
+_new_dir = get_option('prefix') / get_option('datadir') / 'andromeda' / 'viewer' / 'new'
+_new_names = ['document', 'letter', 'application', 'report', 'minutes', 'cv']
+_new_files = []
+foreach name : _new_names
+  _new_files += name + '.docx'
+endforeach
+_new = custom_target('new-documents', input: 'data/new/make.py', output: _new_files,
+  command: [find_program('python3'), '@INPUT@', '@OUTDIR@'] + _new_names, install: true, install_dir: _new_dir)
+
 _app_dir = get_option('prefix') / get_option('libdir') / 'andromeda'
 # The app is a library (desk_app_main) so andromeda-appd can load it in a forked child; the executable only calls it.
 _viewer_app = shared_library('andromeda-viewer',
@@ -131,7 +141,9 @@ _viewer_app = shared_library('andromeda-viewer',
   'src/hide_view.cpp',
   'src/keep_reading.cpp',
   'src/links.cpp',
+  'src/new_document.cpp',
   'src/new_file.cpp',
+  'src/start_page.cpp',
   'src/many_copies.cpp',
   'src/new_scans.cpp',
   'src/notes_view.cpp',
@@ -161,6 +173,7 @@ _viewer_app = shared_library('andromeda-viewer',
   'src/seal_view.cpp',
   'src/viewer_app.cpp',
   'src/viewer_tabs.cpp',
+  'src/viewer_tabs_strip.cpp',
   'src/spoken_text.cpp',
   'src/viewer_window.cpp',
   'src/viewer_window_aloud.cpp',
@@ -182,13 +195,15 @@ _viewer_app = shared_library('andromeda-viewer',
   'src/viewer_window_unsaved.cpp',
   'src/viewer_window_word.cpp',
   'src/viewer_window_toolbar.cpp',
+  'src/viewer_window_frame.cpp',
   'src/unsaved_changes.cpp',
   'src/comparison.cpp', 'src/viewer_window_compare.cpp', 'src/viewer_window_places.cpp', 'src/viewer_window_seal.cpp',
   'src/viewer_window_sign.cpp',
   'src/viewer_window_text.cpp',
   link_with: _model,
   dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep'), _preview_dep, _gnutls, dependency('pangocairo'), dependency('wayland-client')],
-  cpp_args: _warnings + ['-DANDROMEDA_TRANSLATIONS_DIR="' + meson.current_source_dir() / 'translations' + '"'],
+  cpp_args: _warnings + ['-DANDROMEDA_TRANSLATIONS_DIR="' + meson.current_source_dir() / 'translations' + '"',
+    '-DANDROMEDA_NEW_INSTALLED="' + _new_dir + '"', '-DANDROMEDA_NEW_BUILT="' + meson.current_build_dir() + '"'],
   install: true,
   install_dir: _app_dir,
   install_rpath: _app_dir,
@@ -200,7 +215,7 @@ executable('andromeda-viewer', 'src/main.cpp',
   install_rpath: _app_dir,
 )
 
-install_data('data/dev.andromeda.Viewer.desktop', install_dir: get_option('datadir') / 'applications')
+install_data('data/dev.andromeda.Viewer.desktop', 'data/dev.andromeda.Office.desktop', install_dir: get_option('datadir') / 'applications')
 install_subdir('translations', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'viewer', strip_directory: true)
 # DBusActivatable=true in the .desktop file: the bus starts the app by its id, then calls Activate or Open.
 configure_file(
@@ -209,4 +224,4 @@ configure_file(
   configuration: {'bindir': get_option('prefix') / get_option('bindir')},
   install_dir: get_option('datadir') / 'dbus-1' / 'services',
 )
-install_data('data/icons/dev.andromeda.Viewer.svg', install_dir: get_option('datadir') / 'icons' / 'hicolor' / 'scalable' / 'apps')
+install_data('data/icons/dev.andromeda.Viewer.svg', 'data/icons/dev.andromeda.Office.svg', install_dir: get_option('datadir') / 'icons' / 'hicolor' / 'scalable' / 'apps')

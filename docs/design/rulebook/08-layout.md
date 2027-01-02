@@ -156,15 +156,21 @@
   A Word file has the same two capsules; the first says how the words at the caret look: font, size, bold, italic, underline,
   color, alignment. Font and size are wells of a fixed width, so that nothing moves while the caret goes through the text.
   The caret and what is chosen move in the same frame as the letters.
-  **Office mode** (a Word file, the button Office or Ctrl+F1): the tools stand in a bar across the top of the pages instead,
-  two rows of 32 with 4 between, in groups with a hairline between them; only the page and the zoom stay at the foot. Font,
-  size, letters and paragraph are always there, and only the group at the end changes with the section. The line in view
-  stays where it is on the screen when the mode changes: the pages scroll by the height of the bar. What is on is tinted
-  (the accent at 16 %), since several are at once. In less room the names go first, then the second row.
-  Every tool is also found by what people call it, in English and Nepali (Find a tool, Alt+Q); there its glass is the only
-  one in the caption, and search in the text keeps its own in the bar. A panel over the page (colors, fonts) is solid:
-  nothing of the page shows between its choices. Colors stand in eight columns under their name, with a ring on the one in
-  use, and More colors mixes any other.
+  **Office mode** (a Word file, the button Office or Ctrl+F1; user, 2027-01-02) has a frame of its own. A band in the color
+  of the card spans the window, over the sidebar too: the caption at the place it has in the card, the sections by name
+  (28), and the tools in two rows of 32 with 4 between, in groups with a hairline between them. Clipboard, letters and
+  paragraph are always there, and only the group at the end changes with the section. The open files are tabs in the
+  caption, for a PDF in the same window too, so the sidebar under the band holds the pages alone. The page, reading aloud,
+  the view and the zoom stand in a line of 32 at the window's lower edge, so nothing lies over the text. The line in view,
+  Undo, Office, Share, Save and the window buttons stay where they are on the screen when the mode changes.
+  What is on is tinted (the accent at 16 %), since several are at once. One width always has one form, whichever section is
+  open: first the names go, then the second row, where the rest is in the menus beside what stays.
+  One field finds words in the text and tools, by what people call them, in English and Nepali: the places in the text show
+  in the sidebar, the tools under the field (Alt+Q puts the best one in hand, Ctrl+F the next place). A panel over the
+  page (colors, fonts) is solid: nothing of the page shows between its choices. Colors stand in eight columns under their
+  name, with a ring on the one in use, and More colors mixes any other.
+  **Office** in the launcher is the same app with that frame from the start: a page with new documents and the last files. A
+  new document has no place until its first save, which asks for one.
 - **Sidebars never collapse for good:** each has a toggle in the caption (F9) and a key that reopens it into its main
   task (Ctrl+F opens the Viewer sidebar with focus in search).
 - **Narrow windows keep a strip of the sidebar** (user, 2026-11-08 and 2026-12-28), in every app, from the shared window:

@@ -1,5 +1,6 @@
 // What stands in the caption whatever tool is in hand: Undo and Redo, Share, and Save with the way to a copy beside it.
 #include "viewer_window.h"
+#include "bar_parts.h"
 
 #include "new_file.h"
 
@@ -58,7 +59,10 @@ namespace viewer {
                                  .height = Tokens::sizeControlM * s, .onClick = [this, command] { m_window.commands().run(command); }}));
     };
     step(&m_undoButton, "arrow-back-up", "viewer.commands.undo", "edit.undo");
-    step(&m_redoButton, "arrow-forward-up", "viewer.commands.redo", "edit.redo");
+    // In the least room the name of the file needs its place; the key and the menu of the zoom have it.
+    if (!office() || m_window.contentSize().first >= kRedoFrom * s) {
+      step(&m_redoButton, "arrow-forward-up", "viewer.commands.redo", "edit.redo");
+    }
     syncHistory();
     return both;
   }
@@ -71,6 +75,8 @@ namespace viewer {
   void ViewerWindow::syncHistory() {
     if (m_undoButton != nullptr) {
       m_undoButton->setEnabled(canUndo());
+    }
+    if (m_redoButton != nullptr) {
       m_redoButton->setEnabled(canRedo());
     }
   }
@@ -94,7 +100,7 @@ namespace viewer {
       word->addChild(std::move(line));
     }
     both->addChild(std::move(word));
-    if (m_captionFit != CaptionFit::SaveAlone) {
+    if (m_captionFit != CaptionFit::SaveAlone && !(office() && m_captionFit >= CaptionFit::NoShare)) {
       both->addChild(ui::box({.out = &m_saveLine, .width = std::max(1.0F, std::round(s)), .height = Tokens::spaceP16 * s}));
       both->addChild(ui::button({.out = &m_saveMore, .glyph = std::string("chevron-down"), .glyphSize = Tokens::sizeSymbolInline * s,
                                  .tooltip = i18n::tr("viewer.commands.save-copy"), .radius = h / 2.0F, .width = (Tokens::spaceP24 + Tokens::spaceP4) * s, .height = h,
@@ -109,7 +115,7 @@ namespace viewer {
     if (m_saveNow == nullptr) {
       return;
     }
-    const SaveLook look = unsaved() ? SaveLook::Unsaved : m_savedHere ? SaveLook::Saved : SaveLook::Unchanged;
+    const SaveLook look = unsaved() || m_fresh ? SaveLook::Unsaved : m_savedHere ? SaveLook::Saved : SaveLook::Unchanged;
     if (std::exchange(m_saveLook, look) == look) {
       return;
     }
@@ -192,6 +198,29 @@ namespace viewer {
         });
       };
       chooser->saveFile(parent, i18n::tr("viewer.copy.where"), freeName(m_path).filename().string(), chosen);
+    });
+  }
+
+  void ViewerWindow::choosePlace(std::function<void()> then) {
+    desk::FileChooser* chooser = m_chooser ? m_chooser() : nullptr;
+    if (chooser == nullptr) {
+      sayNotSaved("no file dialog");
+      return;
+    }
+    m_window.exportHandle([this, chooser, then = std::move(then), alive = std::weak_ptr<bool>(m_alive), document = m_document](const std::string& parent) {
+      if (alive.expired()) {
+        return;
+      }
+      chooser->saveFile(parent, i18n::tr("viewer.new.where"), m_path.filename().string(),
+                        [this, then, alive, document](std::optional<std::filesystem::path> path) {
+                          if (alive.expired() || !path || document != m_document) {
+                            return;
+                          }
+                          if (path->extension() != m_path.extension()) {
+                            *path += m_path.extension(); // "Letter 2.1" too
+                          }
+                          saveTo({.at = std::move(path)}, then);
+                        });
     });
   }
 

@@ -80,6 +80,7 @@ namespace viewer {
     // reads it: a letter and its value.
     void look(const std::string& what);
     [[nodiscard]] const Looks& looks() const { return m_looks; }
+    [[nodiscard]] bool known() const { return !m_place.empty(); } // where the caret is, and with it how the text looks
 
     void build(std::size_t page, Node& sheet); // into a page that was built
     void forget();                             // the pages are gone
