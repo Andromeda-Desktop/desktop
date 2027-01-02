@@ -11,7 +11,9 @@
 // --thumbnail WxH takes the window's source from andromeda_toplevel_thumbnail_manager_v1 with those bounds; it prints
 // "thumbnail-manager-missing" when the compositor offers no such global. --drop-source destroys the source object once
 // its session exists, as the protocol allows. --save PATH writes every shared-memory frame
-// to PATH as a PNG and then prints "saved LABEL N". A protocol error ends the client with "protocol-error INTERFACE CODE".
+// to PATH as a PNG and then prints "saved LABEL N". --record PATH appends the bare pixels of every shared-memory frame to
+// PATH, four bytes each, and "WIDTH HEIGHT MILLISECONDS FORMAT" to PATH.idx: nothing on the way is missed for the time a PNG
+// takes. A protocol error ends the client with "protocol-error INTERFACE CODE".
 #include "ext-foreign-toplevel-list-v1-client-protocol.h"
 #include "ext-image-capture-source-v1-client-protocol.h"
 #include "ext-image-copy-capture-v1-client-protocol.h"
@@ -55,6 +57,9 @@ namespace {
     uint32_t thumbnailHeight = 0;
     bool dropSource = false;
     std::string savePath;
+    std::FILE* record = nullptr;
+    std::FILE* recordIndex = nullptr;
+    std::uint64_t shownAt = 0; // in ms
     bool wantCursor = false;
     bool started = false;
     // Separate from `started`: session's done event arrive after startCapture() set it.
@@ -174,7 +179,12 @@ namespace {
   void frameDamage(void* data, ext_image_copy_capture_frame_v1*, int32_t, int32_t, int32_t, int32_t) {
     static_cast<Target*>(data)->damage++;
   }
-  void framePresentationTime(void*, ext_image_copy_capture_frame_v1*, uint32_t, uint32_t, uint32_t) {}
+  void framePresentationTime(
+      void* data, ext_image_copy_capture_frame_v1*, uint32_t secondsHigh, uint32_t secondsLow, uint32_t nanoseconds
+  ) {
+    static_cast<Target*>(data)->shownAt =
+        ((static_cast<std::uint64_t>(secondsHigh) << 32) | secondsLow) * 1000 + nanoseconds / 1000000;
+  }
   void frameReady(void* data, ext_image_copy_capture_frame_v1* frame) {
     auto& target = *static_cast<Target*>(data);
     target.frames++;
@@ -192,6 +202,12 @@ namespace {
     }
     if (!target.savePath.empty()) {
       std::println("{} {} {}", savePng(target) ? "saved" : "save-failed", target.label, target.frames);
+    }
+    if (target.record != nullptr && target.pixels != nullptr) {
+      std::fwrite(target.pixels, sizeof(std::uint32_t), target.pixelCount, target.record);
+      std::println(target.recordIndex, "{} {} {} {}", target.frameWidth, target.frameHeight, target.shownAt, target.format);
+      std::fflush(target.record);
+      std::fflush(target.recordIndex);
     }
     std::fflush(stdout);
     ext_image_copy_capture_frame_v1_destroy(frame);
@@ -507,10 +523,18 @@ int main(int argc, char** argv) {
       state.primary.dropSource = true;
     } else if (arg == "--save" && i + 1 < argc) {
       state.primary.savePath = argv[++i];
+    } else if (arg == "--record" && i + 1 < argc) {
+      const std::string path = argv[++i];
+      state.primary.record = std::fopen(path.c_str(), "wb");
+      state.primary.recordIndex = std::fopen((path + ".idx").c_str(), "w");
+      if (state.primary.record == nullptr || state.primary.recordIndex == nullptr) {
+        printLine("capture-client: cannot write the record");
+        return 2;
+      }
     } else {
       printLine(
           "usage: capture-client [--cursor] [--dmabuf] [--output NAME | --window ID [--thumbnail WxH]] "
-          "[--drop-source] [--pixel-output NAME] [--save PATH]"
+          "[--drop-source] [--pixel-output NAME] [--save PATH] [--record PATH]"
       );
       return 2;
     }

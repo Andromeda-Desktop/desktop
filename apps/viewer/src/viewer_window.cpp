@@ -1654,7 +1654,7 @@ namespace viewer {
     const bool far = std::abs(goal - top) > view;
     for (std::size_t i = 0; i < m_pages.size(); ++i) {
       const bool needed = (i + kKeep >= first && i <= last + kKeep) || (i >= goalFirst && i <= goalLast);
-      if (!needed && m_pages[i].requestedWidth != 0) {
+      if (!needed && (m_pages[i].requestedWidth != 0 || m_pages[i].texture.valid())) {
         releasePage(m_pages, i);
       }
     }
@@ -1779,7 +1779,7 @@ namespace viewer {
       const RectF box = m_model.pageBox(i);
       const float h = kThumbWidth * s * (box.y1 - box.y0) / std::max(1.0F, box.x1 - box.x0);
       if (y + h < top || y > bottom) {
-        if (m_thumbs[i].requestedWidth != 0) {
+        if (m_thumbs[i].requestedWidth != 0 || m_thumbs[i].texture.valid()) {
           releasePage(m_thumbs, i);
         }
       } else if (m_thumbs[i].requestedWidth == 0) {
@@ -4270,7 +4270,7 @@ namespace viewer {
       image->setParticipatesInLayout(false);
       m_thumbImages[i] = image.get();
       thumb->addChild(std::move(image));
-      dressImage(renderer, m_thumbImages[i], i, m_thumbs[i], m_pages[i]);
+      dressImage(renderer, m_thumbImages[i], i, m_thumbs[i], m_thumbs[i]);
       // Over the picture, which reaches to the edge and would hide it.
       auto frame = ui::box({.border = colorSpecFromRole(shown ? ColorRole::Accent : ColorRole::Separator),
                             .borderWidth = shown ? 2.0F * s : 1.0F, .width = w, .height = h});

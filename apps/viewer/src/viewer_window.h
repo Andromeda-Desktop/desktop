@@ -504,9 +504,9 @@ namespace viewer {
     [[nodiscard]] Image* placeTile(const Tile& tile);
     void requestRender(std::vector<Page>& cache, std::size_t page, std::uint32_t width);
     void dropPage(Page& page);
-    // One that is not needed now; the other cache's picture takes its place.
+    // One that is not needed now.
     void releasePage(std::vector<Page>& cache, std::size_t page);
-    // A page and its small picture show their own texture, or the other's until that one comes, turned as the page is now.
+    // A page shows its texture, or its small picture until that one comes, turned as the page is now.
     void dressPage(Renderer& renderer, std::size_t page);
     void dressImage(Renderer& renderer, Image* image, std::size_t page, const Page& own, const Page& other) const;
     // After an edit or a zoom a page keeps what it shows until all of the new is there, then it changes in one frame:

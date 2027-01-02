@@ -24,7 +24,8 @@ namespace viewer {
 
   void ViewerWindow::dressPage(Renderer& renderer, std::size_t page) {
     dressImage(renderer, page < m_pageImages.size() ? m_pageImages[page] : nullptr, page, m_pages[page], m_thumbs[page]);
-    dressImage(renderer, page < m_thumbImages.size() ? m_thumbImages[page] : nullptr, page, m_thumbs[page], m_pages[page]);
+    dressImage(renderer, page < m_thumbImages.size() ? m_thumbImages[page] : nullptr, page, m_thumbs[page],
+               m_thumbs[page]); // the page itself, made this small, would flicker
   }
 
   void ViewerWindow::dressImage(Renderer& renderer, Image* image, std::size_t page, const Page& own, const Page& other) const {
