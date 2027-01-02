@@ -244,6 +244,7 @@ package_andromeda-greetd() {
   provides=(greetd=0.10.3)
   conflicts=(greetd)
   backup=(etc/greetd/config.toml etc/pam.d/greetd)
+  install=andromeda-greetd.install
   install -Dm755 greetd/target/release/greetd "$pkgdir/usr/bin/greetd"
   install -Dm644 greetd/config.toml "$pkgdir/etc/greetd/config.toml"
   install -Dm644 desktop/session/greetd/greetd.pam "$pkgdir/etc/pam.d/greetd"
