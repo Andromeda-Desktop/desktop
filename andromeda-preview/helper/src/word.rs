@@ -7,11 +7,13 @@ use crate::proto::{
     ERR_BAD_REQUEST, ERR_DAMAGED, ERR_DECODE, ERR_NOT_PDF, ERR_PASSWORD, ERR_RANGE, ERR_TOO_LARGE, KIND_WORD, LINK_PAGE, LINK_URI, MAX_SIZES,
     Msg, OP_FIND, OP_FIND_REPLY, OP_INFO, OP_INFO_REPLY, OP_LINKS, OP_LINKS_REPLY, OP_OUTLINE, OP_OUTLINE_REPLY, OP_PAGE, OP_RENDER,
     OP_RENDER_TILE, OP_SELECT, OP_SELECT_REPLY, OP_SIZES, OP_SIZES_REPLY, OP_EDIT_REPLY, OP_PEN, OP_PEN_CHANGE, OP_PEN_REPLY, OP_REDO, OP_SAVE, OP_SAVED, OP_UNDO,
-    PEN_ENTER, PEN_KEY, PEN_LOOK, PEN_PRESS, PEN_RUB, PEN_TEXT, PEN_WHERE, PEN_WRITE, SELECT_GLYPH, SELECT_LINE, SELECT_WORD,
+    PEN_BY, PEN_CASE, PEN_COUNT, PEN_ENTER, PEN_KEY, PEN_LOOK, PEN_PRESS, PEN_REPLACE, PEN_RUB, PEN_SEEK, PEN_STYLES, PEN_TEXT, PEN_WHERE, PEN_WRITE,
+    SEEK_BACK, SEEK_CASE, SEEK_WHOLE, SELECT_GLYPH, SELECT_LINE, SELECT_WORD,
 };
 use crate::select::{Letters, Unit};
 use crate::turn::Turn;
 use andromeda_word::pen::{Key, Look, Press, Rub};
+use andromeda_word::words::{Case, Like};
 use andromeda_word::{Error, Goes, Word};
 use rustix::fd::OwnedFd;
 use std::collections::HashMap;
@@ -65,6 +67,15 @@ fn look(said: &str) -> Option<Look> {
         "x" => Look::Plain,
         _ => return None,
     })
+}
+
+fn like(flags: u32) -> Like {
+    Like { case: flags & SEEK_CASE != 0, whole: flags & SEEK_WHOLE != 0 }
+}
+
+fn said(text: &str) -> Reply {
+    let fd = if text.is_empty() { None } else { Some(sealed("preview-select", text.as_bytes())?) };
+    Ok((Msg::new(OP_SELECT_REPLY, number(text.len()), 0, 0, 0), fd))
 }
 
 fn number(value: usize) -> u32 {
@@ -152,6 +163,7 @@ impl WordFile {
             self.word.new_step();
         }
         let before = self.word.count();
+        let mut times = 0;
         let done = match req.a {
             PEN_WRITE => {
                 for look in &looks {
@@ -161,10 +173,21 @@ impl WordFile {
             }
             PEN_ENTER => self.word.enter(),
             PEN_RUB => self.word.rub(*[Rub::Back, Rub::Forward, Rub::WordBack, Rub::WordForward].get(req.b as usize).ok_or(ERR_BAD_REQUEST)?),
-            PEN_LOOK => self.word.look(looks.first().ok_or(ERR_BAD_REQUEST)?),
+            PEN_LOOK => self.word.dress(&looks),
+            PEN_REPLACE => {
+                let (what, with) = text.split_once(PEN_BY).ok_or(ERR_BAD_REQUEST)?;
+                times = self.word.replace_all(what, with, like(req.b));
+                times > 0
+            }
+            PEN_CASE => self.word.recase(*[Case::Upper, Case::Lower, Case::Words, Case::Sentence].get(req.b as usize).ok_or(ERR_BAD_REQUEST)?),
             _ => return Err(ERR_BAD_REQUEST),
         };
-        if done { self.changed(before) } else { Err(ERR_RANGE) }
+        if !done {
+            return Err(ERR_RANGE);
+        }
+        let (mut reply, fd) = self.changed(before)?;
+        reply.b = number(times);
+        Ok((reply, fd))
     }
 
     /// The document is another one now: which pages to draw again.
@@ -198,14 +221,33 @@ impl WordFile {
             PEN_KEY => {
                 self.word.key(*Key::ALL.get(req.b as usize).ok_or(ERR_BAD_REQUEST)?, req.c == 1);
             }
-            PEN_TEXT => {
-                let text = self.word.selected();
-                let fd = if text.is_empty() { None } else { Some(sealed("preview-select", text.as_bytes())?) };
-                return Ok((Msg::new(OP_SELECT_REPLY, number(text.len()), 0, 0, 0), fd));
+            PEN_TEXT => return said(&self.word.selected()),
+            PEN_STYLES => return said(&self.styles()),
+            PEN_COUNT => {
+                let (words, letters) = self.word.count_words();
+                return said(&format!("{words} {letters}"));
+            }
+            PEN_SEEK => {
+                let what = std::str::from_utf8(payload).ok().filter(|w| !w.is_empty()).ok_or(ERR_BAD_REQUEST)?;
+                let (all, at) = self.word.seek(what, like(req.b), req.b & SEEK_BACK != 0).unwrap_or_default();
+                let (mut reply, fd) = self.where_now()?;
+                (reply.d, reply.e) = (number(all), number(at));
+                return Ok((reply, fd));
             }
             _ => return Err(ERR_BAD_REQUEST),
         }
         self.where_now()
+    }
+
+    /// The styles, as the window reads them. A name with a tab or a line break in it would read as more than one.
+    fn styles(&self) -> String {
+        let plain = |text: &str| text.replace(char::is_control, " ");
+        let line = |s: &andromeda_word::words::Shown| {
+            let bits = u32::from(s.bold) | u32::from(s.italic) << 1 | u32::from(s.underline) << 2;
+            let color = s.color.map_or_else(String::new, |[r, g, b]| format!("{r:02x}{g:02x}{b:02x}"));
+            format!("{}\t{}\t{}\t{}\t{bits}\t{color}\n", plain(&s.id), plain(&s.name), plain(&s.font), s.size)
+        };
+        self.word.styles().iter().map(line).collect()
     }
 
     #[allow(clippy::cast_possible_truncation)]

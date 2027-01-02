@@ -170,6 +170,15 @@ impl Pen {
             gone: 0,
         })
     }
+
+    /// Nothing is selected.
+    pub(crate) fn bare(&self) -> bool {
+        self.at == self.from
+    }
+
+    pub(crate) fn both(&self) -> (Pos, Pos) {
+        (self.from.clone(), self.at.clone())
+    }
 }
 
 /// Word's nearest colour for its marker.
@@ -189,7 +198,7 @@ fn hex([r, g, b]: [u8; 3]) -> String {
 }
 
 impl Look {
-    fn of_paragraph(&self) -> bool {
+    pub(crate) fn of_paragraph(&self) -> bool {
         matches!(self, Self::Align(_) | Self::Lines(_) | Self::Indent(_) | Self::Style(_))
     }
 
@@ -306,6 +315,13 @@ impl Word {
         let Some(pen) = &mut self.pen else { return false };
         (pen.at, pen.from, pen.goal) = (at, from, None);
         true
+    }
+
+    pub(crate) fn select(&mut self, from: Pos, to: Pos) {
+        let Some(pen) = &mut self.pen else { return };
+        pen.page = self.pages.caret_on(&to, pen.page).map_or(pen.page, |c| c.page);
+        (pen.from, pen.at, pen.goal) = (from, to, None);
+        pen.next.clear();
     }
 
     /// What is typed from now on is not one step with what was typed before.
@@ -482,7 +498,7 @@ impl Word {
     }
 
     /// Makes a change: it is laid out, and can be taken back. False, with all as it was, when it can't be made.
-    fn change(&mut self, typed: bool, make: impl FnOnce(&mut Paper, &Pos, &Pos) -> Option<(Pos, Pos)>) -> bool {
+    pub(crate) fn change(&mut self, typed: bool, make: impl FnOnce(&mut Paper, &Pos, &Pos) -> Option<(Pos, Pos)>) -> bool {
         let Some(mut pen) = self.pen.take() else { return false };
         let (at, from) = (pen.at.clone(), pen.from.clone());
         let before = self.pages.caret_on(ordered(&at, &from).0, pen.page).map_or(0, |c| c.page);
@@ -785,6 +801,12 @@ impl Ink for wordcraft_doc::Paragraph {
 impl Paper {
     /// Gives what is between two places another look.
     pub(crate) fn look(&mut self, a: &Pos, b: &Pos, look: &Look) -> Option<()> {
+        self.dress(a, b, look)?;
+        self.again()
+    }
+
+    /// The same in the file alone: [`Self::again`] has to follow.
+    pub(crate) fn dress(&mut self, a: &Pos, b: &Pos, look: &Look) -> Option<()> {
         let paths = self.doc.paths_between(a, b);
         for path in &paths {
             let para = self.doc.para(StoryRef::Body, path)?;
@@ -824,7 +846,7 @@ impl Paper {
                 return None;
             }
         }
-        self.again()
+        Some(())
     }
 
     /// Takes a paragraph out of its list.

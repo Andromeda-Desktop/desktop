@@ -136,6 +136,10 @@ namespace viewer {
       m_searchInput->setValue("");
     }
     search("");
+    m_toolsFirst = false;
+    if (const auto before = std::exchange(m_beforeSearch, std::nullopt); before && m_scroll != nullptr) {
+      m_scroll->setScrollOffset(*before); // a tool was wanted, not a place in the text
+    }
     if (m_wordEdit) {
       m_wordEdit->focus();
     }
@@ -218,6 +222,12 @@ namespace viewer {
       well->addChild(std::move(page));
       line->addChild(std::move(well));
       line->addChild(ui::label({.text = i18n::tr("viewer.office.of-pages", "count", count), .fontSize = text, .color = quiet, .maxLines = 1}));
+    }
+    m_wordCount = nullptr;
+    if (!m_footNarrow) {
+      line->addChild(ui::node({.width = Tokens::spaceP12 * s}));
+      line->addChild(ui::label({.out = &m_wordCount, .text = "", .fontSize = text, .color = quiet, .maxLines = 1}));
+      showWordCount();
     }
     line->addChild(ui::row({.flexGrow = 1.0F}));
     if (canReadAloud()) {

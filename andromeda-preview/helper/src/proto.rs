@@ -263,14 +263,32 @@ pub const PEN_PRESS: u32 = 1;
 /// b = the key, in the order of `andromeda_word::pen::Key`, c = 1: the selection goes along.
 pub const PEN_KEY: u32 = 2;
 pub const PEN_TEXT: u32 = 3;
+/// The styles for paragraphs, one to a line: id, name, font, size in points, looks as in `OP_PEN_REPLY` and the colour as
+/// six digits or nothing, a tab between each. Reply `OP_SELECT_REPLY`.
+pub const PEN_STYLES: u32 = 4;
+/// How many words and letters it has, a space between. Reply `OP_SELECT_REPLY`.
+pub const PEN_COUNT: u32 = 5;
+/// Selects the next place that says what the payload says. b = `SEEK_*`. In the reply d = how many there are and e = which
+/// one it is, from 1.
+pub const PEN_SEEK: u32 = 6;
+/// Small and large letters differ; whole words alone; backwards.
+pub const SEEK_CASE: u32 = 1;
+pub const SEEK_WHOLE: u32 = 2;
+pub const SEEK_BACK: u32 = 4;
 /// The text in place of what is selected.
 pub const PEN_WRITE: u32 = 0;
 /// A new paragraph.
 pub const PEN_ENTER: u32 = 1;
 /// b = 0 back, 1 forward, 2 a word back, 3 a word forward.
 pub const PEN_RUB: u32 = 2;
-/// What is selected looks as the second line says.
+/// What is selected looks as the second line says, all of it in one step.
 pub const PEN_LOOK: u32 = 3;
+/// The text is what goes and, after a `PEN_BY`, what comes in its place, everywhere. b = `SEEK_*`; b of the reply: how often.
+pub const PEN_REPLACE: u32 = 4;
+pub const PEN_BY: char = '\u{1f}';
+/// What is selected, or the word at the caret, in other letters: b = 0 large, 1 small, 2 each word begins large, 3 each
+/// sentence does.
+pub const PEN_CASE: u32 = 5;
 /// a = bytes of the place, b = rectangles of the selection, c = 1: it can be written in, 2: it holds something the file
 /// doesn't; fd = u32 the caret's page (`u32::MAX`: none), 3 f32 its x, top and height in points, u32 how the text there
 /// looks (1 bold, 2 italic, 4 under, 8 struck, then 2 bits for above and below, 2 for how it is set, 1 when it has a

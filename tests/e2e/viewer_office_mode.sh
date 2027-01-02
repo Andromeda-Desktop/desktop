@@ -103,30 +103,30 @@ line() {
 }
 
 line 2
-press 131 2
-press 240 2
+press 149 2
+press 257 2
 says Forest "<w:b/>.*<w:strike/>" "Bold and Strikethrough"
 lit() { # X ROW: the button there is tinted
   run "$ANDROMEDA" settle > /dev/null
   run grim -g "$((X + $1 - 13)),$((ROW[$2] - 13)) 4x4" "$RUNTIME/lit.png"
   python3 -I -c 'import sys; from PIL import Image; r, g, b = Image.open(sys.argv[1]).convert("RGB").getpixel((1, 1)); sys.exit(b - g < 15)' "$RUNTIME/lit.png"
 }
-wait_for "Bold does not show that it is on" lit 131 2
+wait_for "Bold does not show that it is on" lit 149 2
 keys -k Down
 dark() { ! lit "$@"; }
-wait_for "Bold shows on a line without it" dark 131 2
+wait_for "Bold shows on a line without it" dark 149 2
 
 line 3
-press 378 1 # from 12 points to 14
+press 395 1 # from 12 points to 14
 says Meadow '<w:sz w:val="28"/>' "Larger"
-press 534 2
+press 588 2
 says Meadow '<w:jc w:val="center"/>' "Centered"
-press 571 1
+press 624 1
 sleep 0.5
 keys -k Down -k Down -k Down -k Return
 says Meadow '<w:spacing [^>]*w:line="360"' "a line and a half"
 line 2
-press 450 1
+press 503 1
 says Forest "^( |<w:rPr></w:rPr>)*(<w:pPr>.*)?$" "Clear formatting"
 # By what people call it, in Nepali too. Its key, Alt+Q, closes the window here: the compositor of a test has Alt for Super.
 by_name() {
@@ -146,7 +146,7 @@ says School '<w:jc w:val="both"/>' "Justified by another name"
 line 5
 keys -k Home
 press 110 0 # Insert
-press 700 1
+press 780 1
 wait_for "Page break made no second page" logged "pdf 2 pages\|2 pages"
 run grim "$OUT/3-tools.png"
 save
@@ -164,8 +164,8 @@ start() {
 cp "$FILE" "$RUNTIME/home/Other.docx"
 start "$FILE" again
 run grim "$OUT/4-again.png"
-lit 534 2 || lit 499 2 || fail "the file does not open in Office mode, where it was left"
+lit 588 2 || lit 552 2 || fail "the file does not open in Office mode, where it was left"
 start "$RUNTIME/home/Other.docx" other
 run grim "$OUT/5-other.png"
-! lit 499 2 || fail "another file opens in Office mode"
+! lit 552 2 || fail "another file opens in Office mode"
 echo PASS

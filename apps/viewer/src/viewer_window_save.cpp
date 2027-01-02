@@ -158,6 +158,7 @@ namespace viewer {
       return;
     }
     // Locked as the file is: a password does not go because something was changed.
+    m_stepEnds = true;
     m_helper->request({.op = preview::op::Save}, file->fd(),
                       [this, file, done = std::move(done), generation = m_generation](const preview::HelperReply& reply) {
                         NewFile::finish(file, reply.msg.op == preview::op::Saved && generation == m_generation,
@@ -185,10 +186,10 @@ namespace viewer {
         if (path->extension().empty()) {
           *path += m_path.extension();
         }
-        writeTo(*path, [this, path = *path, depth = m_depth](bool ok) {
+        writeTo(*path, [this, path = *path, depth = holdDepth()](bool ok) {
           kLog.info("copy {}", ok ? "saved" : "not saved");
           if (ok) {
-            m_copiedDepth = depth; // what the person typed is safe in the copy
+            m_copiedDepth = *depth; // what the person typed is safe in the copy
           }
           if (m_toast && ok) {
             m_toast(i18n::tr("viewer.copy.saved", "name", path.filename().string()), i18n::tr("viewer.copy.show"), [path] { showInFiles(path); });

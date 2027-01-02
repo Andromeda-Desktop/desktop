@@ -3,6 +3,7 @@
 #include "app/app_window.h"
 #include "chapters_view.h"
 #include "comparison.h"
+#include "core/deferred_call.h"
 #include "core/log.h"
 #include "notes_view.h"
 #include "tokens/page.h"
@@ -48,11 +49,20 @@ namespace viewer {
       const std::size_t depth = reply.msg.c;
       if (!history && depth != m_depth) {
         // What was undone before this is gone, and with it the state a file has when that was further on.
-        for (std::optional<std::size_t>* kept : {&m_savedDepth, &m_copiedDepth}) {
-          if (*kept && **kept >= depth) {
-            kept->reset();
+        const auto drop = [depth](std::optional<std::size_t>& kept) {
+          if (kept && *kept >= depth) {
+            kept.reset();
           }
-        }
+        };
+        drop(m_savedDepth);
+        drop(m_copiedDepth);
+        std::erase_if(m_heldDepths, [&](const auto& held) {
+          const auto one = held.lock();
+          if (one) {
+            drop(*one);
+          }
+          return !one;
+        });
       }
       // What was taken back can come again until another change is made.
       if (!history && (depth != m_depth || reply.msg.a > 0)) {
@@ -235,6 +245,10 @@ namespace viewer {
     if (m_edit && m_edit->undo()) {
       return;
     }
+    if (writing()) { // it is what waits that goes
+      m_wordEdit->then([this] { history(preview::op::Undo); });
+      return;
+    }
     if (m_depth > 0 || m_changing > 0) {
       history(preview::op::Undo);
     }
@@ -242,6 +256,10 @@ namespace viewer {
 
   void ViewerWindow::redo() {
     if (m_edit && m_edit->redo()) {
+      return;
+    }
+    if (writing()) {
+      m_wordEdit->then([this] { history(preview::op::Redo); });
       return;
     }
     if (m_mode == Mode::Pdf) {
@@ -255,10 +273,10 @@ namespace viewer {
         .fromFile = [this](std::size_t page, const RectF& area) { return fromFile(page, area); },
         .toFile = [this](std::size_t page, annot::Point at) { return toFile(page, at); },
         .change =
-            [this](preview::HelperMsg msg, std::vector<std::uint8_t> body, std::function<void()> refused) {
-              change({.msg = msg, .body = std::move(body)}, {}, [refused = std::move(refused)](std::uint32_t) { refused(); });
+            [this](preview::HelperMsg msg, std::vector<std::uint8_t> body, std::function<void(std::uint32_t)> done, std::function<void()> refused) {
+              change({.msg = msg, .body = std::move(body)}, std::move(done), [refused = std::move(refused)](std::uint32_t) { refused(); });
             },
-        .saved = [this] { return m_changing == 0 && m_savedDepth == m_depth; },
+        .newStep = [this] { return std::exchange(m_stepEnds, false) || (m_changing == 0 && m_savedDepth == m_depth); },
         .history = [this](bool again) { again ? redo() : undo(); },
         .reveal = [this](std::size_t page, const RectF& area) { keepInView(page, area); },
         .follow =
@@ -270,7 +288,11 @@ namespace viewer {
               follow(PageLink(*link));
               return true;
             },
-        .looks = [this] { syncWordBar(); }, .coming = [this](std::size_t page) { return m_swaps.contains(page); }});
+        .looks = [this] { syncWordBar(); },
+        .settled = [this] { DeferredCall::callLaterIfAlive(m_alive, [this] { saveWaiting(); }); },
+        .styles = [this] { wordStylesKnown(); }, .counted = [this] { showWordCount(); },
+        .painter = [this] { pickUpLook(); },
+        .chosen = [this] { paintWords(); }, .coming = [this](std::size_t page) { return m_swaps.contains(page); }});
     if (!m_lost && m_helper) {
       m_wordEdit->begin();
     }

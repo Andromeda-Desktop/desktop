@@ -21,7 +21,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <linux/input-event-codes.h>
+#include <string>
 #include <utility>
 
 // The open files as tabs in the title line, where Office mode has them: under the toolbar the sidebar is for the pages.
@@ -30,19 +32,24 @@ namespace viewer {
   namespace {
     constexpr float kActiveWide = 220.0F; // the most a name takes
     constexpr float kOtherWide = 140.0F;
-    constexpr float kLeastWide = 72.0F;
+    constexpr float kLeastWide = 64.0F;
 
     // Shows as many as it has room for, the one in front always, and then how many are left.
     class TabRow final : public Flex {
     public:
-      std::vector<Node*> tabs; // in their order
+      struct Tab {
+        Node* node = nullptr;
+        Label* name = nullptr;
+        float most = 0.0F; // that the name takes
+        std::string title;
+        std::string brief; // without what kind of file it is: the words matter more when the name is cut
+      };
+      std::vector<Tab> tabs; // in their order
       std::size_t front = 0;
       Button* more = nullptr;
       Node* plus = nullptr;
-      Label* name = nullptr; // of the one in front
-      Node* cross = nullptr; // or its dot
-      float nameWide = 0.0F; // the most it takes
-      float leastName = 0.0F;
+      Node* cross = nullptr; // of the one in front, or its dot
+      float least = 0.0F;    // of a name beside the one in front
 
     protected:
       LayoutSize doMeasure(Renderer& renderer, const LayoutConstraints& constraints) override {
@@ -59,81 +66,110 @@ namespace viewer {
       }
 
     private:
-      std::vector<float> m_wide; // of the tabs; their names stay as long as the row
+      std::vector<float> m_names; // as wide as they want to be; they stay as long as the row
+      std::vector<float> m_around; // the rest of each tab
       float m_all = 0.0F;
       float m_end = 0.0F;
       float m_moreWide = 0.0F;
-      float m_shorter = 0.0F; // the name in front than it may be
 
       // Once, while all of it shows: a hidden node has no size.
       void measureTabs(Renderer& renderer) {
-        if (!m_wide.empty() || tabs.empty()) {
+        if (!m_names.empty() || tabs.empty()) {
           return;
         }
-        for (Node* tab : tabs) {
-          m_wide.push_back(tab->measure(renderer, {}).width + gap());
-          m_all += m_wide.back();
+        for (const Tab& tab : tabs) {
+          const float wide = tab.node->measure(renderer, {}).width + gap();
+          m_names.push_back(std::min(tab.most, static_cast<Node*>(tab.name)->measure(renderer, {}).width));
+          m_around.push_back(wide - m_names.back());
+          m_all += wide;
         }
-        m_shorter = nameWide - std::min(nameWide, static_cast<Node*>(name)->measure(renderer, {}).width);
         m_end = plus->measure(renderer, {}).width;
         m_moreWide = more->measure(renderer, {}).width + gap();
       }
+      // The names beside the one in front get shorter together, and when they are at their least the last ones go into
+      // the menu. Then it is the plus, the words of the count and the cross, in this order: the name in front is cut last.
       void fit(Renderer& renderer, float room) {
         measureTabs(renderer);
-        const std::vector<float>& wide = m_wide;
         show(*more, false);
-        for (Node* tab : tabs) {
-          show(*tab, true);
-        }
         show(*plus, true);
         show(*cross, true);
-        name->setMaxWidth(nameWide);
+        for (const Tab& tab : tabs) {
+          show(*tab.node, true);
+          tab.name->setText(tab.title);
+          tab.name->setMaxWidth(tab.most);
+        }
         if (m_all + m_end <= room) {
           return;
         }
-        // With less room the plus goes, then the count says only how many files there are, and then the cross: what is
-        // left is for the name of the one in front.
-        const bool several = tabs.size() > 1;
-        show(*more, several);
-        float beside = several ? m_moreWide : 0.0F;
-        float around = wide[front] - nameWide + m_shorter;
-        float end = m_end;
-        if (around + leastName + beside + end > room) {
-          show(*plus, false);
-          end = 0.0F;
-        }
-        const bool brief = several && around + leastName + beside > room;
-        if (brief) {
-          more->setText(std::to_string(tabs.size()));
-          beside = more->measure(renderer, {}).width + gap();
-        }
-        const bool crossed = around + leastName + beside <= room;
-        show(*cross, crossed);
-        if (!crossed) {
-          around -= cross->width();
-        }
-        if (wide[front] + beside + end > room) {
-          name->setMaxWidth(std::max(1.0F, room - around - beside - end));
-          for (std::size_t i = 0; i < tabs.size(); ++i) {
-            show(*tabs[i], i == front);
+        float left = room - m_around[front] - m_names[front] - m_end;
+        std::vector<std::size_t> beside;
+        float needed = 0.0F;
+        for (std::size_t i = 0; i < tabs.size(); ++i) {
+          if (i != front) {
+            beside.push_back(i);
+            needed += m_around[i] + std::min(least, m_names[i]);
           }
-          if (several && !brief) {
-            more->setText(i18n::tr("viewer.tabs.more", "count", tabs.size() - 1));
+        }
+        if (needed > left) {
+          left -= m_moreWide;
+          while (!beside.empty() && needed > left) {
+            const std::size_t last = beside.back();
+            beside.pop_back();
+            needed -= m_around[last] + std::min(least, m_names[last]);
+            show(*tabs[last].node, false);
           }
+        }
+        if (const std::size_t out = tabs.size() - 1 - beside.size(); out > 0) {
+          show(*more, true);
+          more->setText(i18n::tr("viewer.tabs.more", "count", out));
+        }
+        if (!beside.empty()) {
+          shorten(beside, left);
           return;
         }
-        float used = end + beside + wide[front];
-        std::size_t out = 0;
-        for (std::size_t i = 0; i < tabs.size(); ++i) {
-          if (i == front) {
-            continue;
-          }
-          const bool fits = used + wide[i] <= room;
-          used += fits ? wide[i] : 0.0F;
-          out += fits ? 0 : 1;
-          show(*tabs[i], fits);
+        if (left >= 0.0F) {
+          return;
         }
-        more->setText(i18n::tr("viewer.tabs.more", "count", out));
+        show(*plus, false);
+        left += m_end;
+        if (left < 0.0F && tabs.size() > 1) {
+          more->setText(std::to_string(tabs.size()));
+          left += m_moreWide - (more->measure(renderer, {}).width + gap());
+        }
+        if (left < 0.0F) {
+          show(*cross, false);
+          left += cross->width() + Tokens::spaceP4; // and the gap before it
+        }
+        if (left < 0.0F) {
+          cut(tabs[front], m_names[front] + left);
+        }
+      }
+      // All to one length, but for those that are shorter anyway.
+      void shorten(const std::vector<std::size_t>& beside, float room) {
+        std::vector<float> names;
+        for (const std::size_t i : beside) {
+          names.push_back(m_names[i]);
+          room -= m_around[i];
+        }
+        std::ranges::sort(names);
+        float each = names.back();
+        for (std::size_t i = 0; i < names.size(); ++i) {
+          const float share = room / static_cast<float>(names.size() - i);
+          if (names[i] > share) {
+            each = std::floor(share);
+            break;
+          }
+          room -= names[i];
+        }
+        for (const std::size_t i : beside) {
+          if (m_names[i] > each) {
+            cut(tabs[i], each);
+          }
+        }
+      }
+      static void cut(const Tab& tab, float wide) {
+        tab.name->setText(tab.brief);
+        tab.name->setMaxWidth(std::max(1.0F, std::floor(wide)));
       }
       static void show(Node& node, bool on) {
         node.setVisible(on);
@@ -185,6 +221,7 @@ namespace viewer {
     const float pad = Tokens::spaceP8 * s;
     const float corner = Style::scaledRadius(Tokens::radiusR8, s);
     auto row = std::make_unique<TabRow>();
+    row->least = kLeastWide * s;
     row->setDirection(FlexDirection::Horizontal);
     row->setAlign(FlexAlign::Center);
     row->setGap(Tokens::spaceP2 * s);
@@ -201,11 +238,6 @@ namespace viewer {
       tab->addChild(ui::label({.out = &name, .text = title, .fontSize = Style::fontSizeBody * s, .fontWeight = on ? FontWeight::SemiBold : FontWeight::Normal,
                                .color = colorSpecFromRole(on ? ColorRole::Label1 : ColorRole::Label2), .maxWidth = (on ? kActiveWide : kOtherWide) * s,
                                .maxLines = 1, .ellipsize = TextEllipsize::End}));
-      if (on) {
-        row->name = name;
-        row->nameWide = kActiveWide * s;
-        row->leastName = kLeastWide * s;
-      }
       // The dot of what is not saved and the cross stand at one place: the cross while the pointer is on the tab.
       const float side = Tokens::sizeControlS * s;
       auto end = ui::node({.width = side, .height = side});
@@ -243,10 +275,11 @@ namespace viewer {
       if (on) {
         row->cross = cross;
       }
-      row->tabs.push_back(row->addChild(std::move(tab)));
+      row->tabs.push_back({.node = row->addChild(std::move(tab)), .name = name, .most = (on ? kActiveWide : kOtherWide) * s, .title = title,
+                           .brief = std::filesystem::path(title).stem().string()});
     }
     row->addChild(ui::button({.out = &row->more, .text = i18n::tr("viewer.tabs.more", "count", m_set.tabs().size()), .glyph = std::string("chevron-down"), .fontSize = Style::fontSizeCaption * s,
-                              .glyphSize = Tokens::sizeSymbolInline * s, .variant = ButtonVariant::Ghost, .radius = corner, .height = high,
+                              .glyphSize = Tokens::sizeSymbolInline * s, .variant = ButtonVariant::Ghost, .paddingH = Tokens::spaceP8 * s, .radius = corner, .height = high,
                               .onClick = [this] { otherTabs(); }, .configure = [](Button& b) { b.setGlyphTrailing(true); }}));
     m_moreTabs = row->more;
     row->plus = row->addChild(ui::button({.out = &m_newTab, .glyph = std::string("plus"), .glyphSize = Tokens::sizeSymbolInline * s,

@@ -5,6 +5,7 @@ pub mod edit;
 pub mod pen;
 pub mod source;
 pub mod text;
+pub mod words;
 pub mod xml;
 
 use std::collections::HashMap;

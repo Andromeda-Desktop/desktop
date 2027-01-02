@@ -296,9 +296,9 @@ namespace {
       if (slot != nullptr) {
         if (flex != nullptr) {
           // One that can't fold keeps its width, whatever the slot would take.
-          const float least = widths.floor == widths.keep ? std::max(widths.keep, accessoryMin) : accessoryMin;
-          allowed = slotShown ? window_header::slotAccessoryWidth(w - used, natural, titleMin, least,
-                                                                  std::max(widths.keep, accessoryMin), widths.floor)
+          const bool rigid = widths.keep > 0.0F && widths.floor == widths.keep;
+          allowed = slotShown ? window_header::slotAccessoryWidth(w - used, natural, titleMin, rigid ? widths.keep : accessoryMin,
+                                                                  rigid ? widths.keep : std::max(widths.keep, accessoryMin), widths.floor)
                               : std::max(0.0F, w - used);
           flex->setMinWidth(allowed);
         }

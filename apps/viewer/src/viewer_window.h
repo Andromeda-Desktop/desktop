@@ -155,6 +155,7 @@ namespace viewer {
     void openPageView();
     void toggleOffice();
     void findTool();
+    void replaceWords();
     // The sections of the toolbar.
     enum class Section : std::uint8_t { Write, Insert };
     // It shows as Office does: the tools as wide as the window.
@@ -240,9 +241,11 @@ namespace viewer {
     // The pane is now `width` px wide: its pages lay out once for it and spring from where they were.
     void resizePane(float width);
     void retainNoteEditor();
-    [[nodiscard]] bool unsaved() const { return m_changing > 0 || m_savedDepth != m_depth || typed() || noted(); }
+    [[nodiscard]] bool unsaved() const { return m_changing > 0 || writing() || m_savedDepth != m_depth || typed() || noted(); }
     // Closing now would lose changes: they are in no file, not even a copy.
-    [[nodiscard]] bool losesWork() const { return unsaved() && (m_changing > 0 || m_copiedDepth != m_depth || typed() || noted()); }
+    // Letters that wait for the caret to arrive, as right after a click.
+    [[nodiscard]] bool writing() const { return m_wordEdit && m_wordEdit->waiting(); }
+    [[nodiscard]] bool losesWork() const { return unsaved() && (m_changing > 0 || writing() || m_copiedDepth != m_depth || typed() || noted()); }
     [[nodiscard]] std::string title() const { return m_path.filename().string(); }
     // The window shows its Word files with all tools in view, or none of them so.
     void setOfficeWindow(bool on) { m_officeWindow = m_office = on; }
@@ -1171,6 +1174,15 @@ namespace viewer {
       Button* paragraph = nullptr;
       Button* lines = nullptr;
       Button* rest = nullptr;
+      Button* letterCase = nullptr;
+      Button* painter = nullptr;
+      Button* replace = nullptr;
+      Button* signs = nullptr;
+      Button* dates = nullptr;
+      Button* moreStyles = nullptr;
+      std::vector<std::pair<std::string, Button*>> styles; // the cards, by the id of the style
+      Label* styleSample = nullptr;                        // of the one card that shows the style at the caret
+      Label* styleName = nullptr;
       bool few = false;
     };
     WordBar m_wordBar;
@@ -1181,6 +1193,35 @@ namespace viewer {
     [[nodiscard]] std::unique_ptr<Input> wordSizeField();
     [[nodiscard]] std::unique_ptr<Button> wordInk(bool marker, float radius);
     void syncWordBar();
+    // viewer_window_writing.cpp
+    struct Replacing {
+      std::string what;
+      std::string with;
+      WordEdit::Seek how;
+      std::uint32_t all = 0; // places, when one of them is selected
+      std::string said;
+      Label* places = nullptr;
+    };
+    [[nodiscard]] float styleCardStep() const;
+    [[nodiscard]] std::size_t styleCards(float room) const;
+    [[nodiscard]] std::unique_ptr<Flex> buildStyles(std::size_t cards);
+    [[nodiscard]] std::vector<const WordEdit::Style*> shownStyles(std::size_t most) const;
+    void dressCard(Label& sample, const WordEdit::Style& style) const;
+    void showStyleHere();
+    void wordStylesKnown();
+    [[nodiscard]] Node* wordAnchor(Button* own) const;
+    void wordStyles();
+    void wordCase();
+    void pickUpLook();
+    void paintWords();
+    void wordSigns();
+    void wordDates();
+    void showWordCount();
+    void showPlaces(Replacing& state, std::string said);
+    std::vector<std::string> m_painter; // the look that goes to what is chosen next
+    WordEdit::Seek m_replaceHow;
+    Label* m_wordCount = nullptr;
+    std::size_t m_styleCards = 0; // the toolbar has room for
     // Office mode (viewer_window_toolbar.cpp).
     std::optional<bool> m_officeWindow; // what the window has; without, as the file was left
     bool m_fresh = false; // a new document: it has no place of its own yet (new_document.h)
@@ -1219,6 +1260,7 @@ namespace viewer {
     std::vector<SearchPickerOption> m_toolHits;
     std::vector<Node*> m_toolHitRows;
     std::optional<std::size_t> m_toolHit; // in hand; none: Enter goes to the next place in the text
+    std::optional<float> m_beforeSearch;  // where the pages stood
     bool m_toolsFirst = false;            // a tool is what was asked for: the best one is in hand at once
     void markToolHit();
     [[nodiscard]] std::unique_ptr<Button> buildOfficeButton();
@@ -1308,6 +1350,15 @@ namespace viewer {
     std::size_t m_lastDepth = 0; // after the last change that was not taken back
     std::optional<std::size_t> m_savedDepth = 0;
     std::optional<std::size_t> m_copiedDepth;
+    // The depth now, for a file that is still being written: empty by the time it is there, when a change took that
+    // state's place meanwhile.
+    [[nodiscard]] std::shared_ptr<std::optional<std::size_t>> holdDepth() {
+      auto held = std::make_shared<std::optional<std::size_t>>(m_depth);
+      m_heldDepths.push_back(held);
+      return held;
+    }
+    std::vector<std::weak_ptr<std::optional<std::size_t>>> m_heldDepths;
+    bool m_stepEnds = false; // a file was asked for: what is typed next is not in it, and so a step of its own
     int m_changing = 0; // changes on their way to the helper
     bool m_saving = false;
     struct WaitingSave {

@@ -2270,7 +2270,10 @@ namespace viewer {
     }
     m_searchText = capQuery(query);
     m_keepHit.reset();
-    m_searchKeepsView = false;
+    m_searchKeepsView = m_toolsFirst;
+    if (!wasOpen && !m_searchText.empty()) {
+      m_beforeSearch = m_scroll != nullptr ? std::optional(m_scroll->scrollOffset()) : std::nullopt;
+    }
     // The old query's rows go in place; the list refills as the scan runs.
     for (const ResultRow& r : m_resultRows) {
       (void)m_resultList->removeChild(r.row);
@@ -2819,9 +2822,9 @@ namespace viewer {
             showPlaces(std::move(places));
           }
         },
-        .saved = [this, depth = m_depth, generation = m_generation] {
+        .saved = [this, depth = holdDepth(), generation = m_generation] {
           if (generation == m_generation) {
-            m_copiedDepth = depth; // what the person typed is safe in the copy
+            m_copiedDepth = *depth; // what the person typed is safe in the copy
           }
         }};
     if (!m_saveCopy) {
@@ -4844,7 +4847,7 @@ namespace viewer {
       }
       return;
     }
-    if (m_saving || m_lost || !m_helper || !m_helper->alive()) {
+    if (m_saving || m_lost || writing() || !m_helper || !m_helper->alive()) {
       saveLater(to, std::move(then));
       return;
     }
@@ -4885,7 +4888,7 @@ namespace viewer {
     (void)fchown(fd, st.st_uid, st.st_gid);
     // The request takes the fd along; this copy is for the fsync once the helper reports done.
     auto temp = std::make_shared<SaveTemp>(fcntl(fd, F_DUPFD_CLOEXEC, 0), tmp);
-    m_saving = true;
+    m_saving = m_stepEnds = true;
     m_helper->request(
         {.op = preview::op::Save}, fd,
         [this, temp, target, to, then = std::move(then), document = m_document](const preview::HelperReply& reply) {
@@ -4899,7 +4902,7 @@ namespace viewer {
             return;
           }
           const bool saved = reply.msg.op == preview::op::Saved;
-          const std::size_t depth = m_depth; // replies come in order: this is what the file holds
+          const auto depth = holdDepth(); // replies come in order: this is what the file holds
           auto placed = std::make_shared<Placed>();
           // fsync and rename block for 100s of ms under disk load: they run on the file-op thread.
           andromeda::runFileOpAsync(
@@ -4956,7 +4959,7 @@ namespace viewer {
                 m_identity = placed->file;
                 checkFile();
                 if (!m_lost || m_savedDepth) { // else changes wait for the next helper
-                  m_savedDepth = depth;
+                  m_savedDepth = *depth;
                 }
                 kLog.info("saved {}", m_path.string());
                 keepUnsaved();
@@ -5028,6 +5031,7 @@ namespace viewer {
     }
     unlink(tmp.c_str());
     auto copy = std::make_shared<preview::SharedFd>(fcntl(fd, F_DUPFD_CLOEXEC, 0));
+    m_stepEnds = true;
     m_helper->request({.op = preview::op::Save, .a = 1}, fd,
                       [this, copy, ready = std::move(ready), generation = m_generation](const preview::HelperReply& reply) {
                         if (generation != m_generation) {

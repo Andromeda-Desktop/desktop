@@ -1,6 +1,7 @@
 //! What must hold for every file: nothing that nobody touched is lost, what is saved reads as what is shown, nothing
 //! breaks on a broken file, and a change can be taken back to the first byte. The files are made here.
 
+use crate::words::{Case, Like};
 use crate::pen::{Key, Look, Press, Rub};
 use crate::{Error, Word};
 use std::io::{Cursor, Read, Write};
@@ -325,4 +326,58 @@ fn a_file_without_styles_looks_as_words_own_new_document() {
     let mut word = Word::open(&zip.finish().unwrap().into_inner(), None).unwrap();
     let apart = line(&mut word, "Two").1 - line(&mut word, "One").1;
     assert!((24.0..27.5).contains(&apart), "{apart}"); // 12 points of Aptos at 1.16, and 8 points between
+}
+
+#[test]
+fn the_styles_are_listed_with_their_looks() {
+    let word = Word::open(&made(BODY), None).unwrap();
+    let styles = word.styles();
+    assert_eq!(styles[0].name, "Normal");
+}
+
+#[test]
+fn words_are_replaced_everywhere_in_one_step() {
+    let mut word = Word::open(&made(BODY), None).unwrap();
+    let before = body(&word);
+    let like = Like::default();
+    assert_eq!(word.seek("THE END", like, false), Some((1, 1)));
+    assert_eq!(word.selected(), "The end");
+    assert_eq!(word.seek("the end", Like { case: true, ..like }, false), None);
+    assert_eq!(word.replace_all("nobody wrote this", "x", like), 0);
+    let many = word.seek("e", like, false).unwrap().0;
+    assert!(many > 5);
+    assert_eq!(word.replace_all("e", "ee", like), many);
+    agrees(&word);
+    assert_eq!(word.seek("ee", like, false).unwrap().0, many);
+    assert!(word.turn_back(false));
+    assert_eq!(body(&word), before);
+    assert_eq!(word.replace_all("n", "", Like { whole: true, ..like }), 0);
+}
+
+#[test]
+fn several_looks_are_one_step() {
+    let mut word = Word::open(&made(BODY), None).unwrap();
+    word.seek("The end", Like::default(), false).unwrap();
+    assert!(word.dress(&[Look::Bold(true), Look::Size(20.0), Look::Align(1)]));
+    let looks = word.looks();
+    assert!(looks.bold && looks.align == 1 && (looks.size - 20.0).abs() < 0.01);
+    agrees(&word);
+    assert!(word.turn_back(false));
+    assert!(!word.looks().bold && !word.can_turn_back(false));
+}
+
+#[test]
+fn letters_change_their_case_and_keep_their_looks() {
+    let mut word = Word::open(&made(BODY), None).unwrap();
+    for (case, said) in [(Case::Upper, "THE END"), (Case::Words, "The End"), (Case::Lower, "the end"), (Case::Sentence, "The end")] {
+        word.seek("The end", Like::default(), false).unwrap();
+        assert!(word.recase(case));
+        assert_eq!(word.selected(), said);
+        agrees(&word);
+    }
+    word.key(Key::All, false);
+    assert!(word.recase(Case::Upper));
+    agrees(&word);
+    let words = word.count_words();
+    assert!(words.0 > 10 && words.1 > words.0);
 }

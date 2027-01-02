@@ -16,8 +16,11 @@
 #include "ui/controls/label.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "util/string_utils.h"
 
 #include <algorithm>
+#include <array>
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -30,6 +33,7 @@ namespace viewer {
   namespace {
     constexpr Logger kLog("viewer");
     constexpr std::chrono::milliseconds kCaretRest{650};
+    constexpr std::chrono::milliseconds kCountAfter{400};
     constexpr std::size_t kMostText = 16U << 20; // bytes of one paste
 
     // As `Key` in andromeda-office/word/src/pen.rs.
@@ -140,10 +144,23 @@ namespace viewer {
     change(preview::kPenWrite, 0, std::move(looks), std::move(text));
   }
 
+  bool WordEdit::waiting() const {
+    return std::ranges::any_of(m_acts, [](const Act& act) { return act.msg.op == preview::op::PenChange || act.run; });
+  }
+
+  void WordEdit::then(std::function<void()> run) {
+    act({.msg = {}, .payload = {}, .looks = {}, .text = {}, .done = {}, .found = {}, .run = std::move(run)});
+  }
+
   void WordEdit::next() {
+    const bool waited = waiting();
     while (!m_moving && !m_acts.empty() && m_host.helper() != nullptr) {
       Act act = std::move(m_acts.front());
       m_acts.pop_front();
+      if (act.run) {
+        act.run();
+        continue;
+      }
       if (act.msg.op == preview::op::Pen) {
         ask(act);
         continue;
@@ -152,8 +169,16 @@ namespace viewer {
         continue;
       }
       std::string body = (std::exchange(m_moved, false) ? m_place : std::string{}) + '\n' + act.looks + '\n' + act.text;
-      act.msg.c = m_host.saved() ? 1 : 0;
-      m_host.change(act.msg, {body.begin(), body.end()}, [this] { changed(); });
+      act.msg.c = m_host.newStep() ? 1 : 0;
+      m_host.change(act.msg, {body.begin(), body.end()}, act.done, [this, done = act.done] {
+        changed();
+        if (done) {
+          done(0);
+        }
+      });
+    }
+    if (waited && !waiting()) {
+      m_host.settled();
     }
   }
 
@@ -161,9 +186,13 @@ namespace viewer {
     const bool moves = act.msg.a != preview::kPenWhere;
     m_moving = moves;
     m_moved = m_moved || moves;
-    m_host.helper()->request(act.msg, act.payload, [this, moves, alive = std::weak_ptr<bool>(m_alive)](const preview::HelperReply& reply) {
+    m_host.helper()->request(act.msg, act.payload, [this, moves, found = act.found, alive = std::weak_ptr<bool>(m_alive)](const preview::HelperReply& reply) {
       if (alive.expired()) {
         return;
+      }
+      if (found) {
+        const bool there = reply.msg.op == preview::op::PenReply;
+        found(there ? reply.msg.d : 0, there ? reply.msg.e : 0);
       }
       if (moves) {
         m_moving = false;
@@ -176,7 +205,70 @@ namespace viewer {
   void WordEdit::changed() {
     if (m_host.helper() != nullptr) {
       ask({.msg = {.op = preview::op::Pen, .a = preview::kPenWhere}, .payload = {}, .looks = {}, .text = {}});
+      m_count.start(kCountAfter, [this] { count(); });
     }
+  }
+
+  void WordEdit::askText(std::uint32_t what, std::function<void(std::string_view)> said) {
+    if (m_host.helper() == nullptr) {
+      return;
+    }
+    m_host.helper()->request({.op = preview::op::Pen, .a = what}, [said = std::move(said), alive = std::weak_ptr<bool>(m_alive)](const preview::HelperReply& reply) {
+      if (alive.expired() || reply.msg.op != preview::op::SelectReply || reply.data == nullptr) {
+        return;
+      }
+      const auto bytes = reply.data->bytes();
+      said({reinterpret_cast<const char*>(bytes.data()), std::min<std::size_t>(reply.msg.a, bytes.size())});
+    });
+  }
+
+  void WordEdit::count() {
+    askText(preview::kPenCount, [this](std::string_view text) {
+      std::uint32_t words = 0;
+      std::uint32_t letters = 0;
+      const auto gap = text.find(' ');
+      if (gap == std::string_view::npos || std::from_chars(text.data(), text.data() + gap, words).ec != std::errc{} ||
+          std::from_chars(text.data() + gap + 1, text.data() + text.size(), letters).ec != std::errc{}) {
+        return;
+      }
+      if (const auto now = std::pair(words, letters); m_words != now) {
+        m_words = now;
+        m_host.counted();
+      }
+    });
+  }
+
+  void WordEdit::askStyles() {
+    askText(preview::kPenStyles, [this](std::string_view text) {
+      std::vector<Style> styles;
+      while (!text.empty()) {
+        const auto end = std::min(text.find('\n'), text.size());
+        std::array<std::string_view, 6> parts;
+        std::string_view line = text.substr(0, end);
+        for (std::string_view& part : parts) {
+          const auto tab = std::min(line.find('\t'), line.size());
+          part = line.substr(0, tab);
+          line.remove_prefix(std::min(tab + 1, line.size()));
+        }
+        text.remove_prefix(std::min(end + 1, text.size()));
+        Style style{.id = std::string(parts[0]), .name = std::string(parts[1]), .font = std::string(parts[2])};
+        std::uint32_t bits = 0;
+        std::uint32_t color = 0;
+        (void)std::from_chars(parts[3].data(), parts[3].data() + parts[3].size(), style.size);
+        (void)std::from_chars(parts[4].data(), parts[4].data() + parts[4].size(), bits);
+        style.bold = (bits & 1) != 0;
+        style.italic = (bits & 2) != 0;
+        style.under = (bits & 4) != 0;
+        if (!parts[5].empty() && std::from_chars(parts[5].data(), parts[5].data() + parts[5].size(), color, 16).ec == std::errc{}) {
+          style.color = color;
+        }
+        if (!style.id.empty()) {
+          styles.push_back(std::move(style));
+        }
+      }
+      m_styles = std::move(styles);
+      m_host.styles();
+    });
   }
 
   void WordEdit::goOn() {
@@ -192,6 +284,8 @@ namespace viewer {
         take(reply, false); // a file opens where it was left
       }
     });
+    askStyles();
+    count();
   }
 
   void WordEdit::take(const preview::HelperReply& reply, bool follow) {
@@ -263,7 +357,10 @@ namespace viewer {
 
   void WordEdit::press(std::size_t page, annot::Point at, bool pressed, std::uint32_t time, bool shift, bool ctrl) {
     if (!pressed) {
-      m_selecting = false;
+      if (std::exchange(m_held, false)) {
+        m_selecting = false;
+        m_host.chosen();
+      }
       return;
     }
     if (ctrl && m_host.follow(page, at)) {
@@ -273,9 +370,15 @@ namespace viewer {
     const int count = m_clicks.press(time, at.x * zoom, at.y * zoom);
     const std::uint32_t how = shift ? 1 : count == 1 ? 0 : static_cast<std::uint32_t>(count);
     m_selecting = count == 1;
+    m_held = true;
     m_focused = true;
     m_next.clear();
-    const annot::Point there = m_host.toFile(page, at);
+    m_pressed = {page, m_host.toFile(page, at)};
+    pressThere(how);
+  }
+
+  void WordEdit::pressThere(std::uint32_t how) {
+    const auto& [page, there] = m_pressed;
     std::vector<std::uint8_t> payload(8);
     std::memcpy(payload.data(), &there.x, 4);
     std::memcpy(payload.data() + 4, &there.y, 4);
@@ -343,6 +446,38 @@ namespace viewer {
     }
   }
 
+  void WordEdit::dress(std::vector<std::string> looks) {
+    std::string all;
+    for (const std::string& look : looks) {
+      all += look + '\t';
+    }
+    if (!all.empty()) {
+      change(preview::kPenLook, 0, std::move(all));
+    }
+  }
+
+  void WordEdit::recase(std::uint32_t how) { change(preview::kPenCase, how); }
+
+  namespace {
+    std::uint32_t flagsOf(WordEdit::Seek how) { return (how.letterCase ? preview::kSeekCase : 0U) | (how.whole ? preview::kSeekWhole : 0U); }
+  } // namespace
+
+  void WordEdit::seek(const std::string& what, Seek how, bool back, std::function<void(std::uint32_t, std::uint32_t)> found) {
+    if (what.empty() || m_host.helper() == nullptr) {
+      found(0, 0);
+      return;
+    }
+    m_focused = true; // the place comes into view
+    m_next.clear();
+    act({.msg = {.op = preview::op::Pen, .a = preview::kPenSeek, .b = flagsOf(how) | (back ? preview::kSeekBack : 0U)},
+         .payload = {what.begin(), what.end()}, .looks = {}, .text = {}, .done = {}, .found = std::move(found)});
+  }
+
+  void WordEdit::replaceAll(const std::string& what, const std::string& with, Seek how, std::function<void(std::uint32_t)> done) {
+    act({.msg = {.op = preview::op::PenChange, .a = preview::kPenReplace, .b = flagsOf(how)}, .payload = {}, .looks = {},
+         .text = what + preview::kPenBy + with, .done = std::move(done), .found = {}});
+  }
+
   void WordEdit::look(const std::string& what) {
     constexpr std::string_view kOfParagraphs = "alny";
     if (selected() || what.empty() || kOfParagraphs.contains(what.front())) {
@@ -379,11 +514,24 @@ namespace viewer {
       (void)m_host.window->commands().handleKey(sym, modifiers);
       return;
     }
+    if (ctrl && alt && sym >= XKB_KEY_1 && sym <= XKB_KEY_3) { // as in Word
+      const std::string name = std::format("heading {}", sym - XKB_KEY_0);
+      const auto style = std::ranges::find_if(m_styles, [&](const Style& s) { return StringUtils::toLower(s.name) == name; });
+      if (style != m_styles.end()) {
+        look("y" + style->id);
+      }
+      return;
+    }
     const auto turn = [&](char what, bool on) { look(std::format("{}{}", what, on ? 0 : 1)); };
     if (ctrl && !alt) {
       switch (xkb_keysym_to_lower(sym)) {
       case XKB_KEY_a: selectAll(); return;
       case XKB_KEY_c:
+        if (shift) {
+          m_host.painter();
+          return;
+        }
+        [[fallthrough]];
       case XKB_KEY_Insert: copy(); return;
       case XKB_KEY_x: copy(true); return;
       case XKB_KEY_v: paste(); return;

@@ -69,6 +69,9 @@ namespace viewer {
   void ViewerWindow::wordMenuAt(Node* button, std::vector<ContextMenuControlEntry> entries, std::function<void(std::int32_t)> picked) {
     float x = 0.0F;
     float y = 0.0F;
+    if (button == nullptr) {
+      button = wordAnchor(nullptr);
+    }
     const bool above = m_officeBar == nullptr; // the bar stands at the foot of the pages
     Node::mapToScene(button, 0.0F, above ? 0.0F : button->height(), x, y);
     m_window.openContextMenu(std::move(entries), x, y, [alive = std::weak_ptr<bool>(m_alive), picked = std::move(picked)](std::int32_t id) {
@@ -199,6 +202,13 @@ namespace viewer {
       if (bar.tools[i] != nullptr) {
         bar.tools[i]->setSelected(isOn(static_cast<WordTool>(i), looks));
       }
+    }
+    for (const auto& [id, card] : bar.styles) {
+      card->setSelected(id == looks.style);
+    }
+    showStyleHere();
+    if (bar.painter != nullptr) {
+      bar.painter->setSelected(!m_painter.empty());
     }
     // White letters stand on something dark that the bar doesn't have.
     bar.ink->setFill(looks.color ? fixedColorSpec(rgbHex(*looks.color)) : colorSpecFromRole(ColorRole::Label1));

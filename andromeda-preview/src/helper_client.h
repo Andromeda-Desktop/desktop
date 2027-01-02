@@ -214,7 +214,7 @@ namespace preview {
     inline constexpr std::uint32_t Compare = 65;
     // a = a pair of pages of Compared: what else looks different on them -> CompareLooked.
     inline constexpr std::uint32_t CompareLook = 66;
-    // A Word file: a = kPen*, b and c as for that kind -> PenReply, or SelectReply with the words for kPenText.
+    // A Word file: a = kPen*, b and c as for that kind -> PenReply, or SelectReply with text.
     inline constexpr std::uint32_t Pen = 96;
     // Changes a Word file: a = kPen*, b = what of it, c = 1: no one step with the typing before; fd = the place of the
     // last PenReply or nothing for where the last change ended, a line break, looks with a tab after each, a line break,
@@ -329,12 +329,26 @@ namespace preview {
   inline constexpr std::uint32_t kPenPress = 1;
   inline constexpr std::uint32_t kPenKey = 2;
   inline constexpr std::uint32_t kPenText = 3;
+  // The styles, a line for each: id, name, font, size, looks (1 bold, 2 italic, 4 under), colour, a tab between them; how
+  // many words and letters, a space between; the next place that says the payload (b = kSeek*, d of the reply = how many
+  // there are, e = which one, from 1).
+  inline constexpr std::uint32_t kPenStyles = 4;
+  inline constexpr std::uint32_t kPenCount = 5;
+  inline constexpr std::uint32_t kPenSeek = 6;
+  inline constexpr std::uint32_t kSeekCase = 1;  // small and large letters differ
+  inline constexpr std::uint32_t kSeekWhole = 2; // whole words
+  inline constexpr std::uint32_t kSeekBack = 4;
   // op::PenChange: text in place of what is selected; a new paragraph; takes something out (b = 0 back, 1 forward, 2 a word
   // back, 3 a word forward); another look.
   inline constexpr std::uint32_t kPenWrite = 0;
   inline constexpr std::uint32_t kPenEnter = 1;
   inline constexpr std::uint32_t kPenRub = 2;
   inline constexpr std::uint32_t kPenLook = 3;
+  // One text by another everywhere (b = kSeek*, a kPenBy between them, b of the reply = how often); other letters (b = 0
+  // large, 1 small, 2 each word begins large, 3 each sentence does).
+  inline constexpr std::uint32_t kPenReplace = 4;
+  inline constexpr char kPenBy = '\x1f';
+  inline constexpr std::uint32_t kPenCase = 5;
   inline constexpr std::uint32_t kPasswordRequired = 7;
   inline constexpr std::uint32_t kNotPdf = 8;
   inline constexpr std::uint32_t kDamaged = 9;

@@ -32,6 +32,10 @@ namespace viewer {
     constexpr float kNamesFrom = 760.0F; // the width of a window whose title line has room for the word
 
     constexpr float kSectionHigh = 28.0F;
+    // Cards in the two rows: names of other tools go before the fourth; the last one shows the style at the caret.
+    constexpr std::array<std::size_t, 2> kLeastStyles{4, 1};
+    constexpr std::size_t kMostStyles = 12;
+    constexpr std::size_t kMostFills = 6;
 
     struct OfficeTool {
       const char* id; // as Find a tool has it
@@ -41,8 +45,9 @@ namespace viewer {
 
     std::vector<OfficeTool> toolsOf(ViewerWindow::Section section) {
       switch (section) {
-      case ViewerWindow::Section::Write: return {{"edit.find", "search", "viewer.commands.find"}};
-      case ViewerWindow::Section::Insert: return {{"word.page-break", "page-break", "viewer.word.page-break"}};
+      case ViewerWindow::Section::Write: return {{"edit.replace", "replace", "viewer.word.replace"}, {"edit.select-all", "select-all", "viewer.word.select-all"}};
+      case ViewerWindow::Section::Insert:
+        return {{"word.page-break", "page-break", "viewer.word.page-break"}, {"word.symbol", "omega", "viewer.word.symbol"}, {"word.date", "calendar", "viewer.word.date"}};
       }
       return {};
     }
@@ -125,9 +130,27 @@ namespace viewer {
                          .tooltip = i18n::tr("viewer.word.line-space"), .radius = round, .width = side, .height = side, .onClick = [this] { wordLines(); }});
     };
     const auto tool = [this](const char* id) { return [this, id] { runTool(id); }; };
+    const auto known = [this](std::string_view id, std::unique_ptr<Button> button) { // a menu or a panel opens under it
+      if (id == "edit.replace") {
+        m_wordBar.replace = button.get();
+      } else if (id == "word.symbol") {
+        m_wordBar.signs = button.get();
+      } else if (id == "word.date") {
+        m_wordBar.dates = button.get();
+      } else if (id == "word.painter") {
+        m_wordBar.painter = button.get();
+      }
+      return button;
+    };
 
     if (form >= 2) {
       const bool few = m_wordBar.few = form >= 3;
+      const std::size_t more = few ? 0 : m_styleCards; // tools that the width still has room for, in this order
+      const auto letterCase = [&] {
+        auto button = command("letter-case", "viewer.word.case", false, tool("word.case"));
+        m_wordBar.letterCase = button.get();
+        return button;
+      };
       bar->setGap(few ? 0.0F : gap);
       bar->addChild(wordFontWell(few ? 96.0F : 120.0F, round));
       bar->addChild(ui::node({.width = gap}));
@@ -139,12 +162,34 @@ namespace viewer {
       }
       bar->addChild(wordMore(&m_wordBar.letters, "viewer.word.letters", &ViewerWindow::wordLetters, round));
       bar->addChild(wordInk(false, round));
+      if (more >= 2) {
+        bar->addChild(wordInk(true, round));
+      }
+      if (more >= 6) {
+        bar->addChild(letterCase());
+      }
       bar->addChild(groupLine(s, false));
+      if (more >= 1) {
+        auto styles = command("h-1", "viewer.word.styles", false, tool("word.style"));
+        m_wordBar.moreStyles = styles.get();
+        bar->addChild(std::move(styles));
+      }
       bar->addChild(ui::button({.out = &m_wordBar.paragraph, .glyph = std::string("align-left"), .glyphSize = Tokens::sizeSymbol * s,
                                 .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("viewer.word.paragraph"), .radius = round, .width = side,
                                 .height = side, .onClick = [this] { wordParagraph(); }}));
+      if (more >= 4) {
+        bar->addChild(lines());
+      }
       bar->addChild(groupLine(s, false));
       bar->addChild(command("clipboard", "desk.edit.paste", false, tool("word.paste")));
+      if (more >= 5) {
+        auto painter = command("brush", "viewer.word.painter", false, tool("word.painter"));
+        painter->setCustomPalette(litPalette());
+        bar->addChild(known("word.painter", std::move(painter)));
+      }
+      if (more >= 3) {
+        bar->addChild(known("edit.replace", command("replace", "viewer.word.replace", false, tool("edit.replace"))));
+      }
       bar->addChild(ui::button({.out = &m_wordBar.rest, .glyph = std::string("dots"), .glyphSize = Tokens::sizeSymbol * s, .variant = ButtonVariant::Ghost,
                                 .tooltip = i18n::tr("viewer.office.rest"), .radius = round, .width = side, .height = side,
                                 .onClick = [this] { officeRest(); }}));
@@ -157,6 +202,9 @@ namespace viewer {
     above->addChild(command("clipboard", "desk.edit.paste", form == 0, tool("word.paste")));
     below->addChild(command("scissors", "desk.edit.cut", false, tool("word.cut")));
     below->addChild(command("copy", "desk.edit.copy", false, tool("word.copy")));
+    auto painter = command("brush", "viewer.word.painter", false, tool("word.painter"));
+    painter->setCustomPalette(litPalette());
+    below->addChild(known("word.painter", std::move(painter)));
     two(std::move(above), std::move(below));
     bar->addChild(groupLine(s, true));
 
@@ -164,7 +212,10 @@ namespace viewer {
     below = row();
     above->addChild(wordFontWell(kFontWide, round));
     above->addChild(sizes());
-    put(*above, {WordTool::Larger, WordTool::Smaller, WordTool::Plain});
+    put(*above, {WordTool::Larger, WordTool::Smaller});
+    above->addChild(ui::button({.out = &m_wordBar.letterCase, .glyph = std::string("letter-case"), .glyphSize = Tokens::sizeSymbol * s, .variant = ButtonVariant::Ghost,
+                                .tooltip = i18n::tr("viewer.word.case"), .radius = round, .width = side, .height = side, .onClick = [this] { wordCase(); }}));
+    put(*above, {WordTool::Plain});
     put(*below, {WordTool::Bold, WordTool::Italic, WordTool::Under, WordTool::Struck, WordTool::Below, WordTool::Above});
     below->addChild(wordInk(false, round));
     below->addChild(wordInk(true, round));
@@ -178,6 +229,11 @@ namespace viewer {
     put(*below, {WordTool::Left, WordTool::Center, WordTool::Right, WordTool::Justified});
     two(std::move(above), std::move(below));
 
+    if (m_section == Section::Write) {
+      bar->addChild(groupLine(s, true));
+      bar->addChild(buildStyles(std::max(kLeastStyles[form == 0 ? 0 : 1], m_styleCards)));
+    }
+
     // What the section has, two by two.
     const auto section = toolsOf(m_section);
     for (std::size_t i = 0; i < section.size(); i += 2) {
@@ -186,9 +242,9 @@ namespace viewer {
       }
       above = row();
       below = row();
-      above->addChild(command(section[i].glyph, section[i].name, form == 0, tool(section[i].id)));
+      above->addChild(known(section[i].id, command(section[i].glyph, section[i].name, form == 0, tool(section[i].id))));
       if (i + 1 < section.size()) {
-        below->addChild(command(section[i + 1].glyph, section[i + 1].name, form == 0, tool(section[i + 1].id)));
+        below->addChild(known(section[i + 1].id, command(section[i + 1].glyph, section[i + 1].name, form == 0, tool(section[i + 1].id))));
       } else {
         below->addChild(ui::node({.height = side}));
       }
@@ -234,6 +290,7 @@ namespace viewer {
     // The same width always gives the same form: the section has the room that the tools before it leave, and two rows
     // stay as long as that is enough for its signs.
     m_officeForm = officeForm(renderer, room);
+    m_styleCards = styleCards(room);
     tools = buildOfficeTools(m_officeForm);
     auto both = ui::column({.align = FlexAlign::Stretch});
     auto inner = ui::column({.align = FlexAlign::Start, .gap = Tokens::spaceP4 * s});
@@ -252,6 +309,7 @@ namespace viewer {
     const float s = m_window.uiScale();
     if (m_officeNeeds.scale != s) { // measured once: the widths do not hang on the text
       const Section open = m_section;
+      m_styleCards = 0; // the least of each form
       std::array<float, 3> needs{};
       for (const Section section : {Section::Write, Section::Insert}) {
         m_section = section;
@@ -269,6 +327,19 @@ namespace viewer {
     return form;
   }
 
+  // What the other tools leave goes to the styles, or in one row to more tools.
+  std::size_t ViewerWindow::styleCards(float room) const {
+    if (m_officeForm >= 3) {
+      return 0;
+    }
+    const float spare = room - m_officeNeeds.forms[static_cast<std::size_t>(m_officeForm)];
+    if (m_officeForm == 2) {
+      const float each = (Tokens::sizeControlM + Tokens::spaceP4) * m_window.uiScale();
+      return std::min(kMostFills, static_cast<std::size_t>(std::max(0.0F, spare / each)));
+    }
+    return std::min(kMostStyles, kLeastStyles[static_cast<std::size_t>(m_officeForm)] + static_cast<std::size_t>(std::max(0.0F, spare / styleCardStep())));
+  }
+
   // The window has another width.
   void ViewerWindow::fitOffice(float width) {
     if (m_officeBar == nullptr || m_officeNeeds.scale <= 0.0F) {
@@ -279,7 +350,7 @@ namespace viewer {
     while (form < 3 && m_officeNeeds.forms[static_cast<std::size_t>(form)] > room) {
       ++form;
     }
-    if (form != m_officeForm || (width < kFootNarrow * m_window.uiScale()) != m_footNarrow) {
+    if (form != m_officeForm || (form < 3 && styleCards(room) != m_styleCards) || (width < kFootNarrow * m_window.uiScale()) != m_footNarrow) {
       DeferredCall::callLaterIfAlive(m_alive, [this] { m_window.rebuildBars(); });
     }
   }
@@ -294,6 +365,10 @@ namespace viewer {
     };
     add({"word.cut", "scissors", "desk.edit.cut"});
     add({"word.copy", "copy", "desk.edit.copy"});
+    add({"word.painter", "brush", "viewer.word.painter"});
+    entries.push_back({.separator = true});
+    add({"word.style", "h-1", "viewer.word.styles"});
+    add({"word.case", "letter-case", "viewer.word.case"});
     for (const Section section : {Section::Write, Section::Insert}) {
       entries.push_back({.separator = true});
       for (const OfficeTool& tool : toolsOf(section)) {
@@ -317,6 +392,7 @@ namespace viewer {
     m_officeBar = nullptr;
     m_officeFoot = nullptr;
     m_wordBar = {};
+    m_wordCount = nullptr;
     forgetSearch();
   }
 
@@ -357,6 +433,11 @@ namespace viewer {
         FurtherTool{"word.color", "palette", "viewer.word.ink", "viewer.office.letters"},
         FurtherTool{"word.marker", "highlight", "viewer.word.marker", "viewer.office.letters"},
         FurtherTool{"word.lines", "line-height", "viewer.word.line-space", "viewer.office.paragraph"},
+        FurtherTool{"word.style", "h-1", "viewer.word.styles", "viewer.office.paragraph"},
+        FurtherTool{"word.case", "letter-case", "viewer.word.case", "viewer.office.letters"},
+        FurtherTool{"word.painter", "brush", "viewer.word.painter", "viewer.office.clipboard"},
+        FurtherTool{"word.symbol", "omega", "viewer.word.symbol", "viewer.office.insert"},
+        FurtherTool{"word.date", "calendar", "viewer.word.date", "viewer.office.insert"},
         FurtherTool{"word.page-break", "page-break", "viewer.word.page-break", "viewer.office.insert"},
         FurtherTool{"word.cut", "scissors", "desk.edit.cut", "viewer.office.clipboard"},
         FurtherTool{"word.paste", "clipboard", "desk.edit.paste", "viewer.office.clipboard"},
@@ -449,6 +530,17 @@ namespace viewer {
       wordInks(m_wordBar.marker != nullptr ? m_wordBar.marker : m_wordBar.color, false, true);
     } else if (id == "word.lines") {
       wordLines();
+    } else if (id == "word.style") {
+      wordStyles();
+    } else if (id == "word.case") {
+      wordCase();
+    } else if (id == "word.painter") {
+      pickUpLook();
+      m_wordEdit->focus();
+    } else if (id == "word.symbol") {
+      wordSigns();
+    } else if (id == "word.date") {
+      wordDates();
     } else if (id == "word.page-break") {
       insertPageBreak();
     } else if (id == "word.cut" || id == "word.copy") {

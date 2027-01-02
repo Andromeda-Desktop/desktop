@@ -191,6 +191,14 @@ namespace viewer {
                         w->toggleOffice();
                       }
                     }});
+    commands().add({.id = "edit.replace", .label = i18n::tr("viewer.word.replace"), .group = "Edit",
+                    .shortcut = KeyChord{XKB_KEY_h, KeyMod::Ctrl},
+                    .enabled = [this] { return active() != nullptr && active()->isWord(); },
+                    .run = [this] {
+                      if (ViewerWindow* w = active(); w != nullptr) {
+                        w->replaceWords();
+                      }
+                    }});
     commands().add({.id = "view.find-tool", .label = i18n::tr("viewer.office.find"), .group = "View",
                     .shortcut = KeyChord{XKB_KEY_q, KeyMod::Alt}, // as in Word
                     .enabled = [this] { return active() != nullptr && active()->isWord(); },

@@ -414,9 +414,9 @@ namespace viewer {
               }
             },
         .saved =
-            [this, depth = m_depth, generation = m_generation] {
+            [this, depth = holdDepth(), generation = m_generation] {
               if (generation == m_generation) {
-                m_copiedDepth = depth; // all of it is in the sealed copy
+                m_copiedDepth = *depth; // all of it is in the sealed copy
               }
             }});
     show();
