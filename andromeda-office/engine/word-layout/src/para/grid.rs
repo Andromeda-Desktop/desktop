@@ -87,7 +87,11 @@ pub(super) fn snap_chars(b: &mut Builder, text: &str, grid: &Grid) {
 /// itself East Asian averages its half-width cell, so a digit set in SimSun gives a quarter of
 /// the size like the East Asian text around it.
 fn auto_space_room(st: &StyleRun) -> f32 {
-    let ratio = if st.face.upem > 0.0 { st.face.avg_char_width / st.face.upem } else { 0.5 };
+    // A font whose narrow and wide letters are both half an em wide, drawn in another face here.
+    let half = |c: &str| st.office.and_then(|o| o.width(c)) == Some(0.5);
+    let ratio = if half("i") && half("M") {
+        0.5
+    } else if st.face.upem > 0.0 { st.face.avg_char_width / st.face.upem } else { 0.5 };
     let ratio = if ratio.is_finite() { ratio.clamp(0.0, 1.0) as f32 } else { 0.5 };
     if st.size.is_finite() { (st.size * ratio / 2.0).clamp(0.0, 400.0) } else { 0.0 }
 }
