@@ -2383,6 +2383,24 @@ namespace andromeda {
     }
   }
 
+#ifdef ANDROMEDA_TEST_IPC
+  bool Output::holdForRecorder() {
+    constexpr uint64_t kMostNs = 50'000'000; // one that stands still does not stop the display
+    const uint64_t now = monotonicNsec();
+    if (!m_frameTimes || !m_recorderReady || m_recorderReady()) {
+      m_heldSinceNs = 0;
+      return false;
+    }
+    if (m_heldSinceNs == 0) {
+      m_heldSinceNs = now;
+    } else if (now - m_heldSinceNs > kMostNs) {
+      return false;
+    }
+    armFrameRetry(1);
+    return true;
+  }
+#endif
+
   bool Output::frameDoneRoundDue(uint64_t nowNs, bool tearing) {
     return m_frameDoneRounds.send(latestVblankNs(nowNs, m_lastPresentNs, m_refreshNs), m_refreshNs, tearing);
   }
@@ -3419,6 +3437,11 @@ namespace andromeda {
       fx_renderer_kick(m_model.device.renderer(), onRendererHome, this);
       return;
     }
+#ifdef ANDROMEDA_TEST_IPC
+    if (holdForRecorder()) {
+      return;
+    }
+#endif
     m_lateLatch.taking();
     advanceHeldFrame(HeldFrameEvent::GreeterShown);
     const OutputFrameScope frameScope(m_model.animation);
