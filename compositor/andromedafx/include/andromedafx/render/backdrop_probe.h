@@ -15,17 +15,23 @@ struct wlr_texture;
 struct fx_backdrop_probe;
 
 /** Luminances of one sample grid, 0 to 1, display-encoded: the mean; the lower and upper quartile, which only what lies
- * behind most of the region moves; and all samples, darkest first, to measure several regions as one. */
+ * behind most of the region moves; the darkest and the brightest sample; and FX_BACKDROP_SAMPLES of them evenly out of
+ * the whole list, darkest first, to measure several regions as one. */
 enum { FX_BACKDROP_SAMPLES = 8 };
 struct fx_backdrop_luminance {
   float mean;
   float lower;
   float upper;
+  float darkest;
+  float brightest;
   float samples[FX_BACKDROP_SAMPLES];
 };
 
 struct fx_backdrop_probe* fx_backdrop_probe_create(struct wlr_renderer* renderer);
 void fx_backdrop_probe_destroy(struct fx_backdrop_probe* probe);
+
+/** A long probe samples its region at 32 places along the longer side instead of 4: for bare text on a whole bar. */
+void fx_backdrop_probe_set_long(struct fx_backdrop_probe* probe, bool is_long);
 
 /** The renderer the probe samples with; NULL after that renderer was destroyed. */
 struct wlr_renderer* fx_backdrop_probe_renderer(const struct fx_backdrop_probe* probe);

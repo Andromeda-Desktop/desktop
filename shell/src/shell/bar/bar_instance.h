@@ -107,6 +107,12 @@ struct BarInstance {
   std::optional<BarInk> ink;
   bool inkBound = false; // the surface's luminance callback is set
   Box* scrim = nullptr;
+  // A bare bar over a mixed wallpaper (bar_frost.h): what was measured under it, and the veil as it is drawn.
+  std::optional<std::pair<float, float>> backdropRange;
+  Box* frost = nullptr;
+  float veil = 0.0F;
+  float veilGoal = 0.0F;
+  AnimationManager::Id veilId = 0;
   // dsk v10: one glass shape per island; the compositor draws its blur, rim and tint, so no blur region is sent.
   std::vector<std::unique_ptr<DskShapeClient>> islandShapes;
   std::vector<DskSurfaceClient::Value> islandShapeClips; // last clip sent per shape
@@ -170,8 +176,10 @@ struct BarInstance {
   std::vector<ExtraIsland> extraIslands;
   std::optional<RoundedRectStyle> islandShadowStyle;
   ShadowDirectionOffset islandShadowOffset{};
-  std::array<float, 9> lastCenterSpaceKey{-2.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
-  float clockWidth = 0.0F; // as the island draws it, 0 before it has
+  std::array<float, 10> lastCenterSpaceKey{-2.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
+  float clockWidth = 0.0F; // at rest, 0 before the island has drawn it
+  float clockDrawn = 0.0F; // in this frame: wider while the clock holds a card
+  float clockGrown = 0.0F; // what the clock's room has past its width at rest
   std::int32_t clockOffset = 0; // of the clock's room from the middle of the bar
   float clockMiddle = 0.0F; // of the clock in its room: a pill beside it may have its own inset in there
   std::optional<CenterIslandSpace> centerSpace;

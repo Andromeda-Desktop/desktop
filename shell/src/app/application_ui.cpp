@@ -1132,7 +1132,9 @@ void Application::initNotificationAndOsd() {
   );
   m_liveActivity.setPointerCallback([this](const shell::PointerOnBar& pointer) { m_bar.onClockPointer(pointer); });
   m_liveActivity.setCoverCallback([this](wl_output* output, bool covered) { m_bar.setCenterCovered(output, covered); });
-  m_liveActivity.setClockWidthCallback([this](wl_output* output, float width) { m_bar.setClockWidth(output, width); });
+  m_liveActivity.setClockWidthCallback([this](wl_output* output, float rest, float drawn) {
+    m_bar.setClockWidth(output, rest, drawn);
+  });
   m_liveActivity.setTransitionPredicate([this](wl_output* output) { return m_bar.isTransitioning(output); });
   m_liveActivity.setRestSources(
       [this] { return pipewire(); }, [this] { return mpris(); }, &m_notificationManager,

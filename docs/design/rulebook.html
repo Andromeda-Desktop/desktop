@@ -1081,7 +1081,11 @@ the wallpaper shows through follows that wallpaper, white over dark and dark ove
 light glass under dark ink.</p>
 <p>Bare text: a bar with no surface (macOS preset) puts that ink on the wallpaper itself. White ink has a scrim, 56 px from the
 screen edge: black 32 % -&gt; 12 % at half -&gt; 0; label_1 ink, on a bright wallpaper, has none. No per-item shadow.
-Ink meets 4.5:1 over an even backdrop.</p>
+Ink meets 4.5:1 over an even backdrop, and there the bar is clear. Over a mixed one, bright in one place and dark in
+another, one ink is lost somewhere: only there the bar gets frost, its backdrop blurred under a veil in the ink's opposite,
+just dense enough for 4.5:1 over the worst place (user, 2027-01-02). The compositor looks at 32 places along the bar, so a
+part as wide as a menu title counts wherever it lies. The frost grows from nothing with the wallpaper's range and comes and
+goes on fade.</p>
 <h3 id="ch-5-5-4-elevation">5.4 Elevation</h3>
 <p>Two shadows per level: a key shadow (y offset = 3/8 of blur) and a contact shadow. Shadow colour: light
 rgb(20,20,40), dark black. On layer shapes (islands, dock, sheets) opacity follows the backdrop, not the glass scheme: the dark value over
@@ -1467,9 +1471,10 @@ reduced motion.</p>
   While the shape travels, the content covers its current bounds (uniform scale, at most 1:1, pinned to the edge that
   faces the bar); the compositor derives it from the clip of the same frame.</li>
 <li><strong>Exits overlap.</strong> On Return, content <code>fade_out</code> and the shape's <code>close</code> start on the same frame. Nothing waits. A card
-  of the center island fades and shrinks its content along the travel, until 70 % of it: no empty glass moves (user, 2026-12-27).</li>
+  of the center island fades and shrinks its content along the travel, until 85 % of it: no empty glass moves (user, 2026-12-27).</li>
 <li><strong>Cross the faces.</strong> In a Morph the outgoing face fades out (fade_out), scales to 0.92 and blurs to 8 px; the
-  incoming face fades in from 50 % of travel, from scale 0.92 and blur 8 px to 1 and 0. Both stay inside the clip.</li>
+  incoming face fades in from 50 % of travel, from scale 0.92 and blur 8 px to 1 and 0. Both stay inside the clip. In
+  the center island the two overlap by 15 % of the travel on either side of that point, so the pill is never empty.</li>
 <li><strong>Stagger entries only.</strong> Children of a growing surface start 8 ms apart; the sixth starts at 40 ms and the rest
   start with it. This is the one time offset in the system. Exits never stagger.</li>
 <li><strong>Source hand-off.</strong> A source that becomes the surface (the center island, a dock icon that opens a window, a banner
@@ -1971,8 +1976,10 @@ row says so.</p>
   and draws on; Escape, Super+G or a press on it goes back, and a crashed shell gives it the display back too. With a
   game in a window, or none, Super+G opens the stats card (user, 2026-12-25).
 - <strong>Beside the clock (islands bar):</strong> the stats before it, a live pill as wide as its words (up to 160) after it, 8 from it. The clock
-  is at least 160 wide and grows for its date, and the pills make room (user, 2026-12-27); the
-  clock stays in the middle of the screen. With one of the two turned off, the clock and the other stand in the middle as
+  is at least 160 wide with the time in it and as wide as its content with a song; it grows for its date, its song and its
+  cards, and the pills glide aside (user, 2027-01-02); the clock stays in the middle of the screen. A live pill springs to
+  the width of new words, grows from a round as it comes and fades with its glass as it goes. The playing song is in the
+  clock, so no live pill repeats it; a paused one is theirs. With one of the two turned off, the clock and the other stand in the middle as
   a pair (user, 2026-12-27). The live pill says the most urgent of everything (user, 2026-12-25): what the
   user started (a timer, a copy, a transfer, an install, a paused job), a login code (2 min), an event from 60 min before
   to 10 min in or a Focus with an end, a finished download (5 min), the song, rain within two hours, a meeting that goes
@@ -1995,8 +2002,9 @@ row says so.</p>
   accent round, and its button (a check) stops it. In Andromeda it keeps the pill after the clock until the last timer is
   stopped, before an event and before other running things, which wait as "+1" (user, 2026-12-23). It never shows in the
   clock's island while it counts; when it ends, its notice opens in the corner (§9.11). A press opens the timer card at it (§9.2).
-- <strong>Live capsules (macOS layout):</strong> what runs, in capsules of 160 x 24 before the tray, 8 apart: two from 1600 up,
-  one from 1280, by the bar's width alone. One line, ends 12, everything round 20 with an inset of 2. The first thing that
+- <strong>Live capsules (macOS layout):</strong> what runs, in capsules 24 high before the tray, as wide as their words up to 160, 8 apart: two from 1600
+  up, one from 1280, by the bar's width alone. A capsule springs open as it comes, to the width of new words, and shut as
+  it goes, and the one beside it glides along (user, 2027-01-02). One line, ends 12, everything round 20 with an inset of 2. The first thing that
   runs takes the capsule beside the tray, and one that ends takes its capsule with it: with nothing running the bar has
   none, and no room for one either (user, 2026-12-28). "When Nothing Runs" in their settings keeps them all the time: then
   the first says what the user left, the second what is ahead; one alone says what is about to happen, else what the
@@ -2004,7 +2012,9 @@ row says so.</p>
 - <strong>Narrow bars:</strong> a pill, place or capsule without room for its words becomes its symbol alone, as wide as high, with the
   ring while something counts. A press opens the card of everything live. Pills from 968 to 1224, places from 992 to 1112,
   the capsule below 1280. Nothing live floats over windows in its stead, except a ringing call, and that not while the
-  card is open. A side bar has no pills: its clock shows what runs.
+  card is open. A side bar has no pills: its clock shows what runs. The clock always keeps 104 for the time: the date
+  goes first, and while music plays the title, then the cover, then the waveform. The app's name is cut, then left out.
+  Where a side pill takes the middle of the screen, the clock steps aside into the free room.
 - <strong>Sheets under islands:</strong> 8 below the island, aligned to the island's outer edge (right sheet: right edges equal).
 - <strong>Dock:</strong> 8 from the bottom edge, centred, or a pill of the panel (§9.4). Windows end 8 above it when it is not set to hide.
 - <strong>Tiling:</strong> 8 between windows and between a window and the screen, bar or dock. Maximize keeps the 8 gaps and the
@@ -2151,14 +2161,16 @@ row says so.</p>
 </tr>
 </tbody>
 </table>
-<p><strong>Between live pills</strong> (the clock pill of an islands bar on the top or bottom edge; user, 2026-12-23): the clock pill keeps
-its 160 and its place, and every expanded state is a card of its own, 8 under it (over it on a bottom bar), centred on it,
-336 wide at most. Nothing beside the clock is covered or moves. At rest the pill says, with 8 between the parts: a call
-"phone 04:12 | 14:20", a recording "dot 04:12 | 14:20", a shared screen "Sharing | 14:20"; what does not fit leaves, never
-the other way round. A level replaces the clock inside the pill for its 1.5 s. By itself the card opens only for a ringing
-call or a state the user must act on; else on a press, or on pointing for 150 ms, and it closes 300 ms after the
-pointer leaves. Notifications do not open here but in the corner (§9.11). While the screen is shared the card names no caller. Without glass shapes from the compositor the pill
-itself grows, as elsewhere, and the live pills step back.</p>
+<p><strong>Between live pills</strong> (the clock pill of an islands bar on the top or bottom edge): one living centre (user, 2027-01-02).
+The clock pill itself holds what happens and grows into it: every expanded state is this one pill, stretched on morph and
+back on collapse, with its middle in place. The pills beside it glide along with its edge, 8 from it, while the row has
+room for that; for a wider card they fade out and come back as it closes. At rest the pill says, with 8 between the
+parts: the playing song as cover, title and moving waveform; a call "phone 04:12 | 14:20", a recording "dot 04:12 |
+14:20", a shared screen "Sharing | 14:20"; what does not fit leaves. A new song takes its width on the same spring while
+its title fades in. A level stretches the pill for its 1.5 s. By itself the pill opens only for a level, a ringing call or
+a state the user must act on; else on a press, or on pointing for 150 ms, and it closes 300 ms after the pointer leaves.
+No app of the dock in the bar folds behind "+N" because the pill is open. Notifications do not open here but in the
+corner (§9.11). While the screen is shared the card names no caller.</p>
 <h3 id="ch-9-9-3-control-center-sheet">9.3 Control center sheet</h3>
 <table>
 <thead>

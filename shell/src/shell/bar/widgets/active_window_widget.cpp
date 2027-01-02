@@ -171,8 +171,11 @@ void ActiveWindowWidget::doLayout(Renderer& renderer, float containerWidth, floa
   } else {
     const bool showIcon =
         !showingEmptyPlaceholder && m_displayMode != ActiveWindowDisplayMode::TextOnly && !m_lastIconPath.empty();
-    const bool showTitle =
-        showingEmptyPlaceholder || (m_displayMode != ActiveWindowDisplayMode::IconOnly && !m_lastTitle.empty());
+    // Where the bar leaves no room for a few letters the icon says it alone.
+    constexpr float kFewLetters = 32.0F;
+    const bool tight = showIcon && m_widthLimit > 0.0F && m_widthLimit < iconSize + m_iconGap + kFewLetters * m_contentScale;
+    const bool showTitle = showingEmptyPlaceholder
+        || (!tight && m_displayMode != ActiveWindowDisplayMode::IconOnly && !m_lastTitle.empty());
     m_icon->setVisible(showIcon);
     m_title->setVisible(showTitle);
     applyTitleScrollMode(showTitle);
@@ -212,7 +215,8 @@ void ActiveWindowWidget::doLayout(Renderer& renderer, float containerWidth, floa
       m_chevronRest = m_leadingInset + contentWidth + Style::spaceXs * m_contentScale;
       m_chevron->setPosition(m_chevronRest + m_contentShift, std::round((contentHeight - m_chevron->height()) * 0.5F));
     }
-    const float target = std::clamp(contentWidth + tail, minLength, maxLength) + m_leadingInset;
+    const float target =
+        (tight ? contentWidth : std::clamp(contentWidth + tail, minLength, maxLength)) + m_leadingInset;
     const auto [gapsShown, gapsHidden] = gapsBeside();
     m_targetContent = target;
     if (m_animations == nullptr || (m_shownWidth <= 0.0F && !m_fromHidden && m_widthAnimId == 0)) {
@@ -233,7 +237,7 @@ void ActiveWindowWidget::doLayout(Renderer& renderer, float containerWidth, floa
         layoutBoundsNode()->setOpacity(0.0F);
         fadeIsland(true);
         m_faceIn = MotionPresence(0.0F);
-        travelFaces(Tokens::motionContentGate, true, Tokens::springFollow);
+        travelFaces(Tokens::motionContentGate, true, Tokens::springOpen);
       }
       m_gapsShown = gapsShown;
       m_opening = true;
@@ -266,7 +270,7 @@ void ActiveWindowWidget::syncWidgetVisibility(bool showWidget) {
     m_collapsing = false;
     if (m_morphs && !fadesInPlace()) {
       fadeIsland(true);
-      travelFaces(Tokens::motionContentGate, true, Tokens::springFollow);
+      travelFaces(Tokens::motionContentGate, true, Tokens::springOpen);
       return;
     }
     if (m_presenceAnimId != 0) {
@@ -290,7 +294,7 @@ void ActiveWindowWidget::syncWidgetVisibility(bool showWidget) {
     m_collapseFrom = m_widthAnimId != 0 ? m_shownWidth : rootNode->width() + gapsShown;
     if (m_morphs) {
       fadeIsland(false);
-      travelFaces(0.0F, false, Tokens::springFollow);
+      travelFaces(0.0F, false, Tokens::springClose);
     }
     morphWidth(m_collapseFrom, gapsHidden);
     return;
@@ -461,7 +465,7 @@ void ActiveWindowWidget::drawFaces() {
 // The glass comes with its first width and leaves over the last half of the way in, so no empty circle is left to blink.
 void ActiveWindowWidget::fadeIsland(bool in) {
   m_presenceAnimId = m_animations->drive(
-      m_presenceAnimId, m_island, in ? 1.0F : 0.0F, Style::spring(Tokens::springFollow),
+      m_presenceAnimId, m_island, in ? 1.0F : 0.0F, Style::spring(in ? Tokens::springFade : Tokens::springClose),
       [this, in](float v) {
         m_island = v;
         const float rawAlpha = std::clamp(v * 2.0F, 0.0F, 1.0F);
@@ -525,9 +529,11 @@ void ActiveWindowWidget::fadePresence(bool in) {
 void ActiveWindowWidget::morphWidth(float fromExtent, float toExtent) {
   setGapExcluded(true);
   m_targetWidth = toExtent;
-  const Tokens::Spring& spring = (!m_morphs || m_collapsing || m_fromHidden || m_opening) ? Tokens::springFollow
-      : toExtent >= fromExtent                                                            ? Tokens::springMorph
-                                                                                          : Tokens::springCollapse;
+  const Tokens::Spring& spring = !m_morphs ? Tokens::springFollow
+      : m_collapsing                       ? Tokens::springClose
+      : (m_fromHidden || m_opening)        ? Tokens::springOpen
+      : toExtent >= fromExtent             ? Tokens::springMorph
+                                           : Tokens::springCollapse;
   m_widthAnimId = m_animations->drive(
       m_widthAnimId, fromExtent, toExtent, Style::spring(spring),
       [this](float w) {

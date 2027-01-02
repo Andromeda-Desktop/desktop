@@ -76,8 +76,10 @@
   and draws on; Escape, Super+G or a press on it goes back, and a crashed shell gives it the display back too. With a
   game in a window, or none, Super+G opens the stats card (user, 2026-12-25).
 - **Beside the clock (islands bar):** the stats before it, a live pill as wide as its words (up to 160) after it, 8 from it. The clock
-  is at least 160 wide and grows for its date, and the pills make room (user, 2026-12-27); the
-  clock stays in the middle of the screen. With one of the two turned off, the clock and the other stand in the middle as
+  is at least 160 wide with the time in it and as wide as its content with a song; it grows for its date, its song and its
+  cards, and the pills glide aside (user, 2027-01-02); the clock stays in the middle of the screen. A live pill springs to
+  the width of new words, grows from a round as it comes and fades with its glass as it goes. The playing song is in the
+  clock, so no live pill repeats it; a paused one is theirs. With one of the two turned off, the clock and the other stand in the middle as
   a pair (user, 2026-12-27). The live pill says the most urgent of everything (user, 2026-12-25): what the
   user started (a timer, a copy, a transfer, an install, a paused job), a login code (2 min), an event from 60 min before
   to 10 min in or a Focus with an end, a finished download (5 min), the song, rain within two hours, a meeting that goes
@@ -100,8 +102,9 @@
   accent round, and its button (a check) stops it. In Andromeda it keeps the pill after the clock until the last timer is
   stopped, before an event and before other running things, which wait as "+1" (user, 2026-12-23). It never shows in the
   clock's island while it counts; when it ends, its notice opens in the corner (§9.11). A press opens the timer card at it (§9.2).
-- **Live capsules (macOS layout):** what runs, in capsules of 160 x 24 before the tray, 8 apart: two from 1600 up,
-  one from 1280, by the bar's width alone. One line, ends 12, everything round 20 with an inset of 2. The first thing that
+- **Live capsules (macOS layout):** what runs, in capsules 24 high before the tray, as wide as their words up to 160, 8 apart: two from 1600
+  up, one from 1280, by the bar's width alone. A capsule springs open as it comes, to the width of new words, and shut as
+  it goes, and the one beside it glides along (user, 2027-01-02). One line, ends 12, everything round 20 with an inset of 2. The first thing that
   runs takes the capsule beside the tray, and one that ends takes its capsule with it: with nothing running the bar has
   none, and no room for one either (user, 2026-12-28). "When Nothing Runs" in their settings keeps them all the time: then
   the first says what the user left, the second what is ahead; one alone says what is about to happen, else what the
@@ -109,7 +112,9 @@
 - **Narrow bars:** a pill, place or capsule without room for its words becomes its symbol alone, as wide as high, with the
   ring while something counts. A press opens the card of everything live. Pills from 968 to 1224, places from 992 to 1112,
   the capsule below 1280. Nothing live floats over windows in its stead, except a ringing call, and that not while the
-  card is open. A side bar has no pills: its clock shows what runs.
+  card is open. A side bar has no pills: its clock shows what runs. The clock always keeps 104 for the time: the date
+  goes first, and while music plays the title, then the cover, then the waveform. The app's name is cut, then left out.
+  Where a side pill takes the middle of the screen, the clock steps aside into the free room.
 - **Sheets under islands:** 8 below the island, aligned to the island's outer edge (right sheet: right edges equal).
 - **Dock:** 8 from the bottom edge, centred, or a pill of the panel (§9.4). Windows end 8 above it when it is not set to hide.
 - **Tiling:** 8 between windows and between a window and the screen, bar or dock. Maximize keeps the 8 gaps and the

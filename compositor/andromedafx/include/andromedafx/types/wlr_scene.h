@@ -358,6 +358,7 @@ struct wlr_scene_blur {
 
   bool backdrop_sampling;
   bool probe_only; // see wlr_scene_blur_set_probe_only
+  bool probe_long; // see wlr_scene_blur_set_probe_long
   struct fx_backdrop_probe* backdrop_probe; // created on the first render with sampling on
 
   // Layout part of the node that no opaque node above covers; node.visible also has what the node itself keeps drawn.
@@ -1303,6 +1304,9 @@ int wlr_scene_blur_backdrop_poll_ms(const struct wlr_scene_blur* blur);
  * takes a sample, for content with no glass that still needs the backdrop's luminance. Needs sampling on.
  */
 void wlr_scene_blur_set_probe_only(struct wlr_scene_blur* blur, bool probe_only);
+
+/** Backdrop sampling takes the finer grid of fx_backdrop_probe_set_long(). */
+void wlr_scene_blur_set_probe_long(struct wlr_scene_blur* blur, bool probe_long);
 
 /**
  * Sets the shape whose edge gets the liquid rim (node-local, logical px), when it differs from the node box.

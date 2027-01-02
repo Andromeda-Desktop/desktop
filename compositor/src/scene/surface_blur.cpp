@@ -287,6 +287,7 @@ namespace andromeda {
     wlr_scene_blur_set_tint_mix(m_node, m_tintRgb.data(), m_tintAmount);
     wlr_scene_blur_set_backdrop_sampling(m_node, m_backdropSampling);
     wlr_scene_blur_set_probe_only(m_node, probeOnly);
+    wlr_scene_blur_set_probe_long(m_node, m_probe);
     wlr_scene_blur_set_fade_from_source(m_node, m_fadeFromSource);
     // The rim follows the client's blur region (the drawn shape), not the node box: a panel surface is larger than
     // its sheet. The radius is where the staircase first reaches the full width (a rectangle, e.g. a settings

@@ -223,6 +223,7 @@ namespace {
       .ink = [](void*, dsk_surface_v1*, dsk_shape_v1*, uint32_t, uint32_t) {},
       .moving = [](void*, dsk_surface_v1*, uint32_t) {},
       .glass_mask_ink = [](void*, dsk_surface_v1*, uint32_t, uint32_t) {},
+      .backdrop_range = [](void*, dsk_surface_v1*, wl_fixed_t, wl_fixed_t) {},
   };
   void addDskListener(State& state, wl_surface* surface, const char* label) {
     if (state.dskManager != nullptr) {

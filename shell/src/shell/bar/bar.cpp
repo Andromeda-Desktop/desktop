@@ -551,10 +551,17 @@ void Bar::setCenterCovered(wl_output* output, bool covered) {
   }
 }
 
-void Bar::setClockWidth(wl_output* output, float width) {
+void Bar::setClockWidth(wl_output* output, float rest, float drawn) {
   for (auto& inst : m_instances) {
-    if (inst->output == output && std::exchange(inst->clockWidth, width) != width && inst->surface != nullptr) {
+    if (inst->output != output || inst->surface == nullptr) {
+      continue;
+    }
+    const bool rests = std::exchange(inst->clockWidth, rest) != rest;
+    const bool moves = std::exchange(inst->clockDrawn, drawn) != drawn;
+    if (rests) {
       inst->surface->requestLayout();
+    } else if (moves) {
+      inst->surface->requestPlacement();
     }
   }
 }
@@ -648,6 +655,23 @@ namespace {
     });
   }
 
+  // The wider side of what stands beside the clock. A live pill counts at its widest, so its words change nothing here.
+  float widestBesideClock(const BarInstance& instance) {
+    std::array<float, 2> width{};
+    std::size_t side = 0;
+    for (const auto& widget : instance.centerWidgets) {
+      if (const auto* spacer = dynamic_cast<const SpacerWidget*>(widget.get()); spacer != nullptr) {
+        side = spacer->keepsClockRoom() ? 1 : side;
+      } else if (widget->root() != nullptr && widget->root()->visible()) {
+        const bool live = dynamic_cast<const LivePillWidget*>(widget.get()) != nullptr;
+        width[side] += live ? Tokens::componentIslandCenterRestWidth * instance.barConfig.scale
+                            : widget->layoutBoundsNode()->width()
+                + 2.0F * (widget->isWholeIsland() ? 0.0F : barMainPadding(instance.barConfig));
+      }
+    }
+    return std::max(width[0], width[1]);
+  }
+
   // The live pills beside the clock, while the bar is wide enough for them.
   bool hasLivePills(const BarInstance& instance) {
     return std::ranges::any_of(instance.centerWidgets, [](const auto& widget) {
@@ -714,8 +738,10 @@ std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const
     if (instance->bg == nullptr || instance->surface == nullptr || instance->bg->height() <= 0.0F) {
       return instance->centerSpace;
     }
-    const float centerX = static_cast<float>(instance->surface->width()) * 0.5F + static_cast<float>(instance->clockOffset);
-    float halfFree = centerX;
+    const auto surfaceWidth = static_cast<float>(instance->surface->width());
+    float centerX = surfaceWidth * 0.5F + static_cast<float>(instance->clockOffset);
+    float freeStart = 0.0F;
+    float freeEnd = surfaceWidth;
     const auto limit = [&](const Box* island, bool isStart) {
       if (island == nullptr || !island->visible()) {
         return;
@@ -723,7 +749,11 @@ std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const
       float x = 0.0F;
       float y = 0.0F;
       Node::absolutePosition(island, x, y);
-      halfFree = std::min(halfFree, isStart ? centerX - (x + island->width()) : x - centerX);
+      if (isStart) {
+        freeStart = std::max(freeStart, x + island->width());
+      } else {
+        freeEnd = std::min(freeEnd, x);
+      }
     };
     limit(instance->islands[0], true);
     limit(instance->islands[2], false);
@@ -732,17 +762,32 @@ std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const
         limit(extra.island, extra.lane == 0);
       }
     }
+    const float beside = widestBesideClock(*instance);
+    const bool pillsBeside = !restless && hasPillsBesideClock(*instance);
+    const float least = pillsBeside ? 0.0F : kCenterIslandLeastWidth * centerIslandScale(cfg.scale);
+    std::int32_t clockOffset = restless ? 0 : instance->clockOffset;
+    if (!restless && !pillsBeside) {
+      const float reach = least * 0.5F + kGap;
+      const float aside = freeEnd - freeStart >= 2.0F * reach ? std::clamp(centerX, freeStart + reach, freeEnd - reach)
+                                                              : (freeStart + freeEnd) * 0.5F;
+      const float shift = std::round(aside - centerX);
+      clockOffset += static_cast<std::int32_t>(shift);
+      centerX += shift;
+    }
+    const float halfFree = std::min(centerX - freeStart, freeEnd - centerX);
     instance->centerSpace = CenterIslandSpace{
         .edgeMargin = cfg.marginEdge,
         .height = instance->bg->height(),
-        .width = std::clamp(2.0F * (halfFree - kGap), 0.0F, kCenterIslandRestMaxWidth * centerIslandScale(cfg.scale)),
+        .width = std::clamp(2.0F * (halfFree - kGap), least, kCenterIslandRestMaxWidth * centerIslandScale(cfg.scale)),
         .bottom = cfg.position == "bottom",
         .restless = restless,
         .livePlaces = !restless && hasLivePills(*instance),
-        .besidePills = !restless && hasPillsBesideClock(*instance),
+        .besidePills = pillsBeside,
         .clockRoom = std::max(Tokens::componentIslandCenterRestWidth * cfg.scale,
                               static_cast<float>(instance->surface->width()) - 2.0F * kBesideClock * cfg.scale),
-        .clockOffset = restless ? 0 : instance->clockOffset,
+        .glideRoom = std::clamp(2.0F * (halfFree - beside - 2.0F * Tokens::componentIslandGap * cfg.scale), 0.0F,
+                                Tokens::componentIslandCenterExpandedWidth * cfg.scale),
+        .clockOffset = clockOffset,
         .scale = cfg.scale,
         .opacity = barHidesByIsland(cfg) ? instance->pieces[1].shown : instance->hideOpacity,
         .border = colorSpecFromRole(ColorRole::Stroke),
@@ -831,12 +876,12 @@ std::optional<CenterIslandSpace> Bar::bannerSpace(wl_output* output) const {
 
 void Bar::notifyCenterIslandSpace(BarInstance& instance) {
   const auto space = centerIslandSpace(instance.output);
-  std::array<float, 9> key{-1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
+  std::array<float, 10> key{-1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
   if (space.has_value()) {
     key = {space->width,       space->height,      static_cast<float>(space->edgeMargin),
            space->opacity,     space->borderWidth, space->restless ? 1.0F : 0.0F,
            space->livePlaces ? 1.0F : 0.0F, space->besidePills ? 1.0F : 0.0F,
-           static_cast<float>(space->clockOffset)};
+           static_cast<float>(space->clockOffset), space->glideRoom};
   }
   if (key == instance.lastCenterSpaceKey) {
     return;

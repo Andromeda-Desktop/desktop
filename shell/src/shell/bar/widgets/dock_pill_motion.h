@@ -109,6 +109,7 @@ private:
   void drawIcons();
   [[nodiscard]] Swell spreadIcons();
   void drawTile(State& state) const;
+  [[nodiscard]] static float arrived(const State& state);
   void drawMark(State& state) const;
   void placeLens(bool animate);
   void fadeLens(bool in);

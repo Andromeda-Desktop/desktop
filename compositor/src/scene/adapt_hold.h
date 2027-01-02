@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cmath>
 #include <optional>
+#include <utility>
 #include <vector>
 
 // When a change of the backdrop reaches what stands on it: the ink of glass (InkHold), and the brightness that a bare bar
@@ -72,6 +73,53 @@ namespace adapt {
     }
     dueMs = dueMs == 0 ? left : std::min(dueMs, left);
     return false;
+  }
+
+  // The darkest and the brightest part of the backdrop a surface with no glass receives (dsk_surface_v1.backdrop_range).
+  struct RangeStream {
+    std::optional<std::pair<float, float>> sent;
+    std::optional<Clock::time_point> offSince; // less than a step away from what was sent
+
+    void deliver(float darkest, float brightest) noexcept {
+      sent = {onWire(darkest), onWire(brightest)};
+      offSince.reset();
+    }
+  };
+
+  // The client answers with a strength that grows from nothing, so a step goes at once; a slide shows neither of the two
+  // backdrops it joins, so nothing goes while `moving`. Less than a step goes after kRangeRestMs, so the client ends with
+  // the exact range of a wallpaper and a video below the step costs it two looks a second.
+  inline constexpr float kRangeStep = 0.02F;
+  inline constexpr int kRangeRestMs = 500;
+  [[nodiscard]] inline bool
+  due(RangeStream& stream, float darkest, float brightest, bool moving, Clock::time_point now, int& dueMs) {
+    if (!stream.sent) {
+      return true;
+    }
+    const float off =
+        std::max(std::abs(onWire(darkest) - stream.sent->first), std::abs(onWire(brightest) - stream.sent->second));
+    if (off == 0.0F) {
+      stream.offSince.reset();
+      return false;
+    }
+    if (off < kRangeStep && !moving) {
+      if (!stream.offSince) {
+        stream.offSince = now;
+      }
+      const int left = kRangeRestMs
+          - static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(now - *stream.offSince).count());
+      if (left <= 0) {
+        return true;
+      }
+      dueMs = dueMs == 0 ? left : std::min(dueMs, left);
+      return false;
+    }
+    if (moving) {
+      constexpr int kMovingRecheckMs = 16;
+      dueMs = dueMs == 0 ? kMovingRecheckMs : std::min(dueMs, kMovingRecheckMs);
+      return false;
+    }
+    return true;
   }
 
   // Part of a group's backdrop: a brightness, and the area that shows it.

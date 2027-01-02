@@ -253,7 +253,7 @@ namespace {
   constexpr float kBarGap = 2.0F;
   constexpr float kBarWidth = 3.0F;
   constexpr auto kCollapseDelay = std::chrono::milliseconds(300);
-  constexpr auto kPointDelay = std::chrono::milliseconds(150); // a card that drops from the pill
+  constexpr auto kPointDelay = std::chrono::milliseconds(150); // a pointer that only brushes past moves nothing
   constexpr auto kOsdTime = std::chrono::milliseconds(1500);
   constexpr std::string_view kInlineReplyKey = "inline-reply";
 
@@ -791,7 +791,7 @@ void LiveActivityIsland::ensureSurfaces() {
       return output.output == inst->output;
     });
     if (outputGone || !space.has_value() || space->bottom != inst->space.bottom || space->end != inst->space.end
-        || space->lane != inst->space.lane || wantsDrop(*space) != wantsDrop(inst->space) || inst->cornerScale != Style::cornerRadiusScale()
+        || space->lane != inst->space.lane || inst->cornerScale != Style::cornerRadiusScale()
         || (space->height > 0.0F
             && (std::abs(islandScale(*space) - inst->scale) > 0.001F || (inLane(*inst) && space->height != inst->space.height)))) {
       inst->animations.cancelAll();
@@ -942,7 +942,7 @@ void LiveActivityIsland::ensureSurfaces() {
       if (inst->dsk->hasShapes()) {
         // Glass shapes stack in creation order, first lowest: the media bars' flat shapes, created later, draw over
         // the pill.
-        if (inLane(*inst) || wantsDrop(inst->space)) {
+        if (inLane(*inst)) {
           inst->pillShape = std::make_unique<DskShapeClient>(*inst->dsk);
         }
         for (auto& peek : inst->peekGlass | std::views::reverse) {
@@ -1142,14 +1142,40 @@ void LiveActivityIsland::beginArrival(Instance& instance) {
 
 bool LiveActivityIsland::inLane(const Instance& inst) { return inst.space.lane != IslandLane::Row; }
 
-bool LiveActivityIsland::wantsDrop(const CenterIslandSpace& space) {
+bool LiveActivityIsland::sharesRow(const CenterIslandSpace& space) {
   return space.lane == IslandLane::Row && space.livePlaces && !space.restless;
 }
 
-bool LiveActivityIsland::dropsDown(const Instance& inst) { return inst.pillShape != nullptr && !inLane(inst); }
+bool LiveActivityIsland::barPlays(const CenterIslandSpace& space) { return space.livePlaces && space.restless; }
 
-bool LiveActivityIsland::insidePill(const Instance& inst, Face face) {
-  return dropsDown(inst) && face == Face::Osd && inst.faceWidth[static_cast<std::size_t>(Face::Osd)] <= inst.restWidth;
+// The pills beside the clock follow its drawn width while the row has room for it; past that they step back.
+void LiveActivityIsland::tellBar(Instance& inst) {
+  if (inst.corner) {
+    return;
+  }
+  const bool row = !inLane(inst) && !inst.space.restless;
+  const float room = row ? std::max(inst.restWidth, inst.space.glideRoom / inst.scale) : 0.0F;
+  const bool covered = inst.morph.shown() != Face::Rest && inst.to.w > room + 0.5F;
+  if (std::exchange(inst.covered, covered) != covered && m_cover) {
+    m_cover(inst.output, covered);
+  }
+  if (!row || !m_clockWidth) {
+    return;
+  }
+  const MotionService& motion = MotionService::instance();
+  const bool changes = inst.restChangeId != 0 && inst.morph.shown() == Face::Rest && inst.morph.settled()
+      && motion.enabled() && !motion.reduced();
+  // The bar is another surface: it draws what it hears now a frame after the pill, so it hears the next frame's width.
+  const bool follows = inst.dsk != nullptr && !inst.morph.settled();
+  const float pxPerSec = changes ? inst.restSpan * inst.animations.velocity(inst.restChangeId)
+      : follows                  ? static_cast<float>(inst.morph.shape()[2].velocity())
+                                 : 0.0F;
+  constexpr float kFrameSec = 1.0F / 60.0F;
+  // Without movement the pill takes its new width at once, and so do its neighbours.
+  const bool jumps = !motion.enabled() || motion.reduced();
+  const float drawn = jumps ? (inst.morph.shown() == Face::Rest ? inst.restWidth : inst.to.w)
+                            : (changes ? inst.restWidth - inst.restSpan * (1.0F - inst.restChange) : inst.cur.w) + pxPerSec * kFrameSec;
+  m_clockWidth(inst.output, inst.restWidth * inst.scale, 2.0F * std::round(std::min(drawn, room) * 0.5F) * inst.scale);
 }
 
 // In the lane the card hangs from the top of the centred pill: twice the tallest card always holds it.
@@ -1157,8 +1183,7 @@ float LiveActivityIsland::surfaceHeight(const Instance& inst) {
   if (inLane(inst)) {
     return 2.0F * maxCardHeight();
   }
-  const float drop = wantsDrop(inst.space) ? restPillHeight(inst.space, inst.scale) + island_lane::kCardGap : 0.0F;
-  return drop + maxCardHeight() + static_cast<float>(kShadowPad) / inst.scale;
+  return maxCardHeight() + static_cast<float>(kShadowPad) / inst.scale;
 }
 
 // In the lane: the shadow pad, the pill, the gap and the widest card.
@@ -1343,14 +1368,6 @@ LiveActivityIsland::Rect LiveActivityIsland::faceRect(const Instance& inst, Face
     const island_lane::Box b = face == Face::Rest ? pill : island_lane::card(pill, sh, w, h, right);
     return Rect{.x = b.x, .y = b.y, .w = b.w, .h = b.h, .radius = radius};
   }
-  if (dropsDown(inst) && face != Face::Rest) {
-    const Rect pill = faceRect(inst, Face::Rest);
-    if (insidePill(inst, face)) {
-      return pill;
-    }
-    const auto b = island_lane::dropCard(island_lane::Box{pill.x, pill.y, pill.w, pill.h}, w, h, inst.space.bottom);
-    return Rect{.x = b.x, .y = b.y, .w = b.w, .h = b.h, .radius = radius};
-  }
   return Rect{
       .x = inst.space.end ? inst.width - endPad(inst) - w : std::round((inst.width - w) * 0.5F),
       .y = inst.space.bottom ? surfaceHeight(inst) - inst.pad - h : inst.pad,
@@ -1528,9 +1545,6 @@ void LiveActivityIsland::updateFace(Instance& inst) {
   if (face == inst.morph.shown()) {
     return;
   }
-  if (m_cover && !inst.corner) {
-    m_cover(inst.output, face != Face::Rest && !dropsDown(inst));
-  }
   // An interrupted morph keeps its speed: project the old px/s onto the new span.
   float velocity = 0.0F;
   if (!inst.morph.settled() && !mirrored(inst)) {
@@ -1560,7 +1574,7 @@ void LiveActivityIsland::hoverEnter(Instance& inst) {
   if (inst.corner || inst.hovered || (inLane(inst) && !laneGlass(inst)) || (m_hoverGate && !m_hoverGate())) {
     return;
   }
-  if (dropsDown(inst)) {
+  if (sharesRow(inst.space)) {
     if (!inst.point.active()) {
       inst.point.start(kPointDelay, [this, &inst] { openHover(inst); });
     }
@@ -1577,7 +1591,7 @@ void LiveActivityIsland::openHover(Instance& inst) {
   const MprisService* mpris = m_mpris ? m_mpris() : nullptr;
   const auto player = mpris != nullptr ? mpris->activePlayer() : std::nullopt;
   const bool playing =
-      player.has_value() && player->playbackStatus == PlaybackStatus::Playing && !inst.space.livePlaces;
+      player.has_value() && player->playbackStatus == PlaybackStatus::Playing && !barPlays(inst.space);
   const bool compactCall = compactActivity(inst);
   // The date pill has no hover face; an expanded activity is already the card. A resting status keeps its pill and
   // its glyph tappable: hovering shows the music card, if any, with the status glyph in it.
@@ -1834,7 +1848,7 @@ bool LiveActivityIsland::compactActivity(const Instance& inst) const {
       && activityRestsCompact(
              m_activity->since.has_value(),
              m_activity->compact == LiveActivity::Compact::Call || m_activity->compact == LiveActivity::Compact::Agent,
-             inLane(inst) || wantsDrop(inst.space),
+             inLane(inst) || sharesRow(inst.space),
              m_activity->compact == LiveActivity::Compact::Status
       );
 }
@@ -1929,7 +1943,7 @@ void LiveActivityIsland::syncLanePill(Instance& inst, bool shown) const {
 
 void LiveActivityIsland::syncLaneCard(Instance& inst, Face face, bool jump, bool continueMirror, bool grow) {
   const double k = inst.scale;
-  const bool expanded = face != Face::Rest && !insidePill(inst, face);
+  const bool expanded = face != Face::Rest;
   // The surface clip spans the surface, so it cuts neither shape and draws no glass of its own.
   inst.dsk->set(DskSurfaceClient::Property::Clip, {0.0, 0.0, surfaceWidth(inst) * k, surfaceHeight(inst) * k});
   inst.dsk->set(DskSurfaceClient::Property::Radius, {});
@@ -2872,7 +2886,7 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
                     || (m_activity->compact == LiveActivity::Compact::Agent
                         && hitsRestParts(
                             instPtr->sceneRoot.get(),
-                            {instPtr->callGlyph, wantsDrop(instPtr->space) ? instPtr->date : instPtr->time}, d.sceneX,
+                            {instPtr->callGlyph, sharesRow(instPtr->space) ? instPtr->date : instPtr->time}, d.sceneX,
                             d.sceneY
                         )))) {
               if (m_activity->open) {
@@ -2880,7 +2894,7 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
               }
               return;
             }
-            if (dropsDown(*instPtr) && instPtr->morph.shown() == Face::Rest && compactActivity(*instPtr)) {
+            if (sharesRow(instPtr->space) && instPtr->morph.shown() == Face::Rest && compactActivity(*instPtr)) {
               openHover(*instPtr); // a press does not wait for the pointer to rest
               return;
             }
@@ -3034,12 +3048,12 @@ void LiveActivityIsland::applyContent(Instance& inst) {
   const bool screen = (captured & island_privacy::Screen) != 0;
   const MprisService* mpris = m_mpris ? m_mpris() : nullptr;
   const auto player = mpris != nullptr ? mpris->activePlayer() : std::nullopt;
-  // Beside live pills the song has its own, and the clock stays the clock.
   const bool playing =
-      player.has_value() && player->playbackStatus == PlaybackStatus::Playing && !inst.space.livePlaces && !inst.corner;
+      player.has_value() && player->playbackStatus == PlaybackStatus::Playing && !barPlays(inst.space) && !inst.corner;
   m_date = clockText();
   const bool compactCall = compactActivity(inst);
   const bool lane = inLane(inst);
+  const float barsFrom = inst.bars->translationX();
   std::array<RestPart, kRestParts> before = inst.restParts;
   for (RestPart& part : before) {
     const auto [x, y] = scenePlace(part.node, inst.sceneRoot.get());
@@ -3050,17 +3064,20 @@ void LiveActivityIsland::applyContent(Instance& inst) {
   }
   const bool resting = compactCall && m_activity->compact == LiveActivity::Compact::Status;
   inst.mediaGroup->setVisible(playing && (!compactCall || resting));
+  bool newSong = false;
   if (playing) {
     // A stopped player keeps its title and its width, so the media part leaves as it was drawn.
-    inst.mediaTitle->setText(!player->title.empty() ? player->title : player->identity);
+    const std::string& title = !player->title.empty() ? player->title : player->identity;
+    newSong = !lane && inst.mediaGroup->visible() && inst.restParts[0].shown && inst.mediaTitle->text() != title;
+    inst.mediaTitle->setText(title);
     inst.mediaTitle->setMaxWidth(kCenterIslandRestMaxWidth);
   }
   // A status rests as its glyph beside the clock or the music; a timed activity puts its elapsed time in the clock's place.
   const bool timed = compactCall && !resting;
   const bool recording = timed && m_activity->compact == LiveActivity::Compact::Recording;
   const bool agent = timed && m_activity->compact == LiveActivity::Compact::Agent;
-  // Between its live pills the clock stays: "04:12 | 14:20", in the clock's own width.
-  const bool drop = wantsDrop(inst.space);
+  // Between its live pills the time of day stays beside a running one: "04:12 | 14:20".
+  const bool drop = sharesRow(inst.space);
   const bool sharing = drop && screen && !timed;
   inst.callGlyph->setVisible((compactCall && !recording) || sharing);
   if (sharing) {
@@ -3118,8 +3135,9 @@ void LiveActivityIsland::applyContent(Instance& inst) {
   inst.hoverArt->setVisible(inst.hoverArt->hasImage());
   inst.hoverArtPlaceholder->setVisible(!inst.hoverArt->hasImage());
   const bool held = inst.space.besidePills;
-  const float widest = held ? std::min(kCenterIslandRestMaxWidth, inst.space.clockRoom / inst.scale) : kCenterIslandRestMaxWidth;
-  if (held && !inst.mediaGroup->visible()) {
+  const float free = !lane && inst.space.width > 0.0F ? inst.space.width / inst.scale : kCenterIslandRestMaxWidth;
+  const float widest = std::min({kCenterIslandRestMaxWidth, free, held ? inst.space.clockRoom / inst.scale : free});
+  if (!lane && !inst.mediaGroup->visible()) {
     // Past the room its neighbours leave, the date gives way, or in a long call the time of day.
     Node* rest = inst.faceNode[static_cast<std::size_t>(Face::Rest)];
     rest->layout(renderer);
@@ -3133,8 +3151,27 @@ void LiveActivityIsland::applyContent(Instance& inst) {
       inst.between->setVisible(false);
     }
   }
+  if (!lane && inst.mediaGroup->visible()) {
+    // In a narrow room the title goes first, then the cover, then the waveform: the time always stands whole.
+    Node* rest = inst.faceNode[static_cast<std::size_t>(Face::Rest)];
+    inst.mediaTitle->setVisible(true);
+    inst.bars->setVisible(true);
+    const auto over = [&] {
+      rest->layout(renderer);
+      return rest->width() + 2.0F * kRestPadding - widest;
+    };
+    if (const float past = over(); past > 0.0F && inst.mediaTitle->width() - past < 24.0F) {
+      inst.mediaTitle->setVisible(false);
+      if (over() > 0.0F) {
+        inst.art->setVisible(false);
+        inst.artPlaceholder->setVisible(false);
+        inst.mediaGroup->setVisible(over() <= 0.0F);
+      }
+    }
+  }
   const float lastRestWidth = inst.restWidth;
-  const bool restChanged = prepareRestChange(inst, before, lane);
+  const float titleOpacity = newSong ? 0.0F : inst.mediaTitle->opacity();
+  const bool restChanged = prepareRestChange(inst, before, lane, newSong);
   Node* restNode = inst.faceNode[static_cast<std::size_t>(Face::Rest)];
   restNode->layout(renderer);
   inst.restLaidOut = true;
@@ -3149,9 +3186,10 @@ void LiveActivityIsland::applyContent(Instance& inst) {
   } else {
     // Music hugs its row with the art inset like an end-cap symbol (rulebook R5); the date keeps the 160 minimum.
     const bool media = inst.mediaGroup->visible();
-    inst.restLead = media ? std::max(0.0F, (restPillHeight(inst.space, inst.scale) - kArt) * 0.5F) : kRestPadding;
+    const bool cover = media && (inst.art->visible() || inst.artPlaceholder->visible());
+    inst.restLead = cover ? std::max(0.0F, (restPillHeight(inst.space, inst.scale) - kArt) * 0.5F) : kRestPadding;
     const float pads = inst.restLead + kRestPadding;
-    const float restCap = inst.space.width > 0.0F ? std::min(widest, inst.space.width / inst.scale) : widest;
+    const float restCap = widest;
     if (media && restNode->width() + pads > restCap) {
       // The title takes what the art, the waveform and the privacy dots leave.
       const float over = restNode->width() + pads - restCap;
@@ -3161,15 +3199,13 @@ void LiveActivityIsland::applyContent(Instance& inst) {
     const float minWidth = media ? 0.0F : static_cast<float>(kRestWidth);
     // Even, so the clock stands on whole pixels in the middle.
     inst.restWidth = std::min(restCap, 2.0F * std::ceil(std::max(minWidth, restNode->width() + pads) * 0.5F));
-    if (m_clockWidth && !inst.corner) {
-      m_clockWidth(inst.output, inst.restWidth * inst.scale);
-    }
   }
   if (restChanged) {
+    inst.titleFrom = titleOpacity;
+    inst.barsFrom = barsFrom;
     startRestChange(inst, lastRestWidth);
   }
-  // Under the clock a card is as wide as the clock and the nearer half of both its neighbours.
-  inst.liveWidth = std::min(inst.width, drop ? 2.0F * kRestWidth + Tokens::spaceP16 : static_cast<float>(kExpandedWidth));
+  inst.liveWidth = std::min(inst.width, static_cast<float>(kExpandedWidth));
 
   // Live card.
   const LiveActivity& a = m_shown;
@@ -3349,7 +3385,7 @@ void LiveActivityIsland::applyContent(Instance& inst) {
   }
   {
     // A level OSD keeps its fixed width; a text OSD hugs glyph and text and ellipsizes at the expanded width.
-    float osdW = dropsDown(inst) ? inst.restWidth : static_cast<float>(kOsdWidth);
+    float osdW = static_cast<float>(kOsdWidth);
     const bool textOnly = m_osd.has_value() && !m_osd->showProgress;
     const bool undo = m_osd.has_value() && static_cast<bool>(m_osd->undo);
     inst.osdUndo->setVisible(undo);
@@ -3509,8 +3545,8 @@ void LiveActivityIsland::applyContent(Instance& inst) {
   rowsChanged();
 }
 
-bool LiveActivityIsland::prepareRestChange(Instance& inst, const std::array<RestPart, kRestParts>& before, bool lane) {
-  bool changed = false;
+bool LiveActivityIsland::prepareRestChange(Instance& inst, const std::array<RestPart, kRestParts>& before, bool lane, bool newSong) {
+  bool changed = newSong;
   for (RestPart& part : inst.restParts) {
     const bool shown = part.node->visible();
     changed = changed || shown != part.shown;
@@ -3557,6 +3593,7 @@ void LiveActivityIsland::startRestChange(Instance& inst, float lastRestWidth) {
   const auto setter = [this, instPtr](float value) {
     instPtr->restChange = value;
     applyRestChange(*instPtr);
+    tellBar(*instPtr);
     instPtr->surface->requestRedraw();
   };
   const auto done = [this, instPtr] {
@@ -3604,6 +3641,28 @@ void LiveActivityIsland::applyRestChange(Instance& inst) {
     }
     return {0.0F, 0.0F};
   };
+  // The music stands at the pill's leading edge and its waveform beside the clock: each keeps to its own end while the
+  // pill takes its width, and a new title comes once it has the room.
+  const float side = Style::rtl() ? -1.0F : 1.0F;
+  const float leading = inLane(inst) ? 0.0F : side * inst.restSpan * 0.5F * (1.0F - t);
+  const bool musicStays = staying(0);
+  const float beside = neighbour(0).first;
+  const float music = musicStays ? offset[0].first : leading;
+  // How far the title still reaches past its gap to the waveform.
+  const float pressed = move && inst.restSpan > 0.0F && !inLane(inst) ? std::max(0.0F, side * (music - beside)) : 0.0F;
+  const float fits = std::clamp(1.0F - pressed / Style::spaceSm, 0.0F, 1.0F);
+  inst.mediaTitle->setOpacity(
+      inst.titleFrom >= 1.0F ? (musicStays ? 1.0F : fits)
+                             : std::max(inst.titleFrom * (1.0F - tc), std::min(fits, std::clamp((tc - 0.5F) / 0.4F, 0.0F, 1.0F)))
+  );
+  float bars = 0.0F;
+  if (move && !inLane(inst)) {
+    // Leaving music is gone at a quarter of the travel; until then its waveform goes along with the clock.
+    const float out = std::clamp(t, 0.0F, 0.25F);
+    bars = inst.restParts[0].shown ? beside - music
+                                   : inst.barsFrom - beside * out / (1.0F - out) + side * inst.restSpan * 0.5F * out;
+  }
+  inst.bars->setTranslation(bars, 0.0F);
   for (std::size_t i = 0; i < kRestParts; ++i) {
     const RestPart& part = inst.restParts[i];
     Node* node = part.node;
@@ -3616,12 +3675,18 @@ void LiveActivityIsland::applyRestChange(Instance& inst) {
       scale = part.fromScale + (kFaceScale - part.fromScale) * out;
       const auto [px, py] = scenePlace(node->parent(), root);
       node->setPosition(part.fromX - px, part.fromY - py);
+      if (i == 0 && !inLane(inst)) {
+        dx = -side * inst.restSpan * 0.5F * t; // its edge moves in under it
+      }
     } else if (!part.shown) {
       continue;
     } else if (part.fromOpacity <= 0.0F) {
       opacity = std::clamp((tc - 0.5F) / 0.3F, 0.0F, 1.0F);
       scale = kFaceScale + (1.0F - kFaceScale) * opacity;
       std::tie(dx, dy) = neighbour(i);
+      if (i == 0 && !inLane(inst)) {
+        dx = leading;
+      }
     } else {
       const float in = std::clamp(tc / 0.3F, 0.0F, 1.0F);
       opacity = part.fromOpacity + (1.0F - part.fromOpacity) * in;
@@ -3638,6 +3703,9 @@ void LiveActivityIsland::endRestChange(Instance& inst) {
   inst.animations.cancel(inst.restChangeId);
   inst.restChangeId = 0;
   inst.restChange = 1.0F;
+  inst.titleFrom = 1.0F;
+  inst.mediaTitle->setOpacity(1.0F);
+  inst.bars->setTranslation(0.0F, 0.0F);
   for (RestPart& part : inst.restParts) {
     if (part.leaving) {
       part.node->setVisible(part.shown);
@@ -3684,6 +3752,7 @@ void LiveActivityIsland::applyReveal(Instance& inst, float reveal) {
       .radius = std::max(0.0F, at(4, inst.from.radius, inst.to.radius)),
   };
   inst.cur = cur;
+  tellBar(inst);
   const Rect restR = faceRect(inst, Face::Rest);
 
   // When the compositor draws the glass, the fills span the surface and its clip morphs them; otherwise (no glass,
@@ -3728,8 +3797,8 @@ void LiveActivityIsland::applyReveal(Instance& inst, float reveal) {
     float opacity = inst.presence[i] * (f == Face::Banner ? inst.bannerSwap.text() : 1.0F);
     float scale = kFaceScale + (1.0F - kFaceScale) * opacity;
     if (lane && f == Face::Rest) {
-      // The pill's own words stay, except while a level has their place.
-      opacity = insidePill(inst, Face::Osd) ? 1.0F - inst.presence[static_cast<std::size_t>(Face::Osd)] : 1.0F;
+      // The pill's own words stay.
+      opacity = 1.0F;
       scale = 1.0F;
     }
     const Rect r = cardRect(inst, f);

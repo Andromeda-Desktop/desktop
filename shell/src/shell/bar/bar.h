@@ -106,7 +106,7 @@ public:
   void syncStickyModifiers();
   // Hides the center section of the islands bar on `output` while the center island takes its place.
   void setCenterCovered(wl_output* output, bool covered);
-  void setClockWidth(wl_output* output, float width);
+  void setClockWidth(wl_output* output, float rest, float drawn);
   // The outputs a fullscreen window fills: the stats there read nothing.
   void setFullscreenOutputs(const std::vector<wl_output*>& outputs);
   // Nobody looks at the desktop: it is locked, or every display is off. The stats read nothing.
@@ -264,6 +264,8 @@ private:
   void applyBackgroundPalette(BarInstance& instance);
   // Has the compositor measure the backdrop under a bar whose ink follows it.
   void syncBackdropProbe(BarInstance& instance);
+  void syncFrost(BarInstance& instance);
+  void showVeil(BarInstance& instance, float veil);
   // Turns liquid glass on for an islands bar; true when the compositor runs it.
   bool syncIslandLiquid(BarInstance& instance);
   // Islands as dsk shapes (v10): clip and radius from the island boxes, material from the glass slider. False when

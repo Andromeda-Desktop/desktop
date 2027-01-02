@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/timer_manager.h"
+#include "render/animation/animation_manager.h"
 #include "shell/bar/widget.h"
 #include "shell/live_activity/live_faces.h"
 #include "shell/live_activity/live_place_view.h"
@@ -15,7 +16,8 @@ struct LiveActivity;
 struct wl_output;
 
 // The live pills beside the center clock (center_pick.h ranks what they say): `live_left` before it holds what the user
-// left, `live_ahead` after it what is ahead, and what the user left too where the bar has no `live_left`. Both keep the clock's width whatever they say, so nothing beside them moves.
+// left, `live_ahead` after it what is ahead, and what the user left too where the bar has no `live_left`. Each is as
+// wide as its words and springs to a new width; the clock stays in the middle.
 class LivePillWidget : public Widget {
 public:
   enum class Side : std::uint8_t { Left, Ahead };
@@ -35,6 +37,7 @@ public:
   [[nodiscard]] const Node* panelSource(std::string_view panelId) const override;
   // The only live pill of its bar says what the user left as well, the most urgent of all.
   void setAlone(bool alone) noexcept { m_alone = alone; }
+  void setClockPlays(bool on) noexcept { m_faces.setClockPlays(on); }
   [[nodiscard]] Side side() const noexcept { return m_side; }
   // The center island is open over the pill, which steps back until it closes.
   void setCovered(bool covered);
@@ -64,7 +67,17 @@ private:
   bool m_alone = false;
   // As wide as its words, up to the clock's smallest width.
   [[nodiscard]] float width(Renderer& renderer);
+  [[nodiscard]] bool speaks() const noexcept;
+  // Lays the words out at their final width; the pill springs there from the width it is drawn with.
+  void place(Renderer& renderer, float height);
+  void showPresence(bool animate);
 
   bool m_covered = false;
-  float m_width = 0.0F;
+  float m_width = 0.0F; // of its words
+  float m_drawn = 0.0F; // of the pill in this frame
+  float m_goal = 0.0F;  // where m_drawn is on its way to
+  float m_presence = 0.0F;
+  bool m_there = false;
+  AnimationManager::Id m_widthId = 0;
+  AnimationManager::Id m_presenceId = 0;
 };
