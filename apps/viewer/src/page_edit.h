@@ -57,6 +57,7 @@ namespace viewer {
       std::function<void(TextureHandle)> drop;    // no longer shown
       std::function<bool()> changing;             // other changes are on their way
       std::function<void()> bars;                 // what they say changed
+      std::function<void()> history;              // the typing has another step to take back, or to make again
       std::function<void(std::string text)> toast;
       std::function<desk::FileChooser*()> chooser;
     };
@@ -83,11 +84,13 @@ namespace viewer {
     // A step inside the open words; false: there is none.
     bool undo();
     bool redo();
+    [[nodiscard]] bool writing() const { return m_open != nullptr; }
+    [[nodiscard]] bool canUndo() const { return m_open && m_open->words.canUndo(); }
+    [[nodiscard]] bool canRedo() const { return m_open && m_open->words.canRedo(); }
 
     void build(std::size_t page, Node& sheet); // into a page that was built
     void forget();                             // the pages are gone
     void forgetBar();
-    [[nodiscard]] bool writing() const { return m_open != nullptr; }
     void addTools(Flex& bar, bool wide);
 
   private:

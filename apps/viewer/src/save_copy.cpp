@@ -1079,18 +1079,8 @@ namespace viewer {
     if (nothingInside()) {
       return;
     }
-    // The mail app or the phone reads the file later: it stays in the cache until the next one.
-    std::error_code ec;
-    const std::filesystem::path folder = std::filesystem::path(g_get_user_cache_dir()) / "andromeda" / "viewer" / "sent";
-    std::filesystem::create_directories(folder, ec);
-    std::filesystem::permissions(folder, std::filesystem::perms::owner_all, ec);
-    for (const auto& old : std::filesystem::directory_iterator(folder, ec)) {
-      if (std::filesystem::file_time_type::clock::now() - old.last_write_time(ec) > std::chrono::hours(24)) {
-        std::filesystem::remove_all(old.path(), ec);
-      }
-    }
     const char* extension = office() ? officeExtension(m_as == As::Excel) : m_as == As::Pdf ? ".pdf" : manyPictures() ? "" : pictureExtension();
-    const std::filesystem::path path = freeName(folder / (m_host.path.stem().string() + extension));
+    const std::filesystem::path path = placeToSend(m_host.path.stem().string() + extension);
     DeferredCall::callLaterIfAlive(m_alive, [this, path, device] {
       m_host.window->closePopover();
       if (m_as == As::Pictures) {

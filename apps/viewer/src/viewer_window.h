@@ -194,6 +194,7 @@ namespace viewer {
     [[nodiscard]] std::unique_ptr<Node> build(Renderer& renderer, float width, float height);
     // The caption's tools: the words, print and share; a find button while the sidebar is hidden.
     [[nodiscard]] std::unique_ptr<Node> buildCaption();
+    [[nodiscard]] std::unique_ptr<Node> buildHistory(); // undo and redo, before the title; null without a PDF
     void fitCaption(Renderer& renderer, Node& caption, float available);
     // The sidebar's search capsule; null when the document cannot be searched.
     [[nodiscard]] std::unique_ptr<Node> buildSearch();
@@ -801,6 +802,7 @@ namespace viewer {
     // Forget the scene nodes of one build part: the tree they were in is gone.
     void forgetNodes();
     void forgetCaption();
+    void forgetCaptionEnd(); // the part after the title
     void forgetSidebar();
     // What a save writes to: the file, only while it is the version `over`, or a copy beside it.
     struct SaveTo {
@@ -883,6 +885,21 @@ namespace viewer {
     AppLoop& m_loop;
     AppWindow& m_window;
     Button* m_shareButton = nullptr;
+    Flex* m_saveBar = nullptr; // Save and the button beside it, in one capsule
+    Button* m_saveNow = nullptr;
+    Button* m_saveMore = nullptr;
+    Box* m_saveLine = nullptr;
+    Button* m_undoButton = nullptr;
+    Button* m_redoButton = nullptr;
+    enum class SaveLook : std::uint8_t { Unchanged, Unsaved, Saved };
+    std::optional<SaveLook> m_saveLook; // of m_saveBar
+    bool m_savedHere = false;           // since the document was opened
+    std::unique_ptr<Node> buildSave();
+    void syncSave();
+    void syncHistory();
+    [[nodiscard]] bool canUndo() const;
+    [[nodiscard]] bool canRedo() const;
+    void fileToShare(std::function<void(const std::filesystem::path&)> ready);
     Button* m_printButton = nullptr; // a PDF's; these two hide with the share button
     Button* m_viewButton = nullptr;
     StateStore& m_state;
@@ -1011,7 +1028,9 @@ namespace viewer {
     Button* m_zoomIn = nullptr;
     Button* m_findButton = nullptr;
     Segmented* m_wordSwitch = nullptr; // the words of a caption with room for them; null in a split pane
-    bool m_wordsFolded = false; // into one button
+    enum class CaptionFit : std::uint8_t { All, Close, OneWord, NoShare, SaveAlone };
+    CaptionFit m_captionFit = CaptionFit::All;
+    [[nodiscard]] CaptionFit captionFit(float width) const;
     Button* m_wordButton = nullptr;    // the word in hand in a split pane's caption
     Node* m_root = nullptr;            // what build() made
     Node* m_bars = nullptr;            // over the pages
@@ -1024,7 +1043,6 @@ namespace viewer {
     Segmented* m_toolSwitch = nullptr; // the tools of the word in hand
     Button* m_filledLabel = nullptr;
     Button* m_saveButton = nullptr;
-    Button* m_undoButton = nullptr;
     void forgetTools(); // the bar that held them is going
     std::vector<Node*> m_colorRings; // of the mark tool's colours
     void zoomMenu();
@@ -1088,6 +1106,7 @@ namespace viewer {
     // How many changes the helper's document holds, and how many when the file on disk, or a copy, last matched; empty
     // once undo went below that and another change came.
     std::size_t m_depth = 0;
+    std::size_t m_lastDepth = 0; // after the last change that was not taken back
     std::optional<std::size_t> m_savedDepth = 0;
     std::optional<std::size_t> m_copiedDepth;
     int m_changing = 0; // changes on their way to the helper

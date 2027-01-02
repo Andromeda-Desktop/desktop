@@ -210,7 +210,7 @@ namespace viewer {
     clearDocument();
     m_identity = next->file->version();
     m_file = std::move(next->file);
-    m_depth = 0;
+    m_depth = m_lastDepth = 0;
     m_savedDepth = 0;
     m_copiedDepth.reset();
     m_again.clear();

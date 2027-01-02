@@ -88,6 +88,8 @@ public:
     bool moreMenu = false; // a More (…) circle before the window buttons: the commands by group (File, Edit, View, Go)
     // Set: the More menu starts with these commands (ids), and the groups are submenus under them.
     std::vector<std::string> moreTop;
+    // The More circle leaves the header when the title needs its room.
+    bool moreMenuYields = false;
     // A sidebar button that runs view.toggle-sidebar: before the caption title of a content card, else first in the header.
     bool sidebarToggle = false;
     bool sidebarResizable = false; // a drag on the sidebar's edge sets its width, a double click sets it back; saved
@@ -153,6 +155,9 @@ public:
     float keep = 0.0F;
     float line = 0.0F;
   };
+  // App controls between the sidebar button and the title (undo, redo); null: none now. rebuildHeaderAccessory() builds
+  // them again too. The captions of a split (setContentCards) have none: there the app puts them in its accessory.
+  void setHeaderLeadBuilder(std::function<std::unique_ptr<Node>()> builder) { m_headerLead = std::move(builder); }
   void setHeaderAccessoryWidths(std::function<HeaderAccessoryWidths(Renderer&)> widths) {
     m_headerAccessoryWidths = std::move(widths);
   }
@@ -459,6 +464,7 @@ private:
   void buildScene(Renderer& renderer, float width, float height);
   [[nodiscard]] std::unique_ptr<Flex> buildHeader();
   [[nodiscard]] std::unique_ptr<Node> takeHeaderAccessory(Flex& row); // built for this header row
+  void fillHeaderLead(Flex& row); // a HeaderRow
   // `swap` puts a new part into the scene and returns the old one: focus moves to the control with the same key, and
   // the next layout finds what is under the pointer.
   void swapPart(const std::function<std::unique_ptr<Node>()>& swap);
@@ -499,6 +505,7 @@ private:
   std::function<SidebarSections()> m_sections;
   std::function<void(std::size_t)> m_chooseSection;
   std::function<std::unique_ptr<Node>()> m_headerAccessory;
+  std::function<std::unique_ptr<Node>()> m_headerLead;
   std::optional<std::string> m_updateVersion; // the verified update that waits for Restart
   Node* m_updateButtons[2] = {nullptr, nullptr}; // the header's labelled button and its fold
   std::function<void()> m_onUpdateRestart;

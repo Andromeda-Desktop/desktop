@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Viewer: nothing flashes, goes blank or jumps on the way. Every frame the display shows is recorded and looked at.
 # Fails when:
-#   - the sheet Share opens stands there and then pushes its Save button down, or the button is gone or jumps while
+#   - the sheet that saves a copy stands there and then pushes its Save button down, or the button is gone or jumps while
 #     another kind of copy is picked,
 #   - the words on the screen go for a frame: while a page is turned, the pages are shown side by side, the view goes to
 #     full screen, the file is written anew on the disk, or the text view opens,
@@ -183,15 +183,15 @@ run "$ANDROMEDA" settle > /dev/null
 read -r X Y W H < <(run "$ANDROMEDA" windows --json | jq -r "[.. | objects | select(.app_id? == \"$APP\")][0] | \"\(.x) \(.y) \(.w) \(.h)\"")
 run grim "$OUT/1-window.png"
 
-# Share. What the sheet is drawn with is made the first time, which takes a machine without a graphics card long.
-action file.share
+# Save a copy. What the sheet is drawn with is made the first time, which takes a machine without a graphics card long.
+action file.save-copy
 sleep 3
 keys -k Escape
 sleep 1
-film share opens 1.5 action file.share
-run grim "$OUT/2-share.png"
-film word changes 1 press 734 148
-film pdf changes 1 press 642 148
+film copy opens 1.5 action file.save-copy
+run grim "$OUT/2-copy.png"
+film word changes 1 press 812 150
+film pdf changes 1 press 721 150
 keys -k Escape
 sleep 0.6
 

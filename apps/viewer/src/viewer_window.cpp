@@ -15,8 +15,6 @@
 #include "app/command_table.h"
 #include "app/print_dialog.h"
 #include "app/state_store.h"
-#include "share/link_share.h"
-#include "share/share_menu.h"
 #include "core/text_clipboard.h"
 #include "core/input/cursor_shape.h"
 #include "notes_view.h"
@@ -77,7 +75,9 @@ namespace viewer {
     constexpr std::chrono::milliseconds kSharpen{160}; // the zoom rests before its pages are drawn to the pixel
     constexpr std::size_t kMaxResultRows = 200;
     constexpr float kThumbWidth = 104.0F;
-    constexpr float kAllWords = 640.0F;  // logical px: narrower, the title has no room beside the five words
+    // Logical px of the header. Narrower, the title has no room beside all of the caption: the words stand closer, then
+    // one button says them, then Print and Share are in the menus alone, then all but Save.
+    constexpr std::array kCaptionSteps{940.0F, 800.0F, 600.0F, 520.0F};
     constexpr std::uint32_t kMaxRenderWidth = 8192;
     // Device px: a whole page renders at most this wide; past it, kTile x kTile tiles show the part in view.
     constexpr std::uint32_t kBaseWidth = 2048;
@@ -489,7 +489,7 @@ namespace viewer {
     m_kept.reset();
     m_keptCount = 0;
     m_keeps = m_bringingBack = m_discard = false;
-    m_depth = 0;
+    m_depth = m_lastDepth = 0;
     m_savedDepth = 0;
     m_copiedDepth.reset();
     m_changing = 0;
@@ -2682,40 +2682,6 @@ namespace viewer {
     }
   }
 
-  void ViewerWindow::showShareMenu(LinkShare* link) {
-    if (m_path.empty()) {
-      return;
-    }
-    std::vector<std::string> ids;
-    ContextMenuControlEntry share = share::menuEntry(link, ids);
-    ids.push_back("file.copy-path");
-    share.children.push_back({.id = static_cast<std::int32_t>(ids.size()), .label = i18n::tr("viewer.commands.copy-path")});
-    float x = 0.0F;
-    float y = 0.0F;
-    if (Button* anchor = m_shareButton && m_shareButton->visible() ? m_shareButton : m_zoomLabel) {
-      Node::mapToScene(anchor, 0.0F, anchor->height(), x, y);
-    }
-    m_window.openContextMenu(std::move(share.children), x, y, [window = &m_window, ids, link, path = m_path](std::int32_t id) {
-      if (id <= 0 || static_cast<std::size_t>(id) > ids.size()) {
-        return;
-      }
-      const std::string& command = ids[static_cast<std::size_t>(id) - 1];
-      kLog.info("share {}", command);
-      if (command.starts_with("share.device:") && link != nullptr) {
-        link->send(command.substr(std::string_view("share.device:").size()), {path},
-                   [](const std::string&, const std::string& error) {
-                     kLog.info("share result {}", error.empty() ? "sent" : error);
-                   });
-      } else if (command == "share.email") {
-        if (const std::string error = share::sendByEmail({path}); !error.empty()) {
-          kLog.warn("{}", error);
-        }
-      } else {
-        window->commands().run(command);
-      }
-    }, AppWindow::ContextMenuOrigin::Button);
-  }
-
   void ViewerWindow::showSaveCopy(desk::FileChooser* chooser, LinkShare* link, bool inside) {
     if (m_mode != Mode::Pdf) {
       return;
@@ -2732,11 +2698,11 @@ namespace viewer {
         .sealed = !m_seals.empty(),
         .document = [this](std::function<void(std::shared_ptr<preview::SharedFd>)> ready) { openCopy(std::move(ready)); },
         .anchor = [this]() -> const Node* {
-          return m_shareButton != nullptr && m_shareButton->visible() ? static_cast<const Node*>(m_shareButton) : m_root;
+          return m_saveMore != nullptr ? static_cast<const Node*>(m_saveMore) : m_saveNow != nullptr ? m_saveNow : m_root;
         },
         .shown = [this](bool open) {
-          if (m_shareButton != nullptr) {
-            m_shareButton->setHoveredVisual(open);
+          if (Button* from = m_saveMore != nullptr ? m_saveMore : m_saveNow) {
+            from->setHoveredVisual(open);
           }
         },
         .toast = [this](std::string text, std::string action, std::function<void()> run) {
@@ -3205,12 +3171,20 @@ namespace viewer {
   }
 
   void ViewerWindow::forgetCaption() {
+    forgetCaptionEnd();
+    m_undoButton = m_redoButton = nullptr;
+  }
+
+  void ViewerWindow::forgetCaptionEnd() {
     m_makePdfButton = nullptr;
     if (m_mode == Mode::Image) {
       m_zoomLabel = m_zoomOut = m_zoomIn = nullptr;
     }
     m_sealButton = nullptr;
     m_shareButton = nullptr;
+    m_saveBar = nullptr;
+    m_saveNow = m_saveMore = nullptr;
+    m_saveLine = nullptr;
     m_printButton = nullptr;
     m_findButton = nullptr;
     m_wordSwitch = nullptr;
@@ -3478,22 +3452,34 @@ namespace viewer {
     const float s = m_window.uiScale();
     const float reserve = 12.0F * Style::fontSizeCaption * 0.6F * s;
     const float buttons = m_zoomOut != nullptr && m_mode == Mode::Image ? 2.0F * Tokens::sizeControlS * s : 0.0F;
-    const float extras = (m_printButton != nullptr ? 2.0F : 1.0F) * (Tokens::sizeControlM + Tokens::spaceP8) * s;
+    // Print and Share stand in one row.
+    Node* const send = m_printButton != nullptr ? m_shareButton->parent() : m_shareButton;
+    const float extras = ((m_printButton != nullptr ? 2.0F : 1.0F) * Tokens::sizeControlM + Tokens::spaceP8) * s;
+    Node* const history = m_undoButton != nullptr ? m_undoButton->parent() : nullptr;
+    const float steps = history != nullptr ? (2.0F * Tokens::sizeControlM + Tokens::spaceP8) * s : 0.0F;
     const float full = caption.measure(renderer, {}).width + (buttons == 0.0F || m_zoomOut->visible() ? 0.0F : buttons)
-        + (m_shareButton->visible() ? 0.0F : extras);
+        + (m_shareButton->visible() ? 0.0F : extras) + (history == nullptr || history->visible() ? 0.0F : steps);
     const float budget = available - reserve;
     if (buttons > 0.0F) {
       m_zoomOut->setVisible(full <= budget);
       m_zoomIn->setVisible(full <= budget);
     }
-    m_shareButton->setVisible(full - buttons <= budget);
+    const bool shared = full - buttons <= budget;
+    send->setVisible(shared);
+    m_shareButton->setVisible(shared);
     if (m_printButton != nullptr) {
-      m_printButton->setVisible(m_shareButton->visible());
+      m_printButton->setVisible(shared);
+    }
+    if (history != nullptr) {
+      history->setVisible(shared || full - buttons - extras <= budget);
     }
   }
 
   void ViewerWindow::zoomMenu() {
-    if (!m_zoomLabel || !m_zoomOut || (m_zoomOut->visible() && (!m_shareButton || m_shareButton->visible()))) {
+    // Of the caption, what had no room there. Full screen has none, and the keys.
+    const bool steps = !m_window.fullscreen() && m_mode == Mode::Pdf && (m_undoButton == nullptr || !m_undoButton->parent()->visible());
+    const bool send = !m_window.fullscreen() && (m_shareButton == nullptr || !m_shareButton->visible());
+    if (!m_zoomLabel || !m_zoomOut || (m_zoomOut->visible() && !steps && !send)) {
       zoomFit();
       return;
     }
@@ -3510,11 +3496,18 @@ namespace viewer {
     if (m_viewButton != nullptr && !m_viewButton->visible()) {
       add(6, "view.page-view");
     }
-    if (m_shareButton && !m_shareButton->visible()) {
-      if (m_printButton != nullptr) {
+    if (send) {
+      if (m_mode == Mode::Pdf) {
         add(5, "file.print");
       }
       add(4, "file.share");
+    }
+    if (steps) {
+      add(7, "edit.undo");
+      add(8, "edit.redo");
+    }
+    if (m_mode == Mode::Pdf && m_saveMore == nullptr) {
+      add(9, "file.save-copy");
     }
     float x = 0.0F;
     float y = 0.0F;
@@ -3527,12 +3520,23 @@ namespace viewer {
       case 4: window->commands().run("file.share"); break;
       case 5: window->commands().run("file.print"); break;
       case 6: window->commands().run("view.page-view"); break;
+      case 7: window->commands().run("edit.undo"); break;
+      case 8: window->commands().run("edit.redo"); break;
+      case 9: window->commands().run("file.save-copy"); break;
       }
     }, AppWindow::ContextMenuOrigin::Button);
   }
 
+  ViewerWindow::CaptionFit ViewerWindow::captionFit(float width) const {
+    if (m_window.contentCards()) {
+      return CaptionFit::OneWord; // fitCaption() sees to the rest
+    }
+    const auto less = std::ranges::count_if(kCaptionSteps, [&](float step) { return width < step * m_window.uiScale(); });
+    return static_cast<CaptionFit>(less);
+  }
+
   void ViewerWindow::fitWords(float width) {
-    if (m_mode == Mode::Pdf && m_wordsFolded != (width < kAllWords * m_window.uiScale())) {
+    if (m_mode == Mode::Pdf && m_captionFit != captionFit(width)) {
       rebuild(kCaption);
     }
   }
@@ -3573,7 +3577,7 @@ namespace viewer {
   }
 
   std::unique_ptr<Node> ViewerWindow::buildCaption() {
-    forgetCaption();
+    forgetCaptionEnd();
     const float s = m_window.uiScale();
     auto bar = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s});
     const auto footnote = [s](std::string text) {
@@ -3583,8 +3587,8 @@ namespace viewer {
     if (m_mode == Mode::Image && m_folder.size() > 1) {
       bar->addChild(footnote(i18n::tr("viewer.photo.position", "current", m_folderIndex + 1, "total", m_folder.size())));
     }
-    const auto addShare = [&] {
-      bar->addChild(ui::button({.out = &m_shareButton, .glyph = std::string("share"), .glyphSize = Tokens::sizeSymbol * s,
+    const auto addShare = [&](Flex& to) {
+      to.addChild(ui::button({.out = &m_shareButton, .glyph = std::string("share"), .glyphSize = Tokens::sizeSymbol * s,
                                 .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("desk.share.title"),
                                 .radius = Style::scaledRadius(Tokens::radiusR8, s), .width = Tokens::sizeControlM * s,
                                 .height = Tokens::sizeControlM * s,
@@ -3599,13 +3603,16 @@ namespace viewer {
                                 .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("viewer.scans.make"),
                                 .radius = Style::scaledRadius(Tokens::radiusR8, s), .width = Tokens::sizeControlM * s,
                                 .height = Tokens::sizeControlM * s, .onClick = [this] { makePdf(); }}));
-      addShare();
+      addShare(*bar);
       return bar;
+    }
+    if (m_window.contentCards()) { // the header that holds them else is not there
+      bar->addChild(buildHistory());
     }
     bar->addChild(ui::row({.flexGrow = 1.0F}));
     // A split pane and a narrow window have room for one button: it says the word in hand and opens the others as a menu.
-    m_wordsFolded = m_window.contentSize().first < kAllWords * s;
-    if (m_window.contentCards() || m_wordsFolded) {
+    m_captionFit = captionFit(m_window.contentSize().first);
+    if (m_captionFit >= CaptionFit::OneWord) {
       bar->addChild(ui::button({.out = &m_wordButton, .text = wordName(wordOf(m_tool)), .glyph = std::string("chevron-down"),
                                 .glyphSize = Tokens::sizeSymbolInline * s, .variant = ButtonVariant::Ghost,
                                 .radius = Style::scaledRadius(Tokens::radiusR8, s), .height = Tokens::sizeControlM * s,
@@ -3617,6 +3624,7 @@ namespace viewer {
       }
       bar->addChild(ui::segmented({.out = &m_wordSwitch, .options = std::move(words),
                                    .selectedIndex = captionIndex(wordOf(m_tool)), .scale = s,
+                                   .compact = m_captionFit == CaptionFit::Close,
                                    .onChange = [this](std::size_t i) { setWord(captionWords()[i]); }}));
     }
     if (const Sealed how = standing(m_seals); how != Sealed::None) {
@@ -3628,19 +3636,26 @@ namespace viewer {
                                 .radius = Style::scaledRadius(Tokens::radiusR8, s), .width = Tokens::sizeControlM * s,
                                 .height = Tokens::sizeControlM * s, .onClick = [this] { openSeals(m_sealButton); }}));
     }
+    auto send = ui::row({.align = FlexAlign::Center});
     if (desk::PrintDialog::supported()) {
-      bar->addChild(ui::button({.out = &m_printButton, .glyph = std::string("printer"), .glyphSize = Tokens::sizeSymbol * s,
+      send->addChild(ui::button({.out = &m_printButton, .glyph = std::string("printer"), .glyphSize = Tokens::sizeSymbol * s,
                                 .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("viewer.commands.print"),
                                 .radius = Style::scaledRadius(Tokens::radiusR8, s), .width = Tokens::sizeControlM * s,
                                 .height = Tokens::sizeControlM * s,
                                 .onClick = [this] { m_window.commands().run("file.print"); }}));
     }
-    addShare();
+    addShare(*send);
+    if (m_captionFit < CaptionFit::NoShare) {
+      bar->addChild(std::move(send));
+    } else {
+      m_printButton = m_shareButton = nullptr;
+    }
     bar->addChild(ui::button({.out = &m_findButton, .glyph = std::string("search"), .glyphSize = Tokens::sizeSymbol * s,
                               .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("viewer.commands.find"),
                               .radius = Style::scaledRadius(Tokens::radiusR8, s), .width = Tokens::sizeControlM * s,
                               .height = Tokens::sizeControlM * s, .onClick = [this] { focusSearch(); }}));
     syncFindButton();
+    bar->addChild(buildSave());
     return bar;
   }
 
@@ -4731,6 +4746,7 @@ namespace viewer {
                 }
                 m_saving = false;
                 m_losses.saves = 0;
+                m_savedHere = m_savedHere || ok;
                 if (!ok) {
                   checkFile(); // what others wrote during the save was left alone until now
                   if (placed->other) {
@@ -4877,6 +4893,8 @@ namespace viewer {
   }
 
   void ViewerWindow::updateTitle() {
+    syncHistory();
+    syncSave();
     if (std::string now = (unsaved() ? "* " : "") + title(); now != m_shownTitle) {
       m_shownTitle = std::move(now);
       if (m_titleChanged) {
