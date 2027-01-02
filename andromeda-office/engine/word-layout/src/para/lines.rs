@@ -341,6 +341,9 @@ impl<'e> Breaker<'e> {
             // on a joined line takes real room, unlike a paragraph's left indent.
             let indent = if self.first { self.first_indent() } else { self.rp.indent_left };
             let column_left = if lo != indent || (self.joined && self.first && self.top == 0.0) { lo } else { 0.0 };
+            // A first line's own indent is counted from where the text begins beside an object, as the other lines'.
+            let own = if self.first && lo == self.first_left && !self.joined { (self.first_left - self.rp.indent_left).max(0.0) } else { 0.0 };
+            let lo = lo - own;
             match row_spans(self.exclusions, row, (lo, self.base_right), (column_left, self.width), self.tight_indent, self.layout_2013)
                 .map(|mut spans| (spans.pop_front(), spans))
             {
@@ -350,6 +353,7 @@ impl<'e> Breaker<'e> {
                     let narrowed = !rest.is_empty() || moved || b < self.base_right;
                     self.row_rest = rest;
                     self.row_first = self.lines.len();
+                    let a = a + own;
                     return (a, b.max(a + MIN_LINE_WIDTH), narrowed);
                 }
                 Err(below) if below > self.top && guard < 50 => {
@@ -367,6 +371,7 @@ impl<'e> Breaker<'e> {
                 }
                 Ok((None, _)) | Err(_) => {
                     self.row_first = self.lines.len();
+                    let lo = lo + own;
                     return (lo, self.base_right.max(lo + MIN_LINE_WIDTH), narrowed);
                 }
             }
