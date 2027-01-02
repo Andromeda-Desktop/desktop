@@ -52,6 +52,19 @@ int main() {
   TEST_CHECK(windows[0].appId == "Sample.ChatDesktop");
   TEST_CHECK(toplevels.containsWlrHandle(handle));
   TEST_CHECK(!toplevels.containsWlrHandle(reinterpret_cast<zwlr_foreign_toplevel_handle_v1*>(0x2)));
+  // A question another app shows on this window is no app of its own, until the window it sits on goes.
+  auto* question = reinterpret_cast<zwlr_foreign_toplevel_handle_v1*>(0x3);
+  toplevels.m_handles.try_emplace(question, WaylandToplevels::ToplevelState{});
+  toplevels.onHandleAppId(question, "sign.in");
+  TEST_CHECK(toplevels.allAppIds().size() == 2);
+  toplevels.onHandleParent(question, handle);
+  TEST_CHECK(toplevels.allAppIds() == std::vector<std::string>{"Sample.ChatDesktop"});
+  toplevels.onHandleAppId(question, "Sample.ChatDesktop");
+  TEST_CHECK(toplevels.allAppIds().size() == 1);
+  toplevels.onHandleAppId(question, "sign.in");
+  toplevels.onHandleParent(question, nullptr);
+  TEST_CHECK(toplevels.allAppIds().size() == 2);
+  toplevels.m_handles.erase(question);
   // Never announced an output (compositor omitted output_enter): matches any filter, and reports the
   // output as unannounced so the platform layer can scope it.
   auto* someOutput = reinterpret_cast<wl_output*>(0x10);

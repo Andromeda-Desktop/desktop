@@ -51,9 +51,9 @@ namespace {
   void handleOutputLeave(void* data, zwlr_foreign_toplevel_handle_v1* handle, wl_output* output) {
     static_cast<WaylandToplevels*>(data)->onHandleOutputLeave(handle, output);
   }
-  void handleParent(
-      void* /*data*/, zwlr_foreign_toplevel_handle_v1* /*handle*/, zwlr_foreign_toplevel_handle_v1* /*parent*/
-  ) {}
+  void handleParent(void* data, zwlr_foreign_toplevel_handle_v1* handle, zwlr_foreign_toplevel_handle_v1* parent) {
+    static_cast<WaylandToplevels*>(data)->onHandleParent(handle, parent);
+  }
 
   const zwlr_foreign_toplevel_handle_v1_listener kHandleListener = {
       .title = handleTitle,
@@ -245,6 +245,23 @@ void WaylandToplevels::onHandleAppId(zwlr_foreign_toplevel_handle_v1* handle, co
   it->second.generation = ++m_generation;
 }
 
+void WaylandToplevels::onHandleParent(
+    zwlr_foreign_toplevel_handle_v1* handle, zwlr_foreign_toplevel_handle_v1* parent
+) {
+  const auto it = m_handles.find(handle);
+  if (it == m_handles.end() || it->second.parent == parent) {
+    return;
+  }
+  it->second.parent = parent;
+  it->second.dirty = true;
+  it->second.generation = ++m_generation;
+}
+
+bool WaylandToplevels::belongsToAnotherApp(const ToplevelState& state) const {
+  const auto parent = m_handles.find(state.parent);
+  return parent != m_handles.end() && parent->second.appId != state.appId;
+}
+
 void WaylandToplevels::onHandleState(zwlr_foreign_toplevel_handle_v1* handle, wl_array* state) {
   auto it = m_handles.find(handle);
   if (it == m_handles.end()) {
@@ -327,7 +344,7 @@ std::vector<std::string> WaylandToplevels::allAppIds(wl_output* outputFilter) co
   ordered.reserve(m_handles.size());
   for (const auto& [handle, state] : m_handles) {
     (void)handle;
-    if (!matchesOutputFilter(state, outputFilter)) {
+    if (!matchesOutputFilter(state, outputFilter) || belongsToAnotherApp(state)) {
       continue;
     }
     ordered.push_back(&state);

@@ -1156,6 +1156,7 @@ namespace andromeda {
     void raiseTransientTree();
     void updateForeignIdentity(bool titleOnly = false);
     void updateForeignState();
+    void updateForeignParent();
     void enterForeignOutput();
     void enterForeignOutput(Output* output);
     void leaveForeignOutput();
