@@ -114,14 +114,15 @@ BEFORE_NOCTALIA=start_a11y_bus with_noctalia '
   "$NOCTALIA" msg settings-open games > /dev/null # from the top again
   picture closed
   poll_for 5 played_state present || fail "closed game was not kept in games.played before Remove"
+  # In the initial viewport the partially visible card borders the window/dock edge.
+  # Scroll as a user would, so a physical click targets its fully exposed remove button.
+  scroll_page
+  picture remove-ready
   click_control "Remove Hollow Vale"
   if ! poll_for 5 played_state absent; then
     picture after-remove
-    grep -rlF "Hollow Vale" "$HOME/.local/state" >&2 || true
-    fail "a removed game is still kept in games.played"
+    fail "physical Remove left game-client in games.played"
   fi
-  # A last-used title can remain elsewhere. Report which file the old recursive check
-  # would have matched, without treating another history file as the Games list.
-  grep -rlF "Hollow Vale" "$HOME/.local/state" || true
+  picture removed
 '
 echo "PASS; pictures: $OUT"
