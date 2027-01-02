@@ -212,6 +212,8 @@ fn lookup_in<'f>(db: &wordcraft_fonts::FontDb, doc: &'f Document, font: &'f str,
     // draw them, Cambria and Calibri wouldn't.
     let keeps_name = wordcraft_fonts::word::is_thai_family(font)
         || wordcraft_doc::symbol_fonts::is_symbol_font(font)
+        // A file's font table can call any font roman; Calibri is known.
+        || font.eq_ignore_ascii_case("Calibri")
         || wordcraft_fonts::word::has_named_substitutes(font);
     if keeps_name {
         font

@@ -421,6 +421,22 @@ impl Reader<'_> {
         if table.rows.is_empty() {
             return None;
         }
+        // Cells that stand apart: each keeps the space around it inside itself, which puts its text where it belongs.
+        // Word gives twice what the file says, between two cells and around them all.
+        let apart = t.child("w:tblPr").and_then(|p| p.child("w:tblCellSpacing")).filter(|c| c.attr("w:type") != Some("pct"));
+        let apart = apart.and_then(|c| crate::units::tw(c, "w:w")).map_or(0.0, |w| (2.0 * w).clamp(0.0, 72.0));
+        if apart > 0.0 {
+            let all = table.props.cell_margins.unwrap_or_else(|| self.table_margin_base(table.props.style.as_deref()));
+            let last = table.rows.len() - 1;
+            for (ri, row) in table.rows.iter_mut().enumerate() {
+                let end = row.cells.len() - 1;
+                for (ci, cell) in row.cells.iter_mut().enumerate() {
+                    let [up, left, down, right] = cell.props.resolved_margins(all);
+                    let (below, beside) = (if ri == last { apart } else { 0.0 }, if ci == end { apart } else { 0.0 });
+                    cell.props.margins = Some([up + apart, left + apart, down + below, right + beside]);
+                }
+            }
+        }
         if table.grid.is_empty() {
             // A file with an empty `w:tblGrid` keeps the inch per column it always had.
             table.grid = if t.child("w:tblGrid").is_none() { grid_from_cells(&table) } else { vec![72.0; table.cols().clamp(1, MAX_COLS)] };
