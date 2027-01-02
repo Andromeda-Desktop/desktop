@@ -11,7 +11,7 @@
 #include "shell/desktop/desktop_widget_factory.h"
 #include "shell/desktop/glass_clock_widget.h"
 #include "shell/desktop/widget_catalogue.h"
-#include "shell/desktop_layer/edit/widget_edit_view.h"
+#include "shell/editor/edit_metrics.h"
 #include "shell/editor/corner_button.h"
 #include "ui/controls/label.h"
 #include "ui/style.h"

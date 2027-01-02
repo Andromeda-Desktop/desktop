@@ -1,5 +1,6 @@
 #pragma once
 
+#include "shell/editor/edit_metrics.h"
 #include "widgets/widget_grid.h"
 
 #include <cstdint>
@@ -10,27 +11,6 @@
 
 // Where the controls of edit mode lie on one screen, what a point hits and what the keyboard walks. No Wayland, no I/O.
 namespace desktop_edit {
-
-  struct EditMetrics {
-    float close = 0.0F;
-    float closeRoundInset = 0.0F;
-    float ringGap = 0.0F;
-    float panelGap = 0.0F;
-    float panelHeight = 0.0F;
-    float buttonHeight = 0.0F;
-    float segment = 0.0F;
-    float edge = 0.0F;
-    float searchWidth = 0.0F;
-    float chipGap = 0.0F;
-    float previewHeight = 0.0F;
-    float previewGap = 0.0F;
-    float captionGap = 0.0F;
-    float captionHeight = 0.0F;
-    float styleWidth = 0.0F;
-
-    // The tokens at a ui scale.
-    [[nodiscard]] static EditMetrics at(float scale);
-  };
 
   enum class Part : std::uint8_t {
     Widget,
@@ -134,17 +114,6 @@ namespace desktop_edit {
 
     [[nodiscard]] bool overChips(float x, float y) const;
   };
-
-  // Where the buttons of a widget lie, on a screen of this size: the one that removes it on its leading corner, the one
-  // that sizes it at the bottom right. A round widget has no corners, so they move in to its rim.
-  struct CornerRects {
-    desktop_widgets::WidgetBox remove;
-    desktop_widgets::WidgetBox resize;
-  };
-  [[nodiscard]] CornerRects cornerRects(
-      const desktop_widgets::WidgetBox& widget, float radius, float screenWidth, float screenHeight, bool rtl,
-      const EditMetrics& metrics
-  );
 
   [[nodiscard]] View buildView(const ViewInput& input, const EditMetrics& metrics);
   // The topmost item under the point; null on the bare desktop.

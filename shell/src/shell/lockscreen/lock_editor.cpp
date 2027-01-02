@@ -30,7 +30,7 @@
 #include "shell/desktop/clock_model.h"
 #include "shell/desktop/desktop_widget_factory.h"
 #include "shell/desktop/widget_catalogue.h"
-#include "shell/desktop_layer/edit/widget_edit_view.h"
+#include "shell/editor/edit_metrics.h"
 #include "shell/editor/corner_button.h"
 #include "shell/lockscreen/lock_screen.h"
 #include "shell/lockscreen/lock_surface.h"
