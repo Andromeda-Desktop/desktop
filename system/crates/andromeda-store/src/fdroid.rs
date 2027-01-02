@@ -686,8 +686,11 @@ impl Repository {
             log::warn!("{e:#}; fetching it again");
             None
         });
-        let Some(kept) = kept.filter(|kept| kept.name.is_some()) else { return self.whole(&entry) };
+        let Some(kept) = kept else { return self.whole(&entry) };
         ensure!(entry.timestamp >= kept.timestamp, "{} answers with an older catalogue than the one here", self.base);
+        if kept.name.is_none() {
+            return self.whole(&entry);
+        }
         if entry.timestamp == kept.timestamp {
             File::options().append(true).open(self.file())?.set_modified(SystemTime::now())?;
             return Ok(self.apps(&kept, file, &bytes));
@@ -1091,6 +1094,9 @@ mod tests {
             fs::read_to_string(german.file())?.replace(r#""name":"New","languages""#, r#""languages""#),
         )?;
         assert_eq!(german.load()?.context("kept")?.named(&german.base), "");
+        entry(15, &index, json!({}));
+        assert!(german.refresh().is_err(), "an older catalogue, by one kept before names were");
+        entry(25, &index, json!({}));
         assert_eq!(german.refresh()?.named(&german.base), "New", "kept before names were");
 
         entry(15, &index, json!({}));
