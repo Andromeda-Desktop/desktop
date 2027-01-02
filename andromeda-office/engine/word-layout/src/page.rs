@@ -747,11 +747,12 @@ impl PageFrame<'_> {
     }
 
     /// The widths of the page's left and right margins (the gutter is on the inside), and how
-    /// far [`mirror_even_pages`] moves what is laid out on it.
+    /// far [`mirror_even_pages`] moves what is laid out on it. A page that lies on its side keeps
+    /// its margins (measured in Word).
     pub(crate) fn sides(&self) -> (f32, f32, f32) {
         let (inside, outside) = (self.sect.margin_left + self.sect.gutter, self.sect.margin_right);
         let shift = outside - inside;
-        if self.mirror && self.even() && shift.is_finite() { (outside, inside, shift) } else { (inside, outside, 0.0) }
+        if self.mirror && self.even() && self.sect.page_w <= self.sect.page_h && shift.is_finite() { (outside, inside, shift) } else { (inside, outside, 0.0) }
     }
 
     /// Alignment `a` across the page: inside and outside become right and left on an even page.

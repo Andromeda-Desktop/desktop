@@ -566,7 +566,7 @@ pub(crate) fn mirror_even_pages(pages: &mut [Page], sections: &[(usize, &Section
     for page in pages.iter_mut().filter(|p| p.number % 2 == 0) {
         let Some((_, s)) = sections.get(page.section) else { continue };
         let dx = s.margin_right - s.margin_left - s.gutter;
-        if dx.abs() < 0.001 || !dx.is_finite() {
+        if dx.abs() < 0.001 || !dx.is_finite() || s.page_w > s.page_h {
             continue;
         }
         let borders = page_border_rules(s).len();
