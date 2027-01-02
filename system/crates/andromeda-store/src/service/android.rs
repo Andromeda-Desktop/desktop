@@ -9,7 +9,7 @@ use anyhow::{Context, ensure};
 
 use crate::android::{Runner, Signed};
 use crate::catalogue::App;
-use crate::fdroid::{Apps, Offer};
+use crate::fdroid::{Added, Apps, Offer, Repository};
 use crate::flatpak::Failure;
 use crate::queue::ANDROID;
 use crate::updates::{self, Notes};
@@ -24,15 +24,17 @@ pub(super) fn describe(apps: &Apps, app: &App) -> Option<Dict> {
     put(&mut dict, "fits", if offer.phone_only { "phone" } else { "" });
     put(&mut dict, "icon-address", apps.icon(&app.id));
     put(&mut dict, "warnings", offer.warnings.clone());
+    put(&mut dict, "catalogue", apps.named(&offer.from));
     Some(dict)
 }
 
 /// Its row of `Sources`.
-pub(super) fn source(offer: &Offer) -> Dict {
+pub(super) fn source(apps: &Apps, offer: &Offer) -> Dict {
     let mut dict = Dict::new();
     put(&mut dict, "source", Source::FDroid.name());
     put(&mut dict, "version", offer.version.as_str());
     put(&mut dict, "download", offer.file.size);
+    put(&mut dict, "catalogue", apps.named(&offer.from));
     dict
 }
 
@@ -80,7 +82,7 @@ pub(super) fn updates(apps: &Apps) -> anyhow::Result<Vec<Dict>> {
     let Some(here) = Here::look()? else { return Ok(Vec::new()) };
     let row = |app: &Signed| {
         let id = format!("{ANDROID}{}", app.package);
-        let offer = apps.offer(&id).filter(|offer| offer.updates(app))?;
+        let offer = apps.offer_over(&id, Some(app)).filter(|offer| offer.updates(app))?;
         let mut dict = describe(apps, apps.catalogue.get(&id)?)?;
         let news = apps.details(&id).map(|details| paragraphs(&details.news)).unwrap_or_default();
         put(&mut dict, "version", offer.version.as_str());
@@ -123,7 +125,8 @@ pub(super) fn updated(apps: &Apps) -> anyhow::Result<Vec<(i64, Dict)>> {
 pub(super) fn keep(apps: &Apps, id: &str, keep: bool) -> anyhow::Result<()> {
     let here = Here::look()?.context("droiduin does not answer")?;
     let code = if keep {
-        apps.offer(id).with_context(|| format!("there is no update of {id}"))?.code.to_string()
+        let signed = here.signed.iter().find(|app| id.strip_prefix(ANDROID) == Some(app.package.as_str()));
+        apps.offer_over(id, signed).with_context(|| format!("there is no update of {id}"))?.code.to_string()
     } else {
         String::new()
     };
@@ -133,7 +136,7 @@ pub(super) fn keep(apps: &Apps, id: &str, keep: bool) -> anyhow::Result<()> {
 /// Whether F-Droid has a newer version for the app here. Blocking.
 pub(super) fn has_update(apps: &Apps, id: &str) -> bool {
     let signed = Runner::find().and_then(|runner| runner.signed().ok()).unwrap_or_default();
-    apps.offer(id).is_some_and(|offer| signed.iter().any(|here| offer.updates(here)))
+    signed.iter().any(|here| apps.offer_over(id, Some(here)).is_some_and(|offer| offer.updates(here)))
 }
 
 impl Store {
@@ -160,24 +163,50 @@ impl Store {
     pub async fn load_fdroid(&self) {
         let this = self.clone();
         let found = blocking(move || {
-            this.0.fdroid.tidy();
-            if Runner::find().is_none() { Ok(None) } else { this.0.fdroid.load() }
+            if Runner::find().is_some() {
+                let catalogues = this.repositories();
+                catalogues.iter().for_each(Repository::tidy);
+                this.stock_android(&catalogues);
+            }
+            Ok(())
         });
-        match found.await {
-            Ok(Some(apps)) => self.stock_android(apps),
-            Ok(None) => {}
-            Err(e) => log::warn!("{e:#}"),
+        if let Err(e) = found.await {
+            log::warn!("{e:#}");
         }
     }
 
-    fn stock_android(&self, apps: Apps) {
-        log::info!("{} apps of F-Droid", apps.catalogue.apps.len());
+    /// F-Droid's and the user's own. Blocking.
+    fn repositories(&self) -> Vec<Repository> {
+        let (cache, languages) = (crate::pictures::folder(), &self.0.languages);
+        let own = Added::all().unwrap_or_else(|e| {
+            log::warn!("{e:#}");
+            Vec::new()
+        });
+        let own = own.iter().map(|added| Repository::added(&cache, languages, added));
+        std::iter::once(Repository::new(&cache, languages)).chain(own).collect()
+    }
+
+    /// Takes what is on disk of these. Blocking.
+    fn stock_android(&self, catalogues: &[Repository]) {
+        let _one = lock(&self.0.stocking);
+        let found = catalogues.iter().filter_map(|catalogue| {
+            catalogue.load().unwrap_or_else(|e| {
+                log::warn!("{}: {e:#}", catalogue.address());
+                None
+            })
+        });
+        let apps = found.reduce(Apps::join).unwrap_or_default();
+        log::info!("{} Android apps of {} catalogues", apps.catalogue.apps.len(), apps.from.len());
         lock(&self.0.stock).android = Arc::new(apps);
     }
 
     pub(super) async fn keep_fdroid_fresh(&self, conn: &Connection) {
-        let age = self.0.fdroid.age();
-        if age.is_some_and(|age| age < Duration::from_secs(FRESH.unsigned_abs())) && !self.no_android() {
+        let this = self.clone();
+        let fresh = blocking(move || {
+            let fresh = |age: Duration| age < Duration::from_secs(FRESH.unsigned_abs());
+            Ok(this.repositories().iter().all(|catalogue| catalogue.age().is_some_and(fresh)))
+        });
+        if fresh.await.unwrap_or(false) && !self.no_android() {
             return;
         }
         if metered().await {
@@ -198,16 +227,77 @@ impl Store {
         }
         let begun = now();
         let this = self.clone();
-        match blocking(move || this.0.fdroid.refresh()).await {
-            Ok(apps) => {
-                self.stock_android(apps);
-                log::info!("F-Droid answered in {} s", now() - begun);
+        let asked = blocking(move || {
+            for catalogue in this.repositories() {
+                match catalogue.refresh() {
+                    Ok(_) => log::info!("{} answered by {} s", catalogue.address(), now() - begun),
+                    Err(e) => log::warn!("{}: {e:#}", catalogue.address()),
+                }
             }
-            Err(e) => log::warn!("F-Droid: {e:#}"),
+            // One may have been added or taken away meanwhile.
+            this.stock_android(&this.repositories());
+            Ok(())
+        });
+        if let Err(e) = asked.await {
+            log::warn!("{e:#}");
         }
         lock(&self.0.stock).android_busy = false;
         self.used();
         self.emit_catalogue(conn).await;
+    }
+
+    /// The rows of `Catalogues`.
+    pub(super) fn catalogue_rows(&self) -> Vec<Dict> {
+        let apps = self.android();
+        let row = |catalogue: &Repository| {
+            let (_, name, count) = apps.from.iter().find(|(from, ..)| from == catalogue.address())?;
+            let mut dict = Dict::new();
+            put(&mut dict, "address", catalogue.address());
+            put(&mut dict, "name", if name.is_empty() { catalogue.address() } else { name });
+            put(&mut dict, "apps", u32::try_from(*count).unwrap_or(u32::MAX));
+            put(&mut dict, "own", !catalogue.is_fdroid());
+            Some(dict)
+        };
+        self.repositories().iter().filter_map(row).collect()
+    }
+
+    /// Takes the catalogue at `link` in once it answered, signed as the link says. Blocking.
+    pub(super) fn take_in(&self, link: &str) -> anyhow::Result<()> {
+        ensure!(Runner::find().is_some(), Failure::error("runner", "no droiduin"));
+        let added = Added::parse(link)?;
+        let new = Repository::added(&crate::pictures::folder(), &self.0.languages, &added);
+        if self.repositories().iter().any(|one| one.address() == new.address()) {
+            return Err(Failure::error("known", format!("{} is there already", new.address())));
+        }
+        if let Err(e) = new.refresh() {
+            new.forget();
+            return Err(e);
+        }
+        {
+            let _one = lock(&self.0.cataloguing);
+            let mut all = Added::all()?;
+            if all.iter().all(|one| one.address != added.address) {
+                all.push(added);
+                Added::keep(&all)?;
+            }
+        }
+        self.stock_android(&self.repositories());
+        Ok(())
+    }
+
+    /// The apps from there stay, without updates. Blocking.
+    pub(super) fn give_up(&self, address: &str) -> anyhow::Result<()> {
+        {
+            let _one = lock(&self.0.cataloguing);
+            let mut all = Added::all()?;
+            let at = all.iter().position(|one| one.address == address);
+            let at = at.ok_or_else(|| Failure::error("gone", format!("{address} is no catalogue of yours")))?;
+            let gone = all.remove(at);
+            Added::keep(&all)?;
+            Repository::added(&crate::pictures::folder(), &self.0.languages, &gone).forget();
+        }
+        self.stock_android(&self.repositories());
+        Ok(())
     }
 
     /// Fetches the app and hands it to droiduin. Blocking. It stops while it fetches; an app is either whole or not here.
@@ -218,10 +308,13 @@ impl Store {
         progress: impl Fn(u64, u64),
     ) -> anyhow::Result<()> {
         let runner = Runner::find().ok_or_else(|| Failure::error("runner", "no droiduin"))?;
-        let offer = lock(&self.0.stock).android.offer(id).cloned();
+        let here = runner.signed()?.into_iter().find(|app| id.strip_prefix(ANDROID) == Some(app.package.as_str()));
+        let offer = lock(&self.0.stock).android.offer_over(id, here.as_ref()).cloned();
         let offer = offer.ok_or_else(|| Failure::error("gone", format!("F-Droid has no {id} for this computer")))?;
-        let room = self.0.fdroid.room()?;
-        let file = self.0.fdroid.download(&offer, room.path(), &stopped, progress)?;
+        let from = self.repositories().into_iter().find(|catalogue| catalogue.address() == offer.from);
+        let from = from.ok_or_else(|| Failure::error("gone", format!("{} is no catalogue any more", offer.from)))?;
+        let room = from.room()?;
+        let file = from.download(&offer, room.path(), &stopped, progress)?;
         let about = runner.inspect(&file, false, &room.path().join("icon.png"))?;
         ensure!(about.package == offer.package && about.code == offer.code, "{id}: the file is another app's");
         if !about.questions().is_empty() {

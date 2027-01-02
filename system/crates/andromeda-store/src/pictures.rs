@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime};
 use andromeda_rt::proxy;
 use anyhow::{Context, Result, bail};
 
-use crate::{fdroid, web};
+use crate::web;
 
 const HOST: &str = "https://dl.flathub.org/";
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -28,7 +28,6 @@ pub fn folder() -> PathBuf {
 /// The tests serve pictures from this computer (see `flatpak::Flathub`).
 fn allowed(address: &str) -> bool {
     address.starts_with(HOST)
-        || fdroid::is_address(address)
         || (std::env::var_os("ANDROMEDA_STORE_REPO_FILE").is_some() && address.starts_with("http://127.0.0.1:"))
 }
 
@@ -52,8 +51,8 @@ fn agent() -> &'static ureq::Agent {
 }
 
 /// The file of the picture at `address`, fetched when it is not on disk yet. Blocking.
-pub fn picture(folder: &Path, address: &str) -> Result<PathBuf> {
-    if !allowed(address) {
+pub fn picture(folder: &Path, address: &str, catalogued: impl Fn(&str) -> bool) -> Result<PathBuf> {
+    if !allowed(address) && !catalogued(address) {
         bail!("not a picture of Flathub or F-Droid: {address}");
     }
     let file = folder.join(name(address));
@@ -113,7 +112,7 @@ mod tests {
         assert!(allowed("https://dl.flathub.org/media/org/a.png"));
         for address in ["http://dl.flathub.org/a.png", "https://dl.flathub.org.evil.org/a", "file:///etc/passwd", ""] {
             assert!(!allowed(address), "{address}");
-            assert!(picture(Path::new("/nowhere"), address).is_err());
+            assert!(picture(Path::new("/nowhere"), address, |_| false).is_err());
         }
         assert!(
             is_picture(b"\x89PNG\r\n\x1a\n...") && is_picture(b"RIFF....WEBPVP8 ") && is_picture(b"\xff\xd8\xff\xe0")

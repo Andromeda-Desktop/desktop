@@ -78,7 +78,10 @@ struct Shared {
     /// A job joined the line.
     added: Notify,
     stock: Mutex<Stock>,
-    fdroid: fdroid::Repository,
+    /// Held while the catalogues of Android apps are read from the disk, so the last reader has the newest.
+    stocking: Mutex<()>,
+    /// Held while the list of the user's own catalogues changes.
+    cataloguing: Mutex<()>,
     last_use: Mutex<Instant>,
     languages: Vec<String>,
     /// ~/.var/app
@@ -218,7 +221,8 @@ impl Store {
             cancel: Mutex::new(Cancellable::new()),
             added: Notify::new(),
             stock: Mutex::default(),
-            fdroid: fdroid::Repository::new(&pictures::folder(), &languages),
+            stocking: Mutex::default(),
+            cataloguing: Mutex::default(),
             last_use: Mutex::new(Instant::now()),
             languages,
             app_data,
@@ -825,6 +829,31 @@ impl Store {
         tokio::spawn(async move { tokio::join!(this.fetch(&conn), this.fetch_fdroid(&conn)) });
     }
 
+    /// Where Android apps come from: address, name, apps (how many), own (the user added it). F-Droid is the first.
+    async fn catalogues(&self) -> Result<Vec<Dict>, Error> {
+        let this = self.clone();
+        blocking(move || Ok(this.catalogue_rows())).await.map_err(|e| failed(&e))
+    }
+
+    /// Adds a catalogue of F-Droid's kind by the link it gives, with its fingerprint. Returns once its apps are there.
+    /// Reasons: link, fingerprint, known, network, runner.
+    async fn add_catalogue(&self, link: &str, #[zbus(connection)] conn: &Connection) -> Result<(), Error> {
+        self.used();
+        let (this, link) = (self.clone(), link.to_owned());
+        blocking(move || this.take_in(&link)).await.map_err(|e| failed(&e))?;
+        self.emit_catalogue(conn).await;
+        Ok(())
+    }
+
+    /// Takes back a catalogue the user added. Its apps stay, without updates.
+    async fn remove_catalogue(&self, address: &str, #[zbus(connection)] conn: &Connection) -> Result<(), Error> {
+        self.used();
+        let (this, address) = (self.clone(), address.to_owned());
+        blocking(move || this.give_up(&address)).await.map_err(|e| failed(&e))?;
+        self.emit_catalogue(conn).await;
+        Ok(())
+    }
+
     /// Apps for a name, a word or a job like "edit photos", the best first.
     async fn search(&self, query: &str, limit: u32) -> Result<Vec<Dict>, Error> {
         let (catalogue, android, query) = (self.catalogue(), self.android(), query.to_owned());
@@ -913,8 +942,10 @@ impl Store {
     /// The file of a screenshot of `AppPage`, fetched from Flathub when it is not on disk yet.
     async fn picture(&self, address: &str) -> Result<String, Error> {
         self.used();
-        let address = address.to_owned();
-        let file = blocking(move || pictures::picture(&pictures::folder(), &address)).await.map_err(|e| failed(&e))?;
+        let (address, android) = (address.to_owned(), self.android());
+        let file =
+            blocking(move || pictures::picture(&pictures::folder(), &address, |address| android.has_file(address)));
+        let file = file.await.map_err(|e| failed(&e))?;
         Ok(file.to_string_lossy().into_owned())
     }
 
@@ -1125,8 +1156,9 @@ impl Store {
     /// distribution calls itself), and what is known without asking anybody: version, download (bytes, with what the
     /// app needs), bytes (on disk), here (this one is installed). The Snap Store is only asked by `SnapOffer`.
     async fn sources(&self, id: &str) -> Result<Vec<Dict>, Error> {
-        if let Some(offer) = self.android().offer(id) {
-            return Ok(vec![android::source(offer)]);
+        let android = self.android();
+        if let Some(offer) = android.offer(id) {
+            return Ok(vec![android::source(&android, offer)]);
         }
         let (app, this) = (self.app(id)?, self.clone());
         blocking(move || {

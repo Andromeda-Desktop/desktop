@@ -24,6 +24,23 @@
       <arg name="limit" type="u" direction="in" />
       <arg name="apps" type="aa{sv}" direction="out" />
     </method>
+    <!-- Where Android apps come from, F-Droid first, without a network. Keys: address, name (what it calls itself), apps
+         (u, how many it has), own (b, the user added it). Empty until the first one was fetched. An Android app also has
+         catalogue, the name of the one it is from; of one that two have, F-Droid's is offered, and the app that is here
+         is updated from the one whose app its own makers signed. -->
+    <method name="Catalogues">
+      <arg name="catalogues" type="aa{sv}" direction="out" />
+    </method>
+    <!-- Adds a catalogue made the way F-Droid's is, by the link it gives: https:// or fdroidrepos://, with
+         ?fingerprint=<SHA-256 of its certificate>. Answers once its apps are there. Reasons of .Failed: link (not such a
+         link), fingerprint (it has none), known (added before), network, runner; other: it is not signed as it says. -->
+    <method name="AddCatalogue">
+      <arg name="link" type="s" direction="in" />
+    </method>
+    <!-- Only one the user added. Its apps stay, without updates. -->
+    <method name="RemoveCatalogue">
+      <arg name="address" type="s" direction="in" />
+    </method>
     <!-- (create | work | talk | play | learn | build | tools, how many apps stand there); each app stands in one. -->
     <method name="Places">
       <arg name="places" type="a(su)" direction="out" />
