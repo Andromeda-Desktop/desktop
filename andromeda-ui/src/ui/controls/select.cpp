@@ -349,6 +349,11 @@ void Select::handleKey(std::uint32_t sym, std::uint32_t /*utf32*/, std::uint32_t
   }
 }
 
+void Select::setFieldRadius(float radius) {
+  m_fieldRadius = radius;
+  applyVisualState();
+}
+
 void Select::applyVisualState() {
   if (m_triggerLabel == nullptr || m_triggerGlyph == nullptr || m_triggerBackground == nullptr) {
     return;
@@ -390,7 +395,7 @@ void Select::applyVisualState() {
           .fill = triggerBg,
           .border = triggerBorder,
           .fillMode = FillMode::Solid,
-          .radius = Style::scaledRadiusMd(),
+          .radius = m_fieldRadius.value_or(Style::scaledRadiusMd()),
           .softness = 1.0F,
           .borderWidth = resolvedBorderWidth,
       }

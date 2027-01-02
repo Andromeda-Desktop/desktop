@@ -119,6 +119,8 @@ private:
 
   void doLayout(Renderer& renderer, float width, float height) override;
   void doUpdate(Renderer& renderer) override;
+  std::unique_ptr<Flex> buildCard(float scale);
+  void pickLanguage(std::string_view code);
   std::unique_ptr<Flex> buildWelcome(float scale);
   std::unique_ptr<Flex> buildBring(float scale);
   std::unique_ptr<Flex> buildAppearance(float scale);
