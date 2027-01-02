@@ -557,6 +557,8 @@ private:
   void addAndroidContent(float scale);
   void chooseAndroidFile();
   [[nodiscard]] bool androidShown() const;
+  // Who records now: app name and "microphone" or "camera".
+  [[nodiscard]] std::vector<std::pair<std::string, std::string>> androidRecording() const;
   void addAgentsContent(float scale);
   [[nodiscard]] bool agentsShown() const;
   void onAgentsPageChanged();
@@ -915,6 +917,7 @@ private:
   // Created when the Printers page first shows.
   std::unique_ptr<PrintersModel> m_printers;
   std::unique_ptr<AndroidModel> m_android;
+  std::vector<std::pair<std::string, std::string>> m_androidRecording; // as the page shows it
   std::unique_ptr<AgentsModel> m_agents;
   settings::AgentAtWork m_agentAtWork;
   Timer m_agentsRetry;

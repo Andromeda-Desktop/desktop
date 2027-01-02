@@ -86,6 +86,20 @@ void SettingsWindow::nameAndroidApp() {
   }
 }
 
+std::vector<std::pair<std::string, std::string>> SettingsWindow::androidRecording() const {
+  std::vector<std::pair<std::string, std::string>> out;
+  const PipeWireService* audio = m_audioProvider ? m_audioProvider() : nullptr;
+  if (audio == nullptr) {
+    return out;
+  }
+  for (const PrivacyCapture& capture : audio->privacyState().captures) {
+    if (capture.kind != PrivacyCaptureKind::Screen) {
+      out.emplace_back(capture.appName, capture.kind == PrivacyCaptureKind::Camera ? "camera" : "microphone");
+    }
+  }
+  return out;
+}
+
 settings::SettingsAndroidContext SettingsWindow::androidContext(float scale) {
   AndroidModel* model = &androidModel();
   const auto entries = desktopEntriesSnapshot();
@@ -155,20 +169,7 @@ settings::SettingsAndroidContext SettingsWindow::androidContext(float scale) {
             );
         return loaded ? std::move(node) : nullptr;
       },
-      .recording =
-          [this] {
-            std::vector<std::pair<std::string, std::string>> out;
-            if (const PipeWireService* audio = m_audioProvider ? m_audioProvider() : nullptr; audio != nullptr) {
-              for (const PrivacyCapture& capture : audio->privacyState().captures) {
-                if (capture.kind != PrivacyCaptureKind::Screen) {
-                  out.emplace_back(
-                      capture.appName, capture.kind == PrivacyCaptureKind::Camera ? "camera" : "microphone"
-                  );
-                }
-              }
-            }
-            return out;
-          }(),
+      .recording = m_androidRecording = androidRecording(),
       .chooseFile = [this] { chooseAndroidFile(); },
       .openLink = [] { LinkService::openApp(); },
       .openOrigins = store() == nullptr ? std::function<void()>{} : [this] {
