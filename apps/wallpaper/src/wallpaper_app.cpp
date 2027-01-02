@@ -25,6 +25,7 @@ WallpaperApp::~WallpaperApp() { destroyWindows(); }
 
 void WallpaperApp::startup() {
   loop().addSource(&m_thumbnails);
+  m_thumbnails.keepReleasedUntil(loop().renderContext().idleCacheExpiry());
   m_chooser = std::make_unique<desk::FileChooser>(bus());
   if (SessionBus* session = bus()) {
     m_client = std::make_unique<WallpaperClient>(*session, [this] {

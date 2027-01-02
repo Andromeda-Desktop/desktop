@@ -662,6 +662,9 @@ start_instance() {
   export ANDROMEDA_CONFIG=$config
   # Clients such as foot must not read the user's config: a black background reads as an empty screen.
   export XDG_CONFIG_HOME=$RUNTIME_DIR/xdg-config
+  # foot stands for a plain window, so it asks for no title bar: the checks count with the whole tile.
+  mkdir -p "$XDG_CONFIG_HOME/foot"
+  printf '[csd]\npreferred=none\n' > "$XDG_CONFIG_HOME/foot/foot.ini"
   ANDROMEDA_HARNESS_DISPLAY=
   if [[ $xwayland != false ]]; then
     local display_waited_ms=0

@@ -299,9 +299,12 @@ RULES=(call org.andromeda.System1 /org/andromeda/System1/Rules org.andromeda.Sys
 until_has 10 '"power.low_power_plan" true ""' "${S[@]}" "${RULES[@]}" List
 # Every shipped rule loads: an empty third field is no load error.
 for rule in apps.drainer memory.relief thermal.relief thermal.fps_cap thermal.hot storage.low battery.optimized_charging \
-  storage.drive_failing storage.fs_errors network.captive_portal power.wakeups memory.leak apps.crashed \
-  services.failed startup.slow_boot startup.slow_login battery.worn; do
+  storage.drive_failing storage.fs_errors network.captive_portal apps.crashed services.failed battery.worn; do
   until_has 10 "\"$rule\" true \"\"" "${S[@]}" "${RULES[@]}" List
+done
+# These only describe the machine, so they ship off.
+for rule in power.wakeups power.background_cpu memory.leak startup.slow_boot startup.slow_login power.shallow_sleep; do
+  until_has 10 "\"$rule\" false \"\"" "${S[@]}" "${RULES[@]}" List
 done
 "${S[@]}" "${RULES[@]}" Set sba{sv} power.low_power_plan true 1 low_pct d 10
 grep -q 'low_pct = 10' "$OUT/andromeda/system-rules.toml" || fail "the threshold was not stored"

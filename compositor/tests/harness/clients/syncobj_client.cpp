@@ -1,9 +1,11 @@
 // Harness helper that maps a toplevel with one explicitly synchronized dmabuf, then waits for the compositor to signal
 // a linux-drm-syncobj release point.
-// Usage: syncobj-client role-destroy|unmap|stalled-acquire|stalled-implicit
+// Usage: syncobj-client role-destroy|unmap|resize|stalled-acquire|stalled-implicit
 //                       |superseded[-displayed|-shared-timeline|-locked|-reattached|-interleaved]
 //   role-destroy  destroys the xdg role before attaching NULL, the way Chromium hides a window for a tab drag, then
 //                 waits for the toplevel buffer's release
+//   resize        redraws into a second buffer once its tile changes size and prints "replaced", expects the first to stay
+//                 held (prints "held"), then waits for its release
 //   unmap         attaches NULL and keeps the role, and waits for the toplevel buffer's release
 // The superseded modes commit to a synchronized subsurface whose parent does not commit again, the way Firefox renders
 // a prompt panel before its main thread commits the parent, so wlroots keeps those commits cached:
@@ -65,6 +67,7 @@ namespace {
     bool feedbackDone = false;
     bool configured = false;
     uint32_t configureSerial = 0;
+    int32_t width = 0;
     bool frameDone = false;
   };
 
@@ -132,7 +135,9 @@ namespace {
 
   constexpr xdg_surface_listener kXdgSurfaceListener = {.configure = handleSurfaceConfigure};
 
-  void handleToplevelConfigure(void*, xdg_toplevel*, int32_t, int32_t, wl_array*) {}
+  void handleToplevelConfigure(void* data, xdg_toplevel*, int32_t width, int32_t, wl_array*) {
+    static_cast<State*>(data)->width = width;
+  }
   void handleToplevelClose(void*, xdg_toplevel*) {}
   void handleToplevelBounds(void*, xdg_toplevel*, int32_t, int32_t) {}
   void handleToplevelCapabilities(void*, xdg_toplevel*, wl_array*) {}
@@ -489,6 +494,44 @@ namespace {
     return 0;
   }
 
+  int runResize(
+      wl_display* display, State& state, int drmFd, gbm_device* gbm, wl_surface* surface, xdg_surface* xdgSurface,
+      wp_linux_drm_syncobj_surface_v1* syncSurface, wp_linux_drm_syncobj_timeline_v1* acquireTimeline,
+      const Timeline& shown
+  ) {
+    wl_buffer* next = createBuffer(state, gbm);
+    Timeline last;
+    if (next == nullptr || !createTimeline(state, drmFd, last)) {
+      std::println(stderr, "syncobj-client: cannot create the second buffer and its timeline");
+      return 1;
+    }
+    const int32_t full = state.width;
+    while (state.width == full) {
+      state.configured = false;
+      if (!dispatchUntil(display, state.configured)) {
+        return 1;
+      }
+    }
+    xdg_surface_ack_configure(xdgSurface, state.configureSerial);
+    wp_linux_drm_syncobj_surface_v1_set_acquire_point(syncSurface, acquireTimeline, 0, 1);
+    wp_linux_drm_syncobj_surface_v1_set_release_point(syncSurface, last.object, 0, 1);
+    wl_surface_attach(surface, next, 0, 0);
+    wl_surface_damage_buffer(surface, 0, 0, kSize, kSize);
+    wl_surface_commit(surface);
+    std::println("replaced");
+    std::fflush(stdout);
+    if (!expectHeld(display, drmFd, shown, 1, "the buffer of the frame held over the resize")) {
+      return 1;
+    }
+    std::println("held");
+    std::fflush(stdout);
+    if (!expectReleased(display, drmFd, shown, 1, "the buffer of the held frame")) {
+      return 1;
+    }
+    std::println("released");
+    return 0;
+  }
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -500,11 +543,11 @@ int main(int argc, char** argv) {
       || mode == "superseded-reattached"
       || mode == "superseded-interleaved";
   const bool stalled = mode == "stalled-acquire" || mode == "stalled-implicit";
-  if (mode != "role-destroy" && mode != "unmap" && !superseded && !stalled) {
+  if (mode != "role-destroy" && mode != "unmap" && mode != "resize" && !superseded && !stalled) {
     std::println(
         stderr,
         "usage: syncobj-client "
-        "role-destroy|unmap|stalled-acquire|stalled-implicit|superseded[-displayed|-shared-timeline|-locked|-reattached|-interleaved]"
+        "role-destroy|unmap|resize|stalled-acquire|stalled-implicit|superseded[-displayed|-shared-timeline|-locked|-reattached|-interleaved]"
     );
     return 2;
   }
@@ -585,6 +628,13 @@ int main(int argc, char** argv) {
   }
   std::println("mapped");
   std::fflush(stdout);
+
+  if (mode == "resize") {
+    return runResize(
+        display, state, drmFd, gbm, surface, xdgSurface, syncSurface, acquireTimeline,
+        {.handle = release, .object = releaseTimeline}
+    );
+  }
 
   if (superseded) {
     return runSuperseded(mode, display, state, drmFd, gbm, surface);

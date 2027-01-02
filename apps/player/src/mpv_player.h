@@ -222,6 +222,7 @@ private:
   void leaveEnd();
   bool startList(const std::vector<std::string>& paths, bool albumGain, std::size_t start);
   bool syncCommand(std::initializer_list<const char*> args);
+  bool loadQueue(std::span<const std::string> paths, const char* mode, bool wait = false);
   void askStart(std::function<double(const std::string&)> start);
 
   const MpvLib* m_lib = nullptr;

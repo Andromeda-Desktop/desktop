@@ -988,6 +988,7 @@ namespace andromeda {
         // outlived its slide has the wrong surface.
         .contentSurface = m_tiledSizeRequest && !m_layoutPresentationHeld ? m_tiledSizeRequest->contentSurface
                                                                           : contentCover(nullptr).surface,
+        .contentFrames = std::nullopt,
     };
   }
 
@@ -1228,7 +1229,7 @@ namespace andromeda {
     if (!m_tiledSizeRequest) {
       return true;
     }
-    const TiledSizeRequest& request = *m_tiledSizeRequest;
+    TiledSizeRequest& request = *m_tiledSizeRequest;
     if (!configureSettled(request.serial)) {
       return false;
     }
@@ -1249,7 +1250,19 @@ namespace andromeda {
     if (request.contentSurface != nullptr && !unchanged) {
       // The content's own surface can commit apart from the geometry, before or after it.
       const ContentCover cover = contentCover(request.contentSurface);
+      if (!request.contentFrames) {
+        request.contentFrames = clientFrames(request.contentSurface);
+      }
       if (cover.surface != nullptr && !cover.covers) {
+        return false;
+      }
+      // Firefox puts its old page in a buffer of the new size before the root takes that size, and redraws it after.
+      const wlr_subsurface* sub =
+          cover.surface != nullptr ? wlr_subsurface_try_from_wlr_surface(cover.surface) : nullptr;
+      if (m_layoutMotion
+          && sub != nullptr
+          && !sub->synchronized
+          && clientFrames(request.contentSurface) == *request.contentFrames) {
         return false;
       }
     }
@@ -1833,6 +1846,7 @@ namespace andromeda {
           wlr_scene_buffer_set_opacity(copy, src->opacity);
           wlr_scene_node_set_clip_region(&copy->node, wlr_scene_node_get_clip_region(&src->node));
           wlr_scene_buffer_copy_color(copy, src);
+          holdReleaseForCopy(sceneSurface->surface, src->buffer);
           c->color->applySurfaceDescriptionToBuffer(sceneSurface->surface, copy);
           if (c->dsk != nullptr && c->dsk->secureTree(sceneSurface->surface)) {
             c->dsk->markSecureCopy(copy);

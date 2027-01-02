@@ -40,7 +40,7 @@ DURATION=$DURATION with_noctalia '
       "$NOCTALIA" msg panel-toggle $panel > /dev/null; sleep 0.3
       "$NOCTALIA" msg panel-toggle $panel > /dev/null
     done
-    notify-send -a disk-load "load $i $RANDOM" body
+    notify-send -a disk-load -c im.received "load $i $RANDOM" body
     sleep 0.3
   done
   echo "actions: $i"

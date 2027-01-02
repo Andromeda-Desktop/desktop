@@ -167,11 +167,11 @@ void fx_renderer_upload_pending_textures(struct fx_renderer* renderer);
 // Frees the spare slots of each texture no client wrote for `idle_ms`. Returns true while a texture keeps a spare.
 bool fx_renderer_trim_shm_slots(struct fx_renderer* renderer, int64_t now_ms, int64_t idle_ms);
 void fx_renderer_drain_shm_pool(struct fx_renderer* renderer);
-// On xe each GPU submit locks every imported dma-buf of the context, so a client that holds its buffer lock stalls
-// our frames. Each client buffer unused for `idle_ms` loses its import. One that a texture still shows (hidden windows)
-// is first copied into a shadow texture, so drawing it again never locks the client's buffer; that texture then owns
-// the shadow and releases the buffer. A released buffer (idle swapchain buffers) or one without budget room gets no
-// shadow and is imported again on its next draw. Returns true while an import is in use or a copy is in flight.
+// Each client buffer unused for `idle_ms` loses its import, and its next draw imports it again. On xe each GPU submit
+// locks every imported dma-buf of the context, so a client that holds its buffer lock stalls our frames. There a buffer
+// that a texture still shows (hidden windows) is first copied into a shadow texture, so drawing it again never locks the
+// client's buffer; that texture then owns the shadow and releases the buffer. A released buffer (idle swapchain buffers)
+// or one without budget room gets no shadow. Returns true while an import is in use or a copy is in flight.
 bool fx_renderer_trim_client_imports(struct fx_renderer* renderer, int64_t now_ms, int64_t idle_ms);
 #define FX_CLIENT_IMPORT_IDLE_MS 2000
 // A full-screen 2880x1800 window is 20.7 MB; over the budget an idle import is dropped without a shadow.
@@ -343,6 +343,8 @@ struct fx_renderer {
   // Draws that fell back while a deferred program links, notified when it settles.
   struct fx_program_wait* program_waits;
   size_t program_waits_len, program_waits_cap;
+  // The kernel driver is xe: the other drivers lock only the buffers a submit draws from.
+  bool submits_lock_imports;
   // Sum of the shadow_bytes of buffers and textures, at most FX_SHADOW_BUDGET_BYTES.
   size_t shadow_bytes;
   // Set around an output frame's build: its submits wait for fx_renderer_kick. Other passes submit before returning.
@@ -485,7 +487,6 @@ struct fx_renderer {
   struct wl_list textures;          // fx_texture.link
   struct wl_list pending_textures;  // fx_texture.pending_link
   struct wl_list shm_slot_pool;     // shm_staging.pool_link: released staging slots, newest first
-  size_t shm_stream_min_bytes; // a copy into a staging slot from this size on bypasses the CPU cache; 0: not set yet
   struct wl_list backdrop_probes;   // fx_backdrop_probe.link
   struct wl_list offscreen_buffers; // fx_offscreen_buffers.link
   struct wl_list output_luts;       // fx_output_lut.link
