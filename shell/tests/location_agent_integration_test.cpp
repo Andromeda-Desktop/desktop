@@ -74,9 +74,16 @@ int main() {
       {"org.lowercase", {"exact", "0"}},
       {"org.empty", {}},
   }}};
+  bool broken = false; // the table of remembered accuracies answers nothing but errors
+  const auto failWhenBroken = [&broken](const std::string& table) {
+    if (broken && table != "location") {
+      throw sdbus::Error(sdbus::Error::Name{"org.freedesktop.DBus.Error.IOError"}, "broken");
+    }
+  };
   store
       ->addVTable(
-          sdbus::registerMethod("Lookup").implementedAs([&tables](const std::string& table, const std::string& id) {
+          sdbus::registerMethod("Lookup").implementedAs([&tables, failWhenBroken](const std::string& table, const std::string& id) {
+            failWhenBroken(table);
             TEST_CHECK(id == "location");
             if (!tables.contains(table)) {
               throw sdbus::Error(sdbus::Error::Name{"org.freedesktop.portal.Error.NotFound"}, "no entry");
@@ -84,8 +91,9 @@ int main() {
             return std::tuple<Table, sdbus::Variant>{tables.at(table), sdbus::Variant{false}};
           }),
           sdbus::registerMethod("SetPermission")
-              .implementedAs([&tables](const std::string& table, bool create, const std::string& id,
-                                       const std::string& app, const std::vector<std::string>& values) {
+              .implementedAs([&tables, failWhenBroken](const std::string& table, bool create, const std::string& id,
+                                                       const std::string& app, const std::vector<std::string>& values) {
+                failWhenBroken(table);
                 TEST_CHECK(id == "location" && (create || tables.contains(table)));
                 tables[table][app] = values;
               })
@@ -137,14 +145,14 @@ int main() {
 
   // Turned off and on in Settings, an app has the accuracy it had; one refused from the start gets the exact location.
   AppPermissions settings(bus);
-  const auto set = [&](const std::string& app, bool allowed) {
+  const auto set = [&](const std::string& app, bool allowed, bool works = true) {
     bool replied = false;
     const AppPermissions::Kind kind{.table = "location", .id = "location"};
     settings.load(kind, [&](AppPermissions::Grants grants) {
       const auto grant = std::ranges::find(grants, app, &AppPermissions::Grant::app);
       TEST_CHECK(grant != grants.end());
       settings.setAllowed(kind, *grant, allowed, [&](bool ok) {
-        TEST_CHECK(ok);
+        TEST_CHECK(ok == works);
         replied = true;
       });
     });
@@ -159,6 +167,16 @@ int main() {
   TEST_CHECK(set("org.weather", true) == Answer(true, kCity));
   TEST_CHECK((tables["location"]["org.weather"] == std::vector<std::string>{"CITY", "123"}));
   TEST_CHECK(set("org.refused", true) == Answer(true, kExact));
+
+  // While the accuracy can't be kept or read back, the switch does nothing: no app gets more than it had.
+  broken = true;
+  TEST_CHECK(set("org.weather", false, false) == Answer(true, kCity));
+  broken = false;
+  TEST_CHECK(set("org.weather", false) == Answer(false, 0));
+  broken = true;
+  TEST_CHECK(set("org.weather", true, false) == Answer(false, 0));
+  broken = false;
+  TEST_CHECK(set("org.weather", true) == Answer(true, kCity));
 
   geoclue.reset();
   geoclue = std::make_unique<Geoclue>();

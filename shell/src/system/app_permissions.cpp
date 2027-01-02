@@ -14,6 +14,7 @@ namespace {
   const sdbus::ObjectPath kStorePath{"/org/freedesktop/impl/portal/PermissionStore"};
   constexpr auto kStoreInterface = "org.freedesktop.impl.portal.PermissionStore";
   // Our own table in the store: the accuracy each app had when its location was turned off.
+  constexpr std::string_view kNotFound = "org.freedesktop.portal.Error.NotFound"; // of the permission store
   constexpr auto kLocationBefore = "andromeda-location-before";
 
   using Table = std::map<std::string, std::vector<std::string>>;
@@ -194,15 +195,30 @@ void AppPermissions::setLocation(
   };
   try {
     if (!allowed) {
+      if (old.empty()) {
+        store("NONE");
+        return;
+      }
+      // Off only once the accuracy is remembered: without it, on again would mean the exact location.
       m_store->callMethodAsync("SetPermission")
           .onInterface(kStoreInterface)
           .withArguments(std::string{kLocationBefore}, true, kind.id, grant.app, std::vector<std::string>{old.front()})
-          .uponReplyInvoke([](std::optional<sdbus::Error> e) {
+          .uponReplyInvoke([store, done, alive](std::optional<sdbus::Error> e) {
+            if (alive.expired()) {
+              return;
+            }
             if (e.has_value()) {
               kLog.warn("the app's location accuracy is not remembered: {}", e->what());
+              done(false);
+              return;
+            }
+            try {
+              store("NONE");
+            } catch (const sdbus::Error& error) {
+              kLog.info("location permission not changed: {}", error.what());
+              done(false);
             }
           });
-      store("NONE");
       return;
     }
     m_store->callMethodAsync("Lookup")
@@ -211,6 +227,11 @@ void AppPermissions::setLocation(
         .uponReplyInvoke([store, done, alive, app = grant.app](std::optional<sdbus::Error> e, const Table& before,
                                                                const sdbus::Variant&) {
           if (alive.expired()) {
+            return;
+          }
+          if (e.has_value() && e->getName() != kNotFound) {
+            kLog.info("the app's location accuracy is not known: {}", e->what());
+            done(false);
             return;
           }
           // No entry: the app was refused when it asked, and the portal asks for the exact location.
