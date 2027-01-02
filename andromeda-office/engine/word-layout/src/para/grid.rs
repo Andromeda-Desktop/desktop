@@ -36,6 +36,12 @@ impl Grid {
             _ => h,
         }
     }
+    /// The height of a line `h` tall at `m` lines: the pitches it needs, and `m` of them at least.
+    /// One that needs two is no taller at 1.25, 1.5 or 2 lines (measured in Word).
+    pub fn spaced(&self, h: f32, m: f32) -> f32 {
+        let m = if m.is_finite() { m.clamp(0.0, 1000.0) } else { 1.0 };
+        self.snap_height(h).max(self.line.map_or(h, |p| m * p))
+    }
 }
 
 /// East Asian characters the character grid places on its pitch: CJK ideographs, kana, Hangul,

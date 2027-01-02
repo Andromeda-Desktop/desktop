@@ -724,6 +724,9 @@ impl<'a> Builder<'a> {
                         }
                     }
                     adv = wanted;
+                } else if s == "\u{3000}" {
+                    // The ideographic space is as wide as the em, whichever face has it here.
+                    adv = whole(letters) * st.size;
                 }
                 let g1 = self.glyphs.len() as u32;
                 let ch = s.chars().next().unwrap_or(' ');

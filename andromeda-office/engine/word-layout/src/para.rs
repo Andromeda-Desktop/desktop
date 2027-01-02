@@ -25,6 +25,7 @@ mod lines;
 mod model;
 mod paragraph;
 mod proof;
+mod squeeze;
 mod tabs;
 
 pub use bidi::{bidi_levels, visual_order};

@@ -104,6 +104,9 @@ impl Office {
             "कककगचजटडतततथदनननपपबभमममयययरररररलववसससहा\u{93e}\u{93e}\u{93e}\u{93e}\u{940}\u{940}\u{93f}"
         } else if family.contains("Arabic") {
             return arabic(face, self.arabic);
+        } else if family.contains("CJK") {
+            // Every ideograph is as wide as the em, here as there.
+            return 1.0;
         } else {
             "aabcdeeefghiijklmnnooprrssttuvwxyzAEST"
         };

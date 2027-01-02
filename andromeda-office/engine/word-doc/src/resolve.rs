@@ -360,6 +360,12 @@ const MAX_CHARS: f32 = 1584.0;
 const MAX_LINES: f32 = 132.0;
 
 impl StyleSheet {
+    /// The language of the document's East Asian text: the default paragraph style's, else the
+    /// document defaults'.
+    pub fn resolve_lang_ea(&self) -> Option<String> {
+        self.para_style_props("Normal").1.lang_ea
+    }
+
     /// Paragraph properties after defaults and the style chain (without direct formatting).
     pub fn para_style_props(&self, style: &str) -> (ParaProps, CharProps) {
         self.para_style_props_over(style, self.default_para.clone(), self.default_chr.clone())

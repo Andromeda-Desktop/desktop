@@ -55,6 +55,13 @@ pub fn apply(text: &str, opps: &mut Vec<usize>, kinsoku: bool, word_wrap: bool) 
     let next_char = |i: usize| text.get(i..).and_then(|t| t.chars().next());
     let prev_char = |i: usize| text.get(..i).and_then(|t| t.chars().next_back());
     if kinsoku {
+        // A line may start at a full width opening bracket after a letter or a digit, which the
+        // Unicode rules keep together (measured in Word).
+        for (i, c) in text.char_indices().skip(1) {
+            if is_east_asian(c) && !matches!(c, '＄' | '￡' | '￥') && NO_END.contains(c) && prev_char(i).is_some_and(|p| p.is_alphanumeric()) {
+                opps.push(i);
+            }
+        }
         opps.retain(|&i| !next_char(i).is_some_and(|c| NO_START.contains(c)) && !prev_char(i).is_some_and(|c| NO_END.contains(c)));
     } else {
         // Between any two East Asian characters.

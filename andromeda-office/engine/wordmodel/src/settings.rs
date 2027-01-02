@@ -141,6 +141,13 @@ pub struct Settings {
     /// after plus the second's space before, not the larger of the two.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub sum_paragraph_spacing: bool,
+    /// `w:characterSpacingControl` asks for full width punctuation to be squeezed, to keep one
+    /// more character on a line.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub compress_punctuation: bool,
+    /// East Asian text breaks at spaces only: a settings part of before Word 2010 layout.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub asian_space_breaks: bool,
     /// The file has no default table style: then a table's own style doesn't bring Word's cell
     /// margins, nor does it move a table out into the margin before Word 2013 layout.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -345,6 +352,8 @@ impl Default for Settings {
             compat_mode: Some(COMPAT_MODE_CURRENT),
             roman_fonts: Vec::new(),
             sum_paragraph_spacing: false,
+            compress_punctuation: false,
+            asian_space_breaks: false,
             no_default_table_style: false,
             do_not_expand_shift_return: false,
             adjust_line_height_in_table: false,

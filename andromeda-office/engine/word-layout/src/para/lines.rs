@@ -3,6 +3,7 @@ use super::grid::{Exclusion, Grid};
 use super::justify::{HYPHENATION_ZONE, hyphen_glyph, shrink_line_spaces, space_room};
 use super::model::{ClKind, Cluster, Line, LineEnd, ParaEnv};
 use super::paragraph::word_widths;
+use super::squeeze::{Squeeze, keep_word};
 use super::tabs::{next_tab, pl_text_at, ptab_stop, resolve_tab};
 use super::{Align, Arc, BreakClear, Level, LevelSuffix, LineSpacing, MathJc, ParaLayout, TabAlign, TabLeader, TabStop, VecDeque, WrapText};
 
@@ -11,7 +12,7 @@ const MIN_LINE_WIDTH: f32 = 1.0;
 
 /// What a paragraph's lines are broken with: the paragraph's measures and the state the lines
 /// are broken in, from one to the next.
-struct Breaker<'e> {
+pub(super) struct Breaker<'e> {
     /// Justified syllable gaps, indexed by the cluster before the gap. Empty for other text.
     aksara_gaps: Vec<bool>,
     level: Option<&'e Level>,
@@ -21,7 +22,9 @@ struct Breaker<'e> {
     space_before: f32,
     mark_style: u32,
     exclusions: &'e [Exclusion],
-    n: usize,
+    pub(super) n: usize,
+    pub(super) squeeze: Squeeze,
+    text: &'e str,
     width: f32,
     base_right: f32,
     first_left: f32,
@@ -92,22 +95,22 @@ struct Breaker<'e> {
 }
 
 /// One line being broken: where it is, and what has been put on it.
-struct Scan {
+pub(super) struct Scan {
     /// The span's left and right edges, and the row's left edge.
-    left: f32,
-    right_edge: f32,
+    pub(super) left: f32,
+    pub(super) right_edge: f32,
     row_lo: f32,
     /// The span is narrowed by a floating object.
     narrowed: bool,
     /// A line already sits on this row (a span before this one may have been skipped).
     beside: bool,
-    c0: usize,
+    pub(super) c0: usize,
     line_start_x: f32,
-    x: f32,
-    xs: Vec<f32>,
+    pub(super) x: f32,
+    pub(super) xs: Vec<f32>,
     leaders: Vec<(usize, TabLeader)>,
     /// Cluster index after which we may break.
-    last_break: Option<usize>,
+    pub(super) last_break: Option<usize>,
     /// The last non-hyphen break and the x after it.
     last_plain: Option<(usize, f32)>,
     /// Where the spaces before the current word start.
@@ -119,7 +122,9 @@ struct Scan {
     hyph_ok: bool,
     end: LineEnd,
     /// The cluster being looked at.
-    j: usize,
+    pub(super) j: usize,
+    /// The clusters before this one fit: room was made for them ([`keep_word`]).
+    pub(super) kept_to: usize,
     /// Tab cluster, stop, and x where the tab started.
     pending_tab: Option<(usize, TabStop, f32)>,
     /// The text after a pending decimal tab looked at so far for its '.'.
@@ -232,7 +237,7 @@ impl<'e> Breaker<'e> {
         (env, exclusions): (&'e ParaEnv<'e>, &'e [Exclusion]),
         mark_style: u32,
         level: Option<&'e Level>,
-        text: &str,
+        text: &'e str,
     ) -> Self {
         let rp = pl.rp.clone();
         let width = env.width.max(MIN_LINE_WIDTH);
@@ -254,6 +259,8 @@ impl<'e> Breaker<'e> {
             mark_style,
             exclusions,
             n: pl.clusters.len(),
+            squeeze: Squeeze::new(pl, env.doc, text),
+            text,
             width,
             base_right: (width - rp.indent_right).max(1.0),
             // On the line it shares with the paragraph before (#3986), kept clear of that one's
@@ -453,6 +460,7 @@ impl<'e> Breaker<'e> {
             hyph_ok: self.hyph_limit == 0 || self.lines.iter().rev().take_while(|l| l.hyphen.is_some()).count() < self.hyph_limit,
             end: LineEnd::Para,
             j: self.i,
+            kept_to: 0,
             pending_tab: None,
             decimal: None,
             space_w: 0.0,
@@ -534,7 +542,7 @@ impl<'e> Breaker<'e> {
             (LineSpacing::Exactly(v), _) => v,
             (LineSpacing::AtLeast(v), Some(g)) => g.snap_height(self.est_h).max(v),
             (LineSpacing::AtLeast(v), None) => self.est_h.max(v),
-            (LineSpacing::Multiple(m), Some(g)) => g.snap_height(self.est_h / m.max(f32::EPSILON)) * m,
+            (LineSpacing::Multiple(m), Some(g)) => g.spaced(self.est_h / m.max(f32::EPSILON), m),
             (LineSpacing::Multiple(..), None) => self.est_h,
         }
     }
@@ -815,7 +823,7 @@ impl<'e> Breaker<'e> {
         // Document grid: the line takes whole line pitches, its text centred in them.
         let grid = self.grid.as_ref();
         let (height, centred) = match (line_spacing, grid) {
-            (LineSpacing::Multiple(m), Some(g)) => ((g.snap_height(natural) * m).max(g.snap_height(pictures)), true),
+            (LineSpacing::Multiple(m), Some(g)) => (g.spaced(natural, m).max(g.snap_height(pictures)), true),
             (LineSpacing::AtLeast(v), Some(g)) => (g.snap_height(natural.max(pictures)).max(v), true),
             (LineSpacing::Multiple(m), None) => {
                 ((text_natural + (m - 1.0) * run_leading + label_extra).max(text_pictures + (m - 1.0).max(0.0) * picture_leading), false)
@@ -940,7 +948,7 @@ impl<'e> Breaker<'e> {
         let (asc, desc) = pl.styles.get(self.mark_style as usize).map(|s| s.shifted(s.ascent, s.descent)).unwrap_or((10.0, 3.0));
         let natural = asc + desc;
         let h = match (rp.line_spacing, grid) {
-            (LineSpacing::Multiple(m), Some(g)) => g.snap_height(natural) * m,
+            (LineSpacing::Multiple(m), Some(g)) => g.spaced(natural, m),
             (LineSpacing::AtLeast(v), Some(g)) => g.snap_height(natural).max(v),
             (LineSpacing::Multiple(m), None) => natural * m,
             (LineSpacing::AtLeast(v), None) => natural.max(v),
@@ -1338,7 +1346,9 @@ impl Scan {
         let fits = absorbs
             || self.x + advance - pl.auto_space_after(j) - line_end_kern(pl, j) <= self.right_edge + shrink + 0.001
             || c.kind == ClKind::Space
-            || c.kind == ClKind::Marker;
+            || c.kind == ClKind::Marker
+            || j < self.kept_to;
+        let fits = fits || (!self.narrowed && pl.is_edit_boundary(c.start) && { let text = bk.text; keep_word(self, bk, pl, text) });
         if !fits && pl.is_edit_boundary(c.start) {
             if (c0..j).any(|k| pl.clusters.get(k).is_some_and(takes_room)) {
                 self.wrap(bk, pl);
@@ -1357,7 +1367,8 @@ impl Scan {
         if blank(c) && !(j > c0 && pl.clusters.get(j - 1).is_some_and(blank)) {
             self.space_from = self.x;
         }
-        self.x += c.adv;
+        // (What the word's own mark gave is off it by now.)
+        self.x += pl.clusters.get(j).map_or(c.adv, |c| c.adv);
         if c.kind == ClKind::Space {
             self.space_w += c.adv;
             self.space_n = self.space_n.saturating_add(1);
