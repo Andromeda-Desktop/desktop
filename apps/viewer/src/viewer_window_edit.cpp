@@ -261,7 +261,7 @@ namespace viewer {
             },
         .saved = [this] { return m_changing == 0 && m_savedDepth == m_depth; },
         .history = [this](bool again) { again ? redo() : undo(); },
-        .reveal = [this](std::size_t page, const RectF& area) { reveal(page, area); },
+        .reveal = [this](std::size_t page, const RectF& area) { keepInView(page, area); },
         .follow =
             [this](std::size_t page, annot::Point at) {
               const PageLink* link = linkAt(page, at.x, at.y);
@@ -275,7 +275,7 @@ namespace viewer {
   }
 
   // Only as far as it takes: the page is not to jump under who writes on it.
-  void ViewerWindow::reveal(std::size_t page, const RectF& area) {
+  void ViewerWindow::keepInView(std::size_t page, const RectF& area) {
     if (m_scroll == nullptr || page >= m_model.pageCount()) {
       return;
     }
@@ -306,7 +306,7 @@ namespace viewer {
                    std::function<void(std::span<const std::uint8_t>)> made, std::function<void(std::uint32_t)> refused) {
               change({.msg = msg, .body = std::move(body), .box = box, .made = std::move(made)}, {}, std::move(refused));
             },
-        .reveal = [this](std::size_t page, const RectF& area) { reveal(page, area); },
+        .reveal = [this](std::size_t page, const RectF& area) { keepInView(page, area); },
         .draw = [this](std::size_t page) { rerenderPage(page); }, .drop = [this](TextureHandle texture) { m_dropped.push_back(texture); },
         .changing = [this] { return m_changing > 0; }, .bars = [this] { refreshBars(); },
         .toast =

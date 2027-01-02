@@ -554,7 +554,7 @@ namespace viewer {
     // Edit: the text and pictures of the pages (viewer_window_edit.cpp).
     void enterEdit();
     void enterWord();
-    void reveal(std::size_t page, const RectF& area); // scrolls when it is out of view
+    void keepInView(std::size_t page, const RectF& area); // scrolls as far as it takes
     std::unique_ptr<PageEdit> m_edit;
     std::unique_ptr<WordEdit> m_wordEdit; // of a Word file
     // The Pages view (viewer_window_pages.cpp).
