@@ -82,7 +82,7 @@ content=()
 case $app in
   editor)
     content=("$home/large.txt")
-    awk 'BEGIN { for (i = 0; i < 1400000; i++) print "a plain line of words" }' > "${content[0]}"
+    awk 'BEGIN { for (i = 0; i < 1400000; i++) printf "%07d line of words\n", i }' > "${content[0]}"
     ;;
   files)
     content=("$home/many")
@@ -95,7 +95,7 @@ case $app in
       for (n = 1; n <= 1000; n++) {
         file = sprintf("%s/Note %04d.md", folder, n)
         printf "---\nid: rest-%d\ncreated: 2026-12-01T10:00:00+01:00\n---\n# Note %d\n", n, n > file
-        for (i = 0; i < 60; i++) print "- a plain line of words\n" > file
+        for (i = 0; i < 60; i++) printf "- plain line %d of words\n\n", i > file
         close(file)
       }
     }'
