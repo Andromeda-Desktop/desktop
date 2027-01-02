@@ -32,6 +32,7 @@ namespace viewer {
       AppLoop* loop = nullptr;
       AppWindow* window = nullptr;
       std::function<PageSize(std::size_t page)> size; // in points
+      std::function<ColorSpec()> paper;               // under a page that is not drawn yet; white without it
       std::function<void()> chosen;                   // another choice
       std::function<void(std::size_t page)> open;     // a double click or Return
       std::function<void(float x, float y)> menu;     // a right click, on the chosen pages; in the scene
@@ -43,6 +44,7 @@ namespace viewer {
     // Another document, or none.
     void start(preview::HelperClient* helper, std::size_t count);
     [[nodiscard]] std::size_t count() const noexcept { return m_chosen.size(); }
+    [[nodiscard]] PagePictures& pictures() noexcept { return m_pictures; }
     // `below`: room at the end for what floats over it.
     [[nodiscard]] std::unique_ptr<Node> build(float width, float height, float below);
     void forget(); // its nodes are about to go

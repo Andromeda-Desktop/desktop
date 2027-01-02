@@ -32,6 +32,10 @@ namespace viewer {
     void want(const std::vector<std::size_t>& pages, std::uint32_t width);
     // The picture, of before the last change while a new one is drawn.
     [[nodiscard]] TextureHandle texture(Renderer& renderer, std::size_t page);
+    // One drawn elsewhere, smaller or larger, until its own comes; it is this one's from now on.
+    void lend(std::size_t page, TextureHandle texture);
+    // The picture of a page, which is the caller's from now on; the slot is empty then.
+    [[nodiscard]] TextureHandle take(std::size_t page);
     void stale(std::size_t page);
     void forget(std::size_t page);
     // Page i is the one that was at was[i]; UINT32_MAX: a new one.

@@ -70,6 +70,9 @@ namespace viewer {
     void start(std::size_t page, float above, std::size_t block = 0);
     [[nodiscard]] std::unique_ptr<Node> build(float below); // `below`: what the bar covers
     void forget();                                          // the nodes
+    // Reads what the view would begin with at this page, before it is built: `ready` when it is there.
+    void read(std::size_t page, std::function<void()> ready);
+    [[nodiscard]] bool known(std::size_t page) const;
     void changed();                                         // the pages have other words, another order or another look
     void repaint();                                         // the tints are others
     void relook();                                          // so are the links or the colours
@@ -123,7 +126,8 @@ namespace viewer {
     struct At {
       std::size_t page = 0;
       std::size_t row = 0;
-      float down = 0.0F; // of the height of the row; the page's own when it has none
+      float down = 0.0F;  // of the height of the row, or
+      bool whole = false; // of that of the page, which is not read yet
     };
     struct Caret {
       std::size_t page = 0;
@@ -195,6 +199,8 @@ namespace viewer {
     bool m_repaint = false;
     At m_at;
     std::optional<Goal> m_goal;
+    std::function<void()> m_read; // what read() was given, until then
+    std::size_t m_reading = 0;    // its page
     std::optional<Caret> m_from; // the selection
     std::optional<Caret> m_to;
     bool m_selecting = false;

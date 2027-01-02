@@ -57,6 +57,7 @@ namespace viewer {
       std::function<void()> bars;                 // what they say changed
       std::function<void()> sidebar;              // builds it again
       std::function<void(std::string text, std::string action, std::function<void()> run)> toast;
+      std::function<ColorSpec()> paper;
       std::function<std::vector<OpenPdf>()> others;
       std::function<desk::FileChooser*()> chooser;
       std::function<std::vector<PageSplit::Chapter>()> chapters;
@@ -70,6 +71,7 @@ namespace viewer {
     PagesView& operator=(const PagesView&) = delete;
 
     void start(std::size_t count, std::size_t page); // `page`: in view until now
+    [[nodiscard]] PagePictures& pictures() noexcept { return m_grid.pictures(); }
     [[nodiscard]] std::unique_ptr<Node> build(Renderer& renderer, float width, float height, float below);
     [[nodiscard]] std::unique_ptr<Node> buildSidebar(float width);
     void forget();
