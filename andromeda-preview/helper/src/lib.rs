@@ -96,7 +96,8 @@ pub fn serve(sock: BorrowedFd<'_>, mut source: Source) -> std::io::Result<()> {
                 word.set_paper(paper::Paper::from_wire(req.a));
                 continue;
             }
-            match word.answer(&req, &payload) {
+            let writes = matches!(req.op, proto::OP_SAVE | proto::OP_UNDO | proto::OP_REDO | proto::OP_PEN_CHANGE);
+            match if writes { word.change(&req, req_fd) } else { word.answer(&req, &payload) } {
                 Ok((msg, fd)) => proto::send(sock, &msg, fd.as_ref().map(AsFd::as_fd))?,
                 Err(code) => proto::send(sock, &Msg::error(code), None)?,
             }

@@ -23,6 +23,7 @@
 #include "image_loader.h"
 #include "page_text.h"
 #include "page_edit.h"
+#include "word_edit.h"
 #include "flow_view.h"
 #include "pages_view.h"
 #include "scan_pages.h"
@@ -552,7 +553,10 @@ namespace viewer {
     void changeLater(const Change& change); // for the next helper
     // Edit: the text and pictures of the pages (viewer_window_edit.cpp).
     void enterEdit();
+    void enterWord();
+    void reveal(std::size_t page, const RectF& area); // scrolls when it is out of view
     std::unique_ptr<PageEdit> m_edit;
+    std::unique_ptr<WordEdit> m_wordEdit; // of a Word file
     // The Pages view (viewer_window_pages.cpp).
     [[nodiscard]] bool arranging() const { return m_mode == Mode::Pdf && m_tool == Tool::Arrange && m_pagesView; }
     void enterPages();

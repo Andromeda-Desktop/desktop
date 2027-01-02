@@ -41,6 +41,26 @@ pub enum Key {
     All,
 }
 
+impl Key {
+    pub const ALL: [Self; 15] = [
+        Self::Left,
+        Self::Right,
+        Self::Up,
+        Self::Down,
+        Self::Home,
+        Self::End,
+        Self::WordLeft,
+        Self::WordRight,
+        Self::ParagraphUp,
+        Self::ParagraphDown,
+        Self::PageUp,
+        Self::PageDown,
+        Self::Top,
+        Self::Bottom,
+        Self::All,
+    ];
+}
+
 /// What takes text out without a selection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rub {
@@ -121,6 +141,8 @@ pub struct Pen {
     next: Vec<Look>,
     /// The first page that the last change can have touched.
     touched: usize,
+    /// The steps that are too far back to be taken back.
+    gone: usize,
 }
 
 fn start() -> Pos {
@@ -145,6 +167,7 @@ impl Pen {
             saved: Some(0),
             next: Vec::new(),
             touched: 0,
+            gone: 0,
         })
     }
 }
@@ -219,7 +242,7 @@ impl Word {
     /// How many changes it holds.
     #[must_use]
     pub fn changes(&self) -> usize {
-        self.pen.as_ref().map_or(0, |p| p.undo.len())
+        self.pen.as_ref().map_or(0, |p| p.gone + p.undo.len())
     }
 
     /// The first page that the last change can have touched; every one after it may have moved.
@@ -262,6 +285,42 @@ impl Word {
         let (a, b) = ordered(&pen.at, &pen.from);
         let boxes = self.pages.selection_rects(&self.doc, a, b, pen.page);
         boxes.into_iter().map(|(page, r)| (page, [r.x, r.y, r.x + r.w, r.y + r.h].map(f64::from))).collect()
+    }
+
+    /// Where the caret and the other end of the selection are, to come back to with [`Self::go`].
+    #[must_use]
+    pub fn place(&self) -> String {
+        self.pen.as_ref().map_or_else(String::new, |p| format!("{}:{} {}:{}", p.at.path, p.at.off, p.from.path, p.from.off))
+    }
+
+    /// Goes to such a place. False, with nothing moved, when there is none like it.
+    pub fn go(&mut self, place: &str) -> bool {
+        let read = |said: &str| -> Option<Pos> {
+            let (path, off) = said.split_once(':')?;
+            let path = Path(path.split('/').map(str::parse).collect::<Result<_, _>>().ok()?);
+            let off = off.parse().ok()?;
+            let para = self.doc.para(StoryRef::Body, &path)?;
+            (para.clamp(off) == off).then(|| Pos { path, off, ..start() })
+        };
+        let Some((at, from)) = place.split_once(' ').and_then(|(a, b)| Some((read(a)?, read(b)?))) else { return false };
+        let Some(pen) = &mut self.pen else { return false };
+        (pen.at, pen.from, pen.goal) = (at, from, None);
+        true
+    }
+
+    /// What is typed from now on is not one step with what was typed before.
+    pub fn new_step(&mut self) {
+        if let Some(last) = self.pen.as_mut().and_then(|p| p.undo.last_mut()) {
+            last.typed = false;
+        }
+    }
+
+    /// What is typed next looks this way too.
+    pub fn next_look(&mut self, look: Look) {
+        if let Some(pen) = &mut self.pen {
+            pen.next.retain(|l| std::mem::discriminant(l) != std::mem::discriminant(&look));
+            pen.next.push(look);
+        }
     }
 
     #[doc(hidden)]
@@ -452,6 +511,7 @@ impl Word {
             pen.undo.push(Step { doc: old, back, at, from, typed });
             if pen.undo.len() > MAX_STEPS {
                 pen.undo.remove(0);
+                pen.gone += 1;
                 pen.saved = pen.saved.and_then(|s| s.checked_sub(1));
             }
         }
@@ -484,6 +544,8 @@ impl Word {
             let mut to = at.clone();
             let mut first = true;
             for line in text.split('\n') {
+                // A line in the same paragraph.
+                let line = &line.replace('\u{2028}', "\n");
                 if first {
                     to = paper.write(from, at, line)?;
                 } else {
@@ -563,8 +625,7 @@ impl Word {
     pub fn look(&mut self, look: &Look) -> bool {
         let Some(pen) = &mut self.pen else { return false };
         if pen.at == pen.from && !look.of_paragraph() {
-            pen.next.retain(|l| std::mem::discriminant(l) != std::mem::discriminant(look));
-            pen.next.push(look.clone());
+            self.next_look(look.clone());
             return true;
         }
         self.change(false, |paper, at, from| {

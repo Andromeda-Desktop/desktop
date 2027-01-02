@@ -6,18 +6,22 @@ use crate::paper::Paper;
 use crate::proto::{
     ERR_BAD_REQUEST, ERR_DAMAGED, ERR_DECODE, ERR_NOT_PDF, ERR_PASSWORD, ERR_RANGE, ERR_TOO_LARGE, KIND_WORD, LINK_PAGE, LINK_URI, MAX_SIZES,
     Msg, OP_FIND, OP_FIND_REPLY, OP_INFO, OP_INFO_REPLY, OP_LINKS, OP_LINKS_REPLY, OP_OUTLINE, OP_OUTLINE_REPLY, OP_PAGE, OP_RENDER,
-    OP_RENDER_TILE, OP_SELECT, OP_SELECT_REPLY, OP_SIZES, OP_SIZES_REPLY, SELECT_GLYPH, SELECT_LINE, SELECT_WORD,
+    OP_RENDER_TILE, OP_SELECT, OP_SELECT_REPLY, OP_SIZES, OP_SIZES_REPLY, OP_EDIT_REPLY, OP_PEN, OP_PEN_CHANGE, OP_PEN_REPLY, OP_REDO, OP_SAVE, OP_SAVED, OP_UNDO,
+    PEN_ENTER, PEN_KEY, PEN_LOOK, PEN_PRESS, PEN_RUB, PEN_TEXT, PEN_WHERE, PEN_WRITE, SELECT_GLYPH, SELECT_LINE, SELECT_WORD,
 };
 use crate::select::{Letters, Unit};
 use crate::turn::Turn;
+use andromeda_word::pen::{Key, Look, Press, Rub};
 use andromeda_word::{Error, Goes, Word};
 use rustix::fd::OwnedFd;
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::Read;
+use std::io::{Read, Write};
 
 /// A larger file is no document that somebody wrote.
 const MAX_FILE: u64 = 512 << 20;
+/// The most text that goes in at once.
+const MAX_TYPED: u64 = 64 << 20;
 
 pub type Reply = Result<(Msg, Option<OwnedFd>), u32>;
 
@@ -32,6 +36,35 @@ pub struct WordFile {
 /// Reads the list of fonts. Before the sandbox, which hides folders.
 pub fn load_fonts() {
     andromeda_word::load_fonts();
+}
+
+/// A look as the window writes it: a letter for what it is, then its value.
+fn look(said: &str) -> Option<Look> {
+    let (what, value) = said.split_at_checked(1)?;
+    let yes = value == "1";
+    let small = || value.parse::<u8>().ok();
+    let points = || value.parse::<f32>().ok().filter(|v| v.is_finite());
+    let color = || match value {
+        "-" => Some(None),
+        _ => u32::from_str_radix(value, 16).ok().map(|c| c.to_be_bytes()).map(|[_, r, g, b]| Some([r, g, b])),
+    };
+    Some(match what {
+        "b" => Look::Bold(yes),
+        "i" => Look::Italic(yes),
+        "u" => Look::Underline(yes),
+        "s" => Look::Strike(yes),
+        "r" => Look::Raised(small()?),
+        "z" => Look::Size(points()?),
+        "f" => Look::Font(value.to_owned()),
+        "c" => Look::Color(color()?),
+        "h" => Look::Highlight(color()?),
+        "a" => Look::Align(small()?),
+        "l" => Look::Lines(points()?),
+        "n" => Look::Indent(value.parse().ok()?),
+        "y" => Look::Style(value.to_owned()),
+        "x" => Look::Plain,
+        _ => return None,
+    })
 }
 
 fn number(value: usize) -> u32 {
@@ -77,8 +110,133 @@ impl WordFile {
             OP_SELECT => self.select(req.a, req.b, payload),
             OP_LINKS => self.links(req.a),
             OP_OUTLINE => self.outline(),
+            OP_PEN => self.pen(req, payload),
             _ => Err(ERR_BAD_REQUEST),
         }
+    }
+
+    /// Answers a request that comes with something to read or a place to write to.
+    ///
+    /// # Errors
+    /// `ERR_*`.
+    pub fn change(&mut self, req: &Msg, fd: Option<OwnedFd>) -> Reply {
+        match req.op {
+            OP_SAVE => {
+                let bytes = self.word.save().map_err(|_| ERR_DECODE)?;
+                File::from(fd.ok_or(ERR_BAD_REQUEST)?).write_all(&bytes).map_err(|_| ERR_DECODE)?;
+                Ok((Msg::new(OP_SAVED, 0, 0, 0, 0), None))
+            }
+            OP_UNDO | OP_REDO => {
+                let before = self.word.count();
+                if self.word.turn_back(req.op == OP_REDO) { self.changed(before) } else { Err(ERR_RANGE) }
+            }
+            OP_PEN_CHANGE => self.write(req, fd),
+            _ => Err(ERR_BAD_REQUEST),
+        }
+    }
+
+    fn write(&mut self, req: &Msg, fd: Option<OwnedFd>) -> Reply {
+        let mut body = String::new();
+        let file = File::from(fd.ok_or(ERR_BAD_REQUEST)?);
+        file.take(MAX_TYPED + 1).read_to_string(&mut body).map_err(|_| ERR_BAD_REQUEST)?;
+        if body.len() as u64 > MAX_TYPED {
+            return Err(ERR_TOO_LARGE);
+        }
+        let mut parts = body.splitn(3, '\n');
+        let (place, looks, text) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+        if !place.is_empty() && !self.word.go(place) {
+            return Err(ERR_RANGE);
+        }
+        let looks = looks.split('\t').filter(|l| !l.is_empty()).map(|l| look(l).ok_or(ERR_BAD_REQUEST)).collect::<Result<Vec<_>, _>>()?;
+        if req.c == 1 {
+            self.word.new_step();
+        }
+        let before = self.word.count();
+        let done = match req.a {
+            PEN_WRITE => {
+                for look in &looks {
+                    self.word.next_look(look.clone());
+                }
+                self.word.write(text)
+            }
+            PEN_ENTER => self.word.enter(),
+            PEN_RUB => self.word.rub(*[Rub::Back, Rub::Forward, Rub::WordBack, Rub::WordForward].get(req.b as usize).ok_or(ERR_BAD_REQUEST)?),
+            PEN_LOOK => self.word.look(looks.first().ok_or(ERR_BAD_REQUEST)?),
+            _ => return Err(ERR_BAD_REQUEST),
+        };
+        if done { self.changed(before) } else { Err(ERR_RANGE) }
+    }
+
+    /// The document is another one now: which pages to draw again.
+    fn changed(&mut self, before: usize) -> Reply {
+        self.letters = None;
+        self.photos.clear();
+        let (count, first) = (self.word.count(), self.word.touched());
+        let mut out: Vec<u32> = (first..count).map(number).collect();
+        let pages = number(out.len());
+        let moved = if before == count { 0 } else { number(count) };
+        if moved > 0 {
+            out.extend((0..count).map(|page| if page < before { number(page) } else { u32::MAX }));
+        }
+        let bytes: Vec<u8> = out.into_iter().flat_map(u32::to_le_bytes).collect();
+        let fd = if bytes.is_empty() { None } else { Some(sealed("preview-edit", &bytes)?) };
+        Ok((Msg::new(OP_EDIT_REPLY, pages, 0, number(self.word.changes()), moved), fd))
+    }
+
+    fn pen(&mut self, req: &Msg, payload: &[u8]) -> Reply {
+        match req.a {
+            PEN_WHERE => {}
+            PEN_PRESS => {
+                let press = *[Press::Caret, Press::Extend, Press::Word, Press::Paragraph].get(req.b as usize).ok_or(ERR_BAD_REQUEST)?;
+                let at: Vec<f64> = payload.as_chunks::<4>().0.iter().map(|c| f64::from(f32::from_le_bytes(*c))).collect();
+                let [x, y] = at[..] else { return Err(ERR_BAD_REQUEST) };
+                if !x.is_finite() || !y.is_finite() {
+                    return Err(ERR_BAD_REQUEST);
+                }
+                self.word.press(req.c as usize, x, y, press);
+            }
+            PEN_KEY => {
+                self.word.key(*Key::ALL.get(req.b as usize).ok_or(ERR_BAD_REQUEST)?, req.c == 1);
+            }
+            PEN_TEXT => {
+                let text = self.word.selected();
+                let fd = if text.is_empty() { None } else { Some(sealed("preview-select", text.as_bytes())?) };
+                return Ok((Msg::new(OP_SELECT_REPLY, number(text.len()), 0, 0, 0), fd));
+            }
+            _ => return Err(ERR_BAD_REQUEST),
+        }
+        self.where_now()
+    }
+
+    #[allow(clippy::cast_possible_truncation)]
+    fn where_now(&self) -> Reply {
+        let word = &self.word;
+        let mut out = Vec::new();
+        let (page, [x, top, height]) = word.caret().map_or((u32::MAX, [0.0; 3]), |(page, at)| (number(page), at));
+        out.extend(page.to_le_bytes());
+        for v in [x, top, height] {
+            out.extend((v as f32).to_le_bytes());
+        }
+        let (looks, place) = (word.looks(), word.place());
+        let mut bits = u32::from(looks.bold) | u32::from(looks.italic) << 1 | u32::from(looks.underline) << 2 | u32::from(looks.strike) << 3;
+        bits |= u32::from(looks.raised & 3) << 4 | u32::from(looks.align & 3) << 6 | u32::from(looks.color.is_some()) << 8;
+        let [r, g, b] = looks.color.unwrap_or_default();
+        out.extend(bits.to_le_bytes());
+        out.extend(looks.size.to_le_bytes());
+        out.extend(u32::from_be_bytes([0, r, g, b]).to_le_bytes());
+        out.extend(number(looks.font.len()).to_le_bytes());
+        out.extend(number(looks.style.len()).to_le_bytes());
+        let mut boxes = word.selection();
+        boxes.truncate(MAX_RECTS);
+        for (page, [x0, y0, x1, y1]) in &boxes {
+            out.extend(number(*page).to_le_bytes());
+            push_rect(&mut out, *x0, *y0, *x1, *y1);
+        }
+        for text in [&place, &looks.font, &looks.style] {
+            out.extend_from_slice(text.as_bytes());
+        }
+        let flags = u32::from(word.writable()) | u32::from(word.changed()) << 1;
+        Ok((Msg::new(OP_PEN_REPLY, number(place.len()), number(boxes.len()), flags, 0), Some(sealed("preview-pen", &out)?)))
     }
 
     fn info(&self) -> Msg {

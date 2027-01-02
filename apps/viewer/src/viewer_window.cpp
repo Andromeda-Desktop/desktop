@@ -332,6 +332,7 @@ namespace viewer {
       m_kept->forget();
     }
     m_edit.reset(); // its textures go with the others
+    m_wordEdit.reset();
     m_aloud.reset();
     m_reader.reset();
     m_decoder.cancel();
@@ -420,6 +421,7 @@ namespace viewer {
     m_hideView.reset();
     m_hideDrag.reset();
     m_edit.reset();
+    m_wordEdit.reset();
     m_formMaker.reset();
     if (m_tool == Tool::Form) {
       m_signTool = Tool::Type;
@@ -2392,7 +2394,7 @@ namespace viewer {
   }
 
   bool ViewerWindow::dragSelects() const {
-    return m_selecting || m_hideDrag || (m_tool == Tool::Edit && m_edit && m_edit->selecting());
+    return m_selecting || m_hideDrag || (m_wordEdit && m_wordEdit->selecting()) || (m_tool == Tool::Edit && m_edit && m_edit->selecting());
   }
 
   void ViewerWindow::dragMoved(float sceneX, float sceneY) {
@@ -2418,7 +2420,9 @@ namespace viewer {
     (void)Node::mapFromScene(m_markLayers[m_drag->page], m_drag->sceneX, m_drag->sceneY, x, y);
     x /= m_model.zoom();
     y /= m_model.zoom();
-    if (m_tool == Tool::Edit && m_edit) {
+    if (m_wordEdit) {
+      m_wordEdit->motion(m_drag->page, {x, y});
+    } else if (m_tool == Tool::Edit && m_edit) {
       m_edit->motion(m_drag->page, {x, y});
     } else {
       onPageMotion(x, y, false);
@@ -2576,6 +2580,10 @@ namespace viewer {
   }
 
   void ViewerWindow::selectAll() {
+    if (m_wordEdit) {
+      m_wordEdit->selectAll();
+      return;
+    }
     if (arranging()) {
       m_pagesView->chooseAll();
       return;
@@ -2613,6 +2621,10 @@ namespace viewer {
   }
 
   void ViewerWindow::copySelection() {
+    if (m_wordEdit) {
+      m_wordEdit->copy();
+      return;
+    }
     TextClipboard* clipboard = Input::textClipboard();
     if (m_selection && !m_selection->text.empty() && clipboard != nullptr) {
       clipboard->setClipboardText(m_selection->text);
@@ -3114,6 +3126,9 @@ namespace viewer {
     }
     if (m_edit) {
       m_edit->forget();
+    }
+    if (m_wordEdit) {
+      m_wordEdit->forget();
     }
     m_ghost.reset();
     m_root = nullptr;
@@ -3750,6 +3765,12 @@ namespace viewer {
       if (m_edit) {
         m_edit->build(i, *sheet);
       }
+      if (m_word) {
+        if (!m_wordEdit) {
+          enterWord();
+        }
+        m_wordEdit->build(i, *sheet);
+      }
       sheet->setOnPress([this, i, zoom, sheetArea](const InputArea::PointerData& d) {
         if (d.button == BTN_LEFT) {
           m_dragEdge.reset();
@@ -3774,6 +3795,12 @@ namespace viewer {
           return;
         }
         dragMoved(d.sceneX, d.sceneY);
+        if (m_wordEdit) {
+          const bool opens = (m_window.keyboardModifiers() & KeyMod::Ctrl) != 0 && linkAt(i, d.localX / zoom, d.localY / zoom) != nullptr;
+          sheetArea->setCursorShape(opens ? ::CursorShape::Pointer : ::CursorShape::Text);
+          m_wordEdit->motion(i, {d.localX / zoom, d.localY / zoom});
+          return;
+        }
         const bool onLink = (m_tool == Tool::Select || m_tool == Tool::Link) && !m_selecting && linkAt(i, d.localX / zoom, d.localY / zoom) != nullptr;
         const Mark* mark = m_tool == Tool::Select && !m_selecting ? markAt(i, d.localX / zoom, d.localY / zoom) : nullptr;
         const bool onNote = mark != nullptr && mark->kind == preview::kAnnotNote;
@@ -4343,6 +4370,11 @@ namespace viewer {
   }
 
   void ViewerWindow::onPagePress(std::size_t page, float x, float y, bool pressed, std::uint32_t time) {
+    if (m_wordEdit) {
+      const auto keys = m_window.keyboardModifiers();
+      m_wordEdit->press(page, {x, y}, pressed, time, (keys & KeyMod::Shift) != 0, (keys & KeyMod::Ctrl) != 0);
+      return;
+    }
     if (pressed) {
       m_closedComment = m_comment ? m_comment->id : 0;
       closeComment();

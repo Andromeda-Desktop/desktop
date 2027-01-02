@@ -219,7 +219,8 @@ namespace preview {
     case op::BlockRemove:
     case op::PicturePlace:
     case op::PictureSwap:
-    case op::PictureAdd: return true;
+    case op::PictureAdd:
+    case op::PenChange: return true;
     default: return false;
     }
   }

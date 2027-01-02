@@ -209,3 +209,6 @@ impl Word {
 fn display() -> DisplayOptions {
     DisplayOptions { dim_header: false, markup: false, ..DisplayOptions::default() }
 }
+
+#[cfg(test)]
+mod tests;
