@@ -640,6 +640,12 @@ namespace viewer {
       picture->setPosition(row.indent, 0.0F);
       if (!row.pixels.empty()) {
         picture->show(row.pixels, row.pixelsWide, row.pixelsHigh);
+      } else if (const TextureHandle whole = m_host.picture(row.block.page); whole.valid()) {
+        // A large photo takes long to draw: what the page showed of it stands there meanwhile.
+        const RectF area = m_host.shown(row.block.page, row.block.area);
+        const PageSize size = m_host.size(row.block.page);
+        const float scale = w / std::max(1.0F, area.x1 - area.x0);
+        picture->stand(whole, {-area.x0 * scale, -area.y0 * scale, (size.width - area.x0) * scale, (size.height - area.y0) * scale});
       }
       out->addChild(std::move(picture));
       askFigure(p, r);
@@ -853,15 +859,30 @@ namespace viewer {
                       drawn.pixelsWide = w;
                       drawn.pixelsHigh = h;
                       if (const auto it = m_shown.find({p, r}); it != m_shown.end()) {
-                        auto* picture = static_cast<PictureNode*>(it->second.node->children()[1].get());
-                        picture->show(drawn.pixels, w, h);
-                        if (first) {
-                          fadeIn(picture);
+                        PictureNode& picture = figure(it->second);
+                        picture.show(drawn.pixels, w, h);
+                        if (first && !picture.stands()) {
+                          fadeIn(&picture);
                         }
                         it->second.node->markLayoutDirty();
                         dirty();
                       }
                     });
+  }
+
+  PictureNode& FlowView::figure(const Shown& shown) { return static_cast<PictureNode&>(*shown.node->children()[1]); }
+
+  void FlowView::giveBack(Renderer& renderer, std::span<const TextureHandle> gone) {
+    for (const auto& [key, shown] : m_shown) {
+      const flowing::Block& block = m_pages[key.first].rows[key.second].block;
+      if (block.kind != flowing::Kind::Figure) {
+        continue;
+      }
+      PictureNode& picture = figure(shown);
+      if (picture.stands() && std::ranges::any_of(gone, [&](const TextureHandle& one) { return one.id == picture.stands()->id; })) {
+        picture.standNow(renderer, m_host.picture(block.page));
+      }
+    }
   }
 
   // --- places ---

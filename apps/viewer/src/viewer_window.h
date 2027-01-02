@@ -293,6 +293,11 @@ namespace viewer {
 
   private:
     enum class Mode : std::uint8_t { Empty, Loading, Locked, Pdf, Image, Error };
+    struct Picture {
+      TextureHandle texture;
+      int turn = 0; // of the page when it was drawn
+      std::uint64_t age = 0;
+    };
     struct Page {
       std::shared_ptr<preview::MappedFd> pixels;
       std::uint32_t width = 0;
@@ -304,6 +309,7 @@ namespace viewer {
       TextureHandle texture;
       int nextTurn = 0; // of the page when the pixels, or `next`, were drawn
       int turn = 0;     // when `texture` was
+      Picture small; // of one that takes long to draw: it stays when the page is let go and stands in for the next
     };
     struct Job {
       enum class Kind : std::uint8_t { Page, Tile, Thumb };
@@ -514,6 +520,10 @@ namespace viewer {
     // A page shows its texture, or its small picture until that one comes, turned as the page is now.
     void dressPage(Renderer& renderer, std::size_t page);
     void dressImage(Renderer& renderer, Image* image, std::size_t page, const Page& own, const Page& other) const;
+    void keepSmall(std::size_t page);
+    void dropSmall(Page& page);
+    // What there is of a page as it stands now, its own size or smaller.
+    [[nodiscard]] TextureHandle pictureOf(std::size_t page);
     // After an edit or a zoom a page keeps what it shows until all of the new is there, then it changes in one frame:
     // its picture, the tiles in view, and the ink that stood for what was not drawn yet.
     void swapPage(std::size_t page) { m_swaps.insert(page); }
@@ -1024,6 +1034,7 @@ namespace viewer {
     std::vector<Node*> m_tileLayers;
     // Textures of evicted pages; build() unloads them, as only it has the renderer.
     std::vector<TextureHandle> m_dropped;
+    std::chrono::steady_clock::time_point m_drew{}; // when the helper last had a page or a tile ready
     ScrollView* m_thumbScroll = nullptr;
     ScrollView* m_scroll = nullptr;  // vertical; holds m_hscroll, which pans a zoomed page sideways
     ScrollView* m_hscroll = nullptr;

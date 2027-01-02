@@ -75,6 +75,7 @@ namespace viewer {
   namespace {
     constexpr Logger kLog("viewer");
     constexpr std::chrono::milliseconds kAhead{120}; // a long way waits this long for the pages it leads to
+    constexpr std::chrono::milliseconds kSlow{80};   // a page that took longer to draw is kept small
     constexpr std::chrono::milliseconds kSharpen{160}; // the zoom rests before its pages are drawn to the pixel
     constexpr std::size_t kMaxResultRows = 200;
     constexpr float kThumbWidth = 104.0F;
@@ -353,6 +354,7 @@ namespace viewer {
     for (const auto* pages : {&m_pages, &m_thumbs}) {
       std::ranges::transform(*pages, std::back_inserter(textures), &Page::texture);
       std::ranges::transform(*pages, std::back_inserter(textures), &Page::next);
+      std::ranges::transform(*pages, std::back_inserter(textures), [](const Page& page) { return page.small.texture; });
     }
     for (const auto& [key, tile] : m_tiles) {
       textures.push_back(tile.px.texture);
@@ -1351,6 +1353,7 @@ namespace viewer {
     for (auto* pages : {&m_pages, &m_thumbs}) {
       for (Page& page : *pages) {
         page.requestedWidth = 0;
+        dropSmall(page); // it may come back much later, on the wrong paper
       }
     }
     for (auto& [key, tile] : m_tiles) {
@@ -1920,6 +1923,7 @@ namespace viewer {
       if (generation != m_generation) {
         return;
       }
+      m_drew = std::chrono::steady_clock::now();
       endJob();
       if (inView) {
         arrivedFor(job.page);
@@ -1982,7 +1986,7 @@ namespace viewer {
   }
 
   void ViewerWindow::dropPage(Page& page) {
-    for (const TextureHandle& texture : {page.texture, page.next}) {
+    for (const TextureHandle& texture : {page.texture, page.next, page.small.texture}) {
       if (texture.valid()) {
         m_dropped.push_back(texture);
       }
@@ -2167,10 +2171,14 @@ namespace viewer {
     const std::uint64_t seq = ++m_renderOrdinal;
     m_helper->request(
         {.op = preview::op::Render, .a = renderPage(page), .b = width, .c = kMaxPageHeight},
-        [this, &cache, page, width, seq, turn = m_model.turns().of(page), shape = m_shape, generation = m_generation](const preview::HelperReply& reply) {
+        [this, &cache, page, width, seq, turn = m_model.turns().of(page), shape = m_shape, generation = m_generation,
+         asked = std::chrono::steady_clock::now()](const preview::HelperReply& reply) {
           if (generation != m_generation) {
             return;
           }
+          // It begins with this one when the one before is done.
+          const auto now = std::chrono::steady_clock::now();
+          const bool slow = now - std::max(asked, std::exchange(m_drew, now)) > kSlow;
           endJob();
           if (&cache == &m_pages) {
             arrivedFor(page);
@@ -2207,6 +2215,11 @@ namespace viewer {
           slot.nextTurn = turn;
           if (&cache == &m_pages) {
             m_drawnAt[page] = seq;
+            if (slow) {
+              keepSmall(page);
+            } else {
+              dropSmall(slot);
+            }
             if (!slot.texture.valid()) {
               showRender(cache, page); // better soft than blank
             }

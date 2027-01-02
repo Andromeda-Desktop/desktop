@@ -26,6 +26,7 @@ namespace viewer {
         .size = [this](std::size_t page) { return m_model.pageSize(page); },
         .shown = [this](std::size_t page, const RectF& area) { return fromFile(page, area); },
         .turned = [this](std::size_t page) { return renderPage(page); },
+        .picture = [this](std::size_t page) { return pictureOf(page); },
         .paper = [this] { return paperSpec(m_paper); },
         .ink = [this] { return inkSpec(m_paper); },
         .link =
