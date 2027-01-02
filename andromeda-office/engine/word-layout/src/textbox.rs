@@ -118,6 +118,7 @@ fn lay(ctx: &mut Ctx, id: u32, blocks: &Blocks, len: f32, vert: TextVert, depth:
 pub(crate) fn box_items(ctx: &mut Ctx, id: u32, rect: Rect, depth: usize) -> Vec<Placed> {
     let body = ctx.doc.parts.get(&id).map(|p| p.body).unwrap_or_default();
     let (len, across) = frame(&body, rect.w, rect.h);
+    let mark = end_mark(ctx, id, len);
     let items = match chain_share(ctx, id, depth) {
         Some(items) => items,
         None => {
@@ -132,7 +133,7 @@ pub(crate) fn box_items(ctx: &mut Ctx, id: u32, rect: Rect, depth: usize) -> Vec
             if body.auto_fit { inner } else { fit_box(inner, across) }
         }
     };
-    place(items, &body, rect, across)
+    place(items, &body, rect, (across, mark))
 }
 
 /// The height of a `w` wide text box `id` that resizes to fit its text (`a:spAutoFit`): its text's
@@ -155,14 +156,25 @@ pub(crate) fn fitted_height(ctx: &mut Ctx, id: u32, w: f32) -> Option<f32> {
     (ctx.counters, ctx.eq_count) = snap;
     ctx.boxes.leave();
     let [_, t, _, b] = body.insets_pt();
-    let h = extent(&items) + t + b;
+    let h = extent(&items) + end_mark(ctx, id, len) + t + b;
     h.is_finite().then_some(h)
+}
+
+/// The line of the paragraph that ends every text box: a file whose box ends with a table leaves
+/// it out, and Word still counts it in the text's depth (measured).
+fn end_mark(ctx: &mut Ctx, id: u32, len: f32) -> f32 {
+    let ends_bare = ctx.doc.parts.get(&id).and_then(|p| p.blocks.last()).and_then(|b| b.as_table()).is_some_and(|t| t.props.float.is_none());
+    if !ends_bare {
+        return 0.0;
+    }
+    let h = ctx.para_labelled(&wordcraft_doc::Paragraph::new(), len, None, &[], 0.0, None).height;
+    if h.is_finite() { h.clamp(0.0, 1584.0) } else { 0.0 }
 }
 
 /// Move items laid out in a box's frame onto the page: aligned in the `across` room (top,
 /// middle, bottom; for turned text, from the side its lines start on) and turned.
-fn place(mut items: Vec<Placed>, body: &TextBody, rect: Rect, across: f32) -> Vec<Placed> {
-    let used = extent(&items);
+fn place(mut items: Vec<Placed>, body: &TextBody, rect: Rect, (across, mark): (f32, f32)) -> Vec<Placed> {
+    let used = extent(&items) + mark;
     let off = match body.anchor {
         VAlign::Top => 0.0,
         VAlign::Center => ((across - used) / 2.0).max(0.0),
