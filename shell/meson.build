@@ -2491,6 +2491,7 @@ if build_tests
       'plugin_launcher_provider',
       'quicklink_provider',
       'script_provider',
+      'session_provider',
       'snippet_panel',
       'snippet_provider',
       'store_provider',

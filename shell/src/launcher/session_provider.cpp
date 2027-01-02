@@ -33,7 +33,7 @@ namespace {
 
   [[nodiscard]] std::string_view aliasesForAction(std::string_view action) {
     if (action == "lock") {
-      return "lock screen session";
+      return "lock screen lockscreen session";
     }
     if (action == "lock_down") {
       return "lock down lockdown password only";
@@ -92,6 +92,19 @@ namespace {
       return i18n::tr("launcher.providers.session.command-subtitle");
     }
     return i18n::tr("launcher.providers.session.action-subtitle");
+  }
+
+  // Every word of the query has to match inside one word of the action. Letters picked from several words made "season"
+  // find Lock & Sleep, above the files of that name, and Enter put the computer to sleep.
+  [[nodiscard]] double scoreAction(const std::string& query, const std::string& searchable) {
+    const auto words = StringUtils::split(searchable, ' ');
+    for (const auto& term : StringUtils::split(query, ' ')) {
+      if (!term.empty()
+          && std::ranges::none_of(words, [&](const auto& w) { return FuzzyMatch::isMatch(FuzzyMatch::score(term, w)); })) {
+        return FuzzyMatch::noMatchScore;
+      }
+    }
+    return FuzzyMatch::score(query, searchable);
   }
 
   [[nodiscard]] std::vector<SessionActionEntry> collectActions(const ConfigService* config) {
@@ -169,7 +182,7 @@ std::vector<LauncherResult> SessionProvider::query(std::string_view text) const 
   std::vector<std::pair<double, SessionActionEntry>> scored;
   scored.reserve(entries.size());
   for (auto& entry : entries) {
-    const double score = FuzzyMatch::score(query, entry.searchable);
+    const double score = scoreAction(query, entry.searchable);
     if (FuzzyMatch::isMatch(score)) {
       scored.emplace_back(score, std::move(entry));
     }
