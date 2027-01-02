@@ -455,6 +455,8 @@ private:
   Timer m_landedHiddenTimer;
   std::optional<std::chrono::steady_clock::time_point> m_lastFrameAt;
   std::optional<std::chrono::steady_clock::time_point> m_lastPresentAt;
+  // The last frame that reached the compositor, with new pixels or with protocol state alone: both are paced.
+  std::optional<std::chrono::steady_clock::time_point> m_lastCommitAt;
   bool m_updateRequested = false;
   bool m_layoutRequested = false;
   bool m_placementRequested = false;
