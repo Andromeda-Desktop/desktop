@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Settings > System bar: Enter on an item after a drag that ended where it began. Fails when:
 #   - the click at the end of the drag opens the item's settings,
-#   - Enter does not open them, after a release on the item or outside the window's parts.
+#   - Enter does not open them, after a release on the item or outside the bar's parts,
+#   - a control in them has no name for a screen reader: the Mac bar changes the icon of Launcher, so that row has a
+#     reset button before its text field.
 # Pictures go to $OUT (default ./artifacts/bar-item-enter).
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/bar-item-enter}
@@ -79,22 +81,23 @@ BEFORE_NOCTALIA=start_a11y_bus with_noctalia '
       move $((x + $1)) $((y + $2)) pause 200 release 272 pause 200 > /dev/null
     settle_shell
   }
+  # enter ITEM MESSAGE PICTURE
   enter() {
-    item "Stats, Off" focus || exit 1
+    item "$1" focus || exit 1
     settle_shell
     wtype -k Return
-    wait_for "$1" sheet
-    stable_grim "$OUT/$2.png"
+    wait_for "$2" sheet
+    stable_grim "$OUT/$3.png"
     wtype -k Escape
     wait_for "Escape did not close the settings of the item" no_sheet
     settle_shell
   }
-  enter "Enter did not open the settings of an item" before
+  enter Launcher "Enter did not open the settings of an item" before
   away_and_back 0 0
   no_sheet || fail "the click at the end of a drag opened the settings of the item"
-  enter "Enter did nothing after a drag back to the same place" back
+  enter "Stats, Off" "Enter did nothing after a drag back to the same place" back
   away_and_back 0 -300
   no_sheet || fail "a drag let go of outside the parts opened the settings of the item"
-  enter "Enter did nothing after a drag let go of outside the parts" outside
+  enter "Stats, Off" "Enter did nothing after a drag let go of outside the parts" outside
 '
 echo "PASS; pictures: $OUT"
