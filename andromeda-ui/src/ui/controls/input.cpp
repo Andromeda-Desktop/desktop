@@ -1372,7 +1372,8 @@ void Input::syncLabelScrollPosition() {
   }
   if (multiline()) {
     m_label->setPosition(m_multilineLabelX - m_scrollOffset, m_cachedLabelY - m_scrollOffsetY);
-    viewportChanged();
+    // Until then the rows are those of the text before: the layout to come tells it.
+    if (!m_textMetricsDirty && !m_keptRow) viewportChanged();
     return;
   }
   if (m_value.empty()) {
