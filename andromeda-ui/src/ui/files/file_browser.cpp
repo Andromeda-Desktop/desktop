@@ -40,6 +40,7 @@
 #include "ui/files/tab_strip.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "tokens/empty.h"
 #include "tokens/files.h"
 #include "tokens/grid.h"
 #include "tokens/list.h"
@@ -3880,8 +3881,9 @@ void FileBrowser::refreshRows() {
     };
     show(*page.icons, *page.iconsAdapter, *page.icons, View::Icons);
     show(*page.list, *page.listAdapter, *page.listBox, View::List);
-    const auto setEmpty = [&](const char* glyph, std::string title, std::string body, bool searchAll = false) {
-      std::string key = std::format("{}\n{}\n{}\n{}", glyph, title, body, searchAll);
+    const auto setEmpty = [&](std::string glyph, std::string title, std::string body, bool searchAll = false,
+                              const EmptyPage* hosts = nullptr) {
+      std::string key = std::format("{}\n{}\n{}\n{}\n{}", glyph, title, body, searchAll, hosts != nullptr ? hosts->action : "");
       if (key == page.emptyKey) {
         return;
       }
@@ -3895,8 +3897,16 @@ void FileBrowser::refreshRows() {
         action = ui::button({.text = i18n::tr("file-browser.search.home"), .variant = ButtonVariant::Default, .onClick = [this] {
                                DeferredCall::callLaterIfAlive(m_alive, [this] { setSearchScope(SearchScope::Everywhere); });
                              }});
+      } else if (hosts != nullptr && !hosts->action.empty()) {
+        action = ui::button({.text = hosts->action, .variant = ButtonVariant::Default, .onClick = [this, run = hosts->run] {
+                               DeferredCall::callLaterIfAlive(m_alive, run);
+                             }});
       }
-      page.emptyState = page.empty->addChild(ui::emptyState({.glyph = glyph, .title = std::move(title), .body = std::move(body),
+      std::unique_ptr<Node> picture;
+      if (hosts != nullptr && !hosts->title.empty()) {
+        picture = std::make_unique<PlaceIcon>(hosts->art, Tokens::componentEmptySymbol * m_ui->scale);
+      }
+      page.emptyState = page.empty->addChild(ui::emptyState({.glyph = std::move(glyph), .picture = std::move(picture), .title = std::move(title), .body = std::move(body),
                                                              .action = std::move(action), .scale = m_ui->scale}));
     };
     if (page.status == "empty" && !m_filter.empty()) {
@@ -3905,6 +3915,10 @@ void FileBrowser::refreshRows() {
                : searchingHost()     ? i18n::tr("file-browser.empty.searched-inside", "name", title())
                                      : i18n::tr("file-browser.empty.searched", "name", title()),
                m_host.search && !searchingEverywhere());
+    } else if (const auto hosts = m_host.emptyPage && !m_listing.has_value() && (page.status == "empty" || page.status == "error")
+                   ? m_host.emptyPage(m_location, page.status == "error")
+                   : std::nullopt) {
+      setEmpty(hosts->art, hosts->title, hosts->body, false, &*hosts);
     } else if (page.status == "empty") {
       setEmpty(m_listingId == "trash" ? "trash" : "folder", i18n::tr(m_listingId == "trash" ? "file-browser.empty.trash" : "file-browser.empty.folder"),
                m_listing.has_value() || !m_ui->showEmptyDropHint ? std::string() : i18n::tr("file-browser.empty.drop"));

@@ -649,6 +649,7 @@ namespace ui {
   // Rulebook 9.13: the centred column of a view with nothing to show. It grows to fill its parent's main axis.
   struct EmptyStateProps {
     std::string glyph;
+    std::unique_ptr<Node> picture; // in place of the glyph: an app's icon
     std::string title;
     std::string body; // the hint, two lines at most; empty: none
     TextEllipsize titleEllipsize = TextEllipsize::End; // Middle for a title that ends in a file name

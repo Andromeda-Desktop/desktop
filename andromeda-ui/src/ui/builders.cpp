@@ -1228,8 +1228,9 @@ namespace ui {
     const float s = props.scale;
     auto column = ui::column({.align = FlexAlign::Center, .gap = 0.0F, .maxWidth = Tokens::componentEmptyMaxWidth * s});
     const auto space = [&column, s](float height) { column->addChild(node({.height = height * s})); };
-    column->addChild(glyph({.glyph = std::move(props.glyph), .glyphSize = Tokens::componentEmptySymbol * s,
-                            .color = colorSpecFromRole(ColorRole::Label3)}));
+    column->addChild(props.picture ? std::move(props.picture)
+                                   : glyph({.glyph = std::move(props.glyph), .glyphSize = Tokens::componentEmptySymbol * s,
+                                            .color = colorSpecFromRole(ColorRole::Label3)}));
     space(Tokens::spaceP16);
     auto title = label({.text = std::move(props.title), .fontSize = Tokens::typeTitle3.size * s,
                         .fontWeight = FontWeight::SemiBold, .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 2,

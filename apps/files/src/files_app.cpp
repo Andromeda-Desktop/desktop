@@ -45,6 +45,7 @@ namespace {
   constexpr Logger kLog("files");
 
   // Print (mockup system-dialogs §3): preview left, 420 wide choices column right.
+  constexpr int kAppIconPixels = 128; // the largest place shows at 44, on a screen of scale 2 or more
   constexpr std::uint32_t kPrintWidth = 960;
   constexpr std::uint32_t kPrintHeight = 560;
   constexpr std::uint32_t kPrintMinWidth = 760;
@@ -747,6 +748,31 @@ void FilesApp::refreshPlaces() {
 void FilesApp::readPlaceFacts() {
   readVolumes();
   readPins();
+  readAndroidPlaces();
+}
+
+void FilesApp::readAndroidPlaces() {
+  if (std::exchange(m_androidRead.busy, true)) {
+    m_androidRead.again = true;
+    return;
+  }
+  const fs::path folder = androidPlacesFolder();
+  BlockingPool::instance().run<std::vector<AndroidPlace>>(
+      folder, m_alive, [folder] { return ::readAndroidPlaces(folder); },
+      [this](std::vector<AndroidPlace> places) {
+        m_androidRead.busy = false;
+        for (AndroidPlace& place : places) {
+          place.icon = m_appIcons.resolve(place.desktopId(), kAppIconPixels);
+        }
+        if (places != m_androidPlaces) {
+          m_androidPlaces = std::move(places);
+          placeFactsChanged();
+        }
+        if (std::exchange(m_androidRead.again, false)) {
+          readAndroidPlaces();
+        }
+      }
+  );
 }
 
 void FilesApp::readVolumes() {

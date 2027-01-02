@@ -560,6 +560,16 @@
     "type": "Type a pattern.",
     "wildcard": "Wildcard"
   },
+  "android": {
+    "sign-in": "Sign In to {app}",
+    "sign-in-body": "Your files show here once you are signed in.",
+    "open": "Open {app}",
+    "offline": "{app} Is Offline",
+    "offline-body": "Your files are back when there is a connection.",
+    "failed": "Can’t Open {app}",
+    "failed-body": "It gave no files. Opening the app may tell why.",
+    "again": "Try Again"
+  },
   "phone": {
     "all-imported": "Every photo is imported",
     "away": "away",

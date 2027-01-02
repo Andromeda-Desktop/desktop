@@ -848,6 +848,13 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, Mo
     if (active && isPicker()) {
       syncPickerDirectory(true);
     }
+    if (active) {
+      m_app.readAndroidPlaces();
+      const AndroidPlace* place = androidPlaceOf(m_app.androidPlaces(), m_browser->location());
+      if (place != nullptr && place->path == m_browser->location() && place->roots == 0) {
+        m_browser->reload(); // back from the sign-in
+      }
+    }
   });
   if (!m_picker.has_value()) {
     buildPlaces();
@@ -1930,6 +1937,7 @@ void FilesWindow::makePane(std::size_t index) {
       m_app.search(self.get(), folder, text, kind);
     };
   }
+  host.emptyPage = [this](const fs::path& folder, bool failed) { return androidEmptyPage(folder, failed); };
   host.viewFor = [](const fs::path& folder) -> std::optional<FileBrowserViewState> {
     return view_store::forFolder(folder);
   };
@@ -2494,16 +2502,51 @@ std::vector<fs::path> FilesWindow::folders() const {
 }
 
 void FilesWindow::placeFactsChanged() {
-  if (m_picker.has_value()) {
-    return; // a picker lists no drives and no pins
-  }
   buildPlaces(false);
   for (FileBrowser* pane : browsers()) {
+    if (androidPlaceOf(m_app.androidPlaces(), pane->location()) != nullptr) {
+      pane->showEmptyAgain();
+    }
     if (pane->listingId() == "this-pc") {
       pane->showListing(thisPcListing());
     }
   }
   m_window.syncMenuBar(); // Format follows the drives
+}
+
+void FilesWindow::addAndroidPlaces(std::vector<FileBrowser::Place>& places) const {
+  for (const AndroidPlace& place : m_app.androidPlaces()) {
+    places.push_back({.label = place.name, .glyph = "device-mobile", .path = place.path,
+                      .art = place.icon.empty() ? "phone" : place.icon});
+  }
+}
+
+std::optional<FileBrowser::EmptyPage> FilesWindow::androidEmptyPage(const fs::path& folder, bool failed) {
+  const AndroidPlace* place = androidPlaceOf(m_app.androidPlaces(), folder);
+  if (place == nullptr) {
+    return std::nullopt;
+  }
+  const std::string art = place->icon.empty() ? "folder" : place->icon;
+  if (failed) {
+    const bool offline = g_network_monitor_get_network_available(g_network_monitor_get_default()) == FALSE;
+    const std::string key = offline ? "files.android.offline" : "files.android.failed";
+    return FileBrowser::EmptyPage{.art = art, .title = i18n::tr(key, "app", place->name), .body = i18n::tr(key + "-body"),
+                                  .action = i18n::tr("files.android.again"), .run = [this] { m_browser->reload(); }};
+  }
+  if (folder != place->path) {
+    return std::nullopt;
+  }
+  m_app.readAndroidPlaces(); // the app may have answered only now
+  if (!place->roots.has_value()) {
+    return FileBrowser::EmptyPage{};
+  }
+  if (*place->roots > 0) {
+    return std::nullopt;
+  }
+  return FileBrowser::EmptyPage{.art = art, .title = i18n::tr("files.android.sign-in", "app", place->name),
+                                .body = i18n::tr("files.android.sign-in-body"),
+                                .action = i18n::tr("files.android.open", "app", place->name),
+                                .run = [this, id = place->desktopId()] { launchWith(id, {}); }};
 }
 
 void FilesWindow::buildPlaces(bool reread) {
@@ -2526,6 +2569,10 @@ void FilesWindow::buildPlaces(bool reread) {
       open[i].caption = std::move(captions[i]);
     }
     kLog.debug("open now [{}]", Private{shown});
+    if (reread) {
+      m_app.readAndroidPlaces();
+    }
+    addAndroidPlaces(open);
     m_browser->setExtraPlaces(std::move(open));
     return;
   }
@@ -2591,6 +2638,7 @@ void FilesWindow::buildPlaces(bool reread) {
                         .eject = d.mounted, .onEject = [this, root = d.root] { eject(root); }});
     }
   }
+  addAndroidPlaces(places);
   // Paired Link phones (FILES-UI-SPEC §20): battery as the caption, "away" while not connected.
   if (LinkShare* link = m_app.linkShare(); link != nullptr && !isPicker()) {
     for (const LinkShare::Device& d : link->devices()) {

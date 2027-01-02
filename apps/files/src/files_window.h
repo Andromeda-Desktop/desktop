@@ -398,6 +398,9 @@ public:
 private:
   // Reads the Trash on a worker, then updates the Trash listing and the sidebar and runs `then`.
   void loadTrash(std::function<void()> then = {});
+  void addAndroidPlaces(std::vector<FileBrowser::Place>& places) const;
+  // For a folder of an Android app that shows nothing: sign in, no connection, or no answer.
+  [[nodiscard]] std::optional<FileBrowser::EmptyPage> androidEmptyPage(const std::filesystem::path& folder, bool failed);
   void buildPlaces(bool reread = true); // reread: have FilesApp look at the drives and pins again
   [[nodiscard]] FileBrowser::Listing thisPcListing();
   void placeUsed(); // for the group "Open now" of Open and Save windows
