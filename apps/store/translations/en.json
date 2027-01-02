@@ -46,6 +46,7 @@
     "on-phone": "On your phone",
     "phone-has": "{phone} has it. It comes over with Link, without a store.",
     "phone-stays": "It is made only for phones and can't run here yet. Turn on \"Apps made only for phones\" in Settings.",
+    "phone-never": "It is made only for phones and can't run on this computer.",
     "phone-copying": "Copying, {percent}%",
     "phone-installing": "Installing",
     "phone-here": "It is on this computer now.",

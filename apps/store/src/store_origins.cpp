@@ -107,10 +107,15 @@ void StorePages::origins(Flex& page, float width) {
       paste = smallButton(tr("paste"), m_actions.pasteCatalogue);
     }
     std::vector<std::unique_ptr<Flex>> add;
-    add.push_back(place(tr("add"), data.originFailure().empty() ? tr("add-note") : failure(data.originFailure()), std::move(paste)));
+    add.push_back(place(tr("add"), data.originFailure().empty() || !data.failedToAdd() ? tr("add-note") : failure(data.originFailure()), std::move(paste)));
     // No badge: it is no place yet.
     (void)add.front()->removeChild(add.front()->children().front().get());
     group(tr("more"), std::move(add));
+  }
+  if (!data.originFailure().empty() && !data.failedToAdd()) {
+    auto failed = m_parts.text(failure(data.originFailure()), Tokens::typeFootnote.size, ColorRole::DangerText, 3);
+    failed->setMaxWidth(wide);
+    page.addChild(std::move(failed));
   }
   auto note = m_parts.text(tr("note"), Tokens::typeFootnote.size, ColorRole::Label2, 3);
   note->setMaxWidth(wide);

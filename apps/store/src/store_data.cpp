@@ -1,6 +1,7 @@
 #include "store_data.h"
 
 #include "core/blocking_pool.h"
+#include "core/deferred_call.h"
 #include "core/process/process.h"
 #include "dbus/session_bus.h"
 #include "desktop_file.h"
@@ -21,6 +22,8 @@ namespace {
   constexpr std::uint32_t kPart = 200;
   constexpr std::uint32_t kFound = 60;
   constexpr std::uint32_t kSimilar = 24;
+  constexpr std::chrono::seconds kPhoneFresh{60};
+  constexpr std::chrono::seconds kPhoneRetry{5};
 } // namespace
 
 StoreData::StoreData(SessionBus& bus, Callbacks callbacks) : m_bus(bus), m_store(bus), m_callbacks(std::move(callbacks)) {
@@ -139,6 +142,8 @@ StoreSource StoreData::source(const std::string& id) {
   }
   if (const auto it = m_snaps.find(id); wanted == "snap" && app == nullptr && it != m_snaps.end() && it->second.value.has_value()) {
     found = *it->second.value;
+  } else if (app == nullptr && !all.empty() && !std::ranges::contains(all, wanted, &StoreSource::source)) {
+    found = all.front(); // the wanted place is off or does not have it: an install takes this one
   }
   return found;
 }
@@ -420,7 +425,7 @@ void StoreData::addCatalogue(const std::string& link) {
   m_callbacks.changed();
   m_store.addCatalogue(link, [this](const std::string& reason) {
     m_adding = false;
-    originChanged(reason);
+    originChanged(reason, true);
   });
 }
 
@@ -428,8 +433,9 @@ void StoreData::removeCatalogue(const std::string& address) {
   m_store.removeCatalogue(address, [this](const std::string& reason) { originChanged(reason); });
 }
 
-void StoreData::originChanged(const std::string& reason) {
+void StoreData::originChanged(const std::string& reason, bool adding) {
   m_originFailure = reason;
+  m_failedToAdd = adding;
   // Every list may have other apps now.
   forget();
   m_callbacks.changed();
@@ -508,7 +514,8 @@ std::optional<std::vector<std::string>> StoreData::reach(const std::string& id) 
   const StoreInstalled* app = installed(id);
   if (app == nullptr || leaving(id)) {
     // Only the page of an app offers another place, so only a chosen one is asked about.
-    if (const StoreSource from = m_chosen.contains(id) ? source(id) : StoreSource{.source = "flathub"}; from.source != "flathub") {
+    const bool known = m_chosen.contains(id) || m_sources.contains(id);
+    if (const StoreSource from = known ? source(id) : StoreSource{.source = "flathub"}; from.source != "flathub") {
       return std::vector<std::string>{from.sandboxed ? "snap" : "full"};
     }
     const auto* offered = offer(id);
@@ -596,11 +603,11 @@ void StoreData::install(const std::string& id) {
     m_refusedInstalls[id] = std::move(reason);
     m_callbacks.jobs();
   };
-  const auto chosen = m_chosen.find(id);
-  if (chosen == m_chosen.end() || chosen->second == "flathub") {
+  const std::string from = m_chosen.contains(id) ? source(id).source : std::string();
+  if (from.empty() || from == "flathub" || android(id)) {
     m_store.install(id, refused);
   } else {
-    m_store.installFrom(id, chosen->second, refused);
+    m_store.installFrom(id, from, refused);
   }
 }
 
@@ -800,8 +807,22 @@ void StoreData::phoneMoved() {
   }
 }
 
+void StoreData::readPhoneAgain(const std::string& query) {
+  if (std::exchange(m_phoneQuery, query) == query || !m_phoneApps->phone()) {
+    return;
+  }
+  using Access = PhoneApps::Access;
+  const Access access = m_phoneApps->phone()->access;
+  const auto now = std::chrono::steady_clock::now();
+  if (access != Access::Loading && access != Access::Asked && now - m_phoneRead > (access == Access::Ready ? kPhoneFresh : kPhoneRetry)) {
+    m_phoneRead = now;
+    DeferredCall::callLaterIfAlive(m_alive, [this] { m_phoneApps->read(); }); // not while a page is built
+  }
+}
+
 std::optional<StoreData::OnPhone> StoreData::onPhone(const std::string& query, const List& found) {
   followPhone();
+  readPhoneAgain(query);
   const auto& phone = m_phoneApps->phone();
   if (m_runner == Runner::None || !phone || phone->access != PhoneApps::Access::Ready) {
     return std::nullopt;
@@ -831,12 +852,13 @@ StoreData::Bringing StoreData::bringing(const android::PhoneApp& app) const {
   }
   const auto failed = m_notBrought.find(app.package);
   return {.failure = failed != m_notBrought.end() ? failed->second : PhoneApps::Failure::None,
-          .runs = android::runsHere(app, m_runner == Runner::PhoneOnly)};
+          .runs = android::runsHere(app, m_runner == Runner::PhoneOnly),
+          .could = android::runsHere(app, true)};
 }
 
 void StoreData::bring(const std::string& package) {
   m_notBrought.erase(package);
-  m_phoneApps->bring(package, [this, package](PhoneApps::Failure failure) {
+  m_phoneApps->bring(package, [this, package, alive = m_callbacks.stayAlive()](PhoneApps::Failure failure) {
     if (failure != PhoneApps::Failure::None) {
       m_notBrought[package] = failure;
       return;

@@ -417,6 +417,7 @@ void StorePages::onPhone(Flex& page, const StoreData::OnPhone& found, float widt
     about->setText(now.step == Step::Here         ? tr("search.phone-here")
                    : now.step == Step::Installing ? tr("search.phone-installing")
                    : now.step == Step::Copying    ? i18n::tr("store.search.phone-copying", "percent", std::to_string(now.percent))
+                   : !now.could                   ? tr("search.phone-never")
                    : !now.runs                    ? tr("search.phone-stays")
                    : now.failure == Failure::Copy ? tr("search.phone-copy-failed")
                    : now.failure == Failure::Room ? tr("search.phone-no-room")
@@ -426,6 +427,7 @@ void StorePages::onPhone(Flex& page, const StoreData::OnPhone& found, float widt
     button->setVariant(idle || now.step == Step::Here ? ButtonVariant::Primary : ButtonVariant::Default);
     button->setControlHeight(Tokens::sizeControlM * m_parts.scale()); // a variant brings its own
     button->setEnabled(now.step != Step::Installing);
+    button->setVisible(now.could);
   });
 }
 

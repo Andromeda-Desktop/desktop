@@ -108,6 +108,7 @@ void StoreWindow::prepare() {
           m_toast->hide();
         }
       },
+      .stayAlive = [this] { return std::make_shared<Lease>(lease()); },
   });
   m_parts = std::make_unique<StoreParts>(*m_data, StoreParts::Actions{
       .show = [this](const std::string& id) { go({.page = Page::App, .about = id}); },

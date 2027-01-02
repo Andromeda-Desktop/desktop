@@ -552,8 +552,6 @@ impl Store {
         Ok(number)
     }
 
-    /// Puts an install that a person asked for in line. A trial of the app that waits or runs becomes this install: the
-    /// last wish counts.
     /// Puts an install of a Linux app from `source` in line.
     async fn enqueue_from(&self, id: &str, source: Source) -> Result<u32, Error> {
         if !self.is_on(source) {
@@ -580,6 +578,8 @@ impl Store {
         Ok(self.enqueue_install(source, &app.id, &reference))
     }
 
+    /// Puts an install that a person asked for in line. A trial of the app that waits or runs becomes this install: the
+    /// last wish counts.
     fn enqueue_install(&self, source: Source, app: &str, reference: &str) -> u32 {
         self.used();
         let number = {

@@ -102,10 +102,7 @@ std::unique_ptr<Flex> StorePages::set(StoreVisit& visit, const StoreSet& set, fl
   auto all = ui::button({.fontSize = Tokens::typeBody.size * s, .controlHeight = Tokens::sizeControlM * s, .minWidth = 112.0F * s, .onClick = [&data, fresh] {
                            for (const std::string& id : fresh) {
                              if (!data.state(id).busy()) {
-                               // No password for each of them, while Flathub may be used.
-                               if (!data.sources(id).empty() && data.sources(id).front().source == "flathub") {
-                                 data.choose(id, "flathub");
-                               }
+                               data.forgetChoice(id); // no password for each of them, while Flathub may be used
                                data.install(id);
                              }
                            }

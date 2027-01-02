@@ -157,9 +157,10 @@ settings::SettingsAndroidContext SettingsWindow::androidContext(float scale) {
       .openLink = [] { LinkService::openApp(); },
       .openOrigins = store() == nullptr ? std::function<void()>{} : [this] {
         if (const DesktopEntry* entry = store(); entry != nullptr) {
-          (void)desktop_entry_launch::launchEntry(
-              *entry, {.activationToken = m_wayland->requestActivationToken(m_surface->wlSurface()),
-                       .dbusActivatable = true, .dbusAppId = std::string(kStore), .desktopActionId = "origins"}
+          (void)desktop_entry_launch::launchAction(
+              DesktopAction{.id = "origins"}, entry->name, entry->workingDir, false,
+              {.activationToken = m_wayland->requestActivationToken(m_surface->wlSurface()),
+               .dbusActivatable = true, .dbusAppId = std::string(kStore)}
           );
         }
       },

@@ -26,6 +26,7 @@ public:
     std::function<void(const std::string& answer)> answered;
     std::function<void()> jobs;    // only the state of installs moved on
     std::function<void(const std::string& name, bool failed)> stayed; // a removal failed, or was taken back
+    std::function<std::shared_ptr<void>()> stayAlive; // while it is held, closing the window does not end the app
   };
 
   StoreData(SessionBus& bus, Callbacks callbacks);
@@ -85,7 +86,8 @@ public:
     enum class Step : std::uint8_t { No, Copying, Installing, Here } step = Step::No;
     std::uint64_t percent = 0;
     PhoneApps::Failure failure = PhoneApps::Failure::None; // of the last try
-    bool runs = true; // what is made only for phones needs a part that is not here
+    bool runs = true;  // what is made only for phones needs a part that is not here
+    bool could = true; // it would with that part
   };
   [[nodiscard]] Bringing bringing(const android::PhoneApp& app) const;
   void bring(const std::string& package);
@@ -105,6 +107,8 @@ public:
   // The place an install would use, or the one the installed app came from. It has no facts of a snap that nobody asked for.
   [[nodiscard]] StoreSource source(const std::string& id);
   void choose(const std::string& id, const std::string& source) { m_chosen[id] = source; }
+  // Back to the store's own pick: Flathub while it is on.
+  void forgetChoice(const std::string& id) { m_chosen.erase(id); }
   // Asks the Snap Store. nullptr while the answer is on its way; an empty optional: it has no such app.
   [[nodiscard]] const std::optional<StoreSource>* snap(const std::string& id);
   // The file of a screenshot; empty when it cannot be fetched.
@@ -126,6 +130,7 @@ public:
   // A catalogue is being fetched; why the last change of a place failed, or "".
   [[nodiscard]] bool addingCatalogue() const noexcept { return m_adding; }
   [[nodiscard]] const std::string& originFailure() const noexcept { return m_originFailure; }
+  [[nodiscard]] bool failedToAdd() const noexcept { return m_failedToAdd; } // else a switch or a removal failed
   void forgetOriginFailure() { m_originFailure.clear(); }
 
   // Whether the store may ask what others make of an app. Until that is Yes, the two below ask nobody.
@@ -240,6 +245,8 @@ private:
   void followPhone();
   void askRunner(std::function<void()> same);
   void phoneMoved();
+  // For a new search: the apps again when they could not be read, or were read a while ago.
+  void readPhoneAgain(const std::string& query);
 
   SessionBus& m_bus;
   StoreBusService m_store;
@@ -247,6 +254,8 @@ private:
   std::unique_ptr<LinkLockClient> m_link;
   std::unique_ptr<PhoneApps> m_phoneApps;
   std::optional<std::pair<std::string, PhoneApps::Access>> m_phoneSeen;
+  std::string m_phoneQuery;
+  std::chrono::steady_clock::time_point m_phoneRead;
   enum class Runner : std::uint8_t { None, Plain, PhoneOnly } m_runner = Runner::None;
   std::map<std::string, PhoneApps::Failure> m_notBrought;
   std::set<std::string> m_brought; // and not in the list of installed ones yet
@@ -274,11 +283,12 @@ private:
   std::map<std::string, std::vector<StoreSource>> m_sources;
   std::map<std::string, Asked<StoreSource>> m_snaps;
   std::optional<Opinions> m_opinions;
-  void originChanged(const std::string& reason);
+  void originChanged(const std::string& reason, bool adding = false);
   std::optional<Origins> m_origins;
   bool m_askingOrigins = false;
   bool m_adding = false;
   std::string m_originFailure;
+  bool m_failedToAdd = false;
   std::map<std::string, Asked<StoreDownloads>> m_downloads;
   std::map<std::string, Asked<StoreRatings>> m_ratings;
   std::map<std::string, std::string> m_chosen;
