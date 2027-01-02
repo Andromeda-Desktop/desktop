@@ -27,7 +27,7 @@ pub use axis::{Scale, format_number, nice_scale};
 pub use raster::rasterize;
 pub use render::{ChartLabels, Swatch, legend_entries, legend_entries_with, render, render_with_labels, supports_trendline};
 pub use resolve::{
-    default_palette, formula_is_volatile, formula_is_volatile_with, has_volatile_name, has_volatile_series, has_volatile_series_with, resolve,
+    default_palette, formula_is_volatile, formula_is_volatile_with, has_volatile_name, has_volatile_series, has_volatile_series_with, resolve, values,
     series_color,
 };
 pub use sparkline::{render_sparkline, render_sparkline_vector};

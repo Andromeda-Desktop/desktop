@@ -592,6 +592,11 @@ fn series_name(wb: &Workbook, sheet: usize, name: &str) -> String {
     t.to_string()
 }
 
+/// The numbers a range or formula gives, as a chart reads them.
+pub fn values(wb: &Workbook, sheet: usize, formula: &str) -> Vec<Option<f64>> {
+    nums(wb, sheet, formula, points_per_series(1))
+}
+
 /// Evaluates a chart's series formulas: names, values, categories (default "1", "2", …), X
 /// values (scatter/bubble), bubble sizes, number formats and colours (explicit, else the
 /// default palette derived from the workbook theme accents).

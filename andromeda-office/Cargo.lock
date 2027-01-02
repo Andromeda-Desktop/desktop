@@ -63,11 +63,20 @@ name = "andromeda-sheet"
 version = "0.1.0"
 dependencies = [
  "gridcraft-calc",
+ "gridcraft-chart",
  "gridcraft-core",
+ "gridcraft-engine",
  "gridcraft-formula",
  "gridcraft-model",
  "gridcraft-numfmt",
  "gridcraft-xlsx",
+ "unicode-bidi",
+ "unicode-linebreak",
+ "wordcraft-doc",
+ "wordcraft-fonts",
+ "wordcraft-geom",
+ "wordcraft-layout",
+ "wordcraft-render",
 ]
 
 [[package]]
