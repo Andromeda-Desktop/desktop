@@ -2,7 +2,8 @@
 T|ms mincho,ms pmincho,ms gothic,ms pgothic,ms ui gothic|256|220|-36|0|1|1
 T|meiryo,メイリオ|2048|2171|-901|0|1|1
 T|meiryo ui|2048|2171|-430|0|1|1
-T|yu gothic,yu gothic medium,yu gothic light,游ゴシック,游ゴシック light,yu mincho,游明朝,yu mincho light,yu mincho demibold,游明朝 light,游明朝 demibold|2048|1802|-455|0|1|1
+T|yu gothic,yu gothic medium,yu gothic light,游ゴシック,游ゴシック light|2048|1802|-455|0|1|1
+T|yu mincho,游明朝,yu mincho light,yu mincho demibold,游明朝 light,游明朝 demibold|2048|2038|-598|0|1|1
 T|yu gothic ui,yu gothic ui semilight|2048|2210|-514|0|1|1
 T|biz udゴシック,biz udpゴシック,biz udgothic,biz udpgothic,biz ud明朝 medium,biz udp明朝 medium,biz udmincho medium,biz udpmincho medium,ryuminpr5-regular,hg創英角ﾎﾟｯﾌﾟ体,hgp創英角ﾎﾟｯﾌﾟ体,hgs創英角ﾎﾟｯﾌﾟ体|2048|1802|-455|0|1|1
 T|ud デジタル 教科書体 np-b,ud digi kyokasho np-b|2048|1802|-567|0|1|1
