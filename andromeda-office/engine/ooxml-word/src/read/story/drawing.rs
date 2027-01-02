@@ -342,7 +342,7 @@ impl Reader<'_> {
             .and_then(|value| value.parse().ok())
             .unwrap_or(0);
         let fx = crate::units::blip_fx(blip).with_soft_edge_emu(radius);
-        if let Some(mut framed) = self.framed_picture(pic.find("pic:spPr")?, w, h, &float) {
+        if let Some(mut framed) = pic.find("pic:spPr").and_then(|sppr| self.framed_picture(sppr, w, h, &float)) {
             if let InlineObject::Shape { extra, .. } = &mut framed {
                 extra.picture = Some(Arc::new(craft_wordmodel::connector::PictureFill { media, crop, fx, whole: true, ..Default::default() }));
             }

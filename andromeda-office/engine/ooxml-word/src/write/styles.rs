@@ -19,6 +19,14 @@ fn file_style_name(name: &str) -> String {
     name.to_string()
 }
 
+/// Whether these are the paragraph defaults Word takes where a file gives none: 8 pt after and
+/// lines of 278 / 240. They stay unsaid in a file that never said them.
+fn words_own(p: &craft_wordmodel::props::ParaProps) -> bool {
+    use craft_wordmodel::props::{LineSpacing, ParaProps};
+    let spacing = matches!(p.line_spacing, Some(LineSpacing::Multiple(m)) if (m - 278.0 / 240.0).abs() < 0.001);
+    spacing && *p == ParaProps { space_after: Some(8.0), line_spacing: p.line_spacing, ..ParaProps::default() }
+}
+
 pub(super) fn styles_xml(wr: &mut Writer<'_>) -> Vec<u8> {
     let doc = wr.doc;
     let s = &doc.styles;
@@ -40,7 +48,7 @@ pub(super) fn styles_xml(wr: &mut Writer<'_>) -> Vec<u8> {
     }
     w.close("w:rPr");
     w.close("w:rPrDefault");
-    if s.default_para_present || s.default_para != craft_wordmodel::props::ParaProps::default() {
+    if s.default_para_present || !(s.default_para == craft_wordmodel::props::ParaProps::default() || words_own(&s.default_para)) {
         w.open("w:pPrDefault", &[]);
         w.open("w:pPr", &[]);
         props::ppr_inner(&mut w, &s.default_para, false, None);
