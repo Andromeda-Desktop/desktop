@@ -320,9 +320,9 @@ impl<'a> Builder<'a> {
             let other_font = face != r.face && face.is_east_asian();
             word::check_box_font_line(&rc.font, &r).filter(|_| !self.exact_lines && !other_font)
         });
-        let (a, d) = match font_line {
+        let named = office.and_then(|o| o.line);
+        let (a, d) = match font_line.or(named) {
             Some((a, d)) => (a * face.upem, d * face.upem),
-            None if let Some((a, d)) = office.and_then(|o| o.line) => (a * face.upem, d * face.upem),
             // A character Times New Roman's metric twin lacks that Times New Roman covers: Word
             // sets it in Times New Roman, so the line is as tall as the twin's, not the taller
             // fallback. Characters Times New Roman lacks too, East Asian fallback faces, and the

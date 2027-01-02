@@ -32,6 +32,9 @@ These files hold or follow code of other projects:
   BSD-2-Clause, Copyright Ingo Berg.
 - system/crates/andromeda-sound/src/dax2.rs, sonitude.rs and surface.rs: ports from speaker-tuning-to-easyeffects
   (https://github.com/antoinecellerier/speaker-tuning-to-easyeffects), MIT, Copyright (c) 2026 Antoine Cellerier.
+- andromeda-office/engine: began from WordCraft (https://github.com/storytold/wordcraft, fe0abc2) and craft-libs
+  (https://github.com/storytold/craft-libs, c09cc99), MIT OR Apache-2.0, Copyright (c) 2026 ArtCraft Team and the WordCraft
+  and craft-libs contributors, with Andromeda's changes (andromeda-office/README.md; licenses/craft.txt).
 - compositor/protocols/server-decoration.xml (KDE) and gtk-shell.xml (GTK): LGPL-2.1-or-later. The other Wayland protocols
   keep the notice in their file; licenses/wayland-protocols.txt has them all.
 
@@ -43,6 +46,13 @@ Data and fonts:
   Copyright (c) Unicode, Inc. (licenses/unicode.txt).
 - andromeda-preview/pdf/data/glyphs.txt: the Adobe Glyph List 2.0 (https://github.com/adobe-type-tools/agl-aglfn),
   BSD-3-Clause, Copyright 2002-2019 Adobe (licenses/adobe-glyph-list.txt). Changed by Andromeda: only the separators.
+- andromeda-office/engine/word-fonts/src/office_fonts.txt: widths and line heights out of the tables of BetterOffice
+  (https://github.com/openooxml/betteroffice, 581fca2), Apache-2.0, Copyright 2026 Elia Hilse, The OpenOOXML Project, and
+  out of fonts under the SIL Open Font License 1.1. Changed by Andromeda: other form, line heights as Word's pages have
+  them (andromeda-office/tools/office_fonts.py).
+- andromeda-office/engine/word-fonts/fonts: Inter, Source Sans 3, Source Serif 4 and JetBrains Mono, SIL Open Font License
+  1.1, each with its text beside it.
+- andromeda-office/engine/proof/data/en-words.dic: the words of Moby Hyphenator II by Grady Ward, public domain.
 - andromeda-ui/assets/fonts: Outfit and the clock fonts in lock/ are under the SIL Open Font License 1.1, each with its text
   beside it. noctalia-tabler.ttf is made from Tabler Icons, MIT, Copyright (c) 2020-2025 Paweł Kuna.
 - andromeda-preview/fonts: made from Noto Serif Devanagari (https://github.com/notofonts/devanagari), SIL Open Font License

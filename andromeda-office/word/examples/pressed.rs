@@ -14,7 +14,6 @@ fn main() {
         let mut roll = move |n: usize| { r ^= r << 13; r ^= r >> 7; r ^= r << 17; (r % n.max(1) as u64) as usize };
         let keys = [Key::Left, Key::Right, Key::Up, Key::Down, Key::Home, Key::End, Key::WordLeft, Key::WordRight, Key::ParagraphUp, Key::ParagraphDown, Key::PageUp, Key::PageDown, Key::Top, Key::Bottom];
         let mut log = String::new();
-        let mut times: Vec<f64> = Vec::new();
         for _ in 0..25 {
             let page = roll(word.count());
             let (w, h) = word.size(page).unwrap();

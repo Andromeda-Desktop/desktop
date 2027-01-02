@@ -451,7 +451,7 @@ package_andromeda-preview-git() {
   # Quick Look serves org.gnome.NautilusPreviewer, the bus name sushi owns.
   conflicts=(sushi)
   meson install --no-rebuild -C build-preview --destdir "$pkgdir"
-  _notices ui crates-preview adobe-glyph-list
+  _notices ui crates-preview adobe-glyph-list craft Apache-2.0
   _pin_depends
 }
 

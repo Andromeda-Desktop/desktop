@@ -240,3 +240,89 @@ fn a_broken_file_is_told_and_breaks_nothing() {
         }
     }
 }
+
+/// Where the line stands that holds `said`: the page, from 0, and how far down.
+fn line(word: &mut Word, said: &str) -> (usize, f64) {
+    caret(word, said);
+    let (page, at) = word.caret().unwrap();
+    (page, at[1])
+}
+
+fn lines(n: usize) -> String {
+    (0..n).map(|i| format!("<w:p><w:r><w:t>Filler {i}</w:t></w:r></w:p>")).collect()
+}
+
+const NEW: &str = r#"<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>"#;
+
+/// `made`, with the settings of Word 2013 and later.
+fn made_new(body: &str) -> Vec<u8> {
+    let old = made(body);
+    let (mut from, mut zip) = (ZipArchive::new(Cursor::new(&old)).unwrap(), ZipWriter::new(Cursor::new(Vec::new())));
+    for i in 0..from.len() {
+        let mut f = from.by_index(i).unwrap();
+        let (name, mut text) = (f.name().unwrap().into_owned(), String::new());
+        f.read_to_string(&mut text).unwrap();
+        if name == "word/_rels/document.xml.rels" {
+            text = text.replace("</Relationships>", r#"<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/></Relationships>"#);
+        }
+        zip.start_file(name, SimpleFileOptions::default()).unwrap();
+        zip.write_all(text.as_bytes()).unwrap();
+    }
+    zip.start_file("word/settings.xml", SimpleFileOptions::default()).unwrap();
+    zip.write_all(NEW.as_bytes()).unwrap();
+    zip.finish().unwrap().into_inner()
+}
+
+// What the next four say was seen in pages that Word itself made.
+
+#[test]
+fn a_box_around_letters_makes_room_for_itself() {
+    let room = |border: &str| {
+        let r = format!(r#"<w:r><w:rPr>{border}</w:rPr><w:t>Boxed</w:t></w:r>"#);
+        let mut word = Word::open(&made(&format!("<w:p>{r}</w:p><w:p><w:r><w:t>Below</w:t></w:r></w:p>")), None).unwrap();
+        line(&mut word, "Below").1
+    };
+    let more = room(r#"<w:bdr w:val="single" w:sz="8" w:space="2" w:color="FF0000"/>"#) - room("");
+    assert!((more - 6.0).abs() < 0.05, "{more}"); // a line of 1 and a gap of 2, above and below
+}
+
+#[test]
+fn a_table_that_stands_in_the_text_goes_on_on_the_next_page() {
+    let rows: String = (0..24).map(|i| format!(r#"<w:tr><w:trPr><w:trHeight w:val="500"/></w:trPr><w:tc><w:tcPr><w:tcW w:w="5000" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>Row {i}.</w:t></w:r></w:p></w:tc></w:tr>"#)).collect();
+    let table = format!(r#"<w:tbl><w:tblPr><w:tblpPr w:leftFromText="180" w:rightFromText="180" w:vertAnchor="text" w:tblpY="1"/><w:tblW w:w="5000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="5000"/></w:tblGrid>{rows}</w:tbl>"#);
+    let body = format!("{}{table}<w:p><w:r><w:t>After</w:t></w:r></w:p>", lines(20));
+    let mut word = Word::open(&made_new(&body), None).unwrap();
+    assert_eq!(line(&mut word, "Row 0.").0, 0);
+    assert_eq!(line(&mut word, "Row 23.").0, 1);
+    // Before Word 2013 it moved whole.
+    let mut word = Word::open(&made(&body), None).unwrap();
+    assert_eq!(line(&mut word, "Row 0.").0, 1);
+}
+
+#[test]
+fn a_cell_that_goes_on_keeps_the_space_before_its_next_paragraph() {
+    let inside: String = (0..40).map(|i| format!(r#"<w:p><w:pPr><w:spacing w:before="400"/></w:pPr><w:r><w:t>Inside {i}.</w:t></w:r></w:p>"#)).collect();
+    let body = format!(r#"<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="5000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="5000" w:type="dxa"/></w:tcPr>{inside}</w:tc></w:tr></w:tbl><w:p/>"#);
+    let mut word = Word::open(&made_new(&body), None).unwrap();
+    let first = (0..40).find(|i| line(&mut word, &format!("Inside {i}.")).0 == 1).unwrap();
+    let down = line(&mut word, &format!("Inside {first}.")).1 - 72.0;
+    assert!((20.0..21.0).contains(&down), "{down}");
+}
+
+#[test]
+fn a_file_without_styles_looks_as_words_own_new_document() {
+    let old = made("<w:p><w:r><w:t>One</w:t></w:r></w:p><w:p><w:r><w:t>Two</w:t></w:r></w:p>");
+    let (mut from, mut zip) = (ZipArchive::new(Cursor::new(&old)).unwrap(), ZipWriter::new(Cursor::new(Vec::new())));
+    for i in 0..from.len() {
+        let mut f = from.by_index(i).unwrap();
+        let (name, mut text) = (f.name().unwrap().into_owned(), String::new());
+        f.read_to_string(&mut text).unwrap();
+        if name != "word/styles.xml" {
+            zip.start_file(name, SimpleFileOptions::default()).unwrap();
+            zip.write_all(text.as_bytes()).unwrap();
+        }
+    }
+    let mut word = Word::open(&zip.finish().unwrap().into_inner(), None).unwrap();
+    let apart = line(&mut word, "Two").1 - line(&mut word, "One").1;
+    assert!((24.0..27.5).contains(&apart), "{apart}"); // 12 points of Aptos at 1.16, and 8 points between
+}

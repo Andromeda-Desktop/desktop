@@ -102,7 +102,7 @@ fn main() {
             assert_eq!(a.len(), b.len());
             let mut changed = 0;
             for i in 0..a.len() {
-                let mut read = |z: &mut dyn FnMut() -> (String, Vec<u8>)| z();
+                let read = |z: &mut dyn FnMut() -> (String, Vec<u8>)| z();
                 let x = read(&mut || { let mut f = a.by_index_raw(i).unwrap(); let mut v = Vec::new(); std::io::Read::read_to_end(&mut f, &mut v).unwrap(); (f.name().unwrap().into_owned(), v) });
                 let y = read(&mut || { let mut f = b.by_index_raw(i).unwrap(); let mut v = Vec::new(); std::io::Read::read_to_end(&mut f, &mut v).unwrap(); (f.name().unwrap().into_owned(), v) });
                 assert_eq!(x.0, y.0);

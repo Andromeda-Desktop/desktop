@@ -141,9 +141,6 @@ impl Word {
         self.pages.pages.get(page).map(|p| page_display(&self.doc, p, &display())).unwrap_or_default()
     }
 
-    #[doc(hidden)]
-    pub fn raw(&self, page: usize) -> Vec<Draw> { self.draws(page) }
-
     /// What a page says: its characters in reading order, a box for each.
     #[must_use]
     pub fn letters(&self, page: usize) -> text::Letters {
