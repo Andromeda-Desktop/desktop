@@ -4518,6 +4518,10 @@ static void render_blur_segments(
   fx_options->current_buffer = target;
 }
 
+// The GPU gets the pass's commands each time this much blur is recorded (about 1.5 ms of an HD 520), so that it draws
+// while the rest is recorded. A pass with less is one submit, made by the render thread.
+#define BLUR_PX_PER_FLUSH 400000
+
 // Blurs the fx_options current_buffer content and returns the blurred framebuffer.
 // Returns NULL when the blur parameters reach 0. A non-NULL final_upsample
 // leaves the last upsample to the caller: the returned framebuffer then holds
@@ -4583,7 +4587,8 @@ static struct fx_framebuffer* get_main_buffer_blur(
   // Make sure that the region doesn't expand past the buffer bounds
   pixman_region32_intersect_rect(&damage, &damage, 0, 0, buffer_bounds.width, buffer_bounds.height);
   frame_stats.blurs++;
-  frame_stats.blur_px += region_area(&damage);
+  const uint64_t blur_px = region_area(&damage);
+  frame_stats.blur_px += blur_px;
 
   // damage region will be scaled, make a temp
   pixman_region32_t scaled_damage;
@@ -4676,6 +4681,13 @@ static struct fx_framebuffer* get_main_buffer_blur(
   pixman_region32_fini(&scaled_damage);
 
   pixman_region32_fini(&damage);
+
+  // Between two targets: a tiled GPU has nothing of the pass target to store here.
+  pass->unflushed_blur_px += blur_px;
+  if (pass->unflushed_blur_px >= BLUR_PX_PER_FLUSH) {
+    pass->unflushed_blur_px = 0;
+    glFlush();
+  }
 
   // Bind back to the default buffer
   fx_framebuffer_bind(pass->buffer);
