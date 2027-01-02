@@ -142,7 +142,10 @@ LockEditorFree::Live* LockEditorFree::liveFor(const Item& item, const GridWidget
       }
     };
     live.widget->setUpdateCallback(refresh);
-    live.widget->setLayoutCallback(refresh);
+    live.widget->setLayoutCallback([refresh, laid = live.laid] {
+      laid->current = false;
+      refresh();
+    });
     live.widget->setRedrawCallback(refresh);
     live.node = m_group->addChild(std::make_unique<Node>());
     live.node->addChild(live.widget->releaseRoot());
@@ -252,7 +255,8 @@ void LockEditorFree::layout(Renderer& renderer, const State& state, float scale)
     if (Live* live = liveFor(item, widget); live != nullptr) {
       live->node->setZIndex(2 * index + 1);
       // As on the lock (LockscreenWidgetsHost::sizeWidget), and in the middle of its box.
-      live->widget->setContentScale(desktop_edit::contentScaleOf(widget, s));
+      const float contentScale = desktop_edit::contentScaleOf(widget, s);
+      live->widget->setContentScale(contentScale);
       if (live->card) {
         live->widget->setBox(box.rect.w, box.rect.h);
       } else {
@@ -264,7 +268,18 @@ void LockEditorFree::layout(Renderer& renderer, const State& state, float scale)
         live->glass->setBackdropLuma(state.luma);
       }
       live->widget->update(renderer);
-      live->widget->layout(renderer);
+      const Live::Laid now{
+          .current = true,
+          .width = box.rect.w,
+          .height = box.rect.h,
+          .scale = contentScale,
+          .radius = Style::scaledRadius(1.0F),
+          .textScale = renderer.textScale(),
+      };
+      if (!live->card || *live->laid != now) {
+        *live->laid = now;
+        live->widget->layout(renderer);
+      }
       const float iw = std::max(1.0F, live->widget->intrinsicWidth());
       const float ih = std::max(1.0F, live->widget->intrinsicHeight());
       live->node->setFrameSize(iw, ih);

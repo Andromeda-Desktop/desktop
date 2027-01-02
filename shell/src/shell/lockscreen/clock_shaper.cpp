@@ -38,27 +38,38 @@ GlassCoverage ClockShaper::clockGlassMask(Renderer& renderer) const {
   if (!m_shows) {
     return source;
   }
-  if (sameInk(source, m_shaped.source)) {
-    for (GlassCoverage* mask : {&m_shaped.source, &m_shaped.mask}) {
-      mask->x = source.x;
-      mask->y = source.y;
-    }
-    m_shaped.shape.x = source.x;
-    m_shaped.shape.y = source.y;
-    if (m_shaped.coarse() && !m_working && !m_rest.active()) {
-      start(std::move(source), false);
-    }
-  } else if (!showed) {
-    ++m_turn;
-    m_shaped = shaped(std::move(source), false);
-  } else if (!m_working) {
+  // Runs while the clock changes or moves; true from the second step on, so that one nudge keeps its points.
+  const auto moves = [this] {
     const bool moving = m_rest.active();
     m_rest.start(moving_glass::kRest, [this] {
       if (m_shaped.coarse() && m_ready) {
         m_ready();
       }
     });
-    start(std::move(source), moving && m_alone);
+    return moving && m_alone;
+  };
+  if (sameInk(source, m_shaped.source)) {
+    const bool moved = source.x != m_shaped.source.x || source.y != m_shaped.source.y;
+    for (GlassCoverage* mask : {&m_shaped.source, &m_shaped.mask}) {
+      mask->x = source.x;
+      mask->y = source.y;
+    }
+    m_shaped.shape.x = source.x;
+    m_shaped.shape.y = source.y;
+    if (moved) {
+      const bool moving = moves();
+      if (moving && !m_working && !m_shaped.coarse() && source.pixelWidth * source.pixelHeight > moving_glass::kMostPixels) {
+        start(std::move(source), true);
+      }
+    } else if (m_shaped.coarse() && !m_working && !m_rest.active()) {
+      start(std::move(source), false);
+    }
+  } else if (!showed) {
+    ++m_turn;
+    m_shaped = shaped(std::move(source), false);
+  } else if (!m_working) {
+    const bool moving = moves();
+    start(std::move(source), moving);
   }
   return m_shaped.mask;
 }

@@ -106,6 +106,18 @@ private:
     AuthRect rect;
   };
   struct Live {
+    // What a card was last laid out for; a card paints everything again on each layout. Its widget drops `current` when
+    // it has something new.
+    struct Laid {
+      bool current = false;
+      float width = 0.0F;
+      float height = 0.0F;
+      float scale = 0.0F;
+      float radius = 0.0F;
+      float textScale = 0.0F;
+      bool operator==(const Laid&) const = default;
+    };
+    std::shared_ptr<Laid> laid = std::make_shared<Laid>();
     std::string id;
     std::string type;
     std::unordered_map<std::string, WidgetSettingValue> settings;

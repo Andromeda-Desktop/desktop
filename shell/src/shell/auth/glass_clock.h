@@ -7,10 +7,10 @@
 
 class Renderer;
 
-// A clock whose look keeps changing, as under a slider or its resize handle, has glass of fewer pixels (coarser()):
-// every step of it is shaped anew and goes to the compositor.
+// A clock that keeps changing, as under a slider, its resize handle or a drag across its surface, has glass of fewer
+// pixels (coarser()): every step of it goes to the compositor, with what stands in front of it cut anew.
 namespace moving_glass {
-  // How long a look stays before it counts as at rest.
+  // How long a clock stays as it is before it counts as at rest.
   inline constexpr std::chrono::milliseconds kRest{150};
   inline constexpr int kMostPixels = 250'000;
 } // namespace moving_glass

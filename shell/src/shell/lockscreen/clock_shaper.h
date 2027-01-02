@@ -10,7 +10,7 @@
 
 // A clock whose glass is shaped on a worker, since that takes longer than a frame for large digits. While a shape is
 // being made the clock keeps the glass it has; a clock that shows none is shaped at once. It is moving_glass while its
-// look keeps changing.
+// look or its place keeps changing.
 class ClockShaper final : public GlassClock {
 public:
   ClockShaper() = default;

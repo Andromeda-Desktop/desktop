@@ -250,7 +250,7 @@ namespace {
     if (!subtreeChanged && !node->paintDirty() && !node->layoutDirty()) {
       return true;
     }
-    if (!node->visible()) {
+    if (!node->visible() || node->opacity() <= 0.0F) {
       Node::takePaintedBounds(node, out);
       return true;
     }
