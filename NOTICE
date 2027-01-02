@@ -52,6 +52,8 @@ Data and fonts:
   them (andromeda-office/tools/office_fonts.py).
 - andromeda-office/engine/word-fonts/fonts: Inter, Source Sans 3, Source Serif 4 and JetBrains Mono, SIL Open Font License
   1.1, each with its text beside it.
+- andromeda-office/engine/proof/tests/data/hu: Hungarian words that only a test reads, MPL-1.1 or MPL-2.0 as sources.json
+  there says, with the texts beside them.
 - andromeda-office/engine/proof/data/en-words.dic: the words of Moby Hyphenator II by Grady Ward, public domain.
 - andromeda-ui/assets/fonts: Outfit and the clock fonts in lock/ are under the SIL Open Font License 1.1, each with its text
   beside it. noctalia-tabler.ttf is made from Tabler Icons, MIT, Copyright (c) 2020-2025 Paweł Kuna.
