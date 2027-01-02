@@ -1914,6 +1914,16 @@ void CairoTextRenderer::measureCursorStopsWrapped(
   }
 }
 
+void CairoTextRenderer::prepare(
+    float contentScale, std::string_view text, float fontSize, float maxWidth, const TextFont& font
+) {
+  maybeSyncFontConfig();
+  if (m_pangoContext == nullptr || text.empty() || !m_caching || maxWidth <= 0.0F || (!font.spans && !font.hangWraps)) {
+    return;
+  }
+  (void)shapeParagraphs(contentScale, text, fontSize * m_textScale, font, maxWidth * contentScale);
+}
+
 void CairoTextRenderer::measureCharSpans(
     float contentScale, std::string_view text, float fontSize, const std::vector<std::size_t>& byteOffsets,
     std::vector<TextCharSpan>& outSpans, const TextFont& font

@@ -284,6 +284,8 @@ public:
   // Lays out only this node at the next frame, after the update and root layout: for content that follows a scroll
   // offset while the node's own size and its parent stay the same.
   void markLocalLayoutDirty();
+  // While set, what changes inside this node lays out this node alone: for new content that leaves its size as it is.
+  void setLaysOutAlone(bool alone) noexcept { m_laysOutAlone = alone; }
   [[nodiscard]] bool localLayoutPending() const noexcept { return m_localLayoutInSubtree; }
   void layoutLocalPending(Renderer& renderer);
   void clearDirty();
@@ -346,6 +348,7 @@ private:
   bool m_visible = true;
   bool m_sliding = false;
   bool m_participatesInLayout = true;
+  bool m_laysOutAlone = false;
   bool m_paintDelegated = false;
   bool m_paintDirty = true;
   bool m_layoutDirty = true;

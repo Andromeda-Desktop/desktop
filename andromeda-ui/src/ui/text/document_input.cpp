@@ -15,6 +15,9 @@ namespace desk::text {
     constexpr std::size_t kPageBytes = 8192;
     constexpr std::size_t kPageLines = 120;
     constexpr std::size_t kStepLines = 16;
+    // Shaped ahead in one frame: a step is ready after three, which is as often as a fast scroll takes one.
+    constexpr std::size_t kAheadLines = 6;
+    constexpr std::size_t kAheadBytes = 2048;
     // Text kept laid out past the viewport while it scrolls: more than one frame of the fastest swipe.
     constexpr float kMinRoom = 200.0F; // px
   }
@@ -65,6 +68,9 @@ namespace desk::text {
     const auto top = rows ? m_start + rows->first : 0;
     m_start = start;
     m_page = m_document->text().read(start, end - start);
+    m_shapedFrom = m_start;
+    m_shapedTo = end;
+    m_ahead.reset();
     m_loaded = m_document->revision();
     m_before = view;
     m_anchor.reset();
@@ -175,7 +181,10 @@ namespace desk::text {
     }
     auto end = std::min(text.lineStart(endLine), last + bytesBelow);
     while (!text.boundary(end)) --end;
-    if (start != m_start || end != pageEnd()) loadPage(start, end, selection());
+    if (start == m_start && end == pageEnd()) return;
+    setLaysOutAlone(true);
+    loadPage(start, end, selection());
+    setLaysOutAlone(false);
   }
 
   bool DocumentInput::wholeDocument() const { return !m_start && pageEnd() == m_document->text().size(); }
@@ -192,7 +201,31 @@ namespace desk::text {
     const auto room = std::max(textViewportHeight() / 2, kMinRoom);
     const bool down = textBelow() < room && pageEnd() < m_document->text().size();
     const bool up = textAbove() < room && m_start;
-    if (down || up) loadAround(m_start + rows->first, m_start + rows->last, down);
+    const auto top = m_start + rows->first;
+    const auto before = std::exchange(m_top, top);
+    if (down || up) loadAround(top, m_start + rows->last, down);
+    else if (top != before) prepareAhead(top > before);
+  }
+
+  void DocumentInput::prepareAhead(bool down) {
+    const auto reach = std::max(textViewportHeight() / 2, kMinRoom) + static_cast<float>(kStepLines) * currentLineHeight();
+    if ((down ? textBelow() : textAbove()) > reach) return;
+    const auto& text = m_document->text();
+    const auto less = [](std::size_t line, std::size_t by) { return line > by ? line - by : 0; };
+    auto first = m_shapedTo, last = m_shapedFrom;
+    if (down) last = text.lineStart(std::min(text.lineAt(first) + kAheadLines, text.lineAt(pageEnd()) + kStepLines));
+    else first = text.lineStart(std::max(less(text.lineAt(last), kAheadLines), less(text.lineAt(m_start), kStepLines)));
+    if (first >= last || last - first > kAheadBytes) return;
+    (down ? m_shapedTo : m_shapedFrom) = down ? last : first;
+    m_ahead = {first, last};
+    markLocalLayoutDirty();
+  }
+
+  void DocumentInput::doLayout(Renderer& renderer) {
+    Input::doLayout(renderer);
+    if (const auto ahead = std::exchange(m_ahead, std::nullopt); ahead && current()) {
+      prepareText(renderer, m_document->text().read(ahead->first, ahead->second - ahead->first));
+    }
   }
 
   // By lines: the rows of the document outside the page are not known.

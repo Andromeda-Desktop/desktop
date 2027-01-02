@@ -879,9 +879,11 @@ namespace {
         out.push_back({static_cast<float>(column) * kAdvance, static_cast<float>(row) * kRow, kRow});
       }
     }
+    void prepareText(std::string_view text, float, float, const TextFont&) override { prepared += text; }
     TextMetrics measureGlyph(char32_t, float) override { return {}; }
     TextureManager& textureManager() override { std::abort(); }
     [[nodiscard]] float renderScale() const noexcept override { return 1.0F; }
+    std::string prepared;
   };
 
   struct ScrollBench {
@@ -970,6 +972,43 @@ namespace {
     }
     const auto last = end.input.visibleAt(lines.size());
     check(last && last->y > 250.0F, "text pulled past the end of the document returns to it");
+  }
+
+  // A load while the page scrolls costs its frame neither the window's layout nor the shaping of the new lines.
+  void scrollLoadsAreReady() {
+    std::string lines;
+    for (int i = 0; i < 2000; ++i) lines += "line " + std::to_string(i) + "\n";
+    GridRenderer renderer;
+    Node window;
+    auto* field = static_cast<DocumentInput*>(
+        window.addChild(std::make_unique<DocumentInput>(std::make_shared<Document>(lines), Selection{}))
+    );
+    field->setSize(400.0F, 300.0F);
+    field->layout(renderer);
+    window.clearLayoutDirty();
+    window.layoutLocalPending(renderer);
+    const auto end = [&] { return field->firstByte() + field->value().size(); };
+    for (const float px : {16.0F, -16.0F}) {
+      int loads = 0;
+      for (int i = 0; i < 500; ++i) {
+        const auto first = field->firstByte(), last = end();
+        InputClock::now += 8;
+        const auto scale = InputArea::PointerData{.axisSource = AxisSource::Finger, .axisValue = 1.0}.scrollDelta(1.0F);
+        field->inputArea()->dispatchAxis(100.0F, 100.0F, PointerAxis::Vertical, AxisSource::Finger, px / scale, 0, 0, 0.0F);
+        check(!window.layoutDirty(), "scrolling never lays out the window");
+        const auto added = px > 0 && end() > last ? lines.substr(last, end() - last)
+            : px < 0 && field->firstByte() < first ? lines.substr(field->firstByte(), first - field->firstByte())
+                                                   : std::string{};
+        for (std::size_t at = 0; at < added.size(); at = added.find('\n', at) + 1) {
+          const auto line = added.substr(at, added.find('\n', at) + 1 - at);
+          check(renderer.prepared.find(line) != std::string::npos, "a line that joins the page was shaped before");
+        }
+        loads += added.empty() ? 0 : 1;
+        window.layoutLocalPending(renderer);
+      }
+      check(loads > 5, "the page grew while it scrolled");
+      renderer.prepared.clear();
+    }
   }
 
   // A search marks only the matches in these bytes, so they cover the rows on screen and follow them.
@@ -1121,6 +1160,7 @@ TEST_MAIN(text_document) {
   typingInput();
   editFilter();
   scrolling();
+  scrollLoadsAreReady();
   visibleRange();
   rebuiltField();
   followsAnotherField();

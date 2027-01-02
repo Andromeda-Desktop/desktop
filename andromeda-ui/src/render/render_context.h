@@ -137,6 +137,9 @@ private:
       float scale, std::string_view text, float fontSize, const std::vector<std::size_t>& byteOffsets, float maxWidth,
       std::vector<TextCursorStop>& outStops, const TextFont& font
   );
+  void prepareTextScaled(float scale, std::string_view text, float fontSize, float maxWidth, const TextFont& font) {
+    m_textRenderer.prepare(scale, text, fontSize, maxWidth, font);
+  }
   void measureTextCharSpansScaled(
       float scale, std::string_view text, float fontSize, const std::vector<std::size_t>& byteOffsets,
       std::vector<TextCharSpan>& outSpans, const TextFont& font
