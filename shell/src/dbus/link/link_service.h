@@ -368,9 +368,9 @@ private:
   LatestRequest m_pairingRequest;
   std::optional<LinkPairingOutcome> m_outcome;
   bool m_available = false;
-  // Last member: expires first, so a worker reply never reaches a dying service.
   // The last LinkApp: a link on its way in, and the phone's app that opens it.
   std::string m_appLink;
   std::string m_appLabel;
+  // Last member: expires first, so a worker reply never reaches a dying service.
   std::shared_ptr<int> m_alive = std::make_shared<int>(0);
 };
