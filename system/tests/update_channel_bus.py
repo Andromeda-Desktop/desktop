@@ -55,6 +55,18 @@ def fixture(backend, work, early):
     hold = f'if [ -p "{work}/hold" ]; then touch "{work}/held"; read -r go < "{work}/hold"; fi'
     tool("flatpak", "exit 0")
     tool("snap", 'echo "All snaps up to date."')
+    # The bus fixture tests authority, locking and source mutation. The offline
+    # signed-index fixture exercises real GPG separately; no live Stable is required.
+    tool("curl", f'''test "$HTTPS_PROXY" = http://example.invalid:8123
+    test "$NO_PROXY" = packages.example.invalid
+    test -f "{work}/published" || exit 22
+    while [ "$1" != "-o" ]; do shift; done
+    printf 'fixture' > "$2"''')
+    tool("gpg", '''case " $* " in
+      *" --decrypt "*)
+        while [ "$1" != "--output" ]; do shift; done
+        printf 'SHA256:\n %s 7 Packages.gz\n' "$(printf fixture | sha256sum | cut -d' ' -f1)" > "$2";;
+    esac''')
     if backend == "arch":
         (work / "db").mkdir()
         conf = Path("/etc/pacman.conf")
@@ -67,7 +79,8 @@ def fixture(backend, work, early):
         return source, [work / "db/db.lck"]
 
     source = Path("/etc/apt/sources.list.d/andromeda.list")
-    source.parent.mkdir(parents=True)
+    # Distribution images normally already provide /etc/apt/sources.list.d.
+    source.parent.mkdir(parents=True, exist_ok=True)
     source.write_bytes(f"# source\r\ndeb [signed-by=/etc/keyrings/andromeda.asc] {early} ./\r\n".encode())
     for directory in ("dpkg", "lists", "archives"):
         (work / directory).mkdir()
@@ -126,7 +139,8 @@ def exercise(backend, update_bin, helper_bin, work):
     env = dict(os.environ, PATH=f"{work}/bin:{os.environ['PATH']}", STATE_DIRECTORY=str(work / "root-state"),
                XDG_CACHE_HOME=str(work / "cache"), XDG_STATE_HOME=str(work / "state"),
                DBUS_SYSTEM_BUS_ADDRESS=os.environ["DBUS_SESSION_BUS_ADDRESS"],
-               ANDROMEDA_UPDATE_FEED="http://127.0.0.1:1/")
+               ANDROMEDA_UPDATE_FEED="http://127.0.0.1:1/",
+               HTTPS_PROXY="http://example.invalid:8123", NO_PROXY="packages.example.invalid")
 
     def call(name, method, *args, iface=None):
         answer = []
@@ -179,6 +193,10 @@ def exercise(backend, update_bin, helper_bin, work):
             with package_lock(backend, lock):
                 fails(HELPER, "stable", "Failed", "unable to lock database")
                 assert source.read_bytes() == original and prop("Channel") == "early"
+
+        fails(HELPER, "stable", "Failed", "update source unchanged")
+        assert source.read_bytes() == original and prop("Channel") == "early"
+        (work / "published").touch()
 
         gate = work / "hold"
         os.mkfifo(gate)

@@ -76,6 +76,8 @@ pub struct Source {
 }
 
 pub struct Change {
+    /// Canonical target, selected from the recognized release pair (not arbitrary source text).
+    pub target: &'static str,
     pub path: PathBuf,
     pub before: Vec<u8>,
     pub after: Vec<u8>,
@@ -124,7 +126,7 @@ impl Source {
         }
         let mut after = self.line.bytes.clone();
         after.splice(self.line.url, self.pair[index].bytes());
-        Some(Change { path: self.line.path, before: self.line.bytes, after })
+        Some(Change { target: self.pair[index], path: self.line.path, before: self.line.bytes, after })
     }
 }
 

@@ -596,9 +596,14 @@ impl Helper {
         self.refuse_if_running()?;
         authorize(conn, &header, "org.andromeda.update.set-channel").await?;
         let turn = self.quiet_change().ok_or_else(|| zbus::fdo::Error::Failed("an update already runs".into()))?;
+        let relay = if channel == Channel::Stable {
+            Relay::of(andromeda_rt::bus::caller(conn, &header).await?.uid)
+        } else {
+            None
+        };
         let changed = tokio::task::spawn_blocking(move || {
             let _turn = turn;
-            crate::channel::set(channel)
+            crate::channel::set(channel, relay.as_ref())
         })
         .await
         .map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?
