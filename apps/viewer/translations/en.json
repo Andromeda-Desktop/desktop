@@ -218,6 +218,16 @@
     "hide": "Hide",
     "pages": "Pages"
   },
+  "bar": {
+    "text": "Text",
+    "more": "More to add",
+    "done": "Done",
+    "arrange": "All pages side by side",
+    "change": "Change",
+    "more-with": "More",
+    "note-hint": "Press where the note goes",
+    "link-hint": "Choose the words that lead somewhere, or draw a box"
+  },
   "tools": {
     "highlight": "Highlight",
     "underline": "Underline",
@@ -736,6 +746,7 @@
     "again": "Make a New One"
   },
   "hide": {
+    "list": "Found in this file and words to hide",
     "found": "Found in this file",
     "looking": "Looking through the file…",
     "nothing": "Nothing was found by itself. Type words in the field above, or drag over them on the page.",

@@ -5,6 +5,7 @@
 #include "comparison.h"
 #include "core/log.h"
 #include "notes_view.h"
+#include "tokens/page.h"
 #include "ui/controls/button.h"
 #include "ui/controls/scroll_view.h"
 #include "ui/style.h"
@@ -270,8 +271,9 @@ namespace viewer {
                 return;
               }
               const float margin = Tokens::spaceP24 * m_window.uiScale();
-              const float top = m_model.pageBox(page).y0 + area.y0 * m_model.zoom() - margin;
-              const float bottom = m_model.pageBox(page).y0 + area.y1 * m_model.zoom() + margin;
+              const float from = Tokens::componentPagePadding * m_window.uiScale() + m_model.pageBox(page).y0; // in what scrolls
+              const float top = from + area.y0 * m_model.zoom() - margin;
+              const float bottom = from + area.y1 * m_model.zoom() + margin;
               const float view = m_scroll->height() - barSpace();
               if (const float at = m_scroll->scrollTarget(); bottom - top < view && (top < at || bottom > at + view)) {
                 m_scroll->glideTo(std::max(0.0F, top < at ? top : bottom - view));

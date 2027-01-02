@@ -489,6 +489,10 @@ namespace viewer {
 
   void HideView::addTools(Flex& bar, bool wide) {
     const float s = m_host.window->uiScale();
+    const float side = Tokens::sizeControlM * s;
+    bar.addChild(ui::button({.glyph = std::string("list-search"), .glyphSize = Tokens::sizeSymbol * s, .selected = m_side != nullptr,
+                             .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("viewer.hide.list"), .radius = side / 2.0F, .width = side, .height = side,
+                             .onClick = [this] { m_host.list(); }}));
     const auto boxes = m_list.boxes();
     if (wide || boxes.empty()) {
       auto told = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s});

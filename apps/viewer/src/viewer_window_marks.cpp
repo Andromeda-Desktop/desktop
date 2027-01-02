@@ -145,7 +145,7 @@ namespace viewer {
 
   // ---- marks on words ----
 
-  void ViewerWindow::markSelection(std::uint32_t kind) {
+  void ViewerWindow::markSelection(std::uint32_t kind, std::function<void(std::size_t page, std::uint32_t id)> done) {
     if (!m_selection) {
       return;
     }
@@ -191,7 +191,12 @@ namespace viewer {
       }});
       fillMarks(page);
       change({.msg = {.op = preview::op::AnnotAdd, .a = static_cast<std::uint32_t>(page), .b = kind, .c = rgb}, .body = annot::wordsBody(rects)},
-             [this, kept](std::uint32_t) { inkTaken(kept); }, [this, kept](std::uint32_t) { inkDropped(kept); });
+             [this, kept, page, done = std::exchange(done, {})](std::uint32_t id) {
+               inkTaken(kept);
+               if (done) {
+                 done(page, id);
+               }
+             }, [this, kept](std::uint32_t) { inkDropped(kept); });
     }
   }
 

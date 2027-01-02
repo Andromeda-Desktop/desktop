@@ -26,6 +26,7 @@ namespace viewer {
         .size = [this](std::size_t page) { return m_model.pageSize(page); },
         .shown = [this](std::size_t page, const RectF& area) { return fromFile(page, area); },
         .turned = [this](std::size_t page) { return renderPage(page); },
+        .picture = [this](std::size_t page) { return pictureOf(page); },
         .paper = [this] { return paperSpec(m_paper); },
         .ink = [this] { return inkSpec(m_paper); },
         .link =
@@ -167,7 +168,7 @@ namespace viewer {
       m_flow->start(*m_restorePage, 0.0F, std::exchange(m_restoreBlock, 0));
       m_restorePage.reset();
     }
-    return m_flow->build(barSpace());
+    return m_flow->build(barSpace(true));
   }
 
   std::vector<FlowView::Tint> ViewerWindow::flowTints(std::size_t page) const {

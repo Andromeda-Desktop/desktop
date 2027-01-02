@@ -2,6 +2,7 @@
 
 #include "app/app_window.h"
 #include "core/deferred_call.h"
+#include "i18n/i18n.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/flex.h"
@@ -9,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <xkbcommon/xkbcommon-keysyms.h>
 
 // Hide in the window: a press or a drag on a page picks what goes.
 namespace viewer {
@@ -32,7 +34,7 @@ namespace viewer {
             refreshMarks();
           }
         },
-        .bars = [this] { refreshBars(); },
+        .list = [this] { toggleHidePanel(); }, .bars = [this] { refreshBars(); },
         .sidebar = [this] {
           if (hiding()) {
             refreshHideList();
@@ -78,11 +80,75 @@ namespace viewer {
           old.push_back(m_hideSide->removeChild(m_hideSide->children().back().get()));
         }
         m_window.input().forgetDetached();
-        auto list = m_hideView->buildSidebar(m_sidebarWidth);
+        auto list = m_hideView->buildSidebar(m_hideSide->width());
         m_hideSide->addChild(std::move(list));
       });
       m_window.input().syncPointerHover();
     });
+  }
+
+  // Beside the pages where there is room for both, else over them, and only when it is asked for.
+  float ViewerWindow::besideWidth(float area) const {
+    const float s = m_window.uiScale();
+    return hiding() && m_hideShown && area >= kHideBeside * s ? kHidePanel * s : 0.0F;
+  }
+
+  void ViewerWindow::toggleHidePanel() {
+    m_hideShown = !m_hideShown;
+    rebuild(kPages);
+  }
+
+  // What goes: words that are typed, what the file has of numbers and addresses, and what is inside it but on no page.
+  std::unique_ptr<Node> ViewerWindow::buildHidePanel(float width, float height) {
+    const float s = m_window.uiScale();
+    const float pad = Tokens::spaceP12 * s;
+    const float inner = width - 2.0F * pad;
+    auto panel = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * s, .width = width, .height = height});
+    panel->setPadding(Tokens::spaceP8 * s, pad, pad, pad);
+    panel->addChild(ui::searchCapsule({
+        .out = &m_hideInput, .placeholder = i18n::tr("viewer.hide.type"), .height = Tokens::sizeControlL, .scale = s,
+        .onChange = [this](const std::string& text) { m_hideView->type(text); },
+        .onSubmit = [this](const std::string& text) {
+          m_hideView->take(text);
+          m_hideInput->setValue("");
+        },
+        .onKeyEvent = [this](std::uint32_t sym, std::uint32_t) {
+          if (sym != XKB_KEY_Escape || m_hideInput->value().empty()) {
+            return false;
+          }
+          m_hideInput->setValue("");
+          m_hideView->type({});
+          return true;
+        }}));
+    m_hideInput->inputArea()->setTabFocusKey("hide");
+    auto side = ui::column({.out = &m_hideSide, .align = FlexAlign::Stretch, .width = inner, .flexGrow = 1.0F});
+    side->addChild(m_hideView->buildSidebar(inner));
+    panel->addChild(std::move(side));
+    return panel;
+  }
+
+  void ViewerWindow::addHidePanel(Renderer& renderer) {
+    if (!hiding() || !m_hideShown || besideWidth(m_areaWidth) > 0.0F) {
+      return;
+    }
+    const float s = m_window.uiScale();
+    const float edge = Tokens::spaceP12 * s;
+    const float width = std::min(kHidePanel * s, m_areaWidth - 2.0F * edge);
+    const float height = std::max(160.0F * s, m_areaHeight - barSpace(true) - 2.0F * edge);
+    const float radius = Style::scaledRadius(Tokens::radiusR12, s);
+    auto card = ui::node({.width = width, .height = height, .zIndex = 21, .participatesInLayout = false});
+    auto shadow = ui::box({.fill = colorSpecFromRole(ColorRole::Shadow, isResolvedLightTheme() ? Tokens::elevationE3.keyLight : Tokens::elevationE3.keyDark),
+                           .radius = radius, .participatesInLayout = false});
+    shadow->setShadow(Tokens::elevationE3.keyBlur * s, Tokens::elevationE3.keyY * s);
+    shadow->setFrameSize(width, height);
+    shadow->setPosition(0.0F, Tokens::elevationE3.keyY * s);
+    card->addChild(std::move(shadow));
+    card->addChild(ui::box({.fill = colorSpecFromRole(ColorRole::Popover), .radius = radius, .width = width, .height = height}));
+    auto panel = buildHidePanel(width, height);
+    panel->layout(renderer);
+    card->addChild(std::move(panel));
+    card->setPosition(m_areaWidth - edge - width, edge);
+    m_root->addChild(std::move(card));
   }
 
   void ViewerWindow::hidePress(std::size_t page, float x, float y, bool pressed) {

@@ -40,6 +40,7 @@ namespace viewer {
       std::function<std::size_t()> pages;
       std::function<RectF(std::size_t page, const RectF& area)> shown; // an area of the file as the page shows
       std::function<void()> marks;                                     // draws them again
+      std::function<void()> list; // shows or puts away what it found
       std::function<void()> bars;
       std::function<void()> sidebar;
       std::function<void(std::size_t page, const RectF& shown)> reveal;

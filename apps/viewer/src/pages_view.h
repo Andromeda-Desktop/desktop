@@ -92,6 +92,9 @@ namespace viewer {
     void blank();
     void ownFile();
     void pickSource();
+    void choose(const std::vector<std::size_t>& pages) { m_grid.choose(pages); }
+    void move(std::size_t gap); // the chosen pages there
+    void menu(float x, float y, bool grid = true); // for the chosen pages; `grid`: over this view
     void split(); // opens the popover for that
     void numbers();   // and those of the bar above: what stands at the edges of the pages
     void watermark();
@@ -122,7 +125,6 @@ namespace viewer {
       std::size_t all = 0; // pages of the document by then
     };
     void arrange(const Order& order, std::optional<Coming> choose = std::nullopt);
-    void menu(float x, float y);
     void drag(PageGrid::Drag phase, float x, float y, bool ours);
     [[nodiscard]] std::size_t afterChosen() const; // the gap after the last chosen page, or the end
     void put(std::shared_ptr<preview::SharedFd> pdf, std::size_t gap, std::function<void()> refused);

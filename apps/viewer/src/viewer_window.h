@@ -43,6 +43,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -208,7 +209,7 @@ namespace viewer {
     [[nodiscard]] bool sealed() const noexcept { return !m_seals.empty(); }
     [[nodiscard]] bool unlocked() const noexcept { return m_unlocked; }
     [[nodiscard]] bool failed() const noexcept { return m_mode == Mode::Error; }
-    void fitWords(float width); // the pages have this width now
+    void fitButtons(float width); // the pages have this width now
     [[nodiscard]] bool loading() const noexcept { return m_mode == Mode::Loading; }
     // The sidebar's switch (Pages, Outline, Results) and its list; null when there is no page list.
     [[nodiscard]] std::unique_ptr<Node> buildSidebarList(Renderer& renderer, float width);
@@ -266,8 +267,9 @@ namespace viewer {
         m_pagesView->endAim();
       }
     }
-    // px at the lower edge that the floating bars take.
-    [[nodiscard]] float barSpace() const;
+    // px at the lower edge that the floating bars take, with the strip above them when it shows.
+    [[nodiscard]] float barSpace() const { return barSpace(m_strip); }
+    [[nodiscard]] float barSpace(bool strip) const;
     [[nodiscard]] float barBottom() const; // from the bars to the lower edge
     void coverBars(bool covered);          // a message stands in their place
     // The caption shows a find button while the sidebar is hidden.
@@ -294,6 +296,11 @@ namespace viewer {
 
   private:
     enum class Mode : std::uint8_t { Empty, Loading, Locked, Pdf, Image, Error };
+    struct Picture {
+      TextureHandle texture;
+      int turn = 0; // of the page when it was drawn
+      std::uint64_t age = 0;
+    };
     struct Page {
       std::shared_ptr<preview::MappedFd> pixels;
       std::uint32_t width = 0;
@@ -305,6 +312,7 @@ namespace viewer {
       TextureHandle texture;
       int nextTurn = 0; // of the page when the pixels, or `next`, were drawn
       int turn = 0;     // when `texture` was
+      Picture small; // of one that takes long to draw: it stays when the page is let go and stands in for the next
     };
     struct Job {
       enum class Kind : std::uint8_t { Page, Tile, Thumb };
@@ -415,15 +423,28 @@ namespace viewer {
     void pageMenu(std::size_t page, const annot::Point& at, float x, float y);
     // What a tool of Mark puts on the page: preview::kAnnot*.
     [[nodiscard]] static std::uint32_t markKind(Tool tool);
-    void markSelection(std::uint32_t kind); // the selected words get a mark
-    // The bars that float over the lower edge of the pages: the tools of the word in hand, and page and zoom.
+    // The selected words get a mark; `done` hears its id.
+    void markSelection(std::uint32_t kind, std::function<void(std::size_t page, std::uint32_t id)> done = {});
+    // The bars that float over the lower edge of the pages: the tools, page and zoom, and above them a strip for the tool in hand.
     void addBars(Renderer& renderer);
     void refreshBars(); // after the event that asked
-    [[nodiscard]] std::unique_ptr<Flex> buildToolBar(bool wide);
+    [[nodiscard]] std::unique_ptr<Flex> buildToolBar(int fit);
+    [[nodiscard]] std::unique_ptr<Flex> buildStrip(bool wide);
+    [[nodiscard]] std::unique_ptr<Flex> buildToolStrip(bool wide);
     [[nodiscard]] std::unique_ptr<Flex> buildPageBar(bool wide);
     [[nodiscard]] std::unique_ptr<Node> buildZoom(bool framed);
     void fillBars(Renderer& renderer);
-    void wordMenu();
+    void takeTool(Tool tool); // one of the bar
+    void moreTools(Button* plus);
+    // What can be done with the words that are chosen, on a bar beside them while reading (viewer_window_chosen.cpp).
+    [[nodiscard]] bool chosenWords() const;
+    void syncChosenBar(); // after the event that asked
+    void placeChosenBar();
+    void dropChosenBar();
+    [[nodiscard]] std::unique_ptr<Node> buildChosenBar(Renderer& renderer, bool wide);
+    void noteChosen();
+    void changeChosen();
+    void hideChosen();
     // The colour the next mark of a kind gets: the last one picked. Lines and shapes share one, and the pen's width.
     [[nodiscard]] const HighlightColor& markColor(std::uint32_t kind) const;
     void setMarkColor(std::uint32_t kind, const HighlightColor& color);
@@ -515,6 +536,10 @@ namespace viewer {
     // A page shows its texture, or its small picture until that one comes, turned as the page is now.
     void dressPage(Renderer& renderer, std::size_t page);
     void dressImage(Renderer& renderer, Image* image, std::size_t page, const Page& own, const Page& other) const;
+    void keepSmall(std::size_t page);
+    void dropSmall(Page& page);
+    // What there is of a page as it stands now, its own size or smaller.
+    [[nodiscard]] TextureHandle pictureOf(std::size_t page);
     // After an edit or a zoom a page keeps what it shows until all of the new is there, then it changes in one frame:
     // its picture, the tiles in view, and the ink that stood for what was not drawn yet.
     void swapPage(std::size_t page) { m_swaps.insert(page); }
@@ -576,6 +601,11 @@ namespace viewer {
     void onPagePress(std::size_t page, float x, float y, bool pressed, std::uint32_t time);
     void goToPage(std::size_t page);
     [[nodiscard]] float pageTop(std::size_t page) const;
+    // To a place down the column. A long way is taken once the pages there are drawn, so none of them passes as white.
+    void goTo(float top);
+    void arrive();
+    [[nodiscard]] bool drawnAhead() const;
+    [[nodiscard]] std::pair<std::size_t, std::size_t> wayTo(float goal) const; // the pages that pass on it
     void onPageMotion(float x, float y, bool even);
     // Changes to the document (viewer_window_edit.cpp). The helper makes them, in the order they are sent, and holds
     // the undo history; its reply says which pages to draw again.
@@ -639,6 +669,36 @@ namespace viewer {
     void hideSettle();
     void drawHide(Node& layer, std::size_t page);
     void refreshHideList();
+    static constexpr float kHidePanel = 264.0F;  // wide
+    static constexpr float kHideBeside = 720.0F; // from here the panel stands beside the pages
+    [[nodiscard]] float besideWidth(float area) const;
+    void toggleHidePanel();
+    [[nodiscard]] std::unique_ptr<Node> buildHidePanel(float width, float height);
+    void addHidePanel(Renderer& renderer);
+    bool m_hideShown = false;
+    Input* m_hideInput = nullptr;
+    // The small pages of the sidebar: they are chosen, carried to another place, turned and taken out there.
+    void thumbPress(std::size_t page, const InputArea::PointerData& d);
+    void thumbMotion(const InputArea::PointerData& d);
+    void chooseThumbs(std::set<std::size_t> pages);
+    void endThumbDrag();
+    [[nodiscard]] std::optional<std::size_t> thumbGap(float sceneX, float sceneY); // shows the line there
+    [[nodiscard]] std::unique_ptr<Node> buildThumbChoice(std::size_t page, float width, float height);
+    PagesView& pagesFor(const std::set<std::size_t>& pages); // with these chosen
+    std::set<std::size_t> m_thumbChosen; // none: the page that is read
+    std::size_t m_thumbAnchor = 0;
+    std::vector<Node*> m_thumbMarks;     // what shows that one is chosen
+    Box* m_thumbLine = nullptr;          // where the pages that are dragged go
+    struct ThumbDrag {
+      std::size_t page = 0;
+      float x = 0.0F; // in the scene
+      float y = 0.0F;
+      bool plain = true; // released in place it goes there
+      bool moves = false;
+    };
+    std::optional<ThumbDrag> m_thumbDrag;
+    ScrollView::DragHover m_thumbEdge;
+
     // A press on a page while it hides, in points of the page as it shows: over words it takes them, else a part of the page.
     struct HideDrag {
       enum class Kind : std::uint8_t { Unknown, Words, Part };
@@ -1018,6 +1078,9 @@ namespace viewer {
     bool m_requestsSoon = false;
     std::vector<Job> m_jobs;
     Timer m_sharpen; // a zoom that came to rest
+    std::optional<float> m_ahead; // where a long way leads to, while its pages are drawn
+    float m_aheadFrom = 0.0F;     // and where the view was going before
+    Timer m_aheadWait;
     bool m_exact = false;
     float m_pixels = 1.0F;    // device px per logical px m_jobs was last made for
     float m_queuedTop = 0.0F; // the scroll offset m_jobs was last made for
@@ -1033,6 +1096,7 @@ namespace viewer {
     std::vector<Node*> m_tileLayers;
     // Textures of evicted pages; build() unloads them, as only it has the renderer.
     std::vector<TextureHandle> m_dropped;
+    std::chrono::steady_clock::time_point m_drew{}; // when the helper last had a page or a tile ready
     ScrollView* m_thumbScroll = nullptr;
     ScrollView* m_scroll = nullptr;  // vertical; holds m_hscroll, which pans a zoomed page sideways
     ScrollView* m_hscroll = nullptr;
@@ -1047,22 +1111,19 @@ namespace viewer {
     Button* m_zoomOut = nullptr;
     Button* m_zoomIn = nullptr;
     Button* m_findButton = nullptr;
-    Segmented* m_wordSwitch = nullptr; // the words of a caption with room for them; null in a split pane
-    enum class CaptionFit : std::uint8_t { All, Close, OneWord, NoShare, SaveAlone };
+    enum class CaptionFit : std::uint8_t { All, NoShare, SaveAlone };
     CaptionFit m_captionFit = CaptionFit::All;
     [[nodiscard]] CaptionFit captionFit(float width) const;
-    Button* m_wordButton = nullptr;    // the word in hand in a split pane's caption
     Node* m_root = nullptr;            // what build() made
     Node* m_bars = nullptr;            // over the pages
     bool m_barsCovered = false;
-    struct BarPlace {
-      float area = 0.0F; // the width they stand in
-      float x = 0.0F;
-    } m_markBar; // where the bars stand under Mark
+    bool m_strip = false;              // one stands above the bar
+    bool m_fewTools = false;           // some of the bar are in the menu of its plus
+    Node* m_chosenBar = nullptr;       // over the pages
+    bool m_chosenDue = false;
     bool m_barsDue = false;            // a refresh waits for the end of the event
-    Segmented* m_toolSwitch = nullptr; // the tools of the word in hand
+    Segmented* m_toolSwitch = nullptr; // the kinds of the tool in hand
     Button* m_filledLabel = nullptr;
-    Button* m_saveButton = nullptr;
     void forgetTools(); // the bar that held them is going
     std::vector<Node*> m_colorRings; // of the mark tool's colours
     void zoomMenu();
@@ -1121,7 +1182,8 @@ namespace viewer {
 
     Tool m_tool = Tool::Select;
     Tool m_markTool = Tool::Highlight; // the last one under its word
-    Tool m_shapeTool = Tool::Arrow;    // and the last shape
+    Tool m_wordTool = Tool::Highlight; // the last one for words, and for drawing
+    Tool m_drawTool = Tool::Draw;
     Tool m_signTool = Tool::Type;
     // How many changes the helper's document holds, and how many when the file on disk, or a copy, last matched; empty
     // once undo went below that and another change came.
@@ -1368,11 +1430,6 @@ namespace viewer {
     float m_textButtonWidth = 0.0F;
     std::unique_ptr<PageReader> m_reader; // null without a session bus; after what its hooks use
   };
-
-  // The words in the caption that work today, in ViewerWindow::Word's order.
-  [[nodiscard]] std::span<const ViewerWindow::Word> captionWords();
-  [[nodiscard]] std::size_t captionIndex(ViewerWindow::Word word); // in those
-  [[nodiscard]] std::string wordName(ViewerWindow::Word word);
 
   // The colour of a page, and of what is written on it.
   [[nodiscard]] ColorSpec paperSpec(ViewerWindow::Paper paper);

@@ -298,6 +298,8 @@ namespace viewer {
     m_host.change({.op = preview::op::PagesArrange}, bytesOf(order), nullptr, {}, {});
   }
 
+  void PagesView::move(std::size_t gap) { arrange(movedTo(m_grid.count(), m_grid.chosen(), gap)); }
+
   std::size_t PagesView::afterChosen() const {
     const std::vector<std::size_t> chosen = m_grid.chosen();
     return chosen.empty() ? m_grid.count() : chosen.back() + 1;
@@ -389,11 +391,11 @@ namespace viewer {
     });
   }
 
-  void PagesView::menu(float x, float y) {
+  void PagesView::menu(float x, float y, bool grid) {
     enum : std::int32_t { kRead = 1, kRight, kLeft, kTwice, kBlank, kOwn, kOut };
     const bool one = m_grid.chosenCount() == 1;
     std::vector<ContextMenuControlEntry> entries;
-    if (one) {
+    if (one && grid) {
       entries.push_back({.id = kRead, .label = i18n::tr("viewer.pages.read")});
       entries.push_back({.separator = true});
     }
