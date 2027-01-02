@@ -939,8 +939,12 @@ void RenderContext::renderNode(
     return;
   }
 
-  const Mat3 worldTransform = parentTransform * node->localTransform();
   const float effectiveOpacity = ignoreNodeOpacity ? parentOpacity : parentOpacity * node->opacity();
+  // It adds no damage either (collectDamage).
+  if (effectiveOpacity <= 0.0F) {
+    return;
+  }
+  const Mat3 worldTransform = parentTransform * node->localTransform();
   float boundsLeft = 0.0F;
   float boundsTop = 0.0F;
   float boundsRight = 0.0F;
