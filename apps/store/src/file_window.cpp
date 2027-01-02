@@ -338,7 +338,7 @@ std::unique_ptr<Node> FileWindow::button(const std::string& name, bool primary, 
   if (isResolvedLightTheme()) {
     plain.normal.bg = colorSpecFromRole(ColorRole::Card);
   }
-  auto made = ui::button({.text = name, .variant = primary ? ButtonVariant::Primary : ButtonVariant::Default,
+  auto made = ui::button({.text = name, .fontSize = Tokens::typeBody.size * m_scale, .variant = primary ? ButtonVariant::Primary : ButtonVariant::Default,
                           .paddingH = Tokens::spaceP20 * m_scale, .radius = height / 2.0F, .onClick = std::move(press),
                           .configure = [](Button& b) { b.setTabStop(true); }});
   if (!primary) {

@@ -93,6 +93,20 @@ public:
   [[nodiscard]] const std::vector<std::string>& refused(const std::string& id);
   void refuse(const std::string& id, const std::vector<std::string>& words, bool refuse);
 
+  // The places with a switch, and the catalogues the user added; nullptr until both are known.
+  struct Origins {
+    std::vector<StoreOrigin> places;
+    std::vector<StoreOrigin> own;
+  };
+  [[nodiscard]] const Origins* origins();
+  void setOrigin(const std::string& id, bool on);
+  void addCatalogue(const std::string& link);
+  void removeCatalogue(const std::string& address);
+  // A catalogue is being fetched; why the last change of a place failed, or "".
+  [[nodiscard]] bool addingCatalogue() const noexcept { return m_adding; }
+  [[nodiscard]] const std::string& originFailure() const noexcept { return m_originFailure; }
+  void forgetOriginFailure() { m_originFailure.clear(); }
+
   // Whether the store may ask what others make of an app. Until that is Yes, the two below ask nobody.
   enum class Opinions : std::uint8_t { Unknown, Unasked, Yes, No };
   [[nodiscard]] Opinions opinions();
@@ -226,6 +240,11 @@ private:
   std::map<std::string, std::vector<StoreSource>> m_sources;
   std::map<std::string, Asked<StoreSource>> m_snaps;
   std::optional<Opinions> m_opinions;
+  void originChanged(const std::string& reason);
+  std::optional<Origins> m_origins;
+  bool m_askingOrigins = false;
+  bool m_adding = false;
+  std::string m_originFailure;
   std::map<std::string, Asked<StoreDownloads>> m_downloads;
   std::map<std::string, Asked<StoreRatings>> m_ratings;
   std::map<std::string, std::string> m_chosen;

@@ -41,7 +41,7 @@ namespace {
 
 std::unique_ptr<Node> StorePages::smallButton(const std::string& text, std::function<void()> onClick, const char* glyph) {
   const float s = m_parts.scale();
-  auto button = ui::button({.text = text, .controlHeight = Tokens::sizeControlM * s, .minWidth = 84.0F * s,
+  auto button = ui::button({.text = text, .fontSize = Tokens::typeBody.size * s, .controlHeight = Tokens::sizeControlM * s, .minWidth = 84.0F * s,
                             .onClick = std::move(onClick), .configure = [](Button& b) { b.setTabStop(true); }});
   if (glyph != nullptr) {
     button->setGlyph(glyph);
@@ -321,7 +321,7 @@ void StorePages::updates(Flex& page, float width) {
   words->addChild(m_parts.text(note, Tokens::typeBody.size, ColorRole::Label2, 2));
   head->addChild(std::move(words));
   if (!plain.empty()) {
-    auto all = ui::button({.text = i18n::tr("store.updates.all", "size", formatFileSize(bytes)),
+    auto all = ui::button({.text = i18n::tr("store.updates.all", "size", formatFileSize(bytes)), .fontSize = Tokens::typeBody.size * s,
                            .controlHeight = Tokens::sizeControlL * s, .variant = ButtonVariant::Primary, .minWidth = 168.0F * s,
                            .radius = Tokens::sizeControlL * s / 2.0F,
                            .onClick = [&data, plain] {

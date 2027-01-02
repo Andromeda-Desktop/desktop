@@ -272,7 +272,7 @@ std::unique_ptr<Button> StoreParts::plainButton(bool primary) const {
   constexpr float kRowWidth = 84.0F;
   constexpr float kPageWidth = 168.0F;
   const float height = primary ? Tokens::sizeControlL : Tokens::sizeControlM;
-  auto button = ui::button({.controlHeight = height * s,
+  auto button = ui::button({.fontSize = Tokens::typeBody.size * s, .controlHeight = height * s,
                             .variant = primary ? ButtonVariant::Primary : ButtonVariant::Default,
                             .minWidth = (primary ? kPageWidth : kRowWidth) * s,
                             .radius = primary ? height * s / 2.0F : Style::scaledRadius(Tokens::componentButtonRadius, s)});

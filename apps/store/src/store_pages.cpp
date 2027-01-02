@@ -106,6 +106,9 @@ std::unique_ptr<Flex> StorePages::build(StoreVisit& visit, float width, float he
   case Page::Sets:
     sets(*page, visit, inner);
     break;
+  case Page::Origins:
+    origins(*page, inner);
+    break;
   case Page::Reviews:
     reviews(*page, route.about, inner);
     break;
@@ -127,7 +130,7 @@ std::unique_ptr<Flex> StorePages::closed(
   const float s = m_parts.scale();
   std::unique_ptr<Node> action;
   if (again) {
-    action = ui::button({.text = tr("again"), .controlHeight = Tokens::sizeControlM * s,
+    action = ui::button({.text = tr("again"), .fontSize = Tokens::typeBody.size * s, .controlHeight = Tokens::sizeControlM * s,
                          .onClick = [this] { m_parts.data().retry(); }});
   } else {
     action = ui::spinner({.color = colorSpecFromRole(ColorRole::Label2), .spinnerSize = Tokens::sizeControlS * s, .spinning = true});
@@ -468,7 +471,7 @@ void StorePages::compare(Flex& page, const std::string& id, float width) {
   }
   page.addChild(m_parts.grid(std::move(cards), columns, width, Tokens::spaceP16 * s, Tokens::spaceP16 * s));
   auto all = ui::row({.align = FlexAlign::Center});
-  all->addChild(ui::button({.text = i18n::tr("store.compare.more", "place", placeName(task->place)),
+  all->addChild(ui::button({.text = i18n::tr("store.compare.more", "place", placeName(task->place)), .fontSize = Tokens::typeBody.size * s,
                             .controlHeight = Tokens::sizeControlM * s,
                             .onClick = [this, place = task->place] { m_actions.go({.page = Page::Place, .about = place}); }}));
   page.addChild(std::move(all));
@@ -553,13 +556,13 @@ std::unique_ptr<Flex> StorePages::appHeader(const StoreApp& app, bool wide) {
   auto act = ui::column({.align = FlexAlign::End, .gap = Tokens::spaceP8 * s});
   auto buttons = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s});
   if (data.installed(app.id) != nullptr && !data.leaving(app.id)) {
-    buttons->addChild(ui::button({.text = tr("remove"), .controlHeight = Tokens::sizeControlL * s,
+    buttons->addChild(ui::button({.text = tr("remove"), .fontSize = Tokens::typeBody.size * s, .controlHeight = Tokens::sizeControlL * s,
                                   .radius = Tokens::sizeControlL * s / 2.0F, .onClick = [this, id = app.id] { m_actions.remove({id}, false); },
                                   .configure = [](Button& b) { b.setTabStop(true); }}));
   }
   if (const StoreData::Update* fresh = data.update(app.id); fresh != nullptr && !fresh->done) {
     // One that wants more is decided about where the page says what it wants.
-    auto update = ui::button({.text = tr("updates.update"), .controlHeight = Tokens::sizeControlL * s,
+    auto update = ui::button({.text = tr("updates.update"), .fontSize = Tokens::typeBody.size * s, .controlHeight = Tokens::sizeControlL * s,
                               .radius = Tokens::sizeControlL * s / 2.0F,
                               .onClick = [this, &data, id = app.id, asks = !fresh->about.wants.empty()] {
                                 if (asks) {
@@ -577,12 +580,12 @@ std::unique_ptr<Flex> StorePages::appHeader(const StoreApp& app, bool wide) {
   }
   const std::int64_t until = installed != nullptr ? installed->until : 0;
   if (until > 0 && !data.leaving(app.id)) {
-    buttons->addChild(ui::button({.text = tr("try.keep"), .controlHeight = Tokens::sizeControlL * s,
+    buttons->addChild(ui::button({.text = tr("try.keep"), .fontSize = Tokens::typeBody.size * s, .controlHeight = Tokens::sizeControlL * s,
                                   .radius = Tokens::sizeControlL * s / 2.0F,
                                   .onClick = [&data, id = app.id] { data.keepTried(id); },
                                   .configure = [](Button& b) { b.setTabStop(true); }}));
   } else if (installed == nullptr && from.source == "flathub") {
-    auto trial = ui::button({.text = tr("try.day"), .controlHeight = Tokens::sizeControlL * s, .tooltip = tr("try.hint"),
+    auto trial = ui::button({.text = tr("try.day"), .fontSize = Tokens::typeBody.size * s, .controlHeight = Tokens::sizeControlL * s, .tooltip = tr("try.hint"),
                              .radius = Tokens::sizeControlL * s / 2.0F, .onClick = [&data, id = app.id] { data.tryOut(id); },
                              .configure = [](Button& b) { b.setTabStop(true); }});
     m_parts.watch(app.id, [b = trial.get()](const StoreData::State& state) {
@@ -772,7 +775,7 @@ std::unique_ptr<Flex> StorePages::source(const StorePage& page) {
       top->addChild(m_parts.text(name, Tokens::typeBody.size, ColorRole::Label2));
     }
   } else if (data.sources(page.app.id).size() > 1) {
-    Button* pick = static_cast<Button*>(top->addChild(ui::button({.text = name, .controlHeight = Tokens::sizeControlM * s,
+    Button* pick = static_cast<Button*>(top->addChild(ui::button({.text = name, .fontSize = Tokens::typeBody.size * s, .controlHeight = Tokens::sizeControlM * s,
                               .configure = [this, app = page.app](Button& b) {
                                 b.setTabStop(true);
                                 b.setGlyph("chevron-down");

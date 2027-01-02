@@ -26,6 +26,8 @@ namespace store_words {
   // ("app-flatpak-org.kde.krita-1234.scope").
   [[nodiscard]] std::string appOfUnit(std::string_view name);
 
+  // "3,438"
+  [[nodiscard]] std::string grouped(std::uint32_t number);
   // A rounded number for people: "987", "54,000" or "1.1 million".
   [[nodiscard]] std::string count(std::uint64_t number);
   // The mean of ratings: "4.0".

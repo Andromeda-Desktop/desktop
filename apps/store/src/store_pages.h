@@ -19,7 +19,7 @@ class SoftwareUpdateService;
 
 // Where the window is: one page of the store and what it is about.
 struct StoreRoute {
-  enum class Page : std::uint8_t { Home, New, Place, All, Compare, App, Search, Updates, Yours, Listed, Sets, Reviews };
+  enum class Page : std::uint8_t { Home, New, Place, All, Compare, App, Search, Updates, Yours, Listed, Sets, Origins, Reviews };
   Page page = Page::Home;
   // The place, the task, the app, the words that were typed or the file that was read.
   std::string about;
@@ -73,6 +73,7 @@ public:
     std::function<void(const std::vector<std::string>& ids, bool ownFiles)> remove; // offers to undo it
     std::function<void()> saveApps;                      // your apps as a file
     std::function<void()> bringApps;                     // the apps of a file
+    std::function<void()> pasteCatalogue;                // adds the one whose link was copied
     std::function<void(const StoreUpdated& app)> goBack; // asks first
     std::function<void(const StoreApp& app, Node& button)> pickSource; // sourcePicker under the button
     std::function<void(const StoreApp& app)> write;      // a review
@@ -154,6 +155,7 @@ private:
   void yours(Flex& page, StoreVisit& visit, float width);
   void listed(Flex& page, const StoreVisit& visit, float width);
   void sets(Flex& page, StoreVisit& visit, float width);
+  void origins(Flex& page, float width);
   [[nodiscard]] std::unique_ptr<Flex> set(StoreVisit& visit, const StoreSet& set, float width);
   [[nodiscard]] std::unique_ptr<Flex> member(StoreVisit& visit, const std::string& set, const StoreApp& app, float width);
   // What to do with the ticked apps, over the lower edge of the page.

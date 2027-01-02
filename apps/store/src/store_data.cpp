@@ -44,7 +44,8 @@ void StoreData::setCatalogue(const StoreCatalogue& catalogue) {
   if (stock == Stock::Loading && m_stock == Stock::Ready) {
     return;
   }
-  const bool fresh = catalogue.state == "ready";
+  // The apps on offer may have changed also when the last fetch failed: a place was turned on or off.
+  const bool fresh = catalogue.state == "ready" || (catalogue.state == "failed" && catalogue.apps > 0);
   if (stock == m_stock && !fresh && catalogue.reason == m_stockReason) {
     return;
   }
@@ -70,6 +71,7 @@ void StoreData::forget() {
   m_pages.clear();
   m_offers.clear();
   m_sources.clear();
+  m_askingOrigins = false;
   forgetFailures();
 }
 
@@ -384,6 +386,50 @@ void StoreData::forgetWaiting() {
     m_pictures.erase(address);
   }
   m_waiting.clear();
+}
+
+const StoreData::Origins* StoreData::origins() {
+  // What was known stays on the page until the new answer is in.
+  if (!m_askingOrigins) {
+    m_askingOrigins = true;
+    m_store.origins([this, at = m_generation](std::vector<StoreOrigin> places) {
+      m_store.ownCatalogues([this, at, places = std::move(places)](std::vector<StoreOrigin> own) {
+        if (at == m_generation) {
+          m_origins = Origins{.places = places, .own = std::move(own)};
+          m_callbacks.changed();
+        }
+      });
+    });
+  }
+  return m_origins.has_value() ? &*m_origins : nullptr;
+}
+
+void StoreData::setOrigin(const std::string& id, bool on) {
+  m_store.setOrigin(id, on, [this](const std::string& reason) { originChanged(reason); });
+}
+
+void StoreData::addCatalogue(const std::string& link) {
+  if (m_adding) {
+    return;
+  }
+  m_adding = true;
+  m_originFailure.clear();
+  m_callbacks.changed();
+  m_store.addCatalogue(link, [this](const std::string& reason) {
+    m_adding = false;
+    originChanged(reason);
+  });
+}
+
+void StoreData::removeCatalogue(const std::string& address) {
+  m_store.removeCatalogue(address, [this](const std::string& reason) { originChanged(reason); });
+}
+
+void StoreData::originChanged(const std::string& reason) {
+  m_originFailure = reason;
+  // Every list may have other apps now.
+  forget();
+  m_callbacks.changed();
 }
 
 StoreData::Opinions StoreData::opinions() {

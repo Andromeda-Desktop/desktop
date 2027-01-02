@@ -33,6 +33,14 @@ namespace store_words {
     return days < 730 ? i18n::trp("store.ago.months", days / 30) : i18n::trp("store.ago.years", days / 365);
   }
 
+  std::string grouped(std::uint32_t number) {
+    std::string text = std::to_string(number);
+    for (std::ptrdiff_t at = std::ssize(text) - 3; at > 0; at -= 3) {
+      text.insert(static_cast<std::size_t>(at), 1, ',');
+    }
+    return text;
+  }
+
   std::string count(std::uint64_t number) {
     if (number >= 995'000) {
       // "1.1 million", and from ten on without the tenth.

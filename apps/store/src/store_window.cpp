@@ -3,6 +3,7 @@
 #include "core/deferred_call.h"
 #include "core/input/key_modifiers.h"
 #include "core/log.h"
+#include "core/text_clipboard.h"
 #include "dbus/andromeda/software_update_service.h"
 #include "dbus/system_bus.h"
 #include "dbus/system_bus_poll_source.h"
@@ -44,14 +45,6 @@ namespace {
       std::pair{"play", "device-gamepad-2"}, std::pair{"learn", "school"}, std::pair{"build", "code"},
       std::pair{"tools", "tools"},
   };
-
-  std::string grouped(std::uint32_t count) {
-    std::string text = std::to_string(count);
-    for (std::ptrdiff_t at = std::ssize(text) - 3; at > 0; at -= 3) {
-      text.insert(static_cast<std::size_t>(at), 1, ',');
-    }
-    return text;
-  }
 
 } // namespace
 
@@ -129,6 +122,15 @@ void StoreWindow::prepare() {
       .remove = [this](const std::vector<std::string>& ids, bool ownFiles) { remove(ids, ownFiles); },
       .saveApps = [this] { saveApps(); },
       .bringApps = [this] { bringApps(); },
+      .pasteCatalogue = [this] {
+        if (TextClipboard* clipboard = Input::textClipboard(); clipboard != nullptr) {
+          clipboard->requestClipboardText([this, alive = m_window->aliveToken()](std::optional<std::string> text) {
+            if (!alive.expired()) {
+              m_data->addCatalogue(text.value_or(std::string()));
+            }
+          });
+        }
+      },
       .goBack = [this](const StoreUpdated& app) { askGoBack(app); },
       .pickSource = [this](const StoreApp& app, Node& button) { pickSource(app, button); },
       .write = [this](const StoreApp& app) { writeReview(app); },
@@ -258,6 +260,11 @@ void StoreWindow::action(
   }
   if (name == "sets") {
     go({.page = Page::Sets});
+    activate(activationToken);
+    return;
+  }
+  if (name == "origins") {
+    go({.page = Page::Origins});
     activate(activationToken);
     return;
   }
@@ -412,6 +419,8 @@ std::string StoreWindow::section() {
     return "updates";
   case Page::Sets:
     return "sets";
+  case Page::Origins:
+    return "origins";
   case Page::Yours:
   case Page::Listed:
     return "yours";
@@ -439,29 +448,32 @@ std::unique_ptr<Node> StoreWindow::buildSidebar(float width) {
     for (const auto& [place, count] : m_data->places()) {
       const auto symbol = std::ranges::find(kSymbols, place, &std::pair<const char*, const char*>::first);
       entries.push_back({.id = "place:" + place, .symbol = symbol != kSymbols.end() ? symbol->second : "apps",
-                         .name = tr("place." + place), .count = grouped(count),
+                         .name = tr("place." + place), .count = store_words::grouped(count),
                          .group = entries.size() == 2 ? tr("sidebar.browse") : std::string()});
     }
   }
   const auto here = static_cast<std::uint32_t>(std::ranges::count_if(
       m_data->installed(), [this](const StoreInstalled& app) { return !m_data->leaving(app.app.id); }
   ));
-  entries.push_back({.id = "yours", .symbol = "apps", .name = tr("yours.title"), .count = here > 0 ? grouped(here) : std::string(),
+  entries.push_back({.id = "yours", .symbol = "apps", .name = tr("yours.title"), .count = here > 0 ? store_words::grouped(here) : std::string(),
                      .group = tr("sidebar.computer")});
   const std::size_t ready = m_data->updatesReady();
   entries.push_back({.id = "updates", .symbol = "refresh", .name = tr("updates.title"),
-                     .count = ready > 0 ? grouped(static_cast<std::uint32_t>(ready)) : std::string()});
+                     .count = ready > 0 ? store_words::grouped(static_cast<std::uint32_t>(ready)) : std::string()});
   entries.push_back({.id = "sets", .symbol = "stack-2", .name = tr("sets.title")});
+  entries.push_back({.id = "origins", .symbol = "world", .name = tr("origins.title")});
   auto sidebar = std::make_unique<StoreSidebar>(
       m_window->uiScale(), width, std::move(entries), section(), [this](const std::string& id) {
         if (id == "yours") {
           m_data->askUse(); // as it stands now
         }
+        m_data->forgetOriginFailure();
         go(id == "home"      ? StoreRoute{}
            : id == "yours"   ? StoreRoute{.page = Page::Yours}
            : id == "new"     ? StoreRoute{.page = Page::New}
            : id == "updates" ? StoreRoute{.page = Page::Updates}
            : id == "sets"    ? StoreRoute{.page = Page::Sets}
+           : id == "origins" ? StoreRoute{.page = Page::Origins}
                              : StoreRoute{.page = Page::Place, .about = id.substr(6)});
         m_window->sidebarChosen();
       }

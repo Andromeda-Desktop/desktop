@@ -37,6 +37,15 @@ struct StoreApp {
   std::int64_t released = 0;
 };
 
+// Where the store gets apps from.
+struct StoreOrigin {
+  // flathub, system or f-droid; the address of a catalogue the user added.
+  std::string id;
+  std::string name;
+  std::uint32_t apps = 0;
+  bool on = true;
+};
+
 // What an app's page adds to its row.
 struct StorePage {
   StoreApp app;
@@ -299,6 +308,15 @@ public:
   // The places in their order and how many apps stand in each.
   void places(std::function<void(std::vector<std::pair<std::string, std::uint32_t>>)> done);
   void tasks(std::function<void(std::vector<StoreTask>)> done);
+  // The places with a switch. One that is off offers no apps; those from it stay, with their updates.
+  void origins(std::function<void(std::vector<StoreOrigin>)> done);
+  // `done` of the three below gets the reason of a failure, or nothing.
+  void setOrigin(const std::string& id, bool on, Failed done);
+  // The catalogues of Android apps that the user added.
+  void ownCatalogues(std::function<void(std::vector<StoreOrigin>)> done);
+  // By the link such a catalogue gives, which has its fingerprint; done once its apps are there.
+  void addCatalogue(const std::string& link, Failed done);
+  void removeCatalogue(const std::string& address, Failed done);
   void apps(const std::vector<std::string>& ids, Apps done);
   // place "": all of them. order: new, kept or name. total: how many the place has.
   void browse(const std::string& place, const std::string& order, std::uint32_t offset, std::uint32_t limit,
