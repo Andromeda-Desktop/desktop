@@ -2,7 +2,9 @@
 #include "comparison.h"
 #include "keep_reading.h"
 #include "many_copies.h"
+#include "new_document.h"
 #include "new_scans.h"
+#include "unsaved_dot.h"
 
 #include "protocols/uri.h"
 #include "app/app_loop.h"
@@ -38,21 +40,6 @@
 #include <sstream>
 
 namespace viewer {
-
-  // On the row of a document with changes that are in no file yet. It leaves the list with its row.
-  class UnsavedDot final : public Box {
-  public:
-    UnsavedDot(const std::shared_ptr<std::vector<UnsavedDot*>>& all, std::uint64_t of) : document(of), m_all(all) { all->push_back(this); }
-    ~UnsavedDot() override {
-      if (const auto all = m_all.lock()) {
-        std::erase(*all, this);
-      }
-    }
-    const std::uint64_t document;
-
-  private:
-    std::weak_ptr<std::vector<UnsavedDot*>> m_all;
-  };
 
   namespace {
 
@@ -101,6 +88,7 @@ namespace viewer {
       m_caption = caption.get();
       return caption;
     });
+    m_window.setTitleSlotBuilder([this] { return buildTabs(); });
     m_window.setHeaderLeadBuilder([this] { return active() != nullptr ? active()->buildHistory() : nullptr; });
     // Page, zoom and tools keep their width; the title ellipsizes first.
     m_window.setHeaderAccessoryWidths([this](Renderer& renderer) {
@@ -143,6 +131,7 @@ namespace viewer {
       if (ViewerWindow* tab = active()) {
         tab->syncFindButton();
         tab->fitButtons(width);
+        tab->fitOffice(m_window.windowWidth());
       }
       m_split.resize(width, height);
       m_toast.resize(width, height);
@@ -296,6 +285,10 @@ namespace viewer {
       });
       return true;
     });
+    tab->setFrameChanged([this, id] {
+      setToolbar(m_docs.at(id)->wantsOffice());
+      return syncBars();
+    });
     tab->setMakePdf([this](const DocumentGroup& pictures) { newFromScans(pictures, false); });
     tab->setOpened([this, id] {
       if (m_comparison && (&m_comparison->side(0) == m_docs.at(id).get() || &m_comparison->side(1) == m_docs.at(id).get())) {
@@ -303,6 +296,9 @@ namespace viewer {
       }
       syncCompareLater();
     });
+    if (m_toolbar) {
+      tab->setOfficeWindow(*m_toolbar);
+    }
     later ? tab->openLater(path, file, group) : tab->open(path, file, group);
     if (ViewerWindow* old = active() != nullptr ? active() : m_blank.get()) {
       old->detach();
@@ -463,6 +459,9 @@ namespace viewer {
       m_window.setContentCards(cards);
       return;
     }
+    if (syncBars()) {
+      return;
+    }
     if (m_slot == nullptr) { // the never-opened document's message fills the content
       m_window.requestRebuild();
       return;
@@ -480,6 +479,10 @@ namespace viewer {
 
   void ViewerTabs::refill() {
     m_window.rebuildHeaderAccessory();
+    if (m_window.hasBars()) { // of the document that shows
+      m_window.rebuildBars();
+      m_window.refreshTitleSlot();
+    }
     m_window.updateInPlace([this](Renderer& renderer) {
       std::vector<std::unique_ptr<Node>> removed;
       m_toast.detach(); // its capsule leaves with the other children
@@ -745,7 +748,7 @@ namespace viewer {
   }
 
   void ViewerTabs::rebuildPane(std::uint64_t id, unsigned parts) {
-    if (!std::ranges::contains(m_set.visible(), id)) {
+    if (!std::ranges::contains(m_set.visible(), id) || syncBars()) { // with the bars, or without, the window builds again
       return;
     }
     const bool focused = m_set.focused() == id;
@@ -754,6 +757,7 @@ namespace viewer {
         m_split.repaintFocus();
       } else {
         m_window.rebuildHeaderAccessory();
+        m_window.rebuildBars();
       }
     }
     if ((parts & ViewerWindow::kPages) != 0) {
@@ -931,6 +935,35 @@ namespace viewer {
     });
   }
 
+  KeepReading& ViewerTabs::keepReading() {
+    if (!m_keepReading) {
+      m_keepReading = std::make_unique<KeepReading>(m_window, m_state, [this](const std::filesystem::path& path) {
+        if (openDropped) {
+          openDropped({path});
+        }
+      });
+      m_keepReading->openNew = [this](const std::filesystem::path& from) { newDocument(from); };
+    }
+    return *m_keepReading;
+  }
+
+  void ViewerTabs::setOffice() {
+    m_office = true;
+    m_toolbar = true;
+    m_window.setSidebarDocked(true);
+  }
+
+  void ViewerTabs::newDocument(const std::filesystem::path& from) {
+    const auto all = starters();
+    const auto it = std::ranges::find(all, from, &Starter::path);
+    const auto path = it != all.end() ? makeNew(m_state, from, it->name) : std::filesystem::path{};
+    if (path.empty()) {
+      say(i18n::tr("viewer.new.failed"));
+      return;
+    }
+    add(path, FileId::read(path), {path});
+  }
+
   std::unique_ptr<Node> ViewerTabs::build(Renderer& renderer, float width, float height) {
     m_closed.clear(); // the window dropped the old scene before this build
     registerDropTarget();
@@ -942,14 +975,10 @@ namespace viewer {
       if (!m_blank) {
         m_blank = std::make_unique<ViewerWindow>(m_loop, m_window, m_state, m_budget, m_text, m_files);
       }
-      if (!m_keepReading) {
-        m_keepReading = std::make_unique<KeepReading>(m_window, m_state, [this](const std::filesystem::path& path) {
-          if (openDropped) {
-            openDropped({path});
-          }
-        });
+      if (m_office) {
+        return keepReading().buildStart(width, height);
       }
-      auto covers = m_keepReading->build(width, height);
+      auto covers = keepReading().build(width, height);
       return covers ? std::move(covers) : m_blank->build(renderer, width, height);
     }
     if (m_keepReading) {
@@ -1005,12 +1034,19 @@ namespace viewer {
     m_manyRow = nullptr;
     m_window.refreshSidebarStrip(); // another document has other sections
     if (tab == nullptr) {
+      if (m_office) {
+        side->addChild(keepReading().buildStartSidebar(width - 2.0F * pad));
+      }
       return side;
     }
-    if (auto search = tab->buildSearch()) {
+    // Under the toolbar it is for the pages alone: the search and the files stand in the title line.
+    const bool bars = m_window.barsShown();
+    if (tab->searchOnTop()) {
+      tab->beginSidebar();
+    } else if (auto search = tab->buildSearch()) {
       side->addChild(std::move(search));
     }
-    if (m_set.tabs().size() >= 2 || !tab->isPdf()) {
+    if (!bars && (m_set.tabs().size() >= 2 || !tab->isPdf())) {
       side->addChild(buildDocuments(width - 2.0F * pad));
     }
     if (auto list = tab->buildSidebarList(renderer, width - 2.0F * pad)) {
@@ -1051,55 +1087,11 @@ namespace viewer {
                            on ? selectionTint() : clearColorSpec(), width, s);
       auto area = ui::inputArea({.cursorShape = ::CursorShape::Pointer, .participatesInLayout = false});
       area->setSize(width, Tokens::componentSidebarRow * s);
-      // A document row drags onto a pane half to join the split; a right click opens its menu.
-      enum class Drag : std::uint8_t { Idle, Pressed, Dragging, Dropped };
-      struct RowDrag {
-        Drag phase = Drag::Idle;
-        float x = 0.0F;
-        float y = 0.0F;
-      };
-      auto drag = std::make_shared<RowDrag>();
       if (doc) {
-        area->setAcceptedButtons(InputArea::buttonMask({BTN_LEFT, BTN_MIDDLE, BTN_RIGHT}));
-        area->setOnPress([this, drag, node = r.get(), id = *doc](const InputArea::PointerData& d) {
-          if (d.button != BTN_LEFT) {
-            return;
-          }
-          if (d.pressed) {
-            *drag = {.phase = Drag::Pressed, .x = d.sceneX, .y = d.sceneY};
-            // A drag whose row went away mid-drag never dropped: its ghost goes now.
-            if (std::exchange(m_dragGhost, false)) {
-              m_window.clearDragGhost();
-              m_split.showDropPreview({});
-            }
-            return;
-          }
-          const bool dropped = drag->phase == Drag::Dragging;
-          drag->phase = dropped ? Drag::Dropped : Drag::Idle;
-          if (dropped) {
-            node->setOpacity(1.0F);
-            rowDrag(id, true, d.sceneX, d.sceneY);
-          }
-        });
-        area->setOnMotion([this, drag, node = r.get(), id = *doc, s](const InputArea::PointerData& d) {
-          if (drag->phase == Drag::Pressed && std::hypot(d.sceneX - drag->x, d.sceneY - drag->y) > Tokens::spaceP4 * s) {
-            drag->phase = Drag::Dragging;
-            node->setOpacity(Tokens::componentSplitDragSourceOpacity);
-          }
-          if (drag->phase == Drag::Dragging) {
-            rowDrag(id, false, d.sceneX, d.sceneY);
-          }
-        });
+        wireDocument(*area, *r, *doc);
+      } else {
+        area->setOnClick([later, run](const InputArea::PointerData&) { later(run); });
       }
-      area->setOnClick([this, later, run, drag, doc](const InputArea::PointerData& d) {
-        if (d.button == BTN_RIGHT && doc) {
-          openRowMenu(*doc, d.sceneX, d.sceneY);
-        } else if (d.button == BTN_MIDDLE && doc) {
-          later([id = *doc](ViewerTabs& tabs) { tabs.closeRows({id}); });
-        } else if (d.button == BTN_LEFT && std::exchange(drag->phase, Drag::Idle) != Drag::Dropped) {
-          later(run);
-        }
-      });
       Accessible& a = area->accessibleState();
       a.role = AccessibleRole::Tab;
       a.name = std::move(name);
@@ -1136,10 +1128,7 @@ namespace viewer {
     };
     for (const std::uint64_t id : rows) {
       const std::string title = m_docs.at(id)->title();
-      row("file", title, id == m_set.focused(), ColorRole::Label1, [id](ViewerTabs& t) {
-        t.clickRow(id);
-        t.m_window.sidebarChosen();
-      }, title, id);
+      row("file", title, id == m_set.focused(), ColorRole::Label1, {}, title, id);
     }
     if (tabs.size() > kShown + 1) {
       const std::string text = cut ? i18n::tr("viewer.tabs.more", "count", tabs.size() - rows.size()) : i18n::tr("viewer.tabs.show-fewer");

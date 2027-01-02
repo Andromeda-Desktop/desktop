@@ -439,6 +439,9 @@ void SearchPicker::notifyHighlightedChanged(std::size_t previous, std::size_t ne
 }
 
 double SearchPicker::matchScore(const SearchPickerOption& option, std::string_view query) const {
+  if (m_score) {
+    return m_score(option, query);
+  }
   const std::string haystack = option.label + " " + option.value + " " + option.description;
   return FuzzyMatch::score(query, haystack);
 }

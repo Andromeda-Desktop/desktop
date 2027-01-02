@@ -1,8 +1,8 @@
 //! `andromeda-preview-helper <pdf|word|copy|compare|text|font|media|media-sw> <path>`, started by `andromeda-preview` with a `SOCK_SEQPACKET` socket
 //! on fd 3, an empty environment apart from HOME and `XDG_CACHE_HOME`, and no other fds.
-//! `andromeda-preview-helper thumbnail[-video|-font] <size> <input> <output.png>`: freedesktop thumbnailers for PDFs,
-//! videos (a frame at 10 %) and fonts (data/andromeda-{pdf,video,font}.thumbnailer), sandboxed the same way once both
-//! files are open.
+//! `andromeda-preview-helper thumbnail[-word|-video|-font] <size> <input> <output.png>`: freedesktop thumbnailers for PDFs,
+//! Word files, videos (a frame at 10 %) and fonts (data/andromeda-{pdf,word,video,font}.thumbnailer), sandboxed the
+//! same way once both files are open.
 
 use andromeda_preview_helper::{Source, decode, sandbox, serve};
 use std::os::fd::{FromRawFd, OwnedFd};
@@ -16,10 +16,11 @@ fn socket() -> OwnedFd {
     unsafe { OwnedFd::from_raw_fd(SOCKET_FD) }
 }
 
-/// What a thumbnail mode makes: the PDF first page, a video frame, or a font's "Aa".
+/// What a thumbnail mode makes: the first page of a PDF or a Word file, a video frame, or a font's "Aa".
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Thumb {
     Pdf,
+    Word,
     Video,
     Font,
 }
@@ -46,6 +47,9 @@ fn thumbnail(kind: Thumb, size: &str, input: &str, output: &str) -> ExitCode {
     if kind == Thumb::Pdf {
         andromeda_preview_helper::system_fonts::load();
     }
+    if kind == Thumb::Word {
+        andromeda_preview_helper::word::load_fonts();
+    }
     // create_new: never write through a file or link already at the output path.
     let mut out = match std::fs::OpenOptions::new().write(true).create_new(true).open(output) {
         Ok(out) => std::io::BufWriter::new(out),
@@ -61,6 +65,7 @@ fn thumbnail(kind: Thumb, size: &str, input: &str, output: &str) -> ExitCode {
     }
     let made = match kind {
         Thumb::Pdf => decode::Pdf::open(file).and_then(|pdf| pdf.thumbnail_png(size, &mut out)),
+        Thumb::Word => andromeda_preview_helper::word::WordFile::open(file, &[]).and_then(|word| word.thumbnail_png(size, &mut out)),
         Thumb::Font => font_bytes
             .ok_or(0)
             .and_then(andromeda_preview_helper::font::Font::open)
@@ -84,6 +89,7 @@ fn main() -> ExitCode {
     if let [_, mode, size, input, output] = args.as_slice() {
         let kind = match mode.as_str() {
             "thumbnail" => Some(Thumb::Pdf),
+            "thumbnail-word" => Some(Thumb::Word),
             "thumbnail-video" => Some(Thumb::Video),
             "thumbnail-font" => Some(Thumb::Font),
             _ => None,

@@ -151,8 +151,8 @@ thumbnailer_bin = custom_target('andromeda-thumbnailer',
   install_dir: get_option('libexecdir') / 'andromeda',
 )
 
-# PDF, video and font thumbnails for Thumbnailer1 (and any freedesktop thumbnailer host) from the sandboxed helper.
-foreach kind : ['pdf', 'video', 'font']
+# PDF, Word, video and font thumbnails for Thumbnailer1 (and any freedesktop thumbnailer host) from the sandboxed helper.
+foreach kind : ['pdf', 'word', 'video', 'font']
   configure_file(
     input: 'data/andromeda-' + kind + '.thumbnailer.in',
     output: 'andromeda-' + kind + '.thumbnailer',

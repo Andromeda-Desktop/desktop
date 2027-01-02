@@ -175,7 +175,8 @@ public:
   };
   void openShortcuts(std::vector<ShortcutRow> extra = {});
   [[nodiscard]] static std::vector<std::string> keycapTexts(const KeyChord& chord); // one per key
-  // An app node in the title's place (the Files path), as wide as the room the accessory leaves. The window title stays
+  // An app node in the title's place (the Files path), as wide as the room the accessory leaves; null: the title, for
+  // as long as the window isn't built again. The window title stays
   // the surface's title. A press on an empty part of the slot goes to the title click and drag. With a slot,
   // HeaderAccessoryWidths::keep is the width the accessory takes when there is room, and floor its last button's.
   void setTitleSlotBuilder(std::function<std::unique_ptr<Node>()> builder) { m_titleSlotBuilder = std::move(builder); }
@@ -183,7 +184,8 @@ public:
   void refreshTitleSlot();
   // A panel under the title slot, as wide as it, above the content (path suggestions); nullptr removes it. A window
   // rebuild drops it: the owner shows it again.
-  void setTitlePanel(std::unique_ptr<Node> panel);
+  // `under`: stands under this node instead, which has to stay as long as the panel.
+  void setTitlePanel(std::unique_ptr<Node> panel, Node* under = nullptr);
   // The Solid main pane's plane, header included: the content's surface, so the header and the content read as one
   // plane. nullopt = solid_regular. Glass keeps its sheet tint.
   void setMainFill(std::optional<ColorSpec> fill);
@@ -343,6 +345,22 @@ public:
   // content puts buildSidebarToggle(), buildWindowButtons() and buildHeaderAccessory() in its captions. Rebuilds the window.
   void setContentCards(bool on);
   [[nodiscard]] bool contentCards() const noexcept { return m_contentCards; }
+  // contentCard: a toolbar as wide as the window. The header leaves the card for a band over the sidebar and the card, at
+  // the place it has in the card, with `lead` beside it over the sidebar's width and `tools` under both; `foot` stands at
+  // the window's lower edge. Each is as high as it measures. nullopt: no band. Rebuilds the window.
+  struct Bars {
+    std::function<std::unique_ptr<Node>(float width, float height)> lead;
+    std::function<std::unique_ptr<Node>(Renderer& renderer, float width)> tools;
+    std::function<std::unique_ptr<Node>(Renderer& renderer, float width)> foot;
+  };
+  void setBars(std::optional<Bars> bars);
+  [[nodiscard]] bool hasBars() const noexcept { return m_bars.has_value(); }
+  // They are in the scene, or in the one that is being built: not in full screen, nor beside a split.
+  [[nodiscard]] bool barsShown() const noexcept { return m_headNode != nullptr; }
+  // Builds all three again in place. Not from inside one of their callbacks: defer it.
+  void rebuildBars();
+  // From the window's top edge to the content, in px.
+  [[nodiscard]] float contentTop() const noexcept;
   [[nodiscard]] float cardRadius() const noexcept;
   [[nodiscard]] std::unique_ptr<Node> buildWindowButtons();
   // The sidebar button (config sidebarToggle); nullptr when the window has none.
@@ -421,6 +439,8 @@ public:
   [[nodiscard]] Rect contentRect() const noexcept { return m_contentRect; }
   // The content's size in the layout (px): contentRect()'s once no slide runs.
   [[nodiscard]] std::pair<float, float> contentSize() const noexcept { return m_contentSize; }
+  // Without the shadow around it, in px.
+  [[nodiscard]] float windowWidth() const noexcept;
   // After each layout (size, scale or fullscreen change).
   void setLayoutCallback(std::function<void()> callback) { m_onLayout = std::move(callback); }
 
@@ -572,6 +592,7 @@ private:
   void attachCommandPalette(Renderer& renderer);
   Node* m_titleSlotArea = nullptr; // in m_titleRow, with a slot builder
   Node* m_titleSlot = nullptr;     // in m_titleSlotArea
+  Node* m_panelUnder = nullptr;    // the title panel stands under it
   Node* m_panelLayer = nullptr; // over the content: the title panel
   bool m_headerSearch = false;
   bool m_contentCards = false;
@@ -619,6 +640,22 @@ private:
   void buildSidebarGrip();
   void setSidebarWidth(float width);
   Flex* m_bodyNode = nullptr;
+  Flex* m_stageNode = nullptr; // in m_root: the head, m_bodyNode and the foot
+  std::optional<Bars> m_bars;
+  Flex* m_headNode = nullptr;  // over the sidebar and the card; null without m_bars, as the next ones
+  Flex* m_headPlane = nullptr; // in m_headNode
+  Flex* m_leadNode = nullptr;
+  Flex* m_toolsNode = nullptr; // holds what `tools` and `foot` made
+  Flex* m_footNode = nullptr;
+  std::array<Node*, 3> m_barParts{}; // what the builders of the lead, the tools and the foot made
+  float m_toolsHeight = 0.0F;
+  float m_footHeight = 0.0F;
+  [[nodiscard]] float headHeight() const noexcept;
+  // What the sidebar and the card have of a window so high.
+  [[nodiscard]] float bodyHeight(float height) const noexcept { return std::max(0.0F, height - headHeight() - m_footHeight); }
+  [[nodiscard]] float cardFoot() const noexcept { return m_footHeight > 0.0F ? 0.0F : m_cardGap; }
+  void fillBars(Renderer& renderer, float width);
+  void fillLead();
   [[nodiscard]] std::optional<PaletteTone> chromeTone() const;
   [[nodiscard]] ColorSpec sidebarGlass(const ColorSpec& glassFill) const;
   [[nodiscard]] bool glassSidebar() const noexcept;

@@ -16,6 +16,8 @@
 #include "ui/controls/search_picker.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "word_colors.h"
+#include "word_tools.h"
 
 #include <algorithm>
 #include <array>
@@ -29,13 +31,12 @@
 namespace viewer {
 
   namespace {
-    constexpr std::array kSizes{8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48, 72};
-    constexpr float kLeast = 1.0F; // as Word takes them
-    constexpr float kMost = 1638.0F;
-    constexpr std::array kAligns{std::pair{"align-left", "viewer.word.left"}, std::pair{"align-center", "viewer.word.center"},
-                                 std::pair{"align-right", "viewer.word.right"}, std::pair{"align-justified", "viewer.word.both"}};
-    // Each can be read on white paper.
-    constexpr std::array<std::uint32_t, 10> kInks{0x000000, 0x5F6368, 0xB3261E, 0xB4540A, 0x8A6100, 0x1E6B3A, 0x0B6E75, 0x1F5FBF, 0x1A3A8F, 0x6B2FA0};
+    // Eight hues, from dark to pale; the first two rows can be read on white paper.
+    constexpr std::array<std::uint32_t, 32> kInks{
+        0x000000, 0x7A1F17, 0x7A3A06, 0x5E4500, 0x14492A, 0x084A50, 0x143F7F, 0x47206B, //
+        0x5F6368, 0xB3261E, 0xB4540A, 0x8A6100, 0x1E6B3A, 0x0B6E75, 0x1F5FBF, 0x6B2FA0, //
+        0x9AA0A6, 0xE0665D, 0xE58A45, 0xD1A126, 0x57A773, 0x43A5AD, 0x6A9BE8, 0xA273D4, //
+        0xFFFFFF, 0xF4C0BB, 0xF8D3B4, 0xF5E19A, 0xBFE3CB, 0xB5E1E5, 0xC5DAFA, 0xDCC8F0};
     // The ones Word's own marker has, as a Word file can hold no others.
     constexpr std::array<std::uint32_t, 5> kMarkers{0xFFFF00, 0x00FF00, 0x00FFFF, 0xFF00FF, 0xC0C0C0};
     constexpr std::array kLineSpaces{std::pair{1.0F, "1"}, std::pair{1.15F, "1.15"}, std::pair{1.5F, "1.5"}, std::pair{2.0F, "2"}};
@@ -56,86 +57,123 @@ namespace viewer {
     }
   }
 
+  void ViewerWindow::useWordTool(WordTool tool) {
+    if (m_wordEdit) {
+      if (const std::string look = lookOf(tool, m_wordEdit->looks()); !look.empty()) {
+        m_wordEdit->look(look);
+      }
+      m_wordEdit->focus();
+    }
+  }
+
   void ViewerWindow::wordMenuAt(Node* button, std::vector<ContextMenuControlEntry> entries, std::function<void(std::int32_t)> picked) {
     float x = 0.0F;
     float y = 0.0F;
-    Node::mapToScene(button, 0.0F, 0.0F, x, y);
+    const bool above = m_officeBar == nullptr; // the bar stands at the foot of the pages
+    Node::mapToScene(button, 0.0F, above ? 0.0F : button->height(), x, y);
     m_window.openContextMenu(std::move(entries), x, y, [alive = std::weak_ptr<bool>(m_alive), picked = std::move(picked)](std::int32_t id) {
       if (!alive.expired()) {
         picked(id);
       }
-    }, AppWindow::ContextMenuOrigin::PopupButton);
+    }, above ? AppWindow::ContextMenuOrigin::PopupButton : AppWindow::ContextMenuOrigin::Button);
+  }
+
+  std::unique_ptr<Button> ViewerWindow::wordButton(WordTool tool, float radius) {
+    const float s = m_window.uiScale();
+    const WordToolInfo& info = infoOf(tool);
+    Button** out = &m_wordBar.tools[static_cast<std::size_t>(tool)];
+    return ui::button({.out = out, .glyph = std::string(info.glyph), .glyphSize = Tokens::sizeSymbol * s, .variant = ButtonVariant::Ghost,
+                       .customPalette = office() ? std::optional(litPalette()) : std::nullopt,
+                       .tooltip = i18n::tr(info.name), .radius = radius, .width = Tokens::sizeControlM * s, .height = Tokens::sizeControlM * s,
+                       .onClick = [this, tool] { useWordTool(tool); }});
+  }
+
+  std::unique_ptr<Button> ViewerWindow::wordMore(Button** out, const char* tip, void (ViewerWindow::*run)(), float radius) {
+    const float s = m_window.uiScale();
+    return ui::button({.out = out, .glyph = std::string("chevron-down"), .glyphSize = Tokens::sizeSymbolInline * s, .variant = ButtonVariant::Ghost,
+                       .tooltip = i18n::tr(tip), .radius = std::min(radius, Tokens::sizeControlS * s / 2.0F), .width = Tokens::sizeControlS * s * 0.75F,
+                       .height = Tokens::sizeControlM * s, .onClick = [this, run] { (this->*run)(); }});
+  }
+
+  // A well as wide as it is, whatever the font: nothing beside it moves while the caret goes through the text.
+  std::unique_ptr<Button> ViewerWindow::wordFontWell(float wide, float radius) {
+    const float s = m_window.uiScale();
+    const float side = Tokens::sizeControlM * s;
+    const float pad = Tokens::spaceP12 * s;
+    const float gap = Tokens::spaceP4 * s;
+    // The name keeps all the room there is, so that the chevron stands at the end.
+    const float name = wide * s - 2.0F * pad - gap - Tokens::sizeSymbolInline * s;
+    auto button = ui::button({.out = &m_wordBar.font, .text = i18n::tr("viewer.word.several"), .glyph = std::string("chevron-down"),
+                              .glyphSize = Tokens::sizeSymbolInline * s, .contentAlign = ButtonContentAlign::Start, .variant = ButtonVariant::Ghost,
+                              .tooltip = i18n::tr("viewer.type.font"), .paddingH = pad, .gap = gap, .radius = radius, .width = wide * s, .height = side,
+                              .onClick = [this] { wordFonts(); }, .configure = [name](Button& b) {
+                                b.setGlyphTrailing(true);
+                                b.label()->setMinWidth(name);
+                                b.label()->setMaxWidth(name);
+                              }});
+    auto back = ui::box({.fill = colorSpecFromRole(ColorRole::Fill1), .radius = radius, .width = wide * s, .height = side});
+    back->setParticipatesInLayout(false);
+    back->setZIndex(-1);
+    button->addChild(std::move(back));
+    return button;
+  }
+
+  std::unique_ptr<Input> ViewerWindow::wordSizeField() {
+    const float s = m_window.uiScale();
+    auto size = ui::input({.fontSize = Style::fontSizeBody * s, .controlHeight = Tokens::sizeControlM * s, .horizontalPadding = 0.0F, .frameVisible = false,
+                           .minLayoutWidth = 0.0F, .textAlign = TextAlign::End, .width = Tokens::spaceP32 * s,
+                           .onSubmit = [this](const std::string& text) { takeWordSize(text); },
+                           .onFocusLoss = [this] { syncWordBar(); }});
+    size->inputArea()->setTabFocusKey("word-size");
+    m_wordBar.size = size.get();
+    return size;
+  }
+
+  // A sign with a line in the color it gives.
+  std::unique_ptr<Button> ViewerWindow::wordInk(bool marker, float radius) {
+    const float s = m_window.uiScale();
+    const float side = Tokens::sizeControlM * s;
+    Button** out = marker ? &m_wordBar.marker : &m_wordBar.color;
+    auto button = ui::button({.out = out, .text = marker ? std::nullopt : std::optional(std::string("A")),
+                              .glyph = marker ? std::optional(std::string("highlight")) : std::nullopt, .fontSize = Style::fontSizeBody * s,
+                              .glyphSize = Tokens::sizeSymbol * s, .variant = ButtonVariant::Ghost,
+                              .tooltip = i18n::tr(marker ? "viewer.word.marker" : "viewer.word.ink"), .padding = 0.0F, .radius = radius, .width = side,
+                              .height = side, .onClick = [this, marker] { marker ? wordMarkers() : wordColors(); }});
+    if (!marker) {
+      button->label()->setFontWeight(FontWeight::SemiBold);
+    }
+    const float wide = 14.0F * s;
+    auto ink = ui::box({.out = marker ? nullptr : &m_wordBar.ink, .radius = 1.5F * s, .width = wide, .height = 3.0F * s});
+    if (!marker) {
+      ink->setParticipatesInLayout(false);
+      ink->setPosition((side - wide) / 2.0F, side - 8.0F * s);
+      button->addChild(std::move(ink));
+    }
+    return button;
   }
 
   // `fit`: 0 with all of it, 4 in the least room, where the rest is in the menus beside what stays.
   std::unique_ptr<Flex> ViewerWindow::buildWordBar(int fit) {
     const float s = m_window.uiScale();
-    const float side = Tokens::sizeControlM * s;
-    const float small = Tokens::sizeControlS * s;
+    const float round = Tokens::sizeControlM * s / 2.0F;
     auto bar = barCapsule(s);
-    WordBar& now = m_wordBar;
-    now.few = fit >= 2;
-    // Wells as wide as they are, whatever the font: nothing beside them moves while the caret goes through the text.
-    const auto well = [&](Button** out, const char* tip, float wide, std::function<void()> run) {
-      // The name keeps all the room there is, so that the chevron stands at the end.
-      const float pad = Tokens::spaceP12 * s;
-      const float gap = Tokens::spaceP4 * s;
-      const float name = wide * s - 2.0F * pad - gap - Tokens::sizeSymbolInline * s;
-      auto button = ui::button({.out = out, .text = i18n::tr("viewer.word.several"), .glyph = std::string("chevron-down"), .glyphSize = Tokens::sizeSymbolInline * s,
-                                .contentAlign = ButtonContentAlign::Start, .variant = ButtonVariant::Ghost, .tooltip = i18n::tr(tip), .paddingH = pad,
-                                .gap = gap, .radius = side / 2.0F, .width = wide * s, .height = side, .onClick = std::move(run),
-                                .configure = [name](Button& b) {
-                                  b.setGlyphTrailing(true);
-                                  b.label()->setMinWidth(name);
-                                  b.label()->setMaxWidth(name);
-                                }});
-      auto back = ui::box({.fill = colorSpecFromRole(ColorRole::Fill1), .radius = side / 2.0F, .width = wide * s, .height = side});
-      back->setParticipatesInLayout(false);
-      back->setZIndex(-1);
-      button->addChild(std::move(back));
-      bar->addChild(std::move(button));
-    };
-    const auto tool = [&](Button** out, const char* glyph, const char* tip, std::function<void()> run) {
-      bar->addChild(ui::button({.out = out, .glyph = std::string(glyph), .glyphSize = Tokens::sizeSymbol * s, .variant = ButtonVariant::Ghost,
-                                .tooltip = i18n::tr(tip), .radius = side / 2.0F, .width = side, .height = side, .onClick = std::move(run)}));
-    };
-    const auto more = [&](Button** out, const char* tip, std::function<void()> run) {
-      bar->addChild(ui::button({.out = out, .glyph = std::string("chevron-down"), .glyphSize = Tokens::sizeSymbolInline * s,
-                                .variant = ButtonVariant::Ghost, .tooltip = i18n::tr(tip), .radius = small / 2.0F, .width = small * 0.75F,
-                                .height = side, .onClick = std::move(run)}));
-    };
-    well(&now.font, "viewer.type.font", fit == 0 ? 152.0F : fit < 3 ? 120.0F : fit < 4 ? 96.0F : 80.0F, [this] { wordFonts(); });
-
-    auto size = ui::input({.fontSize = Style::fontSizeBody * s, .controlHeight = side, .horizontalPadding = 0.0F, .frameVisible = false,
-                           .minLayoutWidth = 0.0F, .textAlign = TextAlign::End, .width = Tokens::spaceP32 * s,
-                           .onSubmit = [this](const std::string& text) { takeWordSize(text); },
-                           .onFocusLoss = [this] { syncWordBar(); }});
-    size->inputArea()->setTabFocusKey("word-size");
-    now.size = size.get();
-    bar->addChild(std::move(size));
-    more(&now.sizes, "viewer.type.size", [this] { wordSizes(); });
+    m_wordBar = {}; // what a wider form had is gone
+    m_wordBar.few = fit >= 2;
+    bar->addChild(wordFontWell(fit == 0 ? 152.0F : fit < 3 ? 120.0F : fit < 4 ? 96.0F : 80.0F, round));
+    bar->addChild(wordSizeField());
+    bar->addChild(wordMore(&m_wordBar.sizes, "viewer.type.size", &ViewerWindow::wordSizes, round));
     bar->addChild(barDivider(s));
-
-    const auto turn = [this](char what, bool WordEdit::Looks::* on) {
-      return [this, what, on] { wordLook(std::format("{}{}", what, m_wordEdit && m_wordEdit->looks().*on ? 0 : 1)); };
-    };
-    tool(&now.bold, "bold", "viewer.type.bold", turn('b', &WordEdit::Looks::bold));
-    if (!now.few) {
-      tool(&now.italic, "italic", "viewer.edit.italic", turn('i', &WordEdit::Looks::italic));
-      tool(&now.under, "underline", "viewer.edit.underline", turn('u', &WordEdit::Looks::under));
+    bar->addChild(wordButton(WordTool::Bold, round));
+    if (!m_wordBar.few) {
+      bar->addChild(wordButton(WordTool::Italic, round));
+      bar->addChild(wordButton(WordTool::Under, round));
     }
-    more(&now.letters, "viewer.word.letters", [this] { wordLetters(); });
-    bar->addChild(ui::button({.out = &now.color, .text = std::string("A"), .fontSize = Style::fontSizeBody * s, .variant = ButtonVariant::Ghost,
-                              .tooltip = i18n::tr("viewer.type.color"), .padding = 0.0F, .radius = side / 2.0F, .width = side, .height = side,
-                              .onClick = [this] { wordColors(); }}));
-    now.color->label()->setFontWeight(FontWeight::SemiBold);
-    const float wide = 14.0F * s;
-    auto ink = ui::box({.out = &now.ink, .radius = 1.5F * s, .width = wide, .height = 3.0F * s});
-    ink->setParticipatesInLayout(false);
-    ink->setPosition((side - wide) / 2.0F, side - 8.0F * s);
-    now.color->addChild(std::move(ink));
+    bar->addChild(wordMore(&m_wordBar.letters, "viewer.word.letters", &ViewerWindow::wordLetters, round));
+    bar->addChild(wordInk(false, round));
     bar->addChild(barDivider(s));
-    tool(&now.align, "align-left", "viewer.word.paragraph", [this] { wordParagraph(); });
+    bar->addChild(ui::button({.out = &m_wordBar.paragraph, .glyph = std::string("align-left"), .glyphSize = Tokens::sizeSymbol * s,
+                              .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("viewer.word.paragraph"), .radius = round,
+                              .width = Tokens::sizeControlM * s, .height = Tokens::sizeControlM * s, .onClick = [this] { wordParagraph(); }}));
     showWordLooks();
     return bar;
   }
@@ -152,18 +190,22 @@ namespace viewer {
   void ViewerWindow::showWordLooks() {
     const WordBar& bar = m_wordBar;
     const WordEdit::Looks looks = m_wordEdit ? m_wordEdit->looks() : WordEdit::Looks{};
-    bar.font->setText(looks.font.empty() ? i18n::tr("viewer.word.several") : looks.font);
+    const bool several = looks.font.empty() && m_wordEdit && m_wordEdit->known();
+    bar.font->setText(several ? i18n::tr("viewer.word.several") : looks.font);
     if (bar.size->inputArea() == nullptr || !bar.size->inputArea()->focused()) {
       bar.size->setValue(sizeText(looks.size));
     }
-    bar.bold->setSelected(looks.bold);
-    if (bar.italic != nullptr) {
-      bar.italic->setSelected(looks.italic);
-      bar.under->setSelected(looks.under);
+    for (std::size_t i = 0; i < kWordToolCount; ++i) {
+      if (bar.tools[i] != nullptr) {
+        bar.tools[i]->setSelected(isOn(static_cast<WordTool>(i), looks));
+      }
     }
     // White letters stand on something dark that the bar doesn't have.
     bar.ink->setFill(looks.color ? fixedColorSpec(rgbHex(*looks.color)) : colorSpecFromRole(ColorRole::Label1));
-    bar.align->setGlyph(kAligns[static_cast<std::size_t>(std::clamp(looks.align, 0, 3))].first);
+    if (bar.paragraph != nullptr) {
+      const auto way = static_cast<std::size_t>(WordTool::Left) + static_cast<std::size_t>(std::clamp(looks.align, 0, 3));
+      bar.paragraph->setGlyph(infoOf(static_cast<WordTool>(way)).glyph);
+    }
   }
 
   void ViewerWindow::takeWordSize(const std::string& text) {
@@ -171,7 +213,7 @@ namespace viewer {
     std::ranges::replace(number, ',', '.');
     char* end = nullptr;
     const float size = std::strtof(number.c_str(), &end);
-    if (end != number.c_str() && size >= kLeast && size <= kMost) {
+    if (end != number.c_str() && size >= kLeastWordSize && size <= kMostWordSize) {
       wordLook(std::format("z{}", std::round(size * 2.0F) / 2.0F)); // a Word file counts in halves
     } else if (m_wordEdit) {
       m_wordEdit->focus();
@@ -191,7 +233,8 @@ namespace viewer {
         options.push_back({.value = family, .label = family, .face = family});
       }
       auto picker = std::make_unique<SearchPicker>();
-      picker->setFill(clearColorSpec());
+      picker->setFill(colorSpecFromRole(ColorRole::Popover)); // the page lies under it
+      picker->setRadius(Style::scaledMenuRadius(s));
       picker->clearBorder();
       picker->setPlaceholder(i18n::tr("viewer.word.find-font"));
       picker->setSelectedValue(now);
@@ -207,108 +250,122 @@ namespace viewer {
         });
       });
       return picker;
-    }, AppPopover::Side::Above);
+    }, m_officeBar == nullptr ? AppPopover::Side::Above : AppPopover::Side::Below);
   }
 
   void ViewerWindow::wordSizes() {
     std::vector<ContextMenuControlEntry> entries;
     const float now = m_wordEdit ? m_wordEdit->looks().size : 0.0F;
-    for (const int size : kSizes) {
+    for (const int size : kWordSizes) {
       entries.push_back({.id = size, .label = std::to_string(size), .radio = true, .toggleState = std::abs(now - static_cast<float>(size)) < 0.05F ? 1 : 0});
     }
     wordMenuAt(m_wordBar.sizes, std::move(entries), [this](std::int32_t id) { wordLook(std::format("z{}", id)); });
   }
 
-  void ViewerWindow::wordLetters() {
-    enum : std::int32_t { kItalic = 1, kUnder, kStruck, kAbove, kBelow, kPlain };
-    const WordEdit::Looks looks = m_wordEdit ? m_wordEdit->looks() : WordEdit::Looks{};
-    std::vector<ContextMenuControlEntry> entries;
-    const auto add = [&](std::int32_t id, const char* name, bool on, KeyChord key = {}) {
-      entries.push_back({.id = id, .label = i18n::tr(name), .shortcut = key.sym != 0 ? keyChordDisplayLabel(key) : std::string{},
-                         .checkmark = true, .toggleState = on ? 1 : 0});
-    };
-    if (m_wordBar.few) {
-      add(kItalic, "viewer.edit.italic", looks.italic, {XKB_KEY_i, KeyMod::Ctrl});
-      add(kUnder, "viewer.edit.underline", looks.under, {XKB_KEY_u, KeyMod::Ctrl});
-    }
-    add(kStruck, "viewer.word.struck", looks.struck);
-    add(kAbove, "viewer.word.above", looks.raised == 1, {XKB_KEY_plus, KeyMod::Ctrl | KeyMod::Shift});
-    add(kBelow, "viewer.word.below", looks.raised == 2, {XKB_KEY_equal, KeyMod::Ctrl});
-    entries.push_back({.separator = true});
-    entries.push_back({.id = kPlain, .label = i18n::tr("viewer.word.plain"), .shortcut = keyChordDisplayLabel(KeyChord{XKB_KEY_space, KeyMod::Ctrl})});
-    wordMenuAt(m_wordBar.letters, std::move(entries), [this, looks](std::int32_t id) {
-      switch (id) {
-      case kItalic: wordLook(looks.italic ? "i0" : "i1"); break;
-      case kUnder: wordLook(looks.under ? "u0" : "u1"); break;
-      case kStruck: wordLook(looks.struck ? "s0" : "s1"); break;
-      case kAbove: wordLook(looks.raised == 1 ? "r0" : "r1"); break;
-      case kBelow: wordLook(looks.raised == 2 ? "r0" : "r2"); break;
-      case kPlain: wordLook("x"); break;
-      default: break;
+  namespace {
+    ContextMenuControlEntry entryOf(WordTool tool, const WordEdit::Looks& now, bool signs) {
+      const WordToolInfo& info = infoOf(tool);
+      const bool on = isOn(tool, now);
+      ContextMenuControlEntry entry{.id = static_cast<std::int32_t>(tool) + 1, .label = i18n::tr(info.name),
+                                    .shortcut = info.key.sym != 0 ? keyChordDisplayLabel(info.key) : std::string{}};
+      if (signs) {
+        entry.checkmark = on;
+        entry.toggleState = on ? 1 : -1;
+        entry.glyph = info.glyph;
+      } else if (tool != WordTool::Plain) {
+        entry.checkmark = true;
+        entry.toggleState = on ? 1 : 0;
       }
-    });
+      return entry;
+    }
+
+    constexpr std::int32_t kLines = 100;
+
+    std::vector<ContextMenuControlEntry> lineEntries() {
+      std::vector<ContextMenuControlEntry> entries;
+      for (std::size_t i = 0; i < kLineSpaces.size(); ++i) {
+        entries.push_back({.id = kLines + static_cast<std::int32_t>(i), .label = kLineSpaces[i].second});
+      }
+      return entries;
+    }
+  } // namespace
+
+  void ViewerWindow::pickWordEntry(std::int32_t id) {
+    if (id >= kLines && static_cast<std::size_t>(id - kLines) < kLineSpaces.size()) {
+      wordLook(std::format("l{}", kLineSpaces[static_cast<std::size_t>(id - kLines)].first));
+    } else if (id > 0 && static_cast<std::size_t>(id) <= kWordToolCount) {
+      useWordTool(static_cast<WordTool>(id - 1));
+    }
   }
 
-  void ViewerWindow::wordColors() {
-    enum : std::int32_t { kAuto = 1, kNoMarker, kInk = 100, kMarker = 200 };
-    const std::optional<std::uint32_t> now = m_wordEdit ? m_wordEdit->looks().color : std::nullopt;
+  void ViewerWindow::wordLetters() {
+    const WordEdit::Looks looks = m_wordEdit ? m_wordEdit->looks() : WordEdit::Looks{};
     std::vector<ContextMenuControlEntry> entries;
-    entries.push_back({.label = i18n::tr("viewer.word.ink"), .header = true});
-    entries.push_back({.id = kAuto, .label = i18n::tr("viewer.word.automatic"), .radio = true, .toggleState = now ? 0 : 1});
-    const auto dots = [&](std::int32_t first, std::span<const std::uint32_t> colors, std::int32_t from) {
-      ContextMenuControlEntry row;
-      for (std::size_t i = 0; i < colors.size(); ++i) {
-        row.dots.push_back({.id = first + from + static_cast<std::int32_t>(i), .color = fixedColorSpec(rgbHex(colors[i])),
-                            .selected = first == kInk && now == colors[i]});
+    for (const WordTool tool : {WordTool::Italic, WordTool::Under, WordTool::Struck, WordTool::Above, WordTool::Below}) {
+      if (m_wordBar.few || (tool != WordTool::Italic && tool != WordTool::Under)) {
+        entries.push_back(entryOf(tool, looks, false));
       }
-      entries.push_back(std::move(row));
-    };
-    dots(kInk, std::span(kInks).first(5), 0);
-    dots(kInk, std::span(kInks).subspan(5), 5);
+    }
     entries.push_back({.separator = true});
-    entries.push_back({.label = i18n::tr("viewer.word.marker"), .header = true});
-    dots(kMarker, kMarkers, 0);
-    entries.push_back({.id = kNoMarker, .label = i18n::tr("viewer.word.no-marker")});
-    wordMenuAt(m_wordBar.color, std::move(entries), [this](std::int32_t id) {
-      if (id == kAuto || id == kNoMarker) {
-        wordLook(id == kAuto ? "c-" : "h-");
-      } else if (id >= kMarker && static_cast<std::size_t>(id - kMarker) < kMarkers.size()) {
-        wordLook(std::format("h{:06x}", kMarkers[static_cast<std::size_t>(id - kMarker)]));
-      } else if (id >= kInk && static_cast<std::size_t>(id - kInk) < kInks.size()) {
-        wordLook(std::format("c{:06x}", kInks[static_cast<std::size_t>(id - kInk)]));
-      }
-    });
+    entries.push_back(entryOf(WordTool::Plain, looks, false));
+    wordMenuAt(m_wordBar.letters, std::move(entries), [this](std::int32_t id) { pickWordEntry(id); });
+  }
+
+  void ViewerWindow::wordColors() { wordInks(m_wordBar.color, true, m_wordBar.marker == nullptr); }
+
+  void ViewerWindow::wordMarkers() { wordInks(m_wordBar.marker, false, true); }
+
+  void ViewerWindow::wordInks(Node* button, bool inks, bool markers) {
+    const auto take = [this](std::string look) {
+      // The panel goes with what was pressed in it.
+      DeferredCall::callLaterIfAlive(m_alive, [this, look = std::move(look)] {
+        m_window.closePopover();
+        wordLook(look);
+      });
+    };
+    std::vector<ColorChoice> choices;
+    const std::optional<std::uint32_t> now = m_wordEdit ? m_wordEdit->looks().color : std::nullopt;
+    if (inks) {
+      choices.push_back({.title = i18n::tr("viewer.word.ink"), .none = i18n::tr("viewer.word.automatic"), .colors = kInks, .now = now,
+                         .pick = [take](std::optional<std::uint32_t> rgb) { take(rgb ? std::format("c{:06x}", *rgb) : "c-"); },
+                         .more = [this, now, take] {
+                           DeferredCall::callLaterIfAlive(m_alive, [this, now, take] {
+                             m_anyColor = true;
+                             const PanelSize size = anyColorSize();
+                             m_window.resizePopover(m_wordBar.color, size.width, size.height, AppPopover::Content::Replaced);
+                           });
+                         }});
+    }
+    if (markers) {
+      choices.push_back({.title = i18n::tr("viewer.word.marker"), .none = i18n::tr("viewer.word.no-marker"), .colors = kMarkers,
+                         .known = false, // the engine doesn't say yet
+                         .pick = [take](std::optional<std::uint32_t> rgb) { take(rgb ? std::format("h{:06x}", *rgb) : "h-"); }});
+    }
+    m_anyColor = false;
+    const PanelSize size = colorPanelSize(choices);
+    m_window.openPopover(button, size.width, size.height, [this, now, take, choices = std::move(choices)](float s) {
+      return m_anyColor ? anyColor(now.value_or(kInks[9]), s, [take](std::uint32_t rgb) { take(std::format("c{:06x}", rgb)); }) : colorPanel(choices, s);
+    }, m_officeBar == nullptr ? AppPopover::Side::Above : AppPopover::Side::Below);
   }
 
   void ViewerWindow::wordParagraph() {
-    enum : std::int32_t { kAlign = 10, kIn = 20, kOut, kLines = 30 };
-    constexpr std::array kKeys{XKB_KEY_l, XKB_KEY_e, XKB_KEY_r, XKB_KEY_j};
-    const int align = m_wordEdit ? m_wordEdit->looks().align : 0;
+    const WordEdit::Looks looks = m_wordEdit ? m_wordEdit->looks() : WordEdit::Looks{};
     std::vector<ContextMenuControlEntry> entries;
-    for (std::size_t i = 0; i < kAligns.size(); ++i) {
-      entries.push_back({.id = kAlign + static_cast<std::int32_t>(i), .label = i18n::tr(kAligns[i].second),
-                         .shortcut = keyChordDisplayLabel(KeyChord{kKeys[i], KeyMod::Ctrl}), .checkmark = static_cast<int>(i) == align,
-                         .toggleState = static_cast<int>(i) == align ? 1 : -1, .glyph = kAligns[i].first});
+    for (const WordTool tool : {WordTool::Left, WordTool::Center, WordTool::Right, WordTool::Justified}) {
+      entries.push_back(entryOf(tool, looks, true));
     }
     entries.push_back({.separator = true});
-    entries.push_back({.id = kIn, .label = i18n::tr("viewer.word.further-in"), .shortcut = keyChordDisplayLabel(KeyChord{XKB_KEY_m, KeyMod::Ctrl}),
-                       .glyph = "indent-increase"});
-    entries.push_back({.id = kOut, .label = i18n::tr("viewer.word.further-out"),
-                       .shortcut = keyChordDisplayLabel(KeyChord{XKB_KEY_m, KeyMod::Ctrl | KeyMod::Shift}), .glyph = "indent-decrease"});
-    ContextMenuControlEntry space{.label = i18n::tr("viewer.word.line-space"), .hasSubmenu = true, .glyph = "line-height"};
-    for (std::size_t i = 0; i < kLineSpaces.size(); ++i) {
-      space.children.push_back({.id = kLines + static_cast<std::int32_t>(i), .label = kLineSpaces[i].second});
+    for (const WordTool tool : {WordTool::In, WordTool::Out}) {
+      entries.push_back(entryOf(tool, looks, true));
     }
+    ContextMenuControlEntry space{.label = i18n::tr("viewer.word.line-space"), .hasSubmenu = true, .glyph = "line-height"};
+    space.children = lineEntries();
     entries.push_back(std::move(space));
-    wordMenuAt(m_wordBar.align, std::move(entries), [this](std::int32_t id) {
-      if (id >= kLines && static_cast<std::size_t>(id - kLines) < kLineSpaces.size()) {
-        wordLook(std::format("l{}", kLineSpaces[static_cast<std::size_t>(id - kLines)].first));
-      } else if (id == kIn || id == kOut) {
-        wordLook(id == kIn ? "n1" : "n-1");
-      } else if (id >= kAlign && static_cast<std::size_t>(id - kAlign) < kAligns.size()) {
-        wordLook(std::format("a{}", id - kAlign));
-      }
-    });
+    wordMenuAt(m_wordBar.paragraph, std::move(entries), [this](std::int32_t id) { pickWordEntry(id); });
+  }
+
+  void ViewerWindow::wordLines() {
+    wordMenuAt(m_wordBar.lines != nullptr ? m_wordBar.lines : m_wordBar.paragraph, lineEntries(), [this](std::int32_t id) { pickWordEntry(id); });
   }
 
   // The menu of a place in the text.

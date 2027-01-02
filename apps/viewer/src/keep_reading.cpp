@@ -157,17 +157,14 @@ namespace viewer {
     return root;
   }
 
-  std::unique_ptr<Node> KeepReading::buildCover(std::size_t index, float labelWidth) {
-    const float s = m_window.uiScale();
-    const float w = kCoverWidth * s;
-    Cover& cover = m_covers[index];
-    const float radius = Style::scaledRadius(Tokens::radiusR4, s);
+  std::unique_ptr<InputArea> KeepReading::coverArea(std::size_t index, float width, float height, std::string name, std::string about) {
+    const Cover& cover = m_covers[index];
     auto area = ui::inputArea({.acceptedButtons = InputArea::buttonMask({BTN_LEFT, BTN_RIGHT}), .focusable = true, .tabStop = true,
-                               .width = w, .height = rowHeight() * s});
+                               .width = width, .height = height});
     Accessible& accessible = area->accessibleState();
     accessible.role = AccessibleRole::Button;
-    accessible.name = cover.entry.path.stem().string();
-    accessible.description = caption(cover.entry);
+    accessible.name = std::move(name);
+    accessible.description = std::move(about);
     // Found again by its index: a change of the list builds every cover again.
     const auto change = [this, index](auto set) {
       if (index < m_covers.size()) {
@@ -180,8 +177,12 @@ namespace viewer {
     area->setOnLeave([change] { change([](Cover& c) { c.hovered = false; }); });
     area->setOnFocusGain([change] { change([](Cover& c) { c.focused = InputDispatcher::focusVisible(); }); });
     area->setOnFocusLoss([change] { change([](Cover& c) { c.focused = false; }); });
-    const auto open = [this, path = cover.entry.path] {
-      DeferredCall::callLaterIfAlive(m_alive, [this, path] {
+    const auto open = [this, path = cover.entry.path, fresh = cover.fresh] {
+      DeferredCall::callLaterIfAlive(m_alive, [this, path, fresh] {
+        if (fresh) {
+          openNew(path);
+          return;
+        }
         detach(); // the document takes the covers' place
         m_open(path);
       });
@@ -189,7 +190,7 @@ namespace viewer {
     area->setOnClick([this, open, key = cover.entry.key, node = area.get()](const InputArea::PointerData& data) {
       if (data.button == BTN_LEFT) {
         open();
-      } else if (data.button == BTN_RIGHT) {
+      } else if (data.button == BTN_RIGHT && !key.empty()) {
         float x = 0.0F;
         float y = 0.0F;
         Node::mapToScene(node, data.localX, data.localY, x, y);
@@ -201,13 +202,17 @@ namespace viewer {
         open();
       }
     });
+    return area;
+  }
 
-    auto card = ui::node({.out = &cover.card, .width = w, .height = kCoverHeight * s});
+  std::unique_ptr<Node> KeepReading::coverCard(Cover& cover, float radius) const {
+    const float s = m_window.uiScale();
+    auto card = ui::node({.out = &cover.card, .width = cover.width, .height = cover.height});
     card->addChild(ui::box({.out = &cover.paper, .fill = fixedColorSpec(rgbHex(0xFFFFFF)), .radius = radius}));
     card->addChild(ui::image({.out = &cover.picture, .fit = ImageFit::Cover, .radius = radius, .visible = false}));
-    if (const float progress = cover.entry.progress(); progress > 0.0F) {
+    if (const float progress = cover.back == nullptr ? cover.entry.progress() : 0.0F; progress > 0.0F) {
       auto line = ui::node({.out = &cover.line});
-      const float full = w - 2.0F * Tokens::spaceP8 * s;
+      const float full = cover.width - 2.0F * Tokens::spaceP8 * s;
       const float thick = kLine * s;
       line->setSize(full, thick);
       line->addChild(ui::box({.fill = colorSpecFromRole(ColorRole::Shadow, 0.24F), .radius = thick / 2.0F, .width = full, .height = thick}));
@@ -216,7 +221,18 @@ namespace viewer {
       card->addChild(std::move(line));
     }
     card->addChild(ui::box({.out = &cover.ring, .radius = radius}));
-    area->addChild(std::move(card));
+    return card;
+  }
+
+  std::unique_ptr<Node> KeepReading::buildCover(std::size_t index, float labelWidth) {
+    const float s = m_window.uiScale();
+    const float w = kCoverWidth * s;
+    Cover& cover = m_covers[index];
+    cover.width = w;
+    cover.height = kCoverHeight * s;
+    const std::string name = cover.entry.path.stem().string();
+    auto area = coverArea(index, w, rowHeight() * s, name, caption(cover.entry));
+    area->addChild(coverCard(cover, Style::scaledRadius(Tokens::radiusR4, s)));
 
     float y = (kCoverHeight + kLabelGap) * s;
     const auto label = [&](std::string text, float size, float line, ColorRole color) {
@@ -226,7 +242,7 @@ namespace viewer {
       y += line * s;
       area->addChild(std::move(node));
     };
-    label(cover.entry.path.stem().string(), Tokens::typeBody.size, Tokens::typeBody.line, ColorRole::Label1);
+    label(name, Tokens::typeBody.size, Tokens::typeBody.line, ColorRole::Label1);
     label(caption(cover.entry), Tokens::typeFootnote.size, Tokens::typeFootnote.line, ColorRole::Label2);
     place(cover, kPaperAspect);
     mark(cover);
@@ -235,10 +251,11 @@ namespace viewer {
 
   void KeepReading::place(Cover& cover, float aspect) {
     const float s = m_window.uiScale();
-    const float w = std::min(kCoverWidth, kCoverHeight * aspect) * s;
-    const float h = std::min(kCoverHeight, kCoverWidth / aspect) * s;
+    const float w = std::min(cover.width, cover.height * aspect);
+    const float h = std::min(cover.height, cover.width / aspect);
     // Every cover stands on its name, at the same edge.
-    cover.card->setPosition(Style::rtl() ? kCoverWidth * s - w : 0.0F, kCoverHeight * s - h);
+    const float side = cover.centered ? (cover.width - w) / 2.0F : Style::rtl() ? cover.width - w : 0.0F;
+    cover.card->setPosition(cover.left + side, cover.top + (cover.centered ? (cover.height - h) / 2.0F : cover.height - h));
     cover.card->setSize(w, h);
     cover.paper->setSize(w, h);
     cover.picture->setSize(w, h);
@@ -251,9 +268,13 @@ namespace viewer {
 
   void KeepReading::mark(const Cover& cover) {
     const float s = m_window.uiScale();
+    if (cover.back != nullptr) {
+      cover.back->setFill(cover.hovered ? colorSpecFromRole(ColorRole::Fill2) : cover.fresh ? colorSpecFromRole(ColorRole::Fill1) : clearColorSpec());
+      cover.back->setBorder(cover.focused ? colorSpecFromRole(ColorRole::Accent) : clearColorSpec(), kRing * s);
+    }
+    const bool lit = cover.back == nullptr && (cover.focused || cover.hovered);
     // Without an edge a white page is lost on the white card.
-    cover.ring->setBorder(colorSpecFromRole(cover.focused || cover.hovered ? ColorRole::Accent : ColorRole::Separator),
-                          cover.focused || cover.hovered ? kRing * s : std::max(1.0F, s / 2.0F));
+    cover.ring->setBorder(colorSpecFromRole(lit ? ColorRole::Accent : ColorRole::Separator), lit ? kRing * s : std::max(1.0F, s / 2.0F));
   }
 
   void KeepReading::loadCovers() {

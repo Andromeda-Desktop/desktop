@@ -24,6 +24,7 @@
 #include "page_text.h"
 #include "page_edit.h"
 #include "word_edit.h"
+#include "word_tools.h"
 #include "flow_view.h"
 #include "pages_view.h"
 #include "scan_pages.h"
@@ -64,7 +65,9 @@ class Renderer;
 class LinkShare;
 class ScrollView;
 class Segmented;
+struct SearchPickerOption;
 class SelectionList;
+class Slider;
 class StateStore;
 struct KeyboardEvent;
 struct ContextMenuControlEntry;
@@ -150,6 +153,19 @@ namespace viewer {
     void turnAllRight() { turnAll(1); }
     // One page or two, the paper and the turns, as pictures under the toolbar button.
     void openPageView();
+    void toggleOffice();
+    void findTool();
+    // The sections of the toolbar.
+    enum class Section : std::uint8_t { Write, Insert };
+    // It shows as Office does: the tools as wide as the window.
+    [[nodiscard]] bool office() const;
+    [[nodiscard]] std::unique_ptr<Node> buildOffice(Renderer& renderer, float width);
+    [[nodiscard]] std::unique_ptr<Node> buildOfficeFoot(float width);
+    // What stands beside the title line, over the sidebar: the search field, or its sign over a strip.
+    [[nodiscard]] std::unique_ptr<Node> buildOfficeSearch(float width);
+    void fitOffice(float width); // the window has this width now
+    // office() may be another than before; it says whether the window builds again for it.
+    void setFrameChanged(std::function<bool()> changed) { m_frameChanged = std::move(changed); }
     [[nodiscard]] bool canPrint() const noexcept { return m_mode == Mode::Pdf; }
     // Opens the system print dialog with the pages as they show, unsaved annotations included.
     void print(desk::PrintDialog& dialog);
@@ -201,6 +217,8 @@ namespace viewer {
     void fitCaption(Renderer& renderer, Node& caption, float available);
     // The sidebar's search capsule; null when the document cannot be searched.
     [[nodiscard]] std::unique_ptr<Node> buildSearch();
+    void beginSidebar() { forgetSidebar(); } // it builds again
+    [[nodiscard]] bool searchOnTop() const { return m_searchOnTop; }
     [[nodiscard]] bool isPdf() const noexcept { return m_mode == Mode::Pdf && !m_word; }
     // A Word file, which shows its pages as a PDF does.
     [[nodiscard]] bool isWord() const noexcept { return m_mode == Mode::Pdf && m_word; }
@@ -226,6 +244,9 @@ namespace viewer {
     // Closing now would lose changes: they are in no file, not even a copy.
     [[nodiscard]] bool losesWork() const { return unsaved() && (m_changing > 0 || m_copiedDepth != m_depth || typed() || noted()); }
     [[nodiscard]] std::string title() const { return m_path.filename().string(); }
+    // The window shows its Word files with all tools in view, or none of them so.
+    void setOfficeWindow(bool on) { m_officeWindow = m_office = on; }
+    [[nodiscard]] bool wantsOffice() const { return m_office; }
     void setTitleChanged(std::function<void()> changed) { m_titleChanged = std::move(changed); }
     // The parts of the window a document draws; a change builds again only the ones it touches.
     enum Part : std::uint8_t { kPages = 1, kCaption = 2, kSidebar = 4, kAllParts = 7 };
@@ -430,7 +451,8 @@ namespace viewer {
     void markSelection(std::uint32_t kind, std::function<void(std::size_t page, std::uint32_t id)> done = {});
     // The bars that float over the lower edge of the pages: the tools, page and zoom, and above them a strip for the tool in hand.
     void addBars(Renderer& renderer);
-    void refreshBars(); // after the event that asked
+    void refreshBars();
+    void refillBars(Renderer& renderer); // after the event that asked
     [[nodiscard]] std::unique_ptr<Flex> buildToolBar(int fit);
     [[nodiscard]] std::unique_ptr<Flex> buildStrip(bool wide);
     [[nodiscard]] std::unique_ptr<Flex> buildToolStrip(bool wide);
@@ -892,7 +914,10 @@ namespace viewer {
     struct SaveTo {
       std::optional<FileId> over;
       bool copy = false;
+      std::optional<std::filesystem::path> at = std::nullopt; // the place a new document got
     };
+    // The first save of a new document asks where it goes, then saves it there.
+    void choosePlace(std::function<void()> then);
     // `then` runs once a file on disk holds every edit. A file that changed since it was opened stays as it is
     // until askChanged has an answer.
     void saveThen(std::function<void()> then) { saveTo({.over = m_identity}, std::move(then)); }
@@ -949,6 +974,7 @@ namespace viewer {
       bool spreads = false;
       PageTurns turns;
       bool flowing = false;
+      bool office = false;
       std::size_t block = 0; // at the top of the text
       bool operator==(const ViewState&) const = default;
     };
@@ -1137,27 +1163,82 @@ namespace viewer {
       Button* font = nullptr;
       Input* size = nullptr;
       Button* sizes = nullptr;
-      Button* bold = nullptr;
-      Button* italic = nullptr; // this and the next: null in little room
-      Button* under = nullptr;
+      std::array<Button*, kWordToolCount> tools{}; // null where it is in a menu
       Button* letters = nullptr;
       Button* color = nullptr;
       Box* ink = nullptr;
-      Button* align = nullptr;
+      Button* marker = nullptr;
+      Button* paragraph = nullptr;
+      Button* lines = nullptr;
+      Button* rest = nullptr;
       bool few = false;
     };
     WordBar m_wordBar;
     [[nodiscard]] std::unique_ptr<Flex> buildWordBar(int fit);
+    [[nodiscard]] std::unique_ptr<Button> wordButton(WordTool tool, float radius);
+    [[nodiscard]] std::unique_ptr<Button> wordMore(Button** out, const char* tip, void (ViewerWindow::*run)(), float radius);
+    [[nodiscard]] std::unique_ptr<Button> wordFontWell(float wide, float radius);
+    [[nodiscard]] std::unique_ptr<Input> wordSizeField();
+    [[nodiscard]] std::unique_ptr<Button> wordInk(bool marker, float radius);
     void syncWordBar();
+    // Office mode (viewer_window_toolbar.cpp).
+    std::optional<bool> m_officeWindow; // what the window has; without, as the file was left
+    bool m_fresh = false; // a new document: it has no place of its own yet (new_document.h)
+    bool m_office = false; // the file is to show so; office() says whether it does
+    Node* m_officeBar = nullptr;
+    Button* m_officeButton = nullptr;
+    Section m_section = Section::Write; // of the toolbar
+    int m_officeForm = 0;
+    struct {
+      float scale = 0.0F; // it was measured at
+      std::array<float, 3> forms{};
+    } m_officeNeeds; // the width of each form of the toolbar
+    Node* m_officeFoot = nullptr;
+    bool m_footNarrow = false;
+    Slider* m_zoomSlider = nullptr;
+    bool m_keepLine = false; // the next build keeps the line in view at its height
+    float m_builtTop = 0.0F; // from the window's top edge to the pages
+    Node* m_searchPlace = nullptr;
+    bool m_searchOnTop = false; // the search field stands in the toolbar's band and not in the sidebar
+    std::function<bool()> m_frameChanged;
+    void forgetOffice();
+    void forgetSearch();
+    [[nodiscard]] std::unique_ptr<Node> buildSearchField();
+    [[nodiscard]] std::unique_ptr<Flex> buildSections();
+    [[nodiscard]] std::unique_ptr<Flex> buildOfficeTools(int form);
+    [[nodiscard]] int officeForm(Renderer& renderer, float room);
+    void officeRest();
+    [[nodiscard]] std::vector<SearchPickerOption> allTools() const;
+    // The tools that fit what is typed in the one search field, under it.
+    void showToolHits();
+    [[nodiscard]] bool toolHitKey(std::uint32_t sym); // true: the list took it
+    void dropToolHits();
+    void takeToolHit(const std::string& id);
+    bool m_zoomShows = false; // the slider is being set to the zoom, not the zoom to it
+    void goToTyped(const std::string& number);
+    std::vector<SearchPickerOption> m_toolHits;
+    std::vector<Node*> m_toolHitRows;
+    std::optional<std::size_t> m_toolHit; // in hand; none: Enter goes to the next place in the text
+    bool m_toolsFirst = false;            // a tool is what was asked for: the best one is in hand at once
+    void markToolHit();
+    [[nodiscard]] std::unique_ptr<Button> buildOfficeButton();
+    void runTool(const std::string& id);
+    void insertPageBreak();
     void showWordLooks();
     void wordLook(const std::string& look);
+    void useWordTool(WordTool tool);
+    void pickWordEntry(std::int32_t id);
     void takeWordSize(const std::string& text);
     void wordMenuAt(Node* button, std::vector<ContextMenuControlEntry> entries, std::function<void(std::int32_t)> picked);
     void wordFonts();
     void wordSizes();
     void wordLetters();
     void wordColors();
+    void wordMarkers();
+    void wordInks(Node* button, bool inks, bool markers);
+    bool m_anyColor = false; // the panel of colors shows the one for any color
     void wordParagraph();
+    void wordLines();
     void wordTextMenu(std::size_t page, const annot::Point& at, float x, float y);
     Button* m_filledLabel = nullptr;
     void forgetTools(); // the bar that held them is going

@@ -129,7 +129,7 @@ says Meadow '<w:jc w:val="center"/>' "Centered"
 keys -M ctrl -k r -m ctrl
 says Meadow '<w:jc w:val="(right|end)"/>' "Ctrl+R"
 
-# A press on the dot of that color, in the menu of colors: red, green and blue as they are in the picture.
+# A press on the dot of that color, in the panel of colors: red, green and blue as they are in the picture.
 dot() {
   click $((BOLD + 130)) "$BAR"
   sleep 0.6
@@ -141,12 +141,12 @@ import sys
 from PIL import Image
 image = Image.open(sys.argv[1]).convert("RGB")
 left, *color = map(int, sys.argv[2:])
-found = [(x, y) for y in range(200, image.height - 60) for x in range(left, min(image.width, left + 330)) if all(abs(a - b) < 14 for a, b in zip(image.getpixel((x, y)), color))]
+found = [(x, y) for y in range(200, image.height - 60) for x in range(left - 110, min(image.width, left + 220)) if all(abs(a - b) < 14 for a, b in zip(image.getpixel((x, y)), color))]
 if len(found) > 20:
     print(sum(x for x, _ in found) // len(found), sum(y for _, y in found) // len(found))
 PY
 )
-  [[ -n $at ]] || fail "no dot of the color $* in the menu"
+  [[ -n $at ]] || fail "no dot of the color $* in the panel"
   # shellcheck disable=SC2086
   click $at
   sleep 0.3

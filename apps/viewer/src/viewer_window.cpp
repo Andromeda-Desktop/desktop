@@ -1,8 +1,10 @@
 #include "viewer_window.h"
+#include "bar_parts.h"
 
 #include "chapters_view.h"
 #include "comparison.h"
 
+#include "new_document.h"
 #include "new_file.h"
 #include "photo_button.h"
 #include "save_copy.h"
@@ -39,6 +41,7 @@
 #include "ui/controls/label.h"
 #include "ui/controls/input.h"
 #include "ui/controls/scroll_view.h"
+#include "ui/controls/slider.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "wayland/wayland_seat.h"
@@ -80,6 +83,8 @@ namespace viewer {
     // Logical px of the header. Narrower, the title has no room beside all of the caption: Print and Share are in the menus
     // alone, then all but Save.
     constexpr std::array kCaptionSteps{480.0F, 400.0F};
+    constexpr float kOfficeShare = 640.0F; // the first of them where the files stand in the title line
+
     constexpr std::uint32_t kMaxRenderWidth = 8192;
     // Device px: a whole page renders at most this wide; past it, kTile x kTile tiles show the part in view.
     constexpr std::uint32_t kBaseWidth = 2048;
@@ -335,6 +340,9 @@ namespace viewer {
     if (m_kept && m_keeps && (m_discard || !losesWork())) {
       m_kept->forget();
     }
+    if (m_fresh && (m_discard || !losesWork())) {
+      dropNew(m_state, m_path);
+    }
     m_edit.reset(); // its textures go with the others
     m_wordEdit.reset();
     m_aloud.reset();
@@ -515,6 +523,7 @@ namespace viewer {
       util::secureWipe(m_openPassword);
     }
     m_path = path;
+    m_fresh = isNew(m_state, path);
     m_keepPlace.reset();
     follow();
     updateTitle();
@@ -1107,6 +1116,7 @@ namespace viewer {
       page = it->value("page", std::size_t{0});
       spreads = it->value("spreads", false);
       m_flowing = it->value("flowing", false);
+      m_office = m_officeWindow.value_or(it->value("office", false));
       m_restoreBlock = m_flowing ? it->value("block", std::size_t{0}) : 0;
       turns.all = it->value("turn", 0) & 3;
       for (const auto& own : it->value("turned", std::vector<std::pair<std::size_t, int>>{})) {
@@ -1138,12 +1148,12 @@ namespace viewer {
   }
 
   void ViewerWindow::saveViewState() {
-    if (m_mode != Mode::Pdf || (m_scroll == nullptr && !flows()) || m_restorePage) {
+    if (m_mode != Mode::Pdf || (m_scroll == nullptr && !flows()) || m_restorePage || m_fresh) {
       return;
     }
     // Where a scroll under way ends: the window may close before it gets there.
     const ViewState view{.page = targetPage(), .fit = m_model.fit(), .zoom = m_model.zoom(), .spreads = m_model.spreads(),
-                         .turns = m_model.turns(), .flowing = m_flowing, .block = flows() ? m_flow->block() : 0};
+                         .turns = m_model.turns(), .flowing = m_flowing, .office = m_office, .block = flows() ? m_flow->block() : 0};
     if (m_savedView == view) {
       return;
     }
@@ -1161,6 +1171,9 @@ namespace viewer {
     if (view.flowing) {
       entry["flowing"] = true;
       entry["block"] = view.block;
+    }
+    if (view.office) {
+      entry["office"] = true;
     }
     // For Keep reading. The state file is JSON, which holds UTF-8 alone.
     if (const std::string path = m_path.string(); g_utf8_validate(path.data(), static_cast<gssize>(path.size()), nullptr)) {
@@ -2836,7 +2849,10 @@ namespace viewer {
       });
       return;
     }
-    m_window.revealSidebar();
+    m_toolsFirst = false;
+    if (!m_searchOnTop) {
+      m_window.revealSidebar();
+    }
     if (m_searchInput != nullptr) {
       m_window.input().setFocus(m_searchInput->inputArea());
     }
@@ -3254,7 +3270,7 @@ namespace viewer {
       m_hideView->forgetSidebar();
     }
     forgetTools();
-    if (m_mode != Mode::Image) { // a photo has them in the caption
+    if (m_mode != Mode::Image && m_officeBar == nullptr) { // a photo has them in the caption, Office mode at the foot
       m_pageInput = nullptr;
       m_viewButton = nullptr;
       m_zoomLabel = m_zoomOut = m_zoomIn = nullptr;
@@ -3285,6 +3301,7 @@ namespace viewer {
 
   void ViewerWindow::forgetCaption() {
     forgetCaptionEnd();
+    forgetOffice();
     m_undoButton = m_redoButton = nullptr;
   }
 
@@ -3299,12 +3316,14 @@ namespace viewer {
     m_saveNow = m_saveMore = nullptr;
     m_saveLine = nullptr;
     m_printButton = nullptr;
+    m_officeButton = nullptr;
     m_findButton = nullptr;
   }
 
   void ViewerWindow::forgetSidebar() {
-    m_searchInput = nullptr;
-    m_searchArrows = {};
+    if (!m_searchOnTop) {
+      forgetSearch();
+    }
     m_sidebarColumn = nullptr;
     m_viewSwitch = nullptr;
     m_listNode = nullptr;
@@ -3339,7 +3358,14 @@ namespace viewer {
     const float before = m_areaHeight;
     if (m_window.fullscreen()) {
       forgetCaption(); // it is gone, and none is built
+    } else if (!m_window.barsShown() && m_officeBar != nullptr) {
+      forgetOffice();
     }
+    const float top = m_window.contentTop();
+    if (std::exchange(m_keepLine, false) && m_builtTop > 0.0F) {
+      m_scrollOffset = std::max(0.0F, m_scrollOffset + top - m_builtTop);
+    }
+    m_builtTop = top;
     m_areaWidth = width;
     m_areaHeight = height;
     // The caption can precede content, so publish the scale after the pane receives its actual size.
@@ -3558,6 +3584,11 @@ namespace viewer {
     if (m_zoomLabel != nullptr) {
       m_zoomLabel->setText(zoomText());
     }
+    if (m_zoomSlider != nullptr && !m_zoomSlider->dragging()) {
+      m_zoomShows = true;
+      m_zoomSlider->setValue(std::clamp(static_cast<double>(m_model.zoom()), m_zoomSlider->minValue(), m_zoomSlider->maxValue()));
+      m_zoomShows = false;
+    }
   }
 
   void ViewerWindow::fitCaption(Renderer& renderer, Node& caption, float available) {
@@ -3647,11 +3678,12 @@ namespace viewer {
       return CaptionFit::All; // fitCaption() sees to the rest
     }
     const auto less = std::ranges::count_if(kCaptionSteps, [&](float step) { return width < step * m_window.uiScale(); });
-    return static_cast<CaptionFit>(less);
+    return static_cast<CaptionFit>(less == 0 && office() && width < kOfficeShare * m_window.uiScale() ? 1 : less);
   }
 
   void ViewerWindow::fitButtons(float width) {
-    if (m_mode == Mode::Pdf && m_captionFit != captionFit(width)) {
+    const bool redo = !office() || width >= kRedoFrom * m_window.uiScale();
+    if (m_mode == Mode::Pdf && (m_captionFit != captionFit(width) || (m_undoButton != nullptr && redo != (m_redoButton != nullptr)))) {
       rebuild(kCaption);
     }
   }
@@ -3735,6 +3767,11 @@ namespace viewer {
                                 .radius = Style::scaledRadius(Tokens::radiusR8, s), .width = Tokens::sizeControlM * s,
                                 .height = Tokens::sizeControlM * s, .onClick = [this] { openSeals(m_sealButton); }}));
     }
+    // The narrowest windows have room for it or for the sign of Find; Office mode has that one among its tools.
+    const bool tight = m_captionFit >= CaptionFit::NoShare;
+    if ((isWord() || office()) && (!tight || m_office)) {
+      bar->addChild(buildOfficeButton());
+    }
     auto send = ui::row({.align = FlexAlign::Center});
     if (desk::PrintDialog::supported()) {
       send->addChild(ui::button({.out = &m_printButton, .glyph = std::string("printer"), .glyphSize = Tokens::sizeSymbol * s,
@@ -3760,7 +3797,7 @@ namespace viewer {
 
   void ViewerWindow::syncFindButton() {
     if (m_findButton != nullptr) {
-      m_findButton->setVisible(m_window.sidebarOverlays() || !m_window.sidebarVisible());
+      m_findButton->setVisible(!office() && (m_window.sidebarOverlays() || !m_window.sidebarVisible()));
     }
   }
 
@@ -4060,10 +4097,12 @@ namespace viewer {
 
   std::unique_ptr<Node> ViewerWindow::buildSearch() {
     forgetSidebar();
-    if (m_mode != Mode::Pdf) {
-      return nullptr;
-    }
+    return m_mode == Mode::Pdf ? buildSearchField() : nullptr;
+  }
+
+  std::unique_ptr<Node> ViewerWindow::buildSearchField() {
     const float s = m_window.uiScale();
+    const bool tools = m_searchOnTop; // it finds them too
     std::vector<std::unique_ptr<Node>> arrows;
     for (const bool forward : {false, true}) {
       arrows.push_back(ui::button({.out = &m_searchArrows[forward ? 1 : 0],
@@ -4076,23 +4115,35 @@ namespace viewer {
     }
     auto capsule = ui::searchCapsule({
         .out = &m_searchInput,
-        .placeholder = i18n::tr("viewer.search.placeholder"),
-        .height = Tokens::sizeControlL,
+        .placeholder = i18n::tr(tools && office() ? "viewer.office.search" : "viewer.search.placeholder"),
+        .height = tools ? Tokens::sizeControlM : Tokens::sizeControlL,
         .scale = m_window.uiScale(),
         .value = m_searchText,
-        .onChange = [this](const std::string& text) { search(text); },
+        .onChange =
+            [this](const std::string& text) {
+              search(text);
+              showToolHits();
+            },
         .onSubmit = [this](const std::string&) {
           moveHit((m_loop.wayland().keyboardModifiers() & KeyMod::Shift) == 0);
         },
         .onKeyEvent = [this](std::uint32_t sym, std::uint32_t) {
+          if (toolHitKey(sym)) {
+            return true;
+          }
           if (sym != XKB_KEY_Escape) {
             return false;
           }
           if (m_searchText.empty()) {
+            if (m_searchOnTop && m_wordEdit) {
+              m_wordEdit->focus();
+              return true;
+            }
             return m_window.closeSidebarOverlay();
           }
           m_searchInput->setValue("");
           search("");
+          dropToolHits();
           return true;
         },
         .trailing = std::move(arrows),
@@ -4783,7 +4834,11 @@ namespace viewer {
     if (m_edit) {
       m_edit->finish();
     }
-    if (!unsaved()) {
+    if (m_fresh && !to.at) {
+      choosePlace(std::move(then));
+      return;
+    }
+    if (!unsaved() && !to.at) {
       if (then) {
         then();
       }
@@ -4798,7 +4853,12 @@ namespace viewer {
     std::error_code ec;
     std::filesystem::path target = std::filesystem::canonical(m_path, ec);
     struct stat st{};
-    if (ec == std::errc::no_such_file_or_directory && m_file && fstat(m_file->fd(), &st) == 0) {
+    if (to.at) {
+      target = std::filesystem::canonical(to.at->parent_path(), ec) / to.at->filename();
+      if (!ec && stat(target.c_str(), &st) != 0) {
+        st = {.st_mode = 0644, .st_uid = geteuid(), .st_gid = getegid()};
+      }
+    } else if (ec == std::errc::no_such_file_or_directory && m_file && fstat(m_file->fd(), &st) == 0) {
       // Deleted or moved while it was open: it is written again.
       target = std::filesystem::canonical(m_path.parent_path(), ec) / m_path.filename();
     } else if (!ec && stat(target.c_str(), &st) != 0) {
@@ -4808,7 +4868,7 @@ namespace viewer {
       sayNotSaved(ec.message().c_str());
       return;
     }
-    if (!to.copy) {
+    if (!to.copy && !to.at) {
       if (const auto other = otherVersion(target, to.over)) {
         askChanged(*other, std::move(then));
         return;
@@ -4845,7 +4905,7 @@ namespace viewer {
           andromeda::runFileOpAsync(
               [temp, target, to, placed, saved] {
                 // Over the person's file, the new one keeps its tags and access list.
-                const bool written = saved && temp->keep >= 0 && (to.copy || keepAttributes(target, temp->keep))
+                const bool written = saved && temp->keep >= 0 && (to.copy || to.at || keepAttributes(target, temp->keep))
                     && fsync(temp->keep) == 0;
                 if (temp->keep >= 0) {
                   close(std::exchange(temp->keep, -1));
@@ -4855,10 +4915,12 @@ namespace viewer {
                 }
                 const std::string part = std::exchange(temp->path, {});
                 // The helper took a while to write: the file is compared again right before it is replaced.
-                *placed = to.copy ? placeBeside(part, target) : placeOver(part, target, to.over);
+                *placed = to.copy ? placeBeside(part, target)
+                    : to.at       ? placeOver(part, target, FileId::read(target)) // the file dialog asked about another one there
+                                  : placeOver(part, target, to.over);
                 return placed->ok();
               },
-              [this, alive = std::weak_ptr<bool>(m_alive), copy = to.copy, placed, depth, then, document](bool ok) {
+              [this, alive = std::weak_ptr<bool>(m_alive), copy = to.copy || to.at, placed, depth, then, document](bool ok) {
                 if (alive.expired() || document != m_document) {
                   return;
                 }
@@ -4876,8 +4938,11 @@ namespace viewer {
                 }
                 if (copy) {
                   // The tab goes on with the copy: later saves go there, and the changed file is left alone.
-                  m_path = placed->path;
+                  const std::filesystem::path was = std::exchange(m_path, placed->path);
                   follow();
+                  if (std::exchange(m_fresh, false)) {
+                    dropNew(m_state, was);
+                  }
                   m_documentKey = documentKey(m_path);
                   if (m_kept) {
                     m_kept->forget();

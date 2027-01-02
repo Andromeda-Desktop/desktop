@@ -295,7 +295,9 @@ namespace {
       float allowed = 0.0F;
       if (slot != nullptr) {
         if (flex != nullptr) {
-          allowed = slotShown ? window_header::slotAccessoryWidth(w - used, natural, titleMin, accessoryMin,
+          // One that can't fold keeps its width, whatever the slot would take.
+          const float least = widths.floor == widths.keep ? std::max(widths.keep, accessoryMin) : accessoryMin;
+          allowed = slotShown ? window_header::slotAccessoryWidth(w - used, natural, titleMin, least,
                                                                   std::max(widths.keep, accessoryMin), widths.floor)
                               : std::max(0.0F, w - used);
           flex->setMinWidth(allowed);
@@ -332,6 +334,7 @@ namespace {
   class TitlePanelLayer final : public Node {
   public:
     Node* const* slot = nullptr;
+    Node* const* under = nullptr; // in its place while there is one
     float gap = 0.0F;
     float minWidth = 0.0F; // a narrow header's slot is too small for a list of paths
 
@@ -339,19 +342,20 @@ namespace {
     // The layer covers the window; only the panel takes the pointer.
     [[nodiscard]] bool containsLocalPoint(float, float, bool) const override { return false; }
     void doLayout(Renderer& renderer) override {
-      if (slot == nullptr || *slot == nullptr || children().empty()) {
+      const Node* over = under != nullptr && *under != nullptr ? *under : slot != nullptr ? *slot : nullptr;
+      if (over == nullptr || children().empty()) {
         return;
       }
       float x = 0.0F;
       float y = 0.0F;
       float left = 0.0F;
       float top = 0.0F;
-      Node::absolutePosition(*slot, x, y);
+      Node::absolutePosition(over, x, y);
       Node::absolutePosition(this, left, top);
       Node* panel = children().front().get();
       const float room = std::max(0.0F, width() - (x - left) - gap);
-      const float w = std::max((*slot)->width(), std::min(minWidth, room));
-      const float below = y - top + (*slot)->height() + gap;
+      const float w = std::max(over->width(), std::min(minWidth, room));
+      const float below = y - top + over->height() + gap;
       const LayoutSize size = panel->measure(renderer, LayoutConstraints::available(w, std::max(0.0F, height() - below)));
       panel->arrange(renderer, LayoutRect{.x = x - left, .y = below, .width = w, .height = size.height});
     }
@@ -1229,7 +1233,7 @@ void AppWindow::close() {
   m_sidebarNode = nullptr;
   m_sidebarList = nullptr;
   m_sidebarGrip = nullptr;
-  m_bodyNode = nullptr;
+  m_bodyNode = m_stageNode = m_headNode = m_headPlane = m_leadNode = m_toolsNode = m_footNode = nullptr;
   m_mainNode = nullptr;
   m_headerNode = nullptr;
   m_headerLine = nullptr;
@@ -1982,7 +1986,7 @@ void AppWindow::prepareFrame(bool needsLayout) {
     }
   }
   const auto margin = static_cast<float>(m_surface->margin());
-  const float bodyHeight = height - 2.0F * margin;
+  const float bodyHeight = this->bodyHeight(height - 2.0F * margin);
   if (compact != m_compact ||
       (m_floatingSidebar != nullptr && !m_surface->state().resizing &&
        floatingSidebarHeight(bodyHeight) != m_floatingSidebarBuildHeight)) {
@@ -2007,7 +2011,7 @@ void AppWindow::prepareFrame(bool needsLayout) {
     const float lineAdded = fitHeaderLine(renderer, paneWidth);
     m_contentRect.y += lineAdded;
     m_contentRect.height = std::max(0.0F, m_contentRect.height - lineAdded);
-    const std::pair contentSize{paneWidth, std::max(0.0F, height - margin - m_cardGap - m_contentRect.y)};
+    const std::pair contentSize{paneWidth, std::max(0.0F, height - margin - m_footHeight - cardFoot() - m_contentRect.y)};
     if (std::exchange(m_contentSize, contentSize) != contentSize && m_onContentSize) {
       m_layoutAhead = true;
       m_onContentSize(contentSize.first, contentSize.second);
@@ -2052,7 +2056,7 @@ void AppWindow::syncBlur() {
       const auto inset = static_cast<float>(margin);
       rects = Surface::tessellateRoundedRect(margin, margin,
                                              static_cast<int>(std::lround(m_root->width() - 2.0F * inset - m_cardGap)),
-                                             static_cast<int>(std::lround(m_contentRect.y + m_contentRect.height - inset)),
+                                             static_cast<int>(std::lround(m_contentRect.y + m_contentRect.height + m_footHeight - inset)),
                                              r, r, r, r);
     }
   }
@@ -2072,7 +2076,7 @@ void AppWindow::rebuildSidebar() {
     return;
   }
   updateInPlace([this](Renderer& renderer) {
-    swapSidebar(renderer, m_root->height() - 2.0F * static_cast<float>(m_surface->margin()));
+    swapSidebar(renderer, bodyHeight(m_root->height() - 2.0F * static_cast<float>(m_surface->margin())));
   });
 }
 
@@ -2144,7 +2148,7 @@ void AppWindow::attachFloatingSidebar(Renderer& renderer, float height, float ma
   placeFloatingSidebar(height, margin);
   panel->layout(renderer);
   // Above the content, below sheets and drag overlays.
-  const auto body = std::ranges::find(m_root->children(), static_cast<Node*>(m_bodyNode), &std::unique_ptr<Node>::get);
+  const auto body = std::ranges::find(m_root->children(), static_cast<Node*>(m_stageNode), &std::unique_ptr<Node>::get);
   m_root->insertChildAt(static_cast<std::size_t>(body - m_root->children().begin()) + 1, std::move(panel));
 }
 
@@ -2236,7 +2240,9 @@ float AppWindow::dockWidth() const noexcept {
 }
 
 // Window buttons that the desktop draws stand over it.
-float AppWindow::dockTop() const noexcept { return m_nativeControlsInset > 0.0F ? m_cardGap + headerHeight() : 0.0F; }
+float AppWindow::dockTop() const noexcept {
+  return m_nativeControlsInset > 0.0F && m_headNode == nullptr ? m_cardGap + headerHeight() : 0.0F;
+}
 
 // A strip ends where the sidebar that opens from it does, so that an icon at the bottom stays in place too.
 float AppWindow::dockBottom() const noexcept { return m_compact ? Tokens::componentWindowCardGap * m_uiScale : 0.0F; }
@@ -2262,9 +2268,14 @@ void AppWindow::dockSidebar() {
     m_dockNode->setSize(full, m_bodyNode->height());
   }
   if (m_cardFrame != nullptr) {
-    m_cardFrame->setPadding(m_cardGap, m_cardGap, m_cardGap, m_sidebarVisible ? 0.0F : m_cardGap);
+    m_cardFrame->setPadding(m_cardGap, m_cardGap, cardFoot(), m_sidebarVisible ? 0.0F : m_cardGap);
   }
-  updateHeaderInset(m_sidebarVisible ? full : 0.0F);
+  if (m_leadNode != nullptr) {
+    m_leadNode->setMinWidth(full);
+    m_leadNode->setMaxWidth(full);
+  } else {
+    updateHeaderInset(m_sidebarVisible ? full : 0.0F);
+  }
   m_bodyNode->markLayoutDirty();
 }
 
@@ -2318,7 +2329,7 @@ void AppWindow::showSidebar() {
     m_cardFrame->setPosition(rtl ? 0.0F : dock, 0.0F);
     m_cardFrame->showFrameSize(width - dock, height);
     m_cardFrame->showPaddingRing({.left = rtl ? m_cardGap : shown.gap, .top = m_cardGap,
-                                  .right = rtl ? shown.gap : m_cardGap, .bottom = m_cardGap});
+                                  .right = rtl ? shown.gap : m_cardGap, .bottom = cardFoot()});
     m_mainNode->setPosition(rtl ? m_cardGap : shown.gap, m_mainNode->y());
   } else {
     m_mainNode->setPosition(shown.x, m_mainNode->y());
@@ -2326,7 +2337,7 @@ void AppWindow::showSidebar() {
   const PaneContent content =
       m_contentSlide ? m_contentSlide(shown.width, pane(width, 1.0F - docked).width) : PaneContent::Leading;
   showPaneWidth({.pane = m_mainNode, .holder = m_holderNode}, laid.width, shown.width, content);
-  if (m_headerNode != nullptr) {
+  if (m_headerNode != nullptr && m_headNode == nullptr) {
     static_cast<HeaderRow*>(m_headerNode)->showWidth(shown.width);
     if (m_nativeControlsInset > 0.0F) {
       const float lead = headerLeading(dock) - headerLeading(full * docked);
@@ -2463,6 +2474,85 @@ std::unique_ptr<Node> AppWindow::buildWindowButtons() {
   });
 }
 
+void AppWindow::setBars(std::optional<Bars> bars) {
+  if (!bars && !m_bars) {
+    return;
+  }
+  m_bars = std::move(bars);
+  requestRebuild();
+}
+
+void AppWindow::fillLead() {
+  const float inset = std::max(0.0F, m_nativeControlsInset - m_cardGap);
+  const float room = dockWidth() - inset;
+  m_leadNode->setPadding(0.0F, 0.0F, 0.0F, inset);
+  if (auto node = m_bars->lead && room > 0.0F ? m_bars->lead(room, headerHeight()) : nullptr) {
+    node->setFlexGrow(1.0F);
+    m_barParts[0] = m_leadNode->addChild(std::move(node));
+  }
+}
+
+float AppWindow::windowWidth() const noexcept {
+  return m_surface != nullptr ? static_cast<float>(m_surface->width()) - 2.0F * static_cast<float>(m_surface->margin()) : 0.0F;
+}
+
+float AppWindow::headHeight() const noexcept {
+  return m_headNode != nullptr ? m_cardGap + headerHeight() + m_toolsHeight : 0.0F;
+}
+
+float AppWindow::contentTop() const noexcept {
+  const float header = m_headerNode != nullptr && m_headNode == nullptr ? headerHeight() : 0.0F;
+  return headHeight() + m_cardGap + header + m_headerLineHeight;
+}
+
+void AppWindow::fillBars(Renderer& renderer, float width) {
+  const auto fill = [&](Flex* into, const auto& builder, Node*& made) {
+    std::unique_ptr<Node> node = builder ? builder(renderer, width) : nullptr;
+    if (node == nullptr) {
+      into->setMinHeight(0.0F);
+      into->setMaxHeight(0.0F);
+      return 0.0F;
+    }
+    LayoutConstraints constraints;
+    constraints.setExactWidth(width);
+    const float height = std::round(node->measure(renderer, constraints).height);
+    into->setMinHeight(height);
+    into->setMaxHeight(height);
+    made = into->addChild(std::move(node));
+    return height;
+  };
+  m_toolsHeight = fill(m_toolsNode, m_bars->tools, m_barParts[1]);
+  m_footHeight = fill(m_footNode, m_bars->foot, m_barParts[2]);
+}
+
+void AppWindow::rebuildBars() {
+  if (m_headNode == nullptr || !m_bars) {
+    return;
+  }
+  if (m_panelUnder != nullptr) {
+    setTitlePanel(nullptr);
+  }
+  updateInPlace([this](Renderer& renderer) {
+    const float top = contentTop();
+    const float foot = m_footHeight;
+    swapPart([&] {
+      auto gone = std::make_unique<Node>();
+      std::size_t at = 0;
+      for (Flex* part : {m_leadNode, m_toolsNode, m_footNode}) {
+        if (Node* made = std::exchange(m_barParts[at++], nullptr)) {
+          gone->addChild(part->removeChild(made));
+        }
+      }
+      fillLead();
+      fillBars(renderer, m_stageNode->width());
+      return gone;
+    });
+    m_contentRect.y += contentTop() - top;
+    m_contentRect.height = std::max(0.0F, m_contentRect.height - (contentTop() - top) - (m_footHeight - foot));
+    m_stageNode->markLayoutDirty();
+  });
+}
+
 void AppWindow::setContentCards(bool on) {
   if (on == m_contentCards) {
     return;
@@ -2591,13 +2681,14 @@ void AppWindow::refreshTitleSlot() {
   m_surface->requestLayout();
 }
 
-void AppWindow::setTitlePanel(std::unique_ptr<Node> panel) {
+void AppWindow::setTitlePanel(std::unique_ptr<Node> panel, Node* under) {
   if (m_panelLayer == nullptr || m_surface == nullptr) {
     return;
   }
   while (!m_panelLayer->children().empty()) {
     (void)m_panelLayer->removeChild(m_panelLayer->children().back().get());
   }
+  m_panelUnder = under;
   if (panel != nullptr) {
     m_panelLayer->addChild(std::move(panel));
   }
@@ -2654,7 +2745,8 @@ std::unique_ptr<Flex> AppWindow::buildHeader() {
       }));
     }
   }
-  if (m_config.contentCard) {
+  // A strip opens by itself: under the bars the files need the room more.
+  if (m_config.contentCard && !(m_bars && !m_contentCards && stripped())) {
     if (auto toggle = buildSidebarToggle()) {
       header->addChild(std::move(toggle));
     }
@@ -2669,7 +2761,8 @@ std::unique_ptr<Flex> AppWindow::buildHeader() {
   m_titleRow = title.get();
   const float inset = header->children().empty() ? std::max(0.0F, m_titleInset - left) : 0.0F;
   title->setPadding(0.0F, 0.0F, 0.0F, (m_config.navigation ? kTitleExtra : inset) * s);
-  if (m_titleSlotBuilder) {
+  std::unique_ptr<Node> slot = m_titleSlotBuilder ? m_titleSlotBuilder() : nullptr;
+  if (slot != nullptr) {
     header->slot = &m_titleSlot;
   } else {
     title->addChild(ui::label({
@@ -2685,11 +2778,14 @@ std::unique_ptr<Flex> AppWindow::buildHeader() {
     header->title = m_titleLabel;
   }
   header->titleMin = 96.0F * s;
-  if (m_titleSlotBuilder) {
+  if (slot != nullptr) {
     auto area = std::make_unique<TitleSlotArea>();
     wireTitleArea(*area);
+    if (!m_titleClick) {
+      area->setCursorShape(CursorShape::Default);
+    }
     area->setFlexGrow(1.0F);
-    m_titleSlot = area->addChild(m_titleSlotBuilder());
+    m_titleSlot = area->addChild(std::move(slot));
     m_titleSlotArea = title->addChild(std::move(area));
   } else if (m_titleClick) {
     auto area = ui::inputArea({.participatesInLayout = false});
@@ -2849,7 +2945,7 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
   m_sidebarNode = nullptr;
   m_sidebarList = nullptr;
   m_sidebarGrip = nullptr;
-  m_bodyNode = nullptr;
+  m_bodyNode = m_stageNode = m_headNode = m_headPlane = m_leadNode = m_toolsNode = m_footNode = nullptr;
   m_mainNode = nullptr;
   m_headerNode = nullptr;
   m_headerLine = nullptr;
@@ -2885,6 +2981,10 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
   m_contentSize.first = mainWidth; // what the app builds for the header may depend on it
   auto main = ui::column({.align = FlexAlign::Stretch, .flexGrow = 1.0F});
   const bool header = m_config.header && !m_contentCards && (m_config.headerWhenFullscreen || !fullscreen());
+  auto stage = ui::column({.out = &m_stageNode, .align = FlexAlign::Stretch, .width = width, .height = height});
+  m_toolsHeight = m_footHeight = 0.0F;
+  m_barParts = {};
+  const bool wide = header && card && m_bars.has_value();
   const bool native = header && !fullscreen() && !m_config.fixedSize && m_config.parentWindow.empty();
   m_nativeControlsInset = m_surface->setNativeWindowControls(
       native ? headerHeight() + Tokens::componentWindowHeaderTop * m_uiScale + 2.0F * m_cardGap : 0.0F);
@@ -2895,9 +2995,28 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
     if (m_config.transparentContent) {
       bar->setFill(colorSpecFromRole(ColorRole::SolidRegular));
     }
-    m_headerNode = static_cast<Flex*>(main->addChild(std::move(bar)));
-    updateHeaderInset(dock);
-    if (m_headerAccessory) {
+    if (wide) {
+      // The same place as in the card, so nothing of it moves when the band comes or goes.
+      auto lead = ui::row({.out = &m_leadNode, .align = FlexAlign::Center, .minWidth = sidebarWidth, .maxWidth = sidebarWidth});
+      fillLead();
+      bar->setFlexGrow(1.0F);
+      auto line = ui::row({.align = FlexAlign::Center, .minHeight = headerHeight(), .maxHeight = headerHeight()});
+      line->setPadding(0.0F, m_cardGap, 0.0F, sidebarWidth > 0.0F ? 0.0F : m_cardGap);
+      line->addChild(std::move(lead));
+      m_headerNode = static_cast<Flex*>(line->addChild(std::move(bar)));
+      // The plane of the card, and under it that of the window, as the card has it.
+      auto plane = ui::column({.out = &m_headPlane, .align = FlexAlign::Stretch});
+      plane->setPadding(m_cardGap, 0.0F, 0.0F, 0.0F);
+      plane->addChild(std::move(line));
+      plane->addChild(ui::column({.out = &m_toolsNode, .align = FlexAlign::Stretch}));
+      auto head = ui::column({.out = &m_headNode, .align = FlexAlign::Stretch});
+      head->addChild(std::move(plane));
+      stage->addChild(std::move(head));
+    } else {
+      m_headerNode = static_cast<Flex*>(main->addChild(std::move(bar)));
+      updateHeaderInset(dock);
+    }
+    if (m_headerAccessory && !wide) {
       auto line = ui::row({.out = &m_headerLine, .align = FlexAlign::Center, .paddingH = kNavInset * m_uiScale,
                            .visible = false, .participatesInLayout = false});
       if (m_config.transparentContent) {
@@ -2930,6 +3049,9 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
     main->setFill(glassContent() ? glassFill : m_mainFill.value_or(colorSpecFromRole(ColorRole::SolidRegular)));
   }
   m_mainNode = main.get();
+  if (wide && !m_scene) {
+    m_headPlane->setFill(glassContent() ? glassFill : m_mainFill.value_or(colorSpecFromRole(ColorRole::SolidRegular)));
+  }
   applyMainFill();
   applySceneFills();
   if (card && !m_contentCards) {
@@ -2941,10 +3063,15 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
                             .borderWidth = 0.5F * m_uiScale, .radius = r,
                             .configure = [](Box& edge) { edge.setHitTestVisible(false); }}));
   }
-  const float headerHeight = header ? this->headerHeight() : 0.0F;
-  const float above = headerHeight + m_headerLineHeight;
-  const float contentHeight = std::max(0.0F, height - above - 2.0F * m_cardGap);
-  m_contentRect = {.x = margin + place.x, .y = margin + m_cardGap + above, .width = mainWidth, .height = contentHeight};
+  auto foot = ui::column({.out = &m_footNode, .align = FlexAlign::Stretch});
+  if (wide) {
+    fillBars(renderer, width);
+  } else {
+    m_footNode = nullptr;
+    foot.reset();
+  }
+  const float contentHeight = std::max(0.0F, height - contentTop() - m_footHeight - cardFoot());
+  m_contentRect = {.x = margin + place.x, .y = margin + contentTop(), .width = mainWidth, .height = contentHeight};
   m_contentSize = {mainWidth, contentHeight};
   auto partStart = std::chrono::steady_clock::now();
   std::unique_ptr<Node> content = m_builder ? m_builder(renderer, mainWidth, contentHeight) : ui::node({});
@@ -2957,7 +3084,8 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
   }
   main->addChild(std::move(holder));
 
-  auto body = ui::row({.out = &m_bodyNode, .align = FlexAlign::Stretch, .width = width, .height = height});
+  const float windowHeight = std::exchange(height, bodyHeight(height));
+  auto body = ui::row({.out = &m_bodyNode, .align = FlexAlign::Stretch, .width = width, .height = height, .flexGrow = 1.0F});
   body->setPaletteTone(chromeTone());
   const ColorSpec sideGlass = sidebarGlass(glassFill);
   if (sidebarWidth > 0.0F) {
@@ -2999,7 +3127,7 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
   if (card) {
     // The material under the card is the sidebar's, so the window reads as one surface with the card on it.
     auto frame = ui::column({.align = FlexAlign::Stretch, .flexGrow = 1.0F});
-    frame->setPadding(m_cardGap, m_cardGap, m_cardGap, place.gap);
+    frame->setPadding(m_cardGap, m_cardGap, cardFoot(), place.gap);
     frame->setFill(m_scene ? sceneFill(m_sceneTextTint)
                            : glassSidebar() ? sideGlass : colorSpecFromRole(ColorRole::SolidThin));
     if (m_scene) {
@@ -3015,21 +3143,34 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
   if (m_config.sidebarResizable && sidebarWidth > 0.0F && !m_sidebarFloating) {
     buildSidebarGrip();
   }
-  body->setSize(width, height);
-  body->setPosition(margin, margin);
+  if (wide) {
+    const ColorSpec side = m_scene ? sceneFill(m_sceneTextTint) : glassSidebar() ? sideGlass : colorSpecFromRole(ColorRole::SolidThin);
+    m_headNode->setFill(side);
+    foot->setFill(side);
+  }
+  stage->addChild(std::move(body));
+  if (foot != nullptr) {
+    stage->addChild(std::move(foot));
+  }
+  stage->setPaletteTone(chromeTone());
+  stage->setSize(width, windowHeight);
+  stage->setPosition(margin, margin);
   const auto layoutStart = std::chrono::steady_clock::now();
-  body->layout(renderer);
+  stage->layout(renderer);
   layoutMs = since(layoutStart);
   showSidebar();
-  syncSceneLayer(width, height, margin, frameRadius());
-  m_root->addChild(std::move(body));
+  syncSceneLayer(width, windowHeight, margin, frameRadius());
+  m_root->addChild(std::move(stage));
   if (m_sidebarBuilder && (m_sidebarFloating || unfolded())) {
     attachFloatingSidebar(renderer, height, margin);
   }
+  height = windowHeight;
   if (m_titleSlotBuilder) {
     // Above the content, below sheets and drag overlays; empty until the owner shows a panel.
     auto layer = std::make_unique<TitlePanelLayer>();
     layer->slot = &m_titleSlot;
+    layer->under = &m_panelUnder;
+    m_panelUnder = nullptr;
     layer->gap = Tokens::spaceP4 * m_uiScale;
     layer->minWidth = 320.0F * m_uiScale;
     layer->setPosition(margin, margin);
@@ -3417,12 +3558,12 @@ bool AppWindow::focusInFloatingSidebar() const noexcept { return focusInside(m_f
 float AppWindow::floatingSidebarTop() const noexcept {
   // Leave the title bar (and its sidebar toggle) accessible, including the first split's caption.
   const bool caption = m_contentCards || (m_config.header && (m_config.headerWhenFullscreen || !fullscreen()));
-  return m_cardGap + (caption ? headerHeight() : 0.0F);
+  return m_cardGap + (caption && m_headNode == nullptr ? headerHeight() : 0.0F);
 }
 
 // Of what the builder makes: an unfolded sidebar begins where the strip does, so that its icons stay in place.
 float AppWindow::floatingSidebarHeight(float bodyHeight) const noexcept {
-  return std::max(0.0F, bodyHeight - (m_compact ? dockTop() + dockBottom() : floatingSidebarTop() + m_cardGap));
+  return std::max(0.0F, bodyHeight - (m_compact ? dockTop() + dockBottom() : floatingSidebarTop() + cardFoot()));
 }
 
 void AppWindow::placeFloatingSidebar(float height, float margin) {
@@ -3445,7 +3586,7 @@ void AppWindow::placeFloatingSidebar(float height, float margin) {
   const float top = m_compact ? gap : floatingSidebarTop();
   const float high = m_compact ? std::max(0.0F, height - 2.0F * gap) : tall;
   const float x = rtl ? width - lead - shown : lead;
-  m_floatingSidebar->setPosition(margin + x, margin + top);
+  m_floatingSidebar->setPosition(margin + x, margin + headHeight() + top);
   m_floatingSidebar->setFrameSize(shown, high);
   const float spread = m_compact ? 0.0F : 2.0F * Tokens::elevationE3.keyBlur * m_uiScale;
   const float before = rtl ? spread : 0.0F;
@@ -3632,7 +3773,7 @@ void AppWindow::showFloatingSidebar(bool shown) {
   kLog.debug("floating sidebar {}", shown ? "shown" : "hidden");
   const auto swap = [this] {
     updateInPlace([this](Renderer& renderer) {
-      swapSidebar(renderer, m_root->height() - 2.0F * static_cast<float>(m_surface->margin()));
+      swapSidebar(renderer, bodyHeight(m_root->height() - 2.0F * static_cast<float>(m_surface->margin())));
     });
   };
   if (shown && m_compact && m_floatingSidebar == nullptr) {

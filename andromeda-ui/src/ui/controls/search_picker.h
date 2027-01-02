@@ -9,6 +9,7 @@
 #include <functional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 class Input;
@@ -33,6 +34,8 @@ public:
   void setPlaceholder(std::string_view placeholder);
   void setEmptyText(std::string_view text);
   void setSelectedValue(std::string_view value);
+  // How well an option fits what is typed, instead of the letters in order; FuzzyMatch::noMatchScore for not at all.
+  void setScore(std::function<double(const SearchPickerOption&, std::string_view query)> score) { m_score = std::move(score); }
   void setOnActivated(std::function<void(const SearchPickerOption&)> callback);
   void setOnCancel(std::function<void()> callback);
 
@@ -73,6 +76,7 @@ private:
   std::size_t m_highlightedVisibleIndex = 0;
   std::uint64_t m_revision = 0;
   Timer m_filterDebounceTimer;
+  std::function<double(const SearchPickerOption&, std::string_view)> m_score;
   std::function<void(const SearchPickerOption&)> m_onActivated;
   std::function<void()> m_onCancel;
   bool m_enabled = true;
