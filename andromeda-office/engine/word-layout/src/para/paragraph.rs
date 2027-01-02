@@ -819,6 +819,7 @@ pub(crate) fn layout_para_in(p: &Paragraph, env: &ParaEnv, db: &wordcraft_fonts:
     skip.extend(sh.bare.iter().cloned());
     let bt = BreakText::new(&p.text, skip);
     mark_break_opportunities(&mut sh.b.clusters, &bt, &rp, &p.text, &sh.b.styles);
+    super::squeeze::break_at_spaces(&mut sh.b.clusters, doc, &p.text);
     let label = list_label(&cx, &mut sh.b, mark_style);
     let joined_cluster_starts = joined_cluster_starts(p, &sh.b.clusters);
     let Shaped {

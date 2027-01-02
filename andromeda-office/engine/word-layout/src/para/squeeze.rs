@@ -67,12 +67,31 @@ pub(super) fn kern_marks(pl: &mut ParaLayout, text: &str) {
     }
 }
 
+/// The language of the document's East Asian text, when it is Chinese, Japanese or Korean.
+pub(super) fn asian_language(doc: &wordcraft_doc::Document) -> Option<String> {
+    doc.styles.resolve_lang_ea().filter(|l| ["zh", "ja", "ko"].iter().any(|k| l.starts_with(k)))
+}
+
+/// Before Word 2010 layout, in a document whose language isn't East Asian, a line doesn't end
+/// beside an East Asian character but after a space.
+pub(super) fn break_at_spaces(clusters: &mut [super::Cluster], doc: &wordcraft_doc::Document, text: &str) {
+    if !doc.settings.asian_space_breaks || !text.chars().any(crate::kinsoku::is_east_asian) || asian_language(doc).is_some() {
+        return;
+    }
+    for c in clusters.iter_mut().filter(|c| c.break_after) {
+        let before = text.get(..c.end).and_then(|t| t.chars().next_back());
+        let after = text.get(c.end..).and_then(|t| t.chars().next());
+        let spaced = [before, after].iter().any(|c| c.is_none_or(|c| c.is_whitespace() || c.is_control()));
+        c.break_after = spaced || ![before, after].iter().flatten().any(|c| crate::kinsoku::is_east_asian(*c));
+    }
+}
+
 impl Squeeze {
     pub(super) fn new(pl: &ParaLayout, doc: &wordcraft_doc::Document, text: &str) -> Squeeze {
         let old = doc.settings.effective_compat_mode() < wordcraft_doc::COMPAT_MODE_CURRENT;
         let justified = pl.rp.align == Align::Justify || pl.rp.align == Align::Distribute;
-        let language = doc.styles.resolve_lang_ea();
-        let asian = language.as_deref().is_some_and(|l| ["zh", "ja", "ko"].iter().any(|k| l.starts_with(k)));
+        let language = asian_language(doc);
+        let asian = language.is_some();
         let pull = doc.settings.compress_punctuation && (old || justified);
         let hang = !old && asian && pl.rp.align == Align::Justify;
         let mut marks = Vec::new();
