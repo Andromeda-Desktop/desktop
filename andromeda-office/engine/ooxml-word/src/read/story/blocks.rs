@@ -56,7 +56,7 @@ impl Reader<'_> {
                 // Math is allowed straight in a story (EG_BlockLevelElts takes EG_RunLevelElements,
                 // which takes EG_MathContent): it gets a paragraph of its own (#1273).
                 "m:oMathPara" | "m:oMath" => {
-                    let wrapped = El { name: "w:p".into(), attrs: Vec::new(), kids: vec![Node::El(e.clone())] };
+                    let wrapped = El { name: "w:p".into(), attrs: Vec::new(), kids: vec![Node::El(e.clone())], nth: 0 };
                     let p = self.read_para(sc, &wrapped, rels, depth);
                     out.push(para_block(p));
                 }
@@ -282,6 +282,7 @@ impl Reader<'_> {
             self.doc.styles.mark_runs_as_word_draws_them(&mut para, None);
         }
         para.normalize();
+        para.nth = e.nth;
         para
     }
 

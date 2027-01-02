@@ -40,6 +40,7 @@ version = "0.1.0"
 dependencies = [
  "craft-xml",
  "craft-zip",
+ "serde_json",
  "wordcraft-doc",
  "wordcraft-docbin",
  "wordcraft-docx",
@@ -47,6 +48,7 @@ dependencies = [
  "wordcraft-geom",
  "wordcraft-layout",
  "wordcraft-render",
+ "zip",
 ]
 
 [[package]]

@@ -197,6 +197,8 @@ pub struct El {
     pub name: String,
     pub attrs: Vec<(String, String)>,
     pub kids: Vec<Node>,
+    /// For a `w:p`: the how manieth one of its part it is, from 1 in the order of the file; 0 for anything else.
+    pub nth: u32,
 }
 
 impl El {
@@ -452,7 +454,7 @@ fn parse_with(bytes: &[u8], extra: &[(&'static str, &str)], strict: bool, max: u
         options = options.strict();
     }
     let root = options.parse(bytes).map_err(|e| parse_error(&e, max))?;
-    Ok(from_tree_counted(root))
+    Ok(from_tree_counted(root, &mut 0))
 }
 
 /// A lenient parse with the names and namespace declarations as written, for markup kept whole
@@ -499,13 +501,19 @@ fn parse_error(e: &craft_xml::Error, max: usize) -> DocxError {
 /// The `craft-xml` tree as this module's (whose shape the reader was written against), with the
 /// number of elements the subtree holds (the caller charges it against a package-wide budget).
 // shortcut: one copy of each parsed part; read craft_xml::El directly when the reader is ported to it.
-fn from_tree_counted(e: craft_xml::El) -> (El, usize) {
+fn from_tree_counted(e: craft_xml::El, paragraphs: &mut u32) -> (El, usize) {
+    let nth = if e.name == "w:p" {
+        *paragraphs += 1;
+        *paragraphs
+    } else {
+        0
+    };
     let mut kids = Vec::with_capacity(e.children.len());
     let mut count = 1usize;
     for n in e.children {
         match n {
             craft_xml::Node::El(c) => {
-                let (kid, built) = from_tree_counted(c);
+                let (kid, built) = from_tree_counted(c, paragraphs);
                 count += built;
                 kids.push(Node::El(kid));
             }
@@ -516,7 +524,7 @@ fn from_tree_counted(e: craft_xml::El) -> (El, usize) {
             craft_xml::Node::Pi { .. } | craft_xml::Node::Comment(_) => {}
         }
     }
-    (El { name: e.name, attrs: e.attrs, kids }, count)
+    (El { name: e.name, attrs: e.attrs, kids, nth }, count)
 }
 
 /// This module's tree as `craft-xml`'s, for the shared readers (`craft-drawingml`, `craft-math`)

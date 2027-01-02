@@ -252,7 +252,7 @@ fn text_effects(ln: Option<&El>, fx: Option<&El>, theme: &[Rgb]) -> Vec<El> {
 }
 
 fn el(name: &str, attrs: Vec<(String, String)>, kids: Vec<Node>) -> El {
-    El { name: name.to_string(), attrs, kids }
+    El { name: name.to_string(), attrs, kids, nth: 0 }
 }
 
 fn attrs(a: &[(&str, &str)]) -> Vec<(String, String)> {

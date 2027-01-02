@@ -86,8 +86,9 @@ fn paragraph_value_from_shared(
     source: craft_wordmodel::para::Paragraph,
     graphics: &mut GraphicCache,
 ) -> Result<wordcraft_doc::para::Paragraph, DocxError> {
-    let craft_wordmodel::para::Paragraph { text, runs, props, mark, objects, section, .. } = source;
+    let craft_wordmodel::para::Paragraph { text, runs, props, mark, objects, section, nth, .. } = source;
     let mut paragraph = wordcraft_doc::para::Paragraph::new();
+    paragraph.nth = nth;
     paragraph.text = text;
     paragraph.runs =
         runs.into_iter().map(|run| Ok(wordcraft_doc::para::Run { len: run.len, props: convert(run.props)? })).collect::<Result<_, DocxError>>()?;

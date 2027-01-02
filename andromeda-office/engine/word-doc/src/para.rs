@@ -41,6 +41,9 @@ pub struct Paragraph {
     /// Change counter for caches (not part of equality).
     #[serde(skip, default = "next_rev")]
     pub rev: u64,
+    /// Which `w:p` of its part it was read from, counted from 1 (not part of equality); 0 for a new one.
+    #[serde(skip)]
+    pub nth: u32,
 }
 
 impl PartialEq for Paragraph {
@@ -70,6 +73,7 @@ impl Paragraph {
             objects: Vec::new(),
             section: None,
             rev: next_rev(),
+            nth: 0,
         }
     }
     /// A paragraph of plain text in one run.
@@ -564,6 +568,7 @@ impl Paragraph {
             mark: if self.text.is_empty() && off == 0 { self.mark.clone() } else { carry },
             objects: tail_objs,
             section: self.section.take(),
+            nth: 0,
             rev: next_rev(),
         };
         if tail.text.is_empty() {

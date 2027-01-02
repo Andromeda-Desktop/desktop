@@ -94,22 +94,22 @@ pub fn write(doc: &Document) -> Result<Vec<u8>, DocxError> {
         ("w:ocxPresent", "no"),
         ("xml:space", "preserve"),
     ];
-    let root = El { name: "w:wordDocument".into(), attrs: attrs.iter().map(|(k, v)| ((*k).to_string(), (*v).to_string())).collect(), kids };
+    let root = El { name: "w:wordDocument".into(), attrs: attrs.iter().map(|(k, v)| ((*k).to_string(), (*v).to_string())).collect(), kids, nth: 0 };
     let mut s = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<?mso-application progid=\"Word.Document\"?>\n");
     s.push_str(&root.to_xml());
     Ok(s.into_bytes())
 }
 
 fn plain(name: &str, kids: Vec<Node>) -> El {
-    El { name: name.into(), attrs: Vec::new(), kids }
+    El { name: name.into(), attrs: Vec::new(), kids, nth: 0 }
 }
 
 fn attr_el(name: &str, attrs: &[(&str, &str)]) -> El {
-    El { name: name.into(), attrs: attrs.iter().map(|(k, v)| ((*k).to_string(), (*v).to_string())).collect(), kids: Vec::new() }
+    El { name: name.into(), attrs: attrs.iter().map(|(k, v)| ((*k).to_string(), (*v).to_string())).collect(), kids: Vec::new(), nth: 0 }
 }
 
 fn text_el(name: &str, text: &str) -> El {
-    El { name: name.into(), attrs: Vec::new(), kids: vec![Node::Text(text.to_string())] }
+    El { name: name.into(), attrs: Vec::new(), kids: vec![Node::Text(text.to_string())], nth: 0 }
 }
 
 /// `o:DocumentProperties` from the core properties.
@@ -280,7 +280,7 @@ impl<'a> Conv<'a> {
         if !allowed(name) {
             return Vec::new();
         }
-        let mut el = El { name: rename(name), attrs: attrs(e), kids: Vec::new() };
+        let mut el = El { name: rename(name), attrs: attrs(e), kids: Vec::new(), nth: 0 };
         if name == "v:imagedata" {
             let id = e.attr("r:id").or_else(|| e.attr("r:pict")).map(str::to_string);
             if let Some(src) = id.and_then(|id| rels.by_id(&id).map(|r| r.target.clone())).and_then(|t| self.bin_for(&t)) {
@@ -310,8 +310,7 @@ impl<'a> Conv<'a> {
         let bin = El {
             name: "w:binData".into(),
             attrs: vec![("w:name".into(), name.clone()), ("xml:space".into(), "preserve".into())],
-            kids: vec![Node::Text(b64)],
-        };
+            kids: vec![Node::Text(b64)], nth: 0 };
         self.bins.push(bin);
         self.media.insert(target.to_string(), name.clone());
         Some(name)
@@ -389,7 +388,7 @@ impl<'a> Conv<'a> {
                 a.push((to.to_string(), v.to_string()));
             }
         }
-        El { name: "w:hlink".into(), attrs: a, kids: self.kids(e, rels, "w:hlink", depth) }
+        El { name: "w:hlink".into(), attrs: a, kids: self.kids(e, rels, "w:hlink", depth), nth: 0 }
     }
 
     /// A footnote or endnote reference as the note itself, inline in its run.
@@ -422,7 +421,7 @@ impl<'a> Conv<'a> {
         let mut a = vec![("aml:id".to_string(), id.to_string())];
         a.append(&mut extra);
         a.push(("w:type".into(), kind.into()));
-        El { name: "aml:annotation".into(), attrs: a, kids: content.map(|c| vec![Node::El(plain("aml:content", c))]).unwrap_or_default() }
+        El { name: "aml:annotation".into(), attrs: a, kids: content.map(|c| vec![Node::El(plain("aml:content", c))]).unwrap_or_default(), nth: 0 }
     }
 
     fn comment(&mut self, e: &El, depth: usize) -> Vec<Node> {
@@ -532,14 +531,14 @@ impl<'a> Conv<'a> {
             }
         }
         stories.extend(rest);
-        El { name: "w:sectPr".into(), attrs: Vec::new(), kids: stories }
+        El { name: "w:sectPr".into(), attrs: Vec::new(), kids: stories, nth: 0 }
     }
 
     /// `w:fonts/w:defaultFonts` from the document defaults.
     fn default_fonts(&self) -> Option<El> {
         let f = self.styles_part.as_ref()?.child("w:docDefaults")?.child("w:rPrDefault")?.child("w:rPr")?.child("w:rFonts")?;
         let a = attrs(f);
-        (!a.is_empty()).then(|| plain("w:fonts", vec![Node::El(El { name: "w:defaultFonts".into(), attrs: a, kids: Vec::new() })]))
+        (!a.is_empty()).then(|| plain("w:fonts", vec![Node::El(El { name: "w:defaultFonts".into(), attrs: a, kids: Vec::new(), nth: 0 })]))
     }
 
     /// `w:styles`: the styles, with the document defaults (other than fonts) folded into the
@@ -575,7 +574,7 @@ impl<'a> Conv<'a> {
         let mut kids = Vec::new();
         for abs in root.children("w:abstractNum") {
             let Some(id) = abs.attr("w:abstractNumId") else { continue };
-            let mut def = El { name: "w:listDef".into(), attrs: vec![("w:listDefId".into(), id.to_string())], kids: Vec::new() };
+            let mut def = El { name: "w:listDef".into(), attrs: vec![("w:listDefId".into(), id.to_string())], kids: Vec::new(), nth: 0 };
             for k in abs.els() {
                 match k.name.as_str() {
                     "w:nsid" => def.kids.push(Node::El(attr_el("w:lsid", &[("w:val", k.attr("w:val").unwrap_or(""))]))),
@@ -596,7 +595,7 @@ impl<'a> Conv<'a> {
         }
         for num in root.children("w:num") {
             let (Some(id), Some(abs)) = (num.attr("w:numId"), num.child_val("w:abstractNumId")) else { continue };
-            let mut list = El { name: "w:list".into(), attrs: vec![("w:ilfo".into(), id.to_string())], kids: Vec::new() };
+            let mut list = El { name: "w:list".into(), attrs: vec![("w:ilfo".into(), id.to_string())], kids: Vec::new(), nth: 0 };
             list.kids.push(Node::El(attr_el("w:ilst", &[("w:val", abs)])));
             for o in num.children("w:lvlOverride") {
                 list.kids.extend(self.node(o, &rels, "w:num", 3));

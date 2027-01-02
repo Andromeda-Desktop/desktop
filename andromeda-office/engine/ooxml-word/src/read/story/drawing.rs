@@ -186,7 +186,7 @@ impl Reader<'_> {
             }
             if let Some(fallback) = fallback {
                 let kept =
-                    El { name: "mc:AlternateContent".into(), attrs: Vec::new(), kids: vec![Node::El(choice.clone()), Node::El(fallback.clone())] };
+                    El { name: "mc:AlternateContent".into(), attrs: Vec::new(), kids: vec![Node::El(choice.clone()), Node::El(fallback.clone())], nth: 0 };
                 if let Some(source) = self.keep_embedded(&kept, rels, &[]) {
                     graphic.source = Some(source);
                 }
@@ -208,7 +208,7 @@ impl Reader<'_> {
             return None;
         }
         let fallback = ac.child("mc:Fallback")?;
-        let kept = El { name: "mc:AlternateContent".into(), attrs: Vec::new(), kids: vec![Node::El(choice.clone()), Node::El(fallback.clone())] };
+        let kept = El { name: "mc:AlternateContent".into(), attrs: Vec::new(), kids: vec![Node::El(choice.clone()), Node::El(fallback.clone())], nth: 0 };
         let source = self.keep_embedded(&kept, rels, &[])?;
         let picture = fallback.child("w:drawing").and_then(|d| self.read_drawing(sc, d, rels));
         let Some(InlineObject::Image { media, w, h, alt, float, .. }) = picture else {
@@ -253,7 +253,7 @@ impl Reader<'_> {
         let mut preview = None;
         let choice = alternate.and_then(children_of_choice).filter(|c| c.name == "mc:Choice");
         if let (Some(choice), Some(fallback)) = (choice, alternate.and_then(|a| a.child("mc:Fallback"))) {
-            let kept = El { name: "mc:AlternateContent".into(), attrs: Vec::new(), kids: vec![Node::El(choice.clone()), Node::El(fallback.clone())] };
+            let kept = El { name: "mc:AlternateContent".into(), attrs: Vec::new(), kids: vec![Node::El(choice.clone()), Node::El(fallback.clone())], nth: 0 };
             // A malformed or over-budget fallback must not discard a valid native part.
             if let Some(whole) = self.keep_embedded(&kept, rels, &[]) {
                 source = whole;

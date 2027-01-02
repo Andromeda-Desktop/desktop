@@ -1,7 +1,10 @@
 //! Word files for Andromeda: opened, laid out page by page as Word does, drawn, read and searched.
 //! The parts under `../engine` do the work; this is what the Viewer's helper asks.
 
+pub mod edit;
+pub mod source;
 pub mod text;
+pub mod xml;
 
 use std::collections::HashMap;
 use wordcraft_doc::{Block, Document, Pos, StoryRef};

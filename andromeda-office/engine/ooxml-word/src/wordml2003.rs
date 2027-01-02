@@ -89,7 +89,7 @@ pub(crate) fn convert(bytes: &[u8]) -> Result<Package, DocxError> {
         body.kids.retain(|n| !matches!(n, Node::El(e) if e.name == "w:sectPr"));
         body.kids.push(s);
     }
-    let mut document = El { name: "w:document".into(), attrs: xml::body_ns(), kids: Vec::new() };
+    let mut document = El { name: "w:document".into(), attrs: xml::body_ns(), kids: Vec::new(), nth: 0 };
     document.kids.push(Node::El(body));
 
     let mut overrides: Vec<(String, &str)> = Vec::new();
@@ -112,7 +112,7 @@ pub(crate) fn convert(bytes: &[u8]) -> Result<Package, DocxError> {
             continue;
         }
         let file = format!("{ct}.xml");
-        c.put(&format!("word/{file}"), &El { name: root_name.into(), attrs: xml::body_ns(), kids });
+        c.put(&format!("word/{file}"), &El { name: root_name.into(), attrs: xml::body_ns(), kids, nth: 0 });
         c.put_rels(&file, part);
         c.rels[DOC].add(rel, &file, false);
         overrides.push((format!("/word/{file}"), ct));
@@ -237,7 +237,7 @@ impl Conv {
         if !keep(&e.name) {
             return Vec::new();
         }
-        let mut el = El { name: rename(&e.name), attrs: attrs(e), kids: self.kids(e, part, &e.name, depth) };
+        let mut el = El { name: rename(&e.name), attrs: attrs(e), kids: self.kids(e, part, &e.name, depth), nth: 0 };
         if el.name == "v:imagedata"
             && let Some(target) = e.attr("src").and_then(|s| self.media.get(s)).cloned()
             && let Some(r) = self.rels.get_mut(part)
@@ -269,7 +269,7 @@ impl Conv {
                 attrs.push((to.into(), v.to_string()));
             }
         }
-        El { name: "w:hyperlink".into(), attrs, kids: self.kids(e, part, "w:hlink", depth) }
+        El { name: "w:hyperlink".into(), attrs, kids: self.kids(e, part, "w:hlink", depth), nth: 0 }
     }
 
     /// A footnote or endnote written inline in its run → a reference, the note in its part.
@@ -284,7 +284,7 @@ impl Conv {
         self.next_note = self.next_note.saturating_add(1);
         let part = if foot { FOOTNOTES } else { ENDNOTES };
         let kids = self.kids(e, part, &e.name, depth);
-        let note = El { name: e.name.clone(), attrs: vec![("w:id".into(), id.clone())], kids };
+        let note = El { name: e.name.clone(), attrs: vec![("w:id".into(), id.clone())], kids, nth: 0 };
         if foot {
             self.footnotes.push(Node::El(note));
         } else {
@@ -299,13 +299,13 @@ impl Conv {
             attrs.push(("w:customMarkFollows".into(), "1".into()));
         }
         attrs.push(("w:id".into(), id));
-        Some(El { name: name.into(), attrs, kids: Vec::new() })
+        Some(El { name: name.into(), attrs, kids: Vec::new(), nth: 0 })
     }
 
     /// `aml:annotation`: bookmarks, comments and tracked insertions, deletions and formatting.
     fn annotation(&mut self, e: &El, part: usize, parent: &str, depth: usize) -> Vec<Node> {
         let id = e.attr("aml:id").filter(|v| v.parse::<i64>().is_ok()).unwrap_or("0").to_string();
-        let el = |name: &str, attrs: Vec<(String, String)>| vec![Node::El(El { name: name.into(), attrs, kids: Vec::new() })];
+        let el = |name: &str, attrs: Vec<(String, String)>| vec![Node::El(El { name: name.into(), attrs, kids: Vec::new(), nth: 0 })];
         let author_date = |e: &El| {
             let mut a = vec![("w:id".to_string(), id.clone())];
             if let Some(v) = e.attr("aml:author") {
@@ -334,16 +334,16 @@ impl Conv {
                     attrs.push(("w:initials".into(), v.to_string()));
                 }
                 let kids = content(self, COMMENTS);
-                self.comments.push(Node::El(El { name: "w:comment".into(), attrs, kids }));
+                self.comments.push(Node::El(El { name: "w:comment".into(), attrs, kids, nth: 0 }));
                 el("w:commentReference", vec![("w:id".into(), id)])
             }
             t @ ("Word.Insertion" | "Word.Deletion") => {
                 let name = if t == "Word.Insertion" { "w:ins" } else { "w:del" };
-                vec![Node::El(El { name: name.into(), attrs: author_date(e), kids: content(self, part) })]
+                vec![Node::El(El { name: name.into(), attrs: author_date(e), kids: content(self, part), nth: 0 })]
             }
             "Word.Formatting" => {
                 let Some(name) = fmt_change_name(parent) else { return Vec::new() };
-                vec![Node::El(El { name: name.into(), attrs: author_date(e), kids: content(self, part) })]
+                vec![Node::El(El { name: name.into(), attrs: author_date(e), kids: content(self, part), nth: 0 })]
             }
             _ => Vec::new(),
         }
@@ -367,10 +367,10 @@ impl Conv {
                 self.rels.push(PartRels::default());
                 let kids = self.kids(k, idx, &k.name, depth + 1);
                 let file = format!("{}{}.xml", if footer { "footer" } else { "header" }, self.stories.len() + 1);
-                self.stories.push((file.clone(), El { name: k.name.clone(), attrs: xml::body_ns(), kids }));
+                self.stories.push((file.clone(), El { name: k.name.clone(), attrs: xml::body_ns(), kids, nth: 0 }));
                 let id = self.rels.get_mut(part).map(|r| r.add(if footer { rt::FOOTER } else { rt::HEADER }, &file, false)).unwrap_or_default();
                 let name = if footer { "w:footerReference" } else { "w:headerReference" };
-                refs.push(Node::El(El { name: name.into(), attrs: vec![("w:type".into(), kind.into()), ("r:id".into(), id)], kids: Vec::new() }));
+                refs.push(Node::El(El { name: name.into(), attrs: vec![("w:type".into(), kind.into()), ("r:id".into(), id)], kids: Vec::new(), nth: 0 }));
             } else if let Some(section_type) = section_type(k, false) {
                 rest.push(Node::El(section_type));
             } else if k.name != "w:hdr" && k.name != "w:ftr" {
@@ -378,24 +378,24 @@ impl Conv {
             }
         }
         refs.extend(rest);
-        El { name: "w:sectPr".into(), attrs: attrs(e), kids: refs }
+        El { name: "w:sectPr".into(), attrs: attrs(e), kids: refs, nth: 0 }
     }
 
     /// `w:styles` → `styles.xml`, with the document's default fonts (`w:fonts/w:defaultFonts`).
     fn styles(&mut self, root: &El) -> El {
         let mut kids = Vec::new();
         if let Some(f) = root.child("w:fonts").and_then(|f| f.child("w:defaultFonts")) {
-            let fonts = El { name: "w:rFonts".into(), attrs: attrs(f), kids: Vec::new() };
-            let rpr = El { name: "w:rPr".into(), attrs: Vec::new(), kids: vec![Node::El(fonts)] };
-            let rpr_default = El { name: "w:rPrDefault".into(), attrs: Vec::new(), kids: vec![Node::El(rpr)] };
-            kids.push(Node::El(El { name: "w:docDefaults".into(), attrs: Vec::new(), kids: vec![Node::El(rpr_default)] }));
+            let fonts = El { name: "w:rFonts".into(), attrs: attrs(f), kids: Vec::new(), nth: 0 };
+            let rpr = El { name: "w:rPr".into(), attrs: Vec::new(), kids: vec![Node::El(fonts)], nth: 0 };
+            let rpr_default = El { name: "w:rPrDefault".into(), attrs: Vec::new(), kids: vec![Node::El(rpr)], nth: 0 };
+            kids.push(Node::El(El { name: "w:docDefaults".into(), attrs: Vec::new(), kids: vec![Node::El(rpr_default)], nth: 0 }));
         }
         if let Some(s) = root.child("w:styles") {
             for st in s.children("w:style") {
                 kids.extend(self.node(st, DOC, "w:styles", 2));
             }
         }
-        El { name: "w:styles".into(), attrs: xml::body_ns(), kids }
+        El { name: "w:styles".into(), attrs: xml::body_ns(), kids, nth: 0 }
     }
 
     /// `w:lists` → `numbering.xml`: `w:listDef` → `w:abstractNum`, `w:list` → `w:num`.
@@ -403,7 +403,7 @@ impl Conv {
         let mut kids = Vec::new();
         for def in lists.children("w:listDef") {
             let Some(id) = def.attr("w:listDefId") else { continue };
-            let mut a = El { name: "w:abstractNum".into(), attrs: vec![("w:abstractNumId".into(), id.to_string())], kids: Vec::new() };
+            let mut a = El { name: "w:abstractNum".into(), attrs: vec![("w:abstractNumId".into(), id.to_string())], kids: Vec::new(), nth: 0 };
             for k in def.els() {
                 let converted = match k.name.as_str() {
                     "w:plt" => {
@@ -426,13 +426,13 @@ impl Conv {
             let Some(id) = list.attr("w:ilfo") else { continue };
             let Some(abs) = list.child_val("w:ilst") else { continue };
             let mut n =
-                El { name: "w:num".into(), attrs: vec![("w:numId".into(), id.to_string())], kids: vec![Node::El(val_el("w:abstractNumId", abs))] };
+                El { name: "w:num".into(), attrs: vec![("w:numId".into(), id.to_string())], kids: vec![Node::El(val_el("w:abstractNumId", abs))], nth: 0 };
             for o in list.children("w:lvlOverride") {
                 n.kids.extend(self.node(o, DOC, "w:num", 2));
             }
             kids.push(Node::El(n));
         }
-        El { name: "w:numbering".into(), attrs: xml::body_ns(), kids }
+        El { name: "w:numbering".into(), attrs: xml::body_ns(), kids, nth: 0 }
     }
 }
 
@@ -470,7 +470,7 @@ fn fmt_change_name(parent: &str) -> Option<&'static str> {
 
 /// `<name w:val="v"/>`.
 fn val_el(name: &str, v: &str) -> El {
-    El { name: name.into(), attrs: vec![("w:val".into(), v.into())], kids: Vec::new() }
+    El { name: name.into(), attrs: vec![("w:val".into(), v.into())], kids: Vec::new(), nth: 0 }
 }
 
 /// `w:listPr` (`w:ilvl`, `w:ilfo`) → `w:numPr` (`w:ilvl`, `w:numId`).
@@ -482,7 +482,7 @@ fn list_pr(e: &El) -> El {
     if let Some(v) = e.child_val("w:ilfo") {
         kids.push(Node::El(val_el("w:numId", v)));
     }
-    El { name: "w:numPr".into(), attrs: Vec::new(), kids }
+    El { name: "w:numPr".into(), attrs: Vec::new(), kids, nth: 0 }
 }
 
 /// `w:nfc` (a number format code) → `w:numFmt`.
