@@ -27,6 +27,7 @@
 #include "app_catalog/desktop_entry.h"
 #include "system/desktop_entry_launch.h"
 #include "app_catalog/internal_app_metadata.h"
+#include "system/window_app.h"
 #include "ui/app_icon_colorization.h"
 #include "ui/builders.h"
 #include "ui/controls/context_menu.h"
@@ -4775,6 +4776,12 @@ ResolvedIcon TaskbarWidget::resolveIcon(const std::string& appId, const std::str
   if (!appId.empty()) {
     if (ResolvedIcon appIcon = resolveIconName(appId); !appIcon.path.empty()) {
       return appIcon;
+    }
+  }
+  // Symbolic icons are all one color: there a plain program stands for the app.
+  if (!appId.empty() && !m_configOptions.preferSymbolicIcons) {
+    if (std::string letter = window_app::letterIconPath(appId); !letter.empty()) {
+      return ResolvedIcon{.path = std::move(letter)};
     }
   }
   return resolveIconName("application-x-executable");

@@ -2267,6 +2267,14 @@ test = "shell/tests/bounded_cache_test.cpp"
 build = "shell"
 
 [[feature]]
+name = "andromeda-ui: letter icons (an app that brings no icon)"
+keywords = ["letter icon", "default icon", "app icon", "key", "fallback icon"]
+module = "shell"
+entry = ["andromeda-ui/src/ui/letter_icon.cpp", "andromeda-ui/src/ui/app_icon.cpp", "shell/src/system/window_app.cpp"]
+test = "tests/e2e/letter_icons.sh"
+build = "shell"
+
+[[feature]]
 name = "andromeda-ui: system icons and dconf"
 keywords = ["icon", "icon theme", "icon resolver", "dconf", "cache"]
 module = "shell"

@@ -238,8 +238,8 @@ private:
   void invalidate();
   void syncBlur();
   [[nodiscard]] float uiScale() const;
-  // Theme icon for name, else the generic executable icon; empty when the theme has neither.
-  [[nodiscard]] std::string iconPath(const std::string& name, int sizePx);
+  // The row's own icon, else an app's letter icon and the theme's plain program icon; empty when there is none.
+  [[nodiscard]] std::string iconPath(const ActivityRow& row, const RowIdentity& id, int sizePx);
 
   ShellWaylandConnection* m_wayland = nullptr;
   ConfigService* m_config = nullptr;

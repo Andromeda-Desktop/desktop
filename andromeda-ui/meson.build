@@ -370,6 +370,7 @@ _desk_ui_sources = _loop_sources + files(
   'src/time/time_locale.cpp',
   'src/ui/app_icon_colorization.cpp',
   'src/ui/app_icon_node.cpp',
+  'src/ui/letter_icon.cpp',
   'src/ui/builders.cpp',
   'src/ui/controls/alert.cpp',
   'src/ui/controls/box.cpp',
@@ -577,7 +578,7 @@ if is_wayland and not meson.is_subproject()
 
   _test_groups = {
     'test-photos': ['photo_edit', 'photo_fill', 'photo_marks', 'photo_parts', 'photo_rows', 'raw_preview'],
-    'test-ui': ['draw_batches', 'file_name_wrap', 'freedesktop_thumbnails', 'media_info', 'menu_aim', 'path_fold',
+    'test-ui': ['draw_batches', 'file_name_wrap', 'freedesktop_thumbnails', 'letter_icon', 'media_info', 'menu_aim', 'path_fold',
       'popup_place', 'slider_segmented', 'text_document', 'tooltip_rebuild', 'virtual_grid_reflow'],
   }
   _group_test_exes = []

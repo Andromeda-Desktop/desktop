@@ -31,6 +31,7 @@ public:
   struct App {
     std::string name;
     std::string icon;
+    bool isApp = false; // a background program is none
     double cpuPercent = 0.0;
     std::uint64_t memoryBytes = 0;
   };

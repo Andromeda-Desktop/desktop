@@ -25,6 +25,7 @@
 #include "app_catalog/internal_app_metadata.h"
 #include "ui/app_icon_colorization.h"
 #include "ui/builders.h"
+#include "ui/letter_icon.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "wayland/layer_surface.h"
@@ -716,7 +717,7 @@ namespace shell::dock {
           }
         }
         if (iconPath.empty()) {
-          iconPath = deps.iconResolver.resolve("application-x-executable", iconDecodeTarget);
+          iconPath = letter_icon::source(model.entry.name);
         }
       }
       const std::string clockFace = isShelf ? std::string() : clockFacePath(iconPath);

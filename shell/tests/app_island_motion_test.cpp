@@ -7,6 +7,7 @@
 #include "render/animation/animation_manager.h"
 #include "render/animation/motion_service.h"
 #include "render/core/renderer.h"
+#include "render/core/texture_manager.h"
 #include "render/scene/node.h"
 #include "shell/bar/widgets/active_window_widget.h"
 #include "tests/test_check.h"
@@ -17,7 +18,6 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <memory>
@@ -32,6 +32,28 @@ namespace {
   constexpr float kBarWidth = 800.0F;
   constexpr float kBarHeight = 32.0F;
   constexpr std::chrono::microseconds kFrame{16667};
+
+  // Every app has an icon, at least the key with its letter; this test watches names and widths, so none is drawn.
+  class NoTextures final : public TextureManager {
+  public:
+    TextureHandle loadFromRgba(const std::uint8_t*, int, int, bool) override { return {}; }
+    TextureHandle loadFromRaw(const std::uint8_t*, std::size_t, int, int, int, PixmapFormat, bool) override { return {}; }
+    TextureHandle loadFromPixels(const std::uint8_t*, int, int, TextureDataFormat, TextureFilter, bool) override {
+      return {};
+    }
+    TextureHandle createEmpty(int, int, TextureDataFormat, TextureFilter) override { return {}; }
+    bool replace(TextureHandle&, const std::uint8_t*, int, int, TextureDataFormat, TextureFilter, bool) override {
+      return false;
+    }
+    bool updateSubImage(TextureHandle&, const std::uint8_t*, int, int, int, int, TextureDataFormat) override { return false; }
+    TextureHandle importDmabuf(const DmabufImage&) override { return {}; }
+    void setFilter(TextureId, TextureFilter) override {}
+    int submittedWorkFence() override { return -1; }
+    void unload(TextureHandle&) override {}
+    void cleanup() override {}
+    void abandonGpuResources() noexcept override {}
+    void probeExtensions() override {}
+  };
 
   class TextRenderer final : public Renderer {
   public:
@@ -55,8 +77,11 @@ namespace {
         std::string_view, float, const std::vector<std::size_t>&, float, std::vector<TextCursorStop>&, const TextFont&
     ) override {}
     TextMetrics measureGlyph(char32_t, float fontSize) override { return TextMetrics{.width = fontSize, .bottom = fontSize}; }
-    TextureManager& textureManager() override { std::abort(); }
+    TextureManager& textureManager() override { return m_textures; }
     [[nodiscard]] float renderScale() const noexcept override { return 1.0F; }
+
+  private:
+    NoTextures m_textures;
   };
 
   class IslandWidget final : public ActiveWindowWidget {

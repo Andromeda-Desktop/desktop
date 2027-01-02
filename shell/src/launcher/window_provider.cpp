@@ -177,6 +177,7 @@ std::vector<LauncherResult> WindowProvider::search(std::string_view text, bool m
     const App& app = appFor(std::ranges::find(rows, result.id, &launcher::WindowRow::id)->appId);
     result.iconName = app.icon;
     result.iconPath = app.iconPath;
+    result.appName = app.name;
   }
   return results;
 }

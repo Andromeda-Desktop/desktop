@@ -30,7 +30,7 @@ namespace settings {
     auto background = pieces::pairs(scale);
     for (const auto& app : ctx.background) {
       auto line = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale, .fillWidth = true});
-      auto icon = ctx.appIcon ? ctx.appIcon(app.icon, Tokens::spaceP20 * scale) : nullptr;
+      auto icon = ctx.appIcon ? ctx.appIcon(app.id, Tokens::spaceP20 * scale) : nullptr;
       line->addChild(
           icon != nullptr ? std::move(icon)
                           : page_rows::symbol("app-window", Tokens::spaceP20 * scale, ColorRole::Label2)

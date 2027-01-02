@@ -265,7 +265,8 @@ namespace {
     for (const ActivityRow* row : stats_card::mostMemory(monitor->activity().rows(), 3)) {
       const RowIdentity identity = identityFor(*row);
       apps.push_back(
-          {.name = identity.name, .icon = identity.icon, .cpuPercent = row->cpuPercent, .memoryBytes = row->memoryBytes}
+          {.name = identity.name, .icon = identity.icon, .isApp = !row->appId.empty(), .cpuPercent = row->cpuPercent,
+           .memoryBytes = row->memoryBytes}
       );
     }
     return apps;
