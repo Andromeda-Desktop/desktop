@@ -604,6 +604,7 @@ _noctalia_source_paths = [
   'src/shell/desktop_layer/edit/desktop_tools.cpp',
   'src/shell/desktop_layer/edit/drop_frame.cpp',
   'src/shell/desktop_layer/edit/widget_edit_view.cpp',
+  'src/shell/editor/corner_button.cpp',
   'src/shell/desktop_layer/edit/widget_menu.cpp',
   'src/shell/desktop/clock_model.cpp',
   'src/shell/desktop/glass_clock_widget.cpp',

@@ -20,8 +20,9 @@ printf '\n[output.HEADLESS-1]\nmode = "1920x1200"\nscale = 1\n' >> "$RUNTIME/and
 "$ANDROMEDA" msg config-reload > /dev/null 2>&1 || true
 
 widget() { # ID TYPE X Y WIDTH HEIGHT [SETTING...]
-  printf '\n[desktop_widgets.widget.%s]\ntype = "%s"\noutput = "HEADLESS-1"\nx = %s\ny = %s\nwidth = %s\nheight = %s\n' "${@:1:6}"
-  printf '[desktop_widgets.widget.%s.settings]\n' "$1"
+  local section=${SECTION:-desktop_widgets}
+  printf '\n[%s.widget.%s]\ntype = "%s"\noutput = "HEADLESS-1"\nx = %s\ny = %s\nwidth = %s\nheight = %s\n' "$section" "${@:1:6}"
+  printf '[%s.widget.%s.settings]\n' "$section" "$1"
   printf '%s\n' "${@:7}"
 }
 {
@@ -39,6 +40,14 @@ widget() { # ID TYPE X Y WIDTH HEIGHT [SETTING...]
   for i in "${!cards[@]}"; do
     widget "card$i" "${cards[i]}" "$(awk -v i="$i" 'BEGIN { print 0.12 + (i % 11) * 0.072 }')" \
       "$(awk -v i="$i" 'BEGIN { print 0.46 + int(i / 11) * 0.14 }')" 320 200
+  done
+  locks=(month world_clock battery weather countdown nepali_calendar media_player volume label month)
+  printf '\n[lockscreen]\nplaced = true\nlayout = "picture"\n\n[lockscreen_widgets]\nenabled = true\nschema_version = 4\nwidget_order = ["lock0"'
+  for i in "${!locks[@]}"; do ((i == 0)) || printf ', "lock%d"' "$i"; done
+  printf ']\n'
+  for i in "${!locks[@]}"; do
+    SECTION=lockscreen_widgets widget "lock$i" "${locks[i]}" "$(awk -v i="$i" 'BEGIN { print 0.14 + (i % 5) * 0.18 }')" \
+      "$(awk -v i="$i" 'BEGIN { print 0.5 + int(i / 5) * 0.2 }')" 320 190
   done
 } >> "$RUNTIME/home/.config/andromeda/shell/config.toml"
 
@@ -147,6 +156,9 @@ lock_part() {
   grim "$OUT/6-lock.png"
   scene lock_slider drag 1810 318 -50 0
   grim "$OUT/7-lock-slid.png"
+  # Last: a picked card closes the clock's tools.
+  scene lock_card_drag drag 960 600 -300 -150
+  grim "$OUT/7-lock-dragged.png"
   rest lock
   press "Desktop"
   sleep 3

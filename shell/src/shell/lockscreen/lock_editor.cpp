@@ -30,6 +30,8 @@
 #include "shell/desktop/clock_model.h"
 #include "shell/desktop/desktop_widget_factory.h"
 #include "shell/desktop/widget_catalogue.h"
+#include "shell/desktop_layer/edit/widget_edit_view.h"
+#include "shell/editor/corner_button.h"
 #include "shell/lockscreen/lock_screen.h"
 #include "shell/lockscreen/lock_surface.h"
 #include "shell/lockscreen/lock_thumbnail.h"
@@ -71,11 +73,10 @@ namespace {
 
   constexpr std::size_t kMaxUndo = 50;
   constexpr float kMaxDim = 0.6F;
-  // The frame around the picked clock: its distance, corner and line, and the dot to pull.
+  // The frame around the picked clock: its distance, corner and line.
   const float& kFrameGap = Tokens::componentEditorFrameGap;
   const float& kFrameRadius = Tokens::componentEditorFrameRadius;
   const float& kFrameLine = Tokens::componentEditorFrameLine;
-  const float& kHandle = Tokens::componentEditorHandle;
 
   // The layouts by what stands in them, the default first; the last one is the other theme.
   constexpr std::array<const char*, 5> kLayouts{"picture", "centered", "glance", "split", "minimal"};
@@ -469,7 +470,10 @@ void LockEditor::buildScene(float width, float height) {
   m_free.build(*m_root);
   m_guides = {rect(9), rect(9)};
   m_frame = rect(10);
-  m_handle = rect(10);
+  m_handle = m_root->addChild(std::make_unique<Node>());
+  m_handle->setHitTestVisible(false);
+  m_handle->setZIndex(10);
+  m_handleScale = 0.0F;
   m_surface->setSceneRoot(m_root.get());
   m_surface->setBeforePresentCallback([this] { 
     return m_backdrop->present(*m_surface, m_auth.field(), m_clockGlass.cards());
@@ -902,14 +906,23 @@ void LockEditor::layoutFrame(const AuthPlacement& place, float scale) {
       .borderWidth = kFrameLine * scale,
   });
   if (picked) {
-    const float d = kHandle * scale;
-    const float cx = m_frameRect.right() - 6.0F * scale;
-    const float cy = m_frameRect.bottom() - 6.0F * scale;
-    m_handle->setPosition(cx - d * 0.5F, cy - d * 0.5F);
-    m_handle->setSize(d, d);
-    m_handle->setStyle(RoundedRectStyle{.fill = rgba(1.0F, 1.0F, 1.0F, 1.0F), .radius = d * 0.5F});
+    const desktop_widgets::WidgetBox at = desktop_edit::cornerRects(
+        {m_frameRect.x, m_frameRect.y, m_frameRect.w, m_frameRect.h}, 0.0F, m_width, m_height, Style::rtl(),
+        desktop_edit::EditMetrics::at(scale)
+    ).resize;
+    if (std::exchange(m_handleScale, scale) != scale) {
+      while (!m_handle->children().empty()) {
+        (void)m_handle->removeChild(m_handle->children().back().get());
+      }
+      desktop_edit::drawCornerButton(
+          *m_handle, renderer, desktop_edit::CornerButton::Resize, {0.0F, 0.0F, at.width, at.height}, scale, false
+      );
+    }
+    m_handle->setPosition(std::round(at.x), std::round(at.y));
     const float hit = Tokens::sizeHitMin * scale;
-    m_handleRect = {cx - hit * 0.5F, cy - hit * 0.5F, hit, hit};
+    m_handleRect = {
+        at.x + (at.width - hit) * 0.5F, at.y + (at.height - hit) * 0.5F, hit, hit
+    };
   }
 }
 
@@ -1953,6 +1966,17 @@ void LockEditor::addPlaced(const desktop_edit::Offer& offer) {
   m_dispatcher.setFocus(nullptr);
 }
 
+void LockEditor::removePlaced(int index) {
+  if (index < 0 || index >= static_cast<int>(m_draft.placed.size())) {
+    return;
+  }
+  m_free.cancel();
+  change();
+  m_draft.placed.erase(m_draft.placed.begin() + index);
+  m_freeState.selected = -1;
+  m_freeState.hover = {};
+}
+
 void LockEditor::nudgePlaced(int dx, int dy, bool big, bool resize) {
   const int index = m_freeState.selected;
   if (index < 0 || index >= static_cast<int>(m_draft.placed.size())) {
@@ -2363,6 +2387,10 @@ void LockEditor::canvasPointer(const PointerEvent& event) {
     refresh();
     return;
   }
+  if (placed.target == LockEditorFree::Target::Remove) {
+    removePlaced(placed.index);
+    return;
+  }
   if (placed.target != LockEditorFree::Target::None) {
     m_freeState.selected = placed.index;
     const LockEditorFree::Item& item = m_draft.placed[static_cast<std::size_t>(placed.index)];
@@ -2564,12 +2592,7 @@ void LockEditor::onKeyboardEvent(const KeyboardEvent& event) {
     break;
   case XKB_KEY_Delete:
   case XKB_KEY_BackSpace:
-    if (m_freeState.selected < static_cast<int>(m_draft.placed.size())) {
-      m_free.cancel();
-      change();
-      m_draft.placed.erase(m_draft.placed.begin() + m_freeState.selected);
-      m_freeState.selected = -1;
-    }
+    removePlaced(m_freeState.selected);
     break;
   default:
     break;

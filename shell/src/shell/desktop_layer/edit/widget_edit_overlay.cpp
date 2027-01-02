@@ -35,6 +35,7 @@
 #include "shell/desktop_layer/edit/drop_frame.h"
 #include "shell/desktop_layer/edit/widget_menu.h"
 #include "shell/desktop/glass_clock_widget.h"
+#include "shell/editor/corner_button.h"
 #include "shell/editor/editor_chrome.h"
 #include "shell/editor/widget_style.h"
 #include "shell/editor/widget_style_panel.h"
@@ -1144,19 +1145,10 @@ void WidgetEditOverlay::drawWidgets(OverlaySurface& surface, Node& parent, const
     Node& button = *parent.addChild(std::move(group));
     surface.buttons.push_back({item.part, item.id, &button});
     const bool hovered = m_hover && m_hover->part == item.part && m_hover->id == item.id;
-    WidgetBox below = item.rect;
-    below.y += scale;
-    addBox(button, below, below.width * 0.5F, fixedColorSpec(Color{0.0F, 0.0F, 0.0F, 0.4F}))
-        ->setShadow(4.0F * scale, scale);
-    addBox(
-        button, item.rect, item.rect.width * 0.5F,
-        fixedColorSpec(Color{1.0F, 1.0F, 1.0F, hovered ? 1.0F : 0.94F})
+    desktop_edit::drawCornerButton(
+        button, renderer, handle ? desktop_edit::CornerButton::Resize : desktop_edit::CornerButton::Remove, item.rect,
+        scale, hovered
     );
-    Glyph* symbol = addGlyph(
-        button, renderer, handle ? "arrows-diagonal-2" : "close", Tokens::componentDesktopEditCloseSymbol * scale,
-        fixedColorSpec(Color{32.0F / 255.0F, 36.0F / 255.0F, 46.0F / 255.0F, 1.0F})
-    );
-    centre(*symbol, item.rect);
     if (handle) {
       continue;
     }

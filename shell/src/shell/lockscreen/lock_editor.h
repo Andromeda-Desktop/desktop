@@ -185,6 +185,7 @@ private:
   void addPlaced(const desktop_edit::Offer& offer);
   // How many kinds of the row under the clock stand before the gallery's offers.
   [[nodiscard]] std::size_t rowKinds() const;
+  void removePlaced(int index);
   void nudgePlaced(int dx, int dy, bool big, bool resize);
   // The held widget follows the pointer, over the others.
   void dragPlaced(float x, float y);
@@ -280,7 +281,9 @@ private:
   Label* m_themeNotice = nullptr;
   // Around the clock, with its corner to pull.
   RectNode* m_frame = nullptr;
-  RectNode* m_handle = nullptr;
+  Node* m_handle = nullptr;
+  // What the handle was drawn for; 0 = nothing yet.
+  float m_handleScale = 0.0F;
   // The upright guide and the level one.
   std::array<RectNode*, 2> m_guides{};
   std::optional<float> m_guideX;

@@ -685,7 +685,6 @@ dot = 2.0
 frame_gap = 18.0         # the frame around the picked clock
 frame_radius = 26.0
 frame_line = 2.0
-handle = 18.0            # the dot to pull
 
 [component.page_dots]
 row = 16.0

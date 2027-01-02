@@ -23,8 +23,8 @@ class RectNode;
 class Renderer;
 
 // The widgets of the lock screen editor: boxes of any size, anywhere (lock_free_layout.h). A later one lies over an
-// earlier one. Draws each with its live widget (DesktopWidgetFactory, as the lock draws it) and its resize handle, and
-// owns the drag. The editor owns the item list and saves it.
+// earlier one. Draws each with its live widget (DesktopWidgetFactory, as the lock draws it) and the buttons on its
+// corners, and owns the drag. The editor owns the item list and saves it.
 class LockEditorFree {
 public:
   struct Item {
@@ -38,7 +38,7 @@ public:
     [[nodiscard]] GridWidgetState saved(const std::string& output, float width, float height, float scale) const;
   };
 
-  enum class Target { None, Item, Resize };
+  enum class Target { None, Item, Resize, Remove };
   struct Hit {
     Target target = Target::None;
     int index = -1;
@@ -46,7 +46,7 @@ public:
   };
 
   struct State {
-    // Every box shows its handle; else only the one picked or under the pointer.
+    // Every box shows its buttons; else only the one picked or under the pointer.
     bool active = false;
     std::vector<Item> items;
     int selected = -1;
@@ -90,11 +90,19 @@ public:
   [[nodiscard]] lock_free::Placed drag(float x, float y, const lock_free::Field& field) const;
 
 private:
+  struct Corner {
+    Node* node = nullptr;
+    AuthRect rect;
+    // What it was drawn for; scale 0 = nothing yet.
+    float scale = 0.0F;
+    bool hovered = false;
+  };
   struct Box {
     RectNode* bg = nullptr;
     RectNode* ring = nullptr;
     Label* name = nullptr;
-    RectNode* handle = nullptr;
+    // The buttons on its corners, by desktop_edit::CornerButton.
+    std::array<Corner, 2> corners;
     AuthRect rect;
   };
   struct Live {
@@ -112,8 +120,9 @@ private:
     // Where something may stand in front of its pictures.
     std::unique_ptr<PictureDepth> pictureDepth;
   };
-  // No later box lies over its bottom right corner, where the handle is.
-  [[nodiscard]] bool cornerFree(std::size_t index) const;
+  void layoutCorners(Renderer& renderer);
+  // No later box lies over the middle of `corner`, a button of box `index`.
+  [[nodiscard]] bool cornerFree(std::size_t index, const AuthRect& corner) const;
   // Drawn as the clock is: straight on the picture, with no box.
   [[nodiscard]] static bool bare(const Item& item);
   // The live widget of `item`, built on first use and again for another design or other settings; nullptr when the

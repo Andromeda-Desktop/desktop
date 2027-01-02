@@ -162,10 +162,19 @@ void LockGlass::sync(
     }
     parts.push_back({.clock = text.clock, .front = text.depth, .behind = behind(text)});
   }
+  for (const AuthRect& mark : m_marks) {
+    cards.push_back({.box = mark, .radius = mark.h * 0.5F, .parts = parts.size() + 1});
+  }
   m_shaper.setClock(column, parts.empty());
   m_group.set({.clock = &m_shaper, .front = &m_depth, .behind = !clockWhole}, std::move(parts));
   if (m_group.setCards(std::move(cards))) {
-    m_glass.coverChanged();
+    m_glass.coverChanged(m_coverRest.active());
+    m_coverRest.start(moving_glass::kRest, [this] {
+      m_glass.coverChanged(false);
+      if (m_ready) {
+        m_ready();
+      }
+    });
   }
   m_glass.sync(connection, surface, renderer, m_group, backdrop);
   // Now it is known which digits the compositor draws.

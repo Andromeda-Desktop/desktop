@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <ranges>
 #include <utility>
 
 namespace {
@@ -235,11 +236,15 @@ void GlassGroup::keepWhole(int across, int down, std::vector<std::uint8_t>& fron
 }
 
 bool GlassGroup::setCards(std::vector<Card> cards) {
-  if (cards == m_cards) {
-    return false;
-  }
+  const AuthRect glass{
+      static_cast<float>(m_box.x), static_cast<float>(m_box.y), static_cast<float>(m_box.width),
+      static_cast<float>(m_box.height)
+  };
+  const auto over = [&glass](const Card& card) { return card.box.meets(glass); };
+  const bool changed =
+      !std::ranges::equal(cards | std::views::filter(over), m_cards | std::views::filter(over));
   m_cards = std::move(cards);
-  return true;
+  return changed;
 }
 
 bool GlassGroup::cover(

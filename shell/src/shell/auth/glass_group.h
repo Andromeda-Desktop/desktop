@@ -33,7 +33,7 @@ public:
 
   // Before each sync(); `clock` always, `texts` as they lie. They outlive the group's next sync().
   void set(Part clock, std::vector<Part> texts);
-  // True: they are others than before.
+  // True: others than before lie over the glass of the last sync().
   bool setCards(std::vector<Card> cards);
   [[nodiscard]] bool cover(
       const GlassCoverage& mask, int across, int down, const std::vector<std::uint8_t>& front,

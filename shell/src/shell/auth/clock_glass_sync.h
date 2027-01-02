@@ -37,8 +37,12 @@ public:
   // `front` has something new: the next sync() asks it again.
   void depthChanged() { m_depthChanged = true; }
 
-  // What lies over the glass on its surface is another: the next sync() sends the front with it.
-  void coverChanged() { m_coverChanged = true; }
+  // What lies over the glass on its surface is another: the next sync() sends the front with it. `moving`: it keeps
+  // changing, so the front has fewer points (moving_glass) until a call that says otherwise.
+  void coverChanged(bool moving) {
+    m_coverChanged = true;
+    m_coverMoves = moving;
+  }
 
   // What stands in front of the glass is still being cut: the clock shows whole for now.
   [[nodiscard]] bool waiting() const noexcept { return m_waiting; }
@@ -176,6 +180,20 @@ private:
         down = liveDown;
       }
     }
+    GlassCoverage fewer;
+    if (m_coverMoves && wanted != &m_moving && m_depth != nullptr && across * down > moving_glass::kMostPixels) {
+      fewer.alpha = *wanted;
+      fewer.pixelWidth = across;
+      fewer.pixelHeight = down;
+      fewer.alpha.resize(static_cast<std::size_t>(across) * static_cast<std::size_t>(down), 0);
+      fewer = coarser(fewer, moving_glass::kMostPixels);
+      if (wanted->empty()) {
+        fewer.alpha.clear();
+      }
+      wanted = &fewer.alpha;
+      across = fewer.pixelWidth;
+      down = fewer.pixelHeight;
+    }
     if (m_depth != nullptr && !m_sent.alpha.empty() && m_depth->cover(m_sent, across, down, *wanted, m_covered)) {
       wanted = &m_covered;
     }
@@ -203,6 +221,7 @@ private:
   ClockBackdrop m_backdrop;
   bool m_depthChanged = false;
   bool m_coverChanged = false;
+  bool m_coverMoves = false;
   std::vector<std::uint8_t> m_covered;
   bool m_waiting = false;
   bool m_drawn = false;

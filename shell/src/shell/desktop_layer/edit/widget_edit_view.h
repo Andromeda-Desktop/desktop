@@ -135,6 +135,17 @@ namespace desktop_edit {
     [[nodiscard]] bool overChips(float x, float y) const;
   };
 
+  // Where the buttons of a widget lie, on a screen of this size: the one that removes it on its leading corner, the one
+  // that sizes it at the bottom right. A round widget has no corners, so they move in to its rim.
+  struct CornerRects {
+    desktop_widgets::WidgetBox remove;
+    desktop_widgets::WidgetBox resize;
+  };
+  [[nodiscard]] CornerRects cornerRects(
+      const desktop_widgets::WidgetBox& widget, float radius, float screenWidth, float screenHeight, bool rtl,
+      const EditMetrics& metrics
+  );
+
   [[nodiscard]] View buildView(const ViewInput& input, const EditMetrics& metrics);
   // The topmost item under the point; null on the bare desktop.
   [[nodiscard]] const ViewItem* hitTest(const View& view, float x, float y);

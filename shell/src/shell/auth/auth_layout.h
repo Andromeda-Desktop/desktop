@@ -173,6 +173,15 @@ struct AuthBackdropText {
   float contrast = 0.0F;
 };
 
+// The cells of `screen` under `area` of an sw x sh output, one at least; `right` and `bottom` are past the last.
+struct AuthCells {
+  int left = 0;
+  int top = 0;
+  int right = 0;
+  int bottom = 0;
+};
+[[nodiscard]] AuthCells authCellsUnder(const LumaGrid& screen, const AuthRect& area, float sw, float sh);
+
 // The grey that `tenths` of `area` are no brighter than, on an sw x sh output; by default where its brightest tenth
 // starts.
 [[nodiscard]] float

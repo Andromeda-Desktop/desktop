@@ -9,6 +9,8 @@ clock_drag_kpx	1400	the glass clock and the cards it passes
 clock_drag_layouts	140	one surface per frame
 clock_resize_kpx	1100	the glass clock and the cards it passes
 clock_resize_layouts	150	the clock, and once more when its glass is ready
+lock_card_drag_kpx	2400	one surface shows the whole lock screen
+lock_card_drag_layouts	130	one layout per frame
 clock_slider_kpx	1850	the glass clock, its card and the cards it passes
 clock_slider_layouts	140	one surface per frame
 tidy_up_kpx	1750	all 24 widgets move at once

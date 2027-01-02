@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/timer_manager.h"
 #include "shell/auth/auth_backdrop.h"
 #include "shell/auth/clock_depth.h"
 #include "shell/auth/clock_glass_sync.h"
@@ -9,6 +10,7 @@
 
 #include <functional>
 #include <memory>
+#include <utility>
 #include <vector>
 
 class AuthColumn;
@@ -55,6 +57,8 @@ public:
   // Before sync(), as they lie over each other and all over the clock. They outlive the next one, so one that goes is
   // taken out here first.
   void setPlaced(std::vector<Placed> placed);
+  // Round marks drawn over everything here, as an editor's buttons: the glass under them is cut away. Before sync().
+  void setMarks(std::vector<AuthRect> marks) { m_marks = std::move(marks); }
   [[nodiscard]] std::size_t texts() const noexcept { return m_texts.size(); }
   // What the widgets' cards lie on: the picture, and whether the compositor draws them as glass (AuthBackdrop).
   struct Ground {
@@ -92,7 +96,10 @@ private:
   ClockGlassSync m_glass{&m_group};
   std::vector<Placed> m_placed;
   std::vector<Text> m_texts;
+  std::vector<AuthRect> m_marks;
   std::vector<AuthBackdrop::Card> m_cards;
+  // Runs while the cards over the clock keep changing.
+  Timer m_coverRest;
   bool m_clockWhole = false;
   bool m_blurred = false;
   bool m_inkWaits = false;

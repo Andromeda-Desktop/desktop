@@ -99,6 +99,24 @@ namespace desktop_edit {
     };
   }
 
+  CornerRects cornerRects(
+      const WidgetBox& widget, float radius, float screenWidth, float screenHeight, bool rtl, const EditMetrics& m
+  ) {
+    const bool round = radius * 2.0F >= std::min(widget.width, widget.height) - 1.0F;
+    const float inset = round ? m.closeRoundInset : 0.0F;
+    const auto at = [&](float x, float y) {
+      return WidgetBox{
+          within(x - m.close * 0.5F, 0.0F, screenWidth - m.close),
+          within(y - m.close * 0.5F, 0.0F, screenHeight - m.close), m.close, m.close
+      };
+    };
+    const float right = widget.x + widget.width - inset;
+    return {
+        .remove = at(rtl ? right : widget.x + inset, widget.y + inset),
+        .resize = at(right, widget.y + widget.height - inset),
+    };
+  }
+
   View buildView(const ViewInput& input, const EditMetrics& m) {
     View view;
     const WidgetBox& usable = input.usable;
@@ -124,20 +142,10 @@ namespace desktop_edit {
       if (input.lifted == widget.id) {
         continue;
       }
-      // On the leading corner; a round widget has none, so the button moves in to its rim.
-      const bool round = widget.radius * 2.0F >= std::min(widget.box.width, widget.box.height) - 1.0F;
-      const float inset = round ? m.closeRoundInset : 0.0F;
-      const float corner = input.rtl ? widget.box.x + widget.box.width - inset : widget.box.x + inset;
-      const float x = within(corner - m.close * 0.5F, 0.0F, input.screenWidth - m.close);
-      const float y = within(widget.box.y + inset - m.close * 0.5F, 0.0F, input.screenHeight - m.close);
-      addButton(Part::Close, i, {x, y, m.close, m.close});
-      const float right = widget.box.x + widget.box.width - inset - m.close * 0.5F;
-      const float bottom = widget.box.y + widget.box.height - inset - m.close * 0.5F;
-      addButton(
-          Part::Handle, i,
-          {within(right, 0.0F, input.screenWidth - m.close), within(bottom, 0.0F, input.screenHeight - m.close), m.close,
-           m.close}
-      );
+      const CornerRects corners =
+          cornerRects(widget.box, widget.radius, input.screenWidth, input.screenHeight, input.rtl, m);
+      addButton(Part::Close, i, corners.remove);
+      addButton(Part::Handle, i, corners.resize);
     }
 
     // Laid out left to right, then turned within its panel.

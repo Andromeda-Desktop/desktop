@@ -11,18 +11,18 @@
 #include "shell/desktop/desktop_widget_factory.h"
 #include "shell/desktop/glass_clock_widget.h"
 #include "shell/desktop/widget_catalogue.h"
+#include "shell/desktop_layer/edit/widget_edit_view.h"
+#include "shell/editor/corner_button.h"
 #include "ui/controls/label.h"
 #include "ui/style.h"
 
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <utility>
 
 namespace {
-  constexpr float kHandleStrokeWidth = 1.5F;
-
   constexpr Color kNoFill = rgba(0.0F, 0.0F, 0.0F, 0.0F);
-  constexpr float kHandle = 12.0F;
 
   RectNode* addRect(Node& parent) {
     auto rect = std::make_unique<RectNode>();
@@ -178,8 +178,11 @@ void LockEditorFree::layout(Renderer& renderer, const State& state, float scale)
     box.ring = addRect(*m_marks);
     box.name = addLabel(*m_group, FontWeight::Medium);
     box.name->setZIndex((2 * static_cast<int>(m_boxes.size())) + 1);
-    box.handle = addRect(*m_marks);
-    box.handle->setZIndex(1);
+    for (Corner& corner : box.corners) {
+      corner.node = m_marks->addChild(std::make_unique<Node>());
+      corner.node->setHitTestVisible(false);
+      corner.node->setZIndex(1);
+    }
     m_boxes.push_back(box);
   }
   // Drop the live widgets of removed items.
@@ -220,7 +223,6 @@ void LockEditorFree::layout(Renderer& renderer, const State& state, float scale)
     const bool ring = shown && (index == state.selected || index == state.hover.index);
     box.ring->setVisible(ring);
     box.name->setVisible(shown);
-    box.handle->setVisible(false);
     box.bg->setVisible(shown && !plain);
     if (!shown) {
       box.rect = {};
@@ -245,12 +247,6 @@ void LockEditorFree::layout(Renderer& renderer, const State& state, float scale)
               .radius = Style::scaledRadius(Tokens::radiusR16, s),
               .borderWidth = 2.0F * s,
           });
-    }
-    if ((state.active || ring) && cornerFree(i)) {
-      // Mock section 2: the resize handle is a white dot with an accent ring, centred on the bottom right corner.
-      const float d = kHandle * s;
-      place(box.handle, {box.rect.right() - d * 0.5F, box.rect.bottom() - d * 0.5F, d, d},
-            RoundedRectStyle{.fill = lock_ink::ink1(), .border = lock_ink::accentText(), .radius = d * 0.5F, .borderWidth = kHandleStrokeWidth * s});
     }
     const GridWidgetState widget = item.saved({}, state.width, state.height, s);
     if (Live* live = liveFor(item, widget); live != nullptr) {
@@ -292,30 +288,79 @@ void LockEditorFree::layout(Renderer& renderer, const State& state, float scale)
   }
   // With those built now.
   m_glass->setPlaced(placedNow());
+  layoutCorners(renderer);
+}
+
+void LockEditorFree::layoutCorners(Renderer& renderer) {
+  const desktop_edit::EditMetrics metrics = desktop_edit::EditMetrics::at(m_scale);
+  std::vector<AuthRect> marks;
+  for (std::size_t i = 0; i < m_boxes.size(); ++i) {
+    Box& box = m_boxes[i];
+    const int index = static_cast<int>(i);
+    const bool shown = i < m_state.items.size();
+    const bool lifted = m_drag.index == index && m_drag.moved && !m_drag.resize;
+    const bool marked = shown && !lifted && (m_state.active || index == m_state.selected || index == m_state.hover.index);
+    desktop_edit::CornerRects rects;
+    if (marked) {
+      const auto live = std::ranges::find(m_live, m_state.items[i].id, &Live::id);
+      const float radius = live != m_live.end() && live->widget != nullptr ? live->widget->backgroundRadius() : 0.0F;
+      rects = desktop_edit::cornerRects(
+          {box.rect.x, box.rect.y, box.rect.w, box.rect.h}, radius, m_state.width, m_state.height, Style::rtl(), metrics
+      );
+    }
+    for (const auto button : {desktop_edit::CornerButton::Remove, desktop_edit::CornerButton::Resize}) {
+      const bool resize = button == desktop_edit::CornerButton::Resize;
+      Corner& corner = box.corners[std::to_underlying(button)];
+      const desktop_widgets::WidgetBox& at = resize ? rects.resize : rects.remove;
+      const AuthRect rect{at.x, at.y, at.width, at.height};
+      const bool visible = marked && cornerFree(i, rect);
+      corner.node->setVisible(visible);
+      corner.rect = visible ? rect : AuthRect{};
+      if (!visible) {
+        continue;
+      }
+      const bool hovered = m_state.hover == Hit{resize ? Target::Resize : Target::Remove, index};
+      if (corner.scale != m_scale || corner.hovered != hovered) {
+        while (!corner.node->children().empty()) {
+          (void)corner.node->removeChild(corner.node->children().back().get());
+        }
+        desktop_edit::drawCornerButton(
+            *corner.node, renderer, button, {0.0F, 0.0F, rect.w, rect.h}, m_scale, hovered
+        );
+        corner.scale = m_scale;
+        corner.hovered = hovered;
+      }
+      corner.node->setPosition(std::round(rect.x), std::round(rect.y));
+      marks.push_back({std::round(rect.x), std::round(rect.y), rect.w, rect.h});
+    }
+  }
+  m_glass->setMarks(std::move(marks));
 }
 
 LockEditorFree::Hit LockEditorFree::hitTest(float x, float y) const {
-  // Top-most box first: later items draw over earlier ones.
-  const float reach = kHandle * m_scale;
-  for (int i = static_cast<int>(m_state.items.size()) - 1; i >= 0; --i) {
-    const AuthRect& r = m_boxes[static_cast<std::size_t>(i)].rect;
-    if (std::abs(x - r.right()) <= reach
-        && std::abs(y - r.bottom()) <= reach
-        && cornerFree(static_cast<std::size_t>(i))) {
+  // The buttons lie over every box, and later items over earlier ones.
+  const int count = static_cast<int>(m_state.items.size());
+  for (int i = count - 1; i >= 0; --i) {
+    const auto& corners = m_boxes[static_cast<std::size_t>(i)].corners;
+    if (inside(corners[std::to_underlying(desktop_edit::CornerButton::Resize)].rect, x, y)) {
       return {Target::Resize, i};
     }
-    if (inside(r, x, y)) {
+    if (inside(corners[std::to_underlying(desktop_edit::CornerButton::Remove)].rect, x, y)) {
+      return {Target::Remove, i};
+    }
+  }
+  for (int i = count - 1; i >= 0; --i) {
+    if (inside(m_boxes[static_cast<std::size_t>(i)].rect, x, y)) {
       return {Target::Item, i};
     }
   }
   return {};
 }
 
-bool LockEditorFree::cornerFree(std::size_t index) const {
-  const AuthRect& r = m_state.items[index].box;
+bool LockEditorFree::cornerFree(std::size_t index, const AuthRect& corner) const {
   return std::none_of(
       m_state.items.begin() + static_cast<std::ptrdiff_t>(index) + 1, m_state.items.end(),
-      [&](const Item& over) { return inside(over.box, r.right(), r.bottom()); }
+      [&](const Item& over) { return inside(over.box, corner.x + corner.w * 0.5F, corner.y + corner.h * 0.5F); }
   );
 }
 
