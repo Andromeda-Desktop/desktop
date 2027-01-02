@@ -1843,8 +1843,15 @@ fn chain_room(
                 }
                 // The room this one needs to start on the page with the kept paragraph before
                 // it (#966).
+                // (Its last line there may reach below the margin with its leading, as [`fit_height`] has it.)
                 let to = |k: usize| match (pl.lines.first(), pl.lines.get(k)) {
-                    (Some(first), Some(last)) => last.top + last.height - first.top,
+                    (Some(first), Some(last)) => {
+                        let leading = match pl.rp.line_spacing {
+                            wordcraft_doc::props::LineSpacing::Multiple(m) if m > 1.0 => last.leading.clamp(0.0, last.height),
+                            _ => 0.0,
+                        };
+                        last.top + last.height - leading - first.top
+                    }
                     _ => 0.0,
                 };
                 return Some(
