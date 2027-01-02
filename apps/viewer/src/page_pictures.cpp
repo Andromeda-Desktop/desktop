@@ -132,6 +132,18 @@ namespace viewer {
     return slot.texture;
   }
 
+  void PagePictures::lend(std::size_t page, TextureHandle texture) {
+    if (page < m_slots.size() && !m_slots[page].texture.valid()) {
+      m_slots[page].texture = texture;
+    } else if (texture.valid()) {
+      m_dropped.push_back(texture);
+    }
+  }
+
+  TextureHandle PagePictures::take(std::size_t page) {
+    return page < m_slots.size() ? std::exchange(m_slots[page], {}).texture : TextureHandle{};
+  }
+
   void PagePictures::stale(std::size_t page) {
     if (page < m_slots.size()) {
       m_slots[page].drawn = 0;

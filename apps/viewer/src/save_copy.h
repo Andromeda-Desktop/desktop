@@ -1,8 +1,12 @@
 #pragma once
 
+#include "copy_sheet.h"
 #include "core/timer_manager.h"
 #include "helper_client.h"
 #include "office_places.h"
+#include "tab_set.h"
+#include "ui/palette.h"
+#include "ui/controls/label.h"
 
 #include <array>
 #include <cstdint>
@@ -15,8 +19,8 @@
 
 class AppLoop;
 class AppWindow;
+class Box;
 class Button;
-class Label;
 class LinkShare;
 class Node;
 namespace desk {
@@ -37,6 +41,7 @@ namespace viewer {
       desk::FileChooser* chooser = nullptr;
       LinkShare* link = nullptr; // null without a session bus
       std::filesystem::path path;
+      std::optional<FileId> version; // of the file, when the document is as it is there; null: it has changes
       std::size_t page = 0;             // in view
       std::vector<float> widths;        // of the pages, in points
       bool sealed = false;              // a copy that is written anew loses its seal
@@ -77,14 +82,35 @@ namespace viewer {
     using Written = std::function<void(bool ok)>;
 
     void load();
+    void ask(); // the helper, once it has the document
     void dropHelper();
     void forgetPassword(); // no longer than the copy needs it
     [[nodiscard]] float height() const;
+    void present(); // opens the popover, unless it did
+    void arrived(); // what it waits for, or what came after it opened
     [[nodiscard]] std::unique_ptr<Node> build(float s);
-    void rebuild(); // after the event that asked, at the size the content now has
+    [[nodiscard]] std::unique_ptr<Node> buildTiles();
+    [[nodiscard]] std::unique_ptr<CopySheet::Rows> buildRows(); // the choices of the kind that is picked
+    [[nodiscard]] std::unique_ptr<Node> buildPictures();
+    [[nodiscard]] std::unique_ptr<Node> buildHidden();
+    [[nodiscard]] std::unique_ptr<Node> buildFoot();
+    [[nodiscard]] std::unique_ptr<Label> words(std::string text, ColorRole role, FontWeight weight = FontWeight::Normal) const;
+    [[nodiscard]] std::unique_ptr<Node> choice(const char* glyph, std::string name, std::string about, bool on, std::function<void(bool)> changed) const;
+    [[nodiscard]] CopySheet::Space space() const;
+    void addKnown(CopySheet::Rows& rows, bool shown); // what only the helper knows of
+    void update(); // after the event that asked: what shows follows, and the card takes the size it now has
+    void showTiles();
+    void syncRows();
+    void forgetNodes();
+    void forgetRows();
+    [[nodiscard]] bool canSave() const;
+    [[nodiscard]] bool noteShown() const noexcept { return m_words != Words::Yes || m_failed; }
+    [[nodiscard]] std::string noteText() const;
     void remake();  // the copy follows the choices
     void sendMake(const std::string& password, std::function<void(std::optional<std::uint64_t> bytes)> done);
     void requestCrop(bool then);
+    void showCrop(bool then, Crop crop);
+    void showThen(); // the copy's picture, when it is not there yet
     void showSize();
     [[nodiscard]] bool plain() const; // the copy is the document as it is
     void save();
@@ -120,6 +146,8 @@ namespace viewer {
     bool m_again = false;
     bool m_writing = false;
     Timer m_rest;
+    bool m_waiting = false; // for what stands in the popover, before it opens
+    Timer m_hold;
 
     enum class Words : std::uint8_t { Yes, Some, None };
     Words m_words = Words::Yes; // of the pages to be saved
@@ -144,12 +172,36 @@ namespace viewer {
     std::array<std::optional<std::vector<Inside>>, 2> m_insides;
     bool m_lifting = false; // the files being written are of those
 
-    // Of the content that shows; null while it is closed.
-    Label* m_size = nullptr;
     std::array<Crop, 2> m_crops; // now and then, for the next time it is built
+    float m_cropScale = 0.0F;
+    std::array<bool, 2> m_shown{}; // the nodes below show one
+
+    // Of the content that shows; null while it is closed.
+    struct Tile {
+      Box* back = nullptr;
+      Button* button = nullptr;
+      Label* name = nullptr;
+    };
+    float m_scale = 1.0F;
+    CopySheet* m_sheet = nullptr;
+    std::array<Tile, 4> m_tiles{}; // by As
+    std::vector<Button*> m_ways;
+    Button* m_save = nullptr;
+    // Of its rows, which are those of this kind.
+    As m_rowsAs = As::Pdf;
+    Label* m_size = nullptr;
+    Label* m_note = nullptr;
+    Label* m_insideNote = nullptr;
     PictureNode* m_now = nullptr;
     PictureNode* m_then = nullptr;
-    Button* m_save = nullptr;
+    const Node* m_noteRow = nullptr;
+    const Node* m_pictureRow = nullptr;
+    const Node* m_line = nullptr;
+    const Node* m_fieldRow = nullptr;
+    const Node* m_hiddenRow = nullptr;
+    const Node* m_sealedRow = nullptr;
+    const Node* m_insideRow = nullptr;
+    const Node* m_formatRow = nullptr;
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
   };
 

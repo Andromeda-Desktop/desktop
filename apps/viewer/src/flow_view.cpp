@@ -1,6 +1,7 @@
 #include "flow_view.h"
 
 #include "app/app_window.h"
+#include "copy_sheet.h"
 #include "core/deferred_call.h"
 #include "picture_node.h"
 #include "ui/builders.h"
@@ -98,6 +99,20 @@ namespace viewer {
     m_goal = Goal{.page = std::min(page, m_pages.empty() ? 0 : m_pages.size() - 1), .row = block > 0 ? std::optional(block) : std::nullopt, .above = above};
     m_at = {.page = m_goal->page};
     dirty();
+  }
+
+  bool FlowView::known(std::size_t page) const {
+    const auto ready = [this](std::size_t i) { return i >= m_host.pages() || (i < m_pages.size() && m_pages[i].state == Page::State::Ready); };
+    return ready(page) && (ready(page + 1) || !m_pages[page].rows.empty());
+  }
+
+  void FlowView::read(std::size_t page, std::function<void()> ready) {
+    m_pages.resize(m_host.pages());
+    m_reading = page;
+    m_read = std::move(ready);
+    for (std::size_t i = page; i < std::min(page + 2, m_pages.size()); ++i) {
+      ask(i);
+    }
   }
 
   std::unique_ptr<Node> FlowView::build(float below) {
@@ -463,6 +478,18 @@ namespace viewer {
 
     // The pages around the view get their height, the others a guess.
     const auto ready = [&](std::size_t i) { return m_pages[i].state == Page::State::Ready; };
+    if (m_at.whole && ready(m_at.page)) { // as far down in what it turned out to be
+      if (!m_pages[m_at.page].measured) {
+        measure(renderer, m_at.page);
+      }
+      const Page& page = m_pages[m_at.page];
+      const float y = m_at.down * page.height;
+      m_at = {.page = m_at.page};
+      while (m_at.row + 1 < page.rows.size() && page.rows[m_at.row].y + page.rows[m_at.row].height <= y) {
+        ++m_at.row;
+      }
+      over = m_at.down = page.rows.empty() ? 0.0F : (y - page.rows[m_at.row].y) / page.rows[m_at.row].height;
+    }
     float room = 2.5F * height;
     for (std::size_t i = m_at.page; i < m_pages.size() && room > 0.0F && ready(i); ++i) {
       if (!m_pages[i].measured) {
@@ -498,11 +525,16 @@ namespace viewer {
     float offset = at.top;
     if (at.measured && m_at.row < at.rows.size()) {
       offset += at.rows[m_at.row].y + over * at.rows[m_at.row].height;
+    } else if (m_at.whole) {
+      offset += over * guess;
     }
     // The top of a page has the room above it.
     if (over == 0.0F) {
       offset -= m_at.page == 0 && m_at.row == 0 ? above : 0.8F * em;
     }
+    const float wanted = offset;
+    // Short of it, as the pages below are not all there yet: the place to go to stays the same.
+    const bool held = offset > m_total - height + 1.0F && std::ranges::any_of(m_pages.begin() + static_cast<std::ptrdiff_t>(m_at.page), m_pages.end(), [](const Page& p) { return !p.measured; });
     offset = std::clamp(offset, 0.0F, std::max(0.0F, m_total - height));
 
     const float paper = std::min(width, column + 2.0F * std::max(side, Tokens::spaceP40 * s + Tokens::spaceP16 * s));
@@ -532,7 +564,7 @@ namespace viewer {
     const float from = offset - 0.75F * height;
     const float to = offset + 1.75F * height;
     const bool again = m_laid == std::pair{0.0F, 0.0F};
-    std::map<Key, Shown> held = std::exchange(m_shown, {});
+    std::map<Key, Shown> before = std::exchange(m_shown, {});
     for (std::size_t i = 0; i < m_pages.size(); ++i) {
       Page& page = m_pages[i];
       if (!page.measured || page.top + page.height < from) {
@@ -548,11 +580,11 @@ namespace viewer {
           continue;
         }
         Shown shown;
-        const auto it = held.find({i, r});
-        const bool keep = it != held.end() && !again;
+        const auto it = before.find({i, r});
+        const bool keep = it != before.end() && !again;
         if (keep) {
           shown = it->second;
-          held.erase(it);
+          before.erase(it);
         } else {
           auto node = buildRow(renderer, i, r);
           shown.node = m_canvas->addChild(std::move(node));
@@ -568,7 +600,7 @@ namespace viewer {
         m_shown.emplace(Key{i, r}, shown);
       }
     }
-    for (const auto& [key, shown] : held) {
+    for (const auto& [key, shown] : before) {
       (void)m_canvas->removeChild(shown.node);
     }
     m_repaint = false;
@@ -579,7 +611,11 @@ namespace viewer {
     if (m_laid == std::pair{0.0F, 0.0F}) {
       m_laid.second = 1.0F;
     }
-    keepPlace(offset);
+    // Where it was sent is where it is. Read from the offset again it would be the page above, whose gap shows first, and
+    // one further back with every layout.
+    if (offset != wanted && !held) {
+      keepPlace(offset);
+    }
     m_laying = false;
     askNear();
     DeferredCall::callLaterIfAlive(m_alive, [this] {
@@ -777,6 +813,9 @@ namespace viewer {
                         page.rows.push_back({.block = std::move(block), .first = page.rows.empty()});
                       }
                       dirty();
+                      if (m_read && known(m_reading)) {
+                        DeferredCall::callLaterIfAlive(m_alive, std::exchange(m_read, nullptr));
+                      }
                     });
   }
 
@@ -806,6 +845,7 @@ namespace viewer {
                         return;
                       }
                       Row& drawn = m_pages[p].rows[r];
+                      const bool first = drawn.pixels.empty();
                       drawn.pixels.resize(static_cast<std::size_t>(w) * h * 4);
                       for (std::uint32_t y = 0; y < h; ++y) {
                         std::memcpy(drawn.pixels.data() + static_cast<std::size_t>(y) * w * 4, reply.data->bytes().data() + static_cast<std::size_t>(y) * m.d, w * 4);
@@ -813,7 +853,11 @@ namespace viewer {
                       drawn.pixelsWide = w;
                       drawn.pixelsHigh = h;
                       if (const auto it = m_shown.find({p, r}); it != m_shown.end()) {
-                        static_cast<PictureNode*>(it->second.node->children()[1].get())->show(drawn.pixels, w, h);
+                        auto* picture = static_cast<PictureNode*>(it->second.node->children()[1].get());
+                        picture->show(drawn.pixels, w, h);
+                        if (first) {
+                          fadeIn(picture);
+                        }
                         it->second.node->markLayoutDirty();
                         dirty();
                       }
@@ -837,10 +881,16 @@ namespace viewer {
     }
     m_at = {.page = p};
     const Page& page = m_pages[p];
-    if (!page.measured || page.rows.empty()) {
+    const float in = line - page.top;
+    if (!page.measured) {
+      const float height = (p + 1 < m_pages.size() ? m_pages[p + 1].top : m_total) - page.top;
+      m_at.whole = true;
+      m_at.down = std::clamp(in / std::max(1.0F, height), 0.0F, 1.0F);
       return;
     }
-    const float in = line - page.top;
+    if (page.rows.empty()) {
+      return;
+    }
     std::size_t r = 0;
     while (r + 1 < page.rows.size() && page.rows[r].y + page.rows[r].height <= in) {
       ++r;

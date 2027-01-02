@@ -30,6 +30,7 @@ namespace viewer {
   class ManyCopies;
   class NewScans;
 
+  class UnsavedDot;
   class ViewerWindow;
 
   // The documents of one window as tabs. It alone installs the window's content, caption, sidebar, key, layout and close
@@ -142,6 +143,7 @@ namespace viewer {
     std::unique_ptr<NewScans> m_newScans; // while the file is put together
     std::unique_ptr<ManyCopies> m_manyCopies;
     Node* m_manyRow = nullptr; // in the sidebar
+    std::shared_ptr<std::vector<UnsavedDot*>> m_unsavedDots = std::make_shared<std::vector<UnsavedDot*>>(); // the same
     std::uint64_t m_nextId = 1;
     SplitView m_split;
     WindowToast m_toast; // over the documents, in the slot

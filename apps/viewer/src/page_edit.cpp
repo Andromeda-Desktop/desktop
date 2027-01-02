@@ -1279,6 +1279,7 @@ namespace viewer {
   }
 
   void PageEdit::syncBar() {
+    m_host.history();
     if (const Bar now = barNow(); now != m_bar) {
       m_bar = now;
       m_host.bars();

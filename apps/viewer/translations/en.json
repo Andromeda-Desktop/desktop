@@ -435,6 +435,8 @@
     "page": "Page {number}"
   },
   "save": {
+    "saved": "Saved",
+    "tip": "Save the changes in this file",
     "title": "Save changes to “{name}”?",
     "body": "What you changed is lost if you close without saving.",
     "discard": "Don’t Save",

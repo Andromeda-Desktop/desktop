@@ -102,7 +102,7 @@ LINES=$(listed | wc -w)
 # With its tool a click on the link offers another place: a page by its number in Nepali digits.
 action mark.link
 w=$(win)
-X=$(jq '.x + (.w * 0.6 | floor)' <<< "$w") Y=$(jq '.y + (.h * 0.4 | floor)' <<< "$w")
+X=$(jq '.x + (.w * 0.6 | floor)' <<< "$w") Y=$(jq '.y + (.h * 0.45 | floor)' <<< "$w")
 on_text() { pointer move $X $1 pause 200 press 272 pause 60 release 272; sleep 0.8; }
 on_text $Y
 run grim "$OUT/2-links.png"
