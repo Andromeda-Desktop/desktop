@@ -693,7 +693,8 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, t: &wordcraft_doc
             let too_tall_to_keep = splits_when_too_tall && !first_part && cur.height > room + 0.01;
             let split = match ((splittable || too_tall_to_keep) && !(moves_on || defer_kept || defer_merge), first_part) {
                 (false, _) => None,
-                (true, true) => split_keeping_nested(ctx.doc, cur, room),
+                // One that only the border below it has no room for leaves its last line to the next page (measured in Word).
+                (true, true) => split_keeping_nested(ctx.doc, cur, if cur.height <= room + 0.01 { room - cur.edge } else { room }),
                 // On a fresh page, a nested row taller than the room splits rather than overflowing.
                 (true, false) => table::split_row(cur, nested_keep_cut(ctx.doc, cur, room)).or_else(|| table::split_row(cur, room)),
             };
