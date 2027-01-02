@@ -2,6 +2,8 @@
 
 #include "helper_client.h"
 #include "render/core/texture_handle.h"
+#include "core/timer_manager.h"
+#include "upload_retry.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -54,6 +56,7 @@ namespace viewer {
     void pump();
     void drop(Slot& slot);
     void unloadDropped(Renderer& renderer);
+    void retry();
 
     AppLoop& m_loop;
     AppWindow& m_window;
@@ -63,6 +66,8 @@ namespace viewer {
     std::uint32_t m_width = 0;
     int m_inFlight = 0;
     std::vector<TextureHandle> m_dropped;
+    UploadRetry m_uploads; // by page
+    Timer m_again;
     std::shared_ptr<int> m_epoch = std::make_shared<int>(0); // a new one drops the replies under way
   };
 
