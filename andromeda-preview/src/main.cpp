@@ -35,7 +35,7 @@ int main(int argc, char* argv[]) {
   i18n::Service::instance().setLanguage({});
   i18n::Service::instance().addDomain("preview", ANDROMEDA_TRANSLATIONS_DIR);
   AppLoop loop;
-  if (!loop.initialize(true)) {
+  if (!loop.initialize()) {
     kLog.error("no Wayland compositor");
     return 1;
   }

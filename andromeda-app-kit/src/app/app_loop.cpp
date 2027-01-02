@@ -34,8 +34,7 @@ AppLoop::AppLoop() : m_display(createDisplay()), m_keyRepeat(*m_display) {
 
 AppLoop::~AppLoop() = default;
 
-bool AppLoop::initialize(bool sharedGl, const std::string& appId) {
-  m_sharedGl = sharedGl;
+bool AppLoop::initialize(const std::string& appId) {
   sys::ignoreSigpipe();
   // Name order, dates and Compose follow the user's locale; parsed numbers (JSON, mpv, SVG) keep the point.
   std::setlocale(LC_ALL, "");
@@ -49,9 +48,9 @@ bool AppLoop::initialize(bool sharedGl, const std::string& appId) {
   // GL attach waits only for EGL; the program preload goes on after it, and a program create waits for the preload.
   auto ready = std::make_shared<std::promise<void>>();
   m_eglReady = ready->get_future();
-  m_egl = std::async(std::launch::async, [this, sharedGl, appId, ready] {
+  m_egl = std::async(std::launch::async, [this, appId, ready] {
     try {
-      m_gl.initialize(display(), sharedGl);
+      m_gl.initialize(display(), true);
     } catch (...) {
       ready->set_exception(std::current_exception());
       return;
@@ -71,16 +70,10 @@ bool AppLoop::initialize(bool sharedGl, const std::string& appId) {
         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - waitStart).count()
     );
     m_render.attachGl(m_gl);
-    attachTextures();
+    // Until here the cache binds through the render context, which waits for EGL.
+    m_textures.initialize(&m_gl);
   });
   return true;
-}
-
-// Until GL is attached the cache binds through the render context, which waits for EGL; then the share group.
-void AppLoop::attachTextures() {
-  if (m_sharedGl) {
-    m_textures.initialize(&m_gl);
-  }
 }
 
 void AppLoop::addSource(PollSource* source) {
@@ -146,7 +139,7 @@ bool AppLoop::reconnect(std::chrono::milliseconds timeout, int stopFd) {
   std::future<void> eglDone = egl->get_future();
   std::thread([this, egl] {
     try {
-      m_gl.initialize(display(), m_sharedGl);
+      m_gl.initialize(display(), true);
       egl->set_value();
     } catch (...) {
       egl->set_exception(std::current_exception());
@@ -164,7 +157,7 @@ bool AppLoop::reconnect(std::chrono::milliseconds timeout, int stopFd) {
     return false;
   }
   m_render.attachGl(m_gl);
-  attachTextures();
+  m_textures.initialize(&m_gl);
   kLog.info("reconnected to the compositor");
   return true;
 }
