@@ -377,7 +377,9 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, t: &wordcraft_doc
             && f.y >= 0.0
             && pb.y + f.y.max(0.0) + h > pb.bottom + 0.01
             && tl.rows.len() > 1;
-        if !goes_on && h <= pb.uncapped_bottom() - pb.top + 0.01 {
+        // One raised above its text may start as high as the page's own edge.
+        let highest = if f.v_rel == Anchor::Paragraph && f.y < 0.0 { (pb.top + f.y).max(0.0) } else { pb.top };
+        if !goes_on && h <= pb.uncapped_bottom() - highest + 0.01 {
             place_floating_table(ctx, pb, &tl, &f, legacy, block, body_top);
             return;
         }
