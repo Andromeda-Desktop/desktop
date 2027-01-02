@@ -32,6 +32,7 @@ struct StoreVisit {
   StoreRoute route;
   ScrollViewState scroll;
   std::size_t shot = 0;     // the screenshot of an app's page
+  std::size_t made = 0;     // a search's apps: all, for Linux, for Android
   std::uint32_t rows = 60;  // of a long list
   // Your apps: what is ticked, and how the table stands.
   std::set<std::string> chosen;
@@ -125,7 +126,7 @@ private:
   void compare(Flex& page, const std::string& task, float width);
   void app(Flex& page, StoreVisit& visit, float width);
   void fromFile(Flex& page, const StoreInstalled& here, float width);
-  void search(Flex& page, const std::string& text, float width);
+  void search(Flex& page, StoreVisit& visit, float width);
   void shelf(Flex& page, const std::string& title, const std::string& note, const std::vector<StoreApp>& apps, float width,
              const std::string& more = {}, std::function<void()> onMore = {});
   void tasks(Flex& page, const std::string& place, std::size_t most, float width);

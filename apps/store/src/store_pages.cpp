@@ -92,7 +92,7 @@ std::unique_ptr<Flex> StorePages::build(StoreVisit& visit, float width, float he
     app(*page, visit, inner);
     break;
   case Page::Search:
-    search(*page, route.about, inner);
+    search(*page, visit, inner);
     break;
   case Page::Updates:
     updates(*page, inner);
@@ -362,9 +362,9 @@ std::unique_ptr<Node> StorePages::list(StoreVisit& visit, float width, float pad
   return view;
 }
 
-void StorePages::search(Flex& page, const std::string& text, float width) {
+void StorePages::search(Flex& page, StoreVisit& visit, float width) {
   const float s = m_parts.scale();
-  const StoreData::List& found = m_parts.data().search(text);
+  const StoreData::List& found = m_parts.data().search(visit.route.about);
   if (found.loading) {
     return;
   }
@@ -383,10 +383,28 @@ void StorePages::search(Flex& page, const std::string& text, float width) {
     rows(*box, {found.apps.begin(), split}, 6, width);
     page.addChild(std::move(box));
   }
-  const std::vector<StoreApp> rest(split, found.apps.end());
+  std::vector<StoreApp> rest(split, found.apps.end());
+  const auto android = [](const StoreApp& app) { return StoreData::android(app.id); };
+  const bool both = std::ranges::any_of(rest, android) && !std::ranges::all_of(rest, android);
+  if (both && visit.made != 0) {
+    std::erase_if(rest, [&](const StoreApp& app) { return android(app) != (visit.made == 2); });
+  }
   if (!rest.empty()) {
     auto box = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP4 * s});
-    box->addChild(m_parts.heading(i18n::trp("store.search.found", static_cast<long>(rest.size()))));
+    auto heading = m_parts.heading(i18n::trp("store.search.found", static_cast<long>(rest.size())));
+    if (both) {
+      heading->addChild(ui::segmented({.options = std::vector<ui::SegmentedOption>{{.label = tr("search.all")},
+                                                                                   {.label = tr("search.linux")},
+                                                                                   {.label = tr("search.android")}},
+                                       .selectedIndex = visit.made,
+                                       .scale = s,
+                                       .onChange = [this, &visit](std::size_t made) {
+                                         visit.made = made;
+                                         visit.scroll = {};
+                                         m_actions.rebuild();
+                                       }}));
+    }
+    box->addChild(std::move(heading));
     rows(*box, rest, rest.size(), width);
     page.addChild(std::move(box));
   }

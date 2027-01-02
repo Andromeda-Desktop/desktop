@@ -38,8 +38,12 @@
     "instead": "{name} has no Linux version",
     "instead-note": "These do its work.",
     "found": "{count} app",
-    "found-plural": "{count} apps"
+    "found-plural": "{count} apps",
+    "all": "All",
+    "linux": "Linux",
+    "android": "Android"
   },
+  "android-tag": "Android",
   "home": {
     "title": "Home",
     "question": "What do you want to do?",

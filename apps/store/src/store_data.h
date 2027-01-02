@@ -3,7 +3,9 @@
 #include "dbus/andromeda/store_service.h"
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <map>
 #include <optional>
@@ -32,7 +34,10 @@ public:
     return "browse:" + order + ":" + place;
   }
   // A new page starts to read: reads() tells whether it asked for an answer of that key.
-  void startPage() { m_read.clear(); }
+  void startPage() {
+    m_read.clear();
+    forgetWaiting();
+  }
   [[nodiscard]] bool reads(const std::string& answer) const { return m_read.contains(answer); }
 
   enum class Stock : std::uint8_t { Unknown, Loading, Ready, Failed };
@@ -244,4 +249,11 @@ private:
   std::uint32_t m_updatesLook = 0;
   // Failed installs whose offer was dropped for a new one.
   std::set<std::uint32_t> m_askedAgain;
+
+  // Pictures are fetched a few at a time, in the order the page shows them.
+  void fetchPictures();
+  // What the last page still waited for; this one asks for its own.
+  void forgetWaiting();
+  std::deque<std::string> m_waiting;
+  std::size_t m_fetching = 0;
 };

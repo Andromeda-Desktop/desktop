@@ -49,7 +49,7 @@ namespace {
     return {.id = field<std::string>(row, "id"), .name = field<std::string>(row, "name"),
             .summary = field<std::string>(row, "summary"), .developer = field<std::string>(row, "developer"),
             .verified = field<bool>(row, "verified"), .icon = field<std::string>(row, "icon"),
-            .insteadOf = field<std::string>(row, "instead-of"), .version = field<std::string>(row, "version"),
+            .iconAddress = field<std::string>(row, "icon-address"), .insteadOf = field<std::string>(row, "instead-of"), .version = field<std::string>(row, "version"),
             .released = field<std::int64_t>(row, "released")};
   }
 

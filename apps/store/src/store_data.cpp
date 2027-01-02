@@ -358,12 +358,32 @@ const std::optional<StoreOffer>* StoreData::offer(const std::string& id) {
 const std::optional<std::string>* StoreData::picture(const std::string& address) {
   const auto [it, isNew] = m_pictures.try_emplace(address);
   if (isNew) {
+    m_waiting.push_back(address);
+    fetchPictures();
+  }
+  return it->second.answered ? &it->second.value : nullptr;
+}
+
+void StoreData::fetchPictures() {
+  constexpr std::size_t kTogether = 6;
+  while (m_fetching < kTogether && !m_waiting.empty()) {
+    const std::string address = std::move(m_waiting.front());
+    m_waiting.pop_front();
+    ++m_fetching;
     m_store.picture(address, [this, address](std::string file) {
+      --m_fetching;
       m_pictures[address] = {.answered = true, .value = std::move(file)};
+      fetchPictures();
       m_callbacks.answered(pictureKey(address));
     });
   }
-  return it->second.answered ? &it->second.value : nullptr;
+}
+
+void StoreData::forgetWaiting() {
+  for (const std::string& address : m_waiting) {
+    m_pictures.erase(address);
+  }
+  m_waiting.clear();
 }
 
 StoreData::Opinions StoreData::opinions() {

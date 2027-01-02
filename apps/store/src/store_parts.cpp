@@ -96,6 +96,12 @@ namespace {
     }
   }
 
+  // The room of an icon that is on its way. A row may show another app before it arrives: `here` is gone then.
+  class IconPlace final : public Flex {
+  public:
+    std::shared_ptr<int> here = std::make_shared<int>(0);
+  };
+
   // Lies over a part that is one button as a whole, with the focus ring around it.
   class PressArea final : public InputArea {
   public:
@@ -140,7 +146,12 @@ StoreRow::StoreRow(StoreParts& parts) : m_parts(parts) {
   m_art = body->addChild(ui::node({.width = side, .height = side}));
   auto words = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP2 * s, .flexGrow = 1.0F});
   m_name = static_cast<Label*>(words->addChild(parts.strong({}, Tokens::typeHeadline.size)));
-  m_summary = static_cast<Label*>(words->addChild(parts.text({}, Tokens::typeFootnote.size, ColorRole::Label2)));
+  auto under = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP4 * s});
+  m_android = static_cast<Flex*>(under->addChild(parts.androidTag()));
+  auto summary = parts.text({}, Tokens::typeFootnote.size, ColorRole::Label2);
+  summary->setFlexGrow(1.0F);
+  m_summary = static_cast<Label*>(under->addChild(std::move(summary)));
+  words->addChild(std::move(under));
   body->addChild(std::move(words));
   m_button = static_cast<Button*>(body->addChild(parts.plainButton(false)));
   m_button->setOnClick([this] { m_parts.act(m_id); });
@@ -154,9 +165,14 @@ void StoreRow::show(const StoreApp& app, bool line) {
   m_id = app.id;
   m_name->setText(app.name);
   m_summary->setText(app.summary);
-  m_press->setAccessible({.role = AccessibleRole::Button, .name = app.name, .actionName = "press"});
-  if (m_icon != app.icon) {
-    m_icon = app.icon;
+  const bool android = StoreData::android(app.id);
+  m_android->setVisible(android);
+  m_press->setAccessible({.role = AccessibleRole::Button,
+                          .name = android ? app.name + ", " + tr("android-tag") : app.name,
+                          .actionName = "press"});
+  const std::string& icon = app.icon.empty() ? app.iconAddress : app.icon;
+  if (m_icon != icon) {
+    m_icon = icon;
     while (!m_art->children().empty()) {
       (void)m_art->removeChild(m_art->children().front().get());
     }
@@ -292,7 +308,26 @@ void StoreParts::act(const std::string& id) {
 }
 
 std::unique_ptr<Node> StoreParts::icon(const StoreApp& app, float size) {
-  return picture(*m_renderer, app.icon, size * m_scale, "package");
+  const float side = size * m_scale;
+  if (!app.icon.empty() || app.iconAddress.empty()) {
+    return picture(*m_renderer, app.icon, side, "package");
+  }
+  const auto* file = m_data.picture(app.iconAddress);
+  if (file != nullptr) {
+    return picture(*m_renderer, file->value_or(std::string()), side, "package");
+  }
+  auto place = std::make_unique<IconPlace>();
+  place->addChild(picture(*m_renderer, {}, side, "package"));
+  await(StoreData::pictureKey(app.iconAddress),
+        [this, side, address = app.iconAddress, node = place.get(), here = std::weak_ptr(place->here)] {
+          const auto* found = m_data.picture(address);
+          if (here.expired() || found == nullptr || found->value_or(std::string()).empty()) {
+            return;
+          }
+          (void)node->removeChild(node->children().front().get());
+          node->addChild(picture(*m_renderer, **found, side, "package"));
+        });
+  return place;
 }
 
 std::unique_ptr<Node> StoreParts::picture(Renderer& renderer, const std::string& file, float side, const std::string& stand) {
@@ -325,6 +360,17 @@ std::unique_ptr<Node> StoreParts::cover(const std::string& id, float width, floa
   auto picture = std::make_unique<Picture>(width, height, Style::scaledRadius(Tokens::radiusR12, m_scale), true, ImageFit::Cover);
   fillCover(*this, *picture, id);
   return picture;
+}
+
+std::unique_ptr<Flex> StoreParts::androidTag() const {
+  const float s = m_scale;
+  auto tag = ui::row({.align = FlexAlign::Center, .paddingH = Tokens::spaceP4 * s,
+                      .fill = colorSpecFromRole(ColorRole::Success, 0.13F),
+                      .radius = Style::scaledRadius(Tokens::radiusR4, s)});
+  auto word = text(tr("android-tag"), Tokens::typeCaption.size, ColorRole::Success);
+  word->setFontWeight(FontWeight::SemiBold);
+  tag->addChild(std::move(word));
+  return tag;
 }
 
 std::unique_ptr<Flex> StoreParts::heading(

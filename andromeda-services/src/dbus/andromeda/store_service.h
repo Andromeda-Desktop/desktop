@@ -28,6 +28,8 @@ struct StoreApp {
   bool verified = false;
   // A file, or empty.
   std::string icon;
+  // Where the icon is when it is not on disk yet, for picture().
+  std::string iconAddress;
   // The program without a Linux version that this app stands in for ("Photoshop"); empty for a plain match.
   std::string insteadOf;
   std::string version;
