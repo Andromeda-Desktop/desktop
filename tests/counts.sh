@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Usage: tests/counts.sh [--dry-run] [--update] <shell build dir>
+# Usage: tests/counts.sh [--dry-run] [--update] [--no-headers] <shell build dir>
 # Counts of the shell that do not depend on the machine, against tests/counts-limits.tsv (name, limit, why): work at
 # rest, frames and merged draw calls per scene, and objects compiled after an edit of a header (from the build's last
 # compile, nothing is built). Fails above a limit. Only counts with a line there are checked; the rest are printed.
 # --update fills limits of "-" and lowers the others, except a "<=" ceiling, which leaves room for a count that varies; it writes nothing when a count rose. --dry-run checks tools and
-# paths and starts nothing. Results and logs go to $OUT (default /var/tmp/agent/counts).
+# paths and starts nothing. --no-headers leaves out the objects compiled after an edit, which need a full build. Results and logs go to $OUT (default /var/tmp/agent/counts).
 set -euo pipefail
 SELF=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/$(basename "${BASH_SOURCE[0]}")
 ROOT=${SELF%/tests/*}
@@ -143,12 +143,13 @@ if [[ ${1:-} == --session ]]; then
   exit 0
 fi
 
-usage="usage: tests/counts.sh [--dry-run] [--update] <shell build dir>"
-dry_run=0 update=0 build=
+usage="usage: tests/counts.sh [--dry-run] [--update] [--no-headers] <shell build dir>"
+dry_run=0 update=0 headers=1 build=
 while (($#)); do
   case $1 in
     --dry-run) dry_run=1 ;;
     --update) update=1 ;;
+    --no-headers) headers=0 ;;
     -*) echo "$usage" >&2; exit 2 ;;
     *) [[ -z $build ]] || { echo "one build dir only" >&2; exit 2; }; build=$1 ;;
   esac
@@ -158,8 +159,10 @@ done
 
 missing=0
 need_build "$build" ninja sort
+# The shell is one part of the root build, which holds the records of every part.
+project=${build%/subprojects/*}
 for file in compile_commands.json meson-info/intro-targets.json meson-info/meson-info.json; do
-  need "$build/$file" test -r "$build/$file"
+  need "$project/$file" test -r "$project/$file"
 done
 need "$LIMITS" test -r "$LIMITS"
 ((missing == 0)) || exit 1
@@ -176,7 +179,7 @@ SECONDS=0
 # installed programs and modules: test programs are compiled only on request, so a count with them would vary.
 header_dependents() {
   local recorded
-  recorded=$(jq -r .directories.build "$build/meson-info/meson-info.json")
+  recorded=$(jq -r .directories.build "$project/meson-info/meson-info.json")
   awk '
     FILENAME == ARGV[1] { target[$0] = 1; next }
     FILENAME == ARGV[2] {
@@ -184,9 +187,9 @@ header_dependents() {
       next
     }
     /^[^ ].*: #deps / { object = $0; sub(/: #deps .*/, "", object); keep = object in wanted; if (keep) seen[object] = 1; next }
-    keep && /^    \.\.\/(src|subprojects\/andromeda-ui\/src)\/.*\.h$/ {
+    keep && /^    \.\.\/subprojects\/(shell|andromeda-ui)\/src\/.*\.h$/ {
       header = $1
-      if (sub(/^\.\.\/src\//, "shell/src/", header) || sub(/^\.\.\/subprojects\/andromeda-ui\/src\//, "andromeda-ui/src/", header))
+      if (sub(/^\.\.\/subprojects\//, "", header))
         if (!((object, header) in counted)) { counted[object, header] = 1; dependents[header]++ }
     }
     END {
@@ -195,12 +198,14 @@ header_dependents() {
       for (header in dependents) print dependents[header], header
     }' \
     <(jq -r --arg build "$recorded/" '.[]
+        | select(.filename[0] | test("/subprojects/(shell|andromeda-ui|andromeda-services)/"))
         | select((.type == "static library" and .build_by_default) or (.installed and (.type | test("executable|shared"))))
-        | (.filename[0] | ltrimstr($build)) + ".p"' "$build/meson-info/intro-targets.json") \
-    <(jq -r '.[].output' "$build/compile_commands.json") \
-    <(cd "$build" && ninja -t deps)
+        | (.filename[0] | ltrimstr($build)) + ".p"' "$project/meson-info/intro-targets.json") \
+    <(jq -r '.[].output' "$project/compile_commands.json") \
+    <(cd "$project" && ninja -t deps)
 }
-header_dependents | LC_ALL=C sort -k1,1nr -k2 > "$COUNTS_OUT/headers"
+: > "$COUNTS_OUT/headers"
+((!headers)) || header_dependents | LC_ALL=C sort -k1,1nr -k2 > "$COUNTS_OUT/headers"
 
 "$SELF" --session > "$COUNTS_OUT/session.log" 2>&1 || {
   echo "counts: the session failed; logs in $COUNTS_OUT" >&2
@@ -237,7 +242,9 @@ while IFS= read -r row || [[ -n $row ]]; do
   limited[$name]=1
   value=${measured[$name]:-}
   shown="$name ${value:-?}${note[$name]:+ (${note[$name]})}"
-  if [[ -z $value ]]; then
+  if ((!headers)) && [[ $name == deps_* ]]; then
+    :
+  elif [[ -z $value ]]; then
     echo "FAIL $name: nothing measured"
     failed=1
   elif [[ $limit == - ]]; then

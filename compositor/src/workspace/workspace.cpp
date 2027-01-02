@@ -2956,10 +2956,6 @@ namespace andromeda {
         }
       }
     }
-    // A Free desktop can turn title bars on (View::titleBarModeFor).
-    for (View* view : allViews()) {
-      view->refreshTitleBar();
-    }
     // Restore previous extents
     if (isMovingToScroll) {
       ScrollingLayout* scrolling = scrollingLayout();

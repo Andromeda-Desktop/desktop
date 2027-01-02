@@ -29,7 +29,7 @@ assert_bar() {
 }
 click_maximize() {
   local title=$1 x y
-  read -r x y < <(title_bar_window "$title" | jq -r '[.x + .w - 36, .y - 14] | @tsv')
+  read -r x y < <(title_bar_window "$title" | jq -r '[.x + .w - 56, .y - 14] | @tsv')
   "$ANDROMEDA_POINTER_CLIENT" 1280 720 move "$x" "$y" click 272
   "$ANDROMEDA" settle > /dev/null
 }

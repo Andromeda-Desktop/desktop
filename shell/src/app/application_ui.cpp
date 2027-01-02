@@ -123,6 +123,7 @@
 #include "shell/session/session_ipc.h"
 #include "shell/settings/settings_provider.h"
 #include "shell/tooltip/tooltip_manager.h"
+#include "shell/notifications/open_sender.h"
 #include "system/app_open.h"
 #include "system/brightness_service.h"
 #include "system/cache_limits.h"
@@ -1131,7 +1132,9 @@ void Application::initNotificationAndOsd() {
   );
   m_liveActivity.setPointerCallback([this](const shell::PointerOnBar& pointer) { m_bar.onClockPointer(pointer); });
   m_liveActivity.setCoverCallback([this](wl_output* output, bool covered) { m_bar.setCenterCovered(output, covered); });
-  m_liveActivity.setClockWidthCallback([this](wl_output* output, float width) { m_bar.setClockWidth(output, width); });
+  m_liveActivity.setClockWidthCallback([this](wl_output* output, float rest, float drawn) {
+    m_bar.setClockWidth(output, rest, drawn);
+  });
   m_liveActivity.setTransitionPredicate([this](wl_output* output) { return m_bar.isTransitioning(output); });
   m_liveActivity.setRestSources(
       [this] { return pipewire(); }, [this] { return mpris(); }, &m_notificationManager,
@@ -1163,7 +1166,9 @@ void Application::initNotificationAndOsd() {
       );
     }
   });
-  m_liveActivity.setOpenApp([this](const std::string& app) { return app_open::open(&m_compositorPlatform, app); });
+  m_liveActivity.setOpenSender([this](const std::string& desktopEntry, const std::string& name) {
+    (void)notification_sender::open(&m_compositorPlatform, desktopEntry, name);
+  });
   m_liveActivity.setHoverGate([this] { return !m_panelManager.isOpen(); });
   m_liveActivity.setExtraSources(&m_httpClient, [this] { return m_pipewireSpectrum.get(); }, &calendarService());
   m_liveActivity.setPrivacyActions({

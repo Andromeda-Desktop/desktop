@@ -2,6 +2,7 @@
 #include "tests/test_check.h"
 #include "tests/test_main.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <map>
@@ -341,7 +342,15 @@ namespace {
       presence.travel(static_cast<std::size_t>(Face::Rest), t, 0.7F);
       TEST_CHECK(presence[static_cast<std::size_t>(Face::Banner)] >= 0.9F - t / 0.7F);
       TEST_CHECK(presence[static_cast<std::size_t>(Face::Banner)] > 0.0F);
-      TEST_CHECK(presence[static_cast<std::size_t>(Face::Rest)] == 0.0F);
+      TEST_CHECK(t > 0.5F || presence[static_cast<std::size_t>(Face::Rest)] == 0.0F);
+    }
+    for (const float gate : {0.5F, 0.7F}) {
+      for (int i = 0; i <= 100; ++i) {
+        presence.travel(static_cast<std::size_t>(Face::Rest), static_cast<float>(i) / 100.0F, gate);
+        TEST_CHECK(
+            std::max(presence[static_cast<std::size_t>(Face::Banner)], presence[static_cast<std::size_t>(Face::Rest)]) > 0.25F
+        );
+      }
     }
     presence.travel(static_cast<std::size_t>(Face::Rest), 1.0F, 0.7F);
     TEST_CHECK(presence[static_cast<std::size_t>(Face::Banner)] == 0.0F);

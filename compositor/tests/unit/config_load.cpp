@@ -5109,7 +5109,7 @@ button_corner_radius = 500
   auto& store = andromeda::configStore();
   andromeda::configLoader().setRootPath(file.path(), true);
   CHECK(andromeda::configLoader().reload().success);
-  CHECK_EQ(store.config().appearance.titleBar.mode, andromeda::TitleBarMode::Auto);
+  CHECK_EQ(store.config().appearance.titleBar.mode, andromeda::TitleBarMode::Negotiated);
   CHECK_EQ(store.config().appearance.titleBar.height, 128);
   CHECK_EQ(store.config().appearance.titleBar.buttonPosition, andromeda::TitleBarButtonSide::Right);
   CHECK_EQ(store.config().appearance.titleBar.buttonCornerRadius, 100);
@@ -5154,11 +5154,11 @@ ANDROMEDA_TEST(titleBarModesUseStrictVocabulary) {
   andromeda::configLoader().setRootPath(file.path(), true);
   file.write("");
   CHECK(andromeda::configLoader().reload().success);
-  CHECK_EQ(store.config().appearance.titleBar.mode, andromeda::TitleBarMode::Auto);
+  CHECK_EQ(store.config().appearance.titleBar.mode, andromeda::TitleBarMode::Negotiated);
   for (const auto& [name, mode] :
        {std::pair{"forced", andromeda::TitleBarMode::Forced}, std::pair{"on", andromeda::TitleBarMode::On},
         std::pair{"off", andromeda::TitleBarMode::Off}, std::pair{"negotiated", andromeda::TitleBarMode::Negotiated},
-        std::pair{"auto", andromeda::TitleBarMode::Auto}}) {
+        std::pair{"auto", andromeda::TitleBarMode::Negotiated}}) {
     file.write(std::string("[appearance.title_bar]\nmode = \"") + name + "\"\n");
     CHECK(andromeda::configLoader().reload().success);
     CHECK(store.diagnostics().empty());
@@ -5167,18 +5167,18 @@ ANDROMEDA_TEST(titleBarModesUseStrictVocabulary) {
   for (const auto name : {"force", "on-demand"}) {
     file.write(std::string("[appearance.title_bar]\nmode = \"") + name + "\"\n");
     CHECK(andromeda::configLoader().reload().success);
-    CHECK_EQ(store.config().appearance.titleBar.mode, andromeda::TitleBarMode::Auto);
+    CHECK_EQ(store.config().appearance.titleBar.mode, andromeda::TitleBarMode::Negotiated);
     CHECK(containsDiagnostic(store, "appearance.title_bar.mode"));
     CHECK(!containsDiagnostic(store, "unknown key"));
   }
   file.write("[appearance.title_bar]\nmode = true\n");
   CHECK(andromeda::configLoader().reload().success);
-  CHECK_EQ(store.config().appearance.titleBar.mode, andromeda::TitleBarMode::Auto);
+  CHECK_EQ(store.config().appearance.titleBar.mode, andromeda::TitleBarMode::Negotiated);
   CHECK(containsDiagnostic(store, "appearance.title_bar.mode"));
   CHECK(!containsDiagnostic(store, "unknown key"));
   file.write("[appearance.title_bar]\nenabled = true\n");
   CHECK(andromeda::configLoader().reload().success);
-  CHECK_EQ(store.config().appearance.titleBar.mode, andromeda::TitleBarMode::Auto);
+  CHECK_EQ(store.config().appearance.titleBar.mode, andromeda::TitleBarMode::Negotiated);
   CHECK(containsDiagnostic(store, "unknown key appearance.title_bar.enabled"));
 }
 

@@ -37,7 +37,7 @@ for layout in scrolling floating; do
     window=$(title_bar_window "$title")
     origin_x=$(jq -r '.x' <<< "$window")
     origin_y=$(jq -r '.y' <<< "$window")
-    pointer_x=$((origin_x + 360))
+    pointer_x=$((origin_x + 300))
     pointer_y=$((origin_y + 40))
     if [[ $decoration == server ]]; then
       pointer_y=$((origin_y - 14))
@@ -65,7 +65,7 @@ for layout in scrolling floating; do
     pointer_release
     "$ANDROMEDA" settle > /dev/null
     window=$(title_bar_window "$title")
-    pointer_x=$(jq -r '.x + 360' <<< "$window")
+    pointer_x=$(jq -r '.x + 300' <<< "$window")
     pointer_y=$(jq -r '.y + 40' <<< "$window")
     if [[ $decoration == server ]]; then
       pointer_y=$(jq -r '.y - 14' <<< "$window")

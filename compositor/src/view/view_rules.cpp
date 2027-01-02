@@ -707,7 +707,7 @@ namespace andromeda {
     }
     // Tile spacing stays on the global border width, so a decoration change redraws this window without an arrange.
     const int oldRadius = m_decoration.cornerRadius();
-    const bool cardFrame = m_cardFrame.value_or(false) && !wantsTitleBar(titleBarModeFor(rule.titleBar, m_workspace));
+    const bool cardFrame = m_cardFrame.value_or(false) && !wantsTitleBar(titleBarModeFor(rule.titleBar));
     const bool ringChanged = m_decoration.applyRule(rule, cardFrame);
     const auto resolve = [&](EffectKind kind, const std::string& fallback, const std::optional<std::string>& selected) {
       EffectSlot& slot = m_effects.slot(kind);

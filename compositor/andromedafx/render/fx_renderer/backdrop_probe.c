@@ -8,12 +8,14 @@
 #include <GLES3/gl3.h>
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
 #include <wlr/util/log.h>
 
 // A batch draws up to kBatchSlots probes into one atlas, kProbeHeight rows each, and reads them back at once: on gen9
 // every separate capture cost a render target switch and a driver download draw (~12 us).
-enum { kProbeWidth = 4, kProbeHeight = 2, kBatchSlots = 32 };
+// A long probe has kLongWidth samples along its longer side, so nothing wide enough to hold a word falls between two.
+enum { kProbeWidth = 4, kProbeHeight = 2, kLongWidth = 32, kBatchSlots = 32 };
 // Density follows the backdrop within this; each capture costs a tiny draw and a readback.
 static const int64_t kProbeIntervalNs = 100 * 1000 * 1000;
 // A backdrop of which a part changed is measured again once that part rests this long, or, while it keeps changing,
@@ -38,6 +40,7 @@ struct probe_fence {
 // The pack buffer one batch reads its samples into, shared by the probes of that batch.
 struct probe_readback {
   GLuint pack_buffer;
+  int columns; // samples in a row of the buffer: kLongWidth only with a long probe in the batch
   int refs;
 };
 
@@ -64,6 +67,8 @@ struct fx_backdrop_probe {
   struct probe_readback* readback; // PROBE_AWAITING_FENCE and PROBE_FENCED
   int slot;                        // the probe's rows in the batch atlas and readback
   struct wlr_box box;              // PROBE_QUEUED: the sampled region, source texture px
+  bool wants_long;
+  bool is_long; // from PROBE_QUEUED on: the sample in flight
   bool linear;
   bool captured;          // the first capture runs at once: a new sheet stays hidden until its first sample
   int64_t last_capture_ns; // CLOCK_MONOTONIC
@@ -82,9 +87,10 @@ static int64_t monotonic_ns(void) {
 
 static const GLchar probe_vert_src[] = "attribute vec2 pos;\n"
                                        "uniform vec4 src;\n"
+                                       "uniform float turned;\n"
                                        "varying vec2 uv;\n"
                                        "void main() {\n"
-                                       "  uv = src.xy + pos * src.zw;\n"
+                                       "  uv = src.xy + mix(pos, pos.yx, turned) * src.zw;\n"
                                        "  gl_Position = vec4(pos * 2.0 - 1.0, 0.0, 1.0);\n"
                                        "}\n";
 
@@ -112,7 +118,7 @@ static const GLchar probe_cell_frag_src[] = "precision highp float;\n"
 
 static struct {
   struct fx_renderer* renderer;
-  GLuint texture; // the atlas: kProbeWidth x kProbeHeight * kBatchSlots
+  GLuint texture; // the atlas: kLongWidth x kProbeHeight * kBatchSlots
   GLuint framebuffer;
   struct fx_backdrop_probe* queued[kBatchSlots];
   int count;
@@ -127,6 +133,7 @@ static bool link_probe_program(struct probe_shader* shader) {
   shader->program = program;
   shader->pos = glGetAttribLocation(program, "pos");
   shader->src = glGetUniformLocation(program, "src");
+  shader->turned = glGetUniformLocation(program, "turned");
   shader->tex = glGetUniformLocation(program, "tex");
   return true;
 }
@@ -146,7 +153,7 @@ static bool ensure_atlas(struct fx_renderer* renderer) {
   glGenTextures(1, &batch.texture);
   glBindTexture(GL_TEXTURE_2D, batch.texture);
   glTexImage2D(
-      GL_TEXTURE_2D, 0, GL_RGBA, kProbeWidth, kProbeHeight * kBatchSlots, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL
+      GL_TEXTURE_2D, 0, GL_RGBA, kLongWidth, kProbeHeight * kBatchSlots, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL
   );
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
@@ -224,6 +231,13 @@ void fx_backdrop_probe_destroy(struct fx_backdrop_probe* probe) {
   free(probe);
 }
 
+void fx_backdrop_probe_set_long(struct fx_backdrop_probe* probe, bool is_long) {
+  if (probe != NULL && probe->wants_long != is_long) {
+    probe->wants_long = is_long;
+    fx_backdrop_probe_mark_stale(probe);
+  }
+}
+
 struct wlr_renderer* fx_backdrop_probe_renderer(const struct fx_backdrop_probe* probe) {
   return probe != NULL && probe->renderer != NULL ? &probe->renderer->wlr_renderer : NULL;
 }
@@ -242,10 +256,13 @@ void fx_backdrop_probe_mark_outdated(struct fx_backdrop_probe* probe) {
 }
 
 // The samples are single points of the blur, so a change that reaches none of them leaves the measurement as it is.
-static bool reaches_sample(const pixman_region32_t* part, const struct wlr_box* box) {
-  for (int i = 0; i < kProbeWidth * kProbeHeight; i++) {
-    const int x = box->x + (2 * (i % kProbeWidth) + 1) * box->width / (2 * kProbeWidth);
-    const int y = box->y + (2 * (i / kProbeWidth) + 1) * box->height / (2 * kProbeHeight);
+static bool reaches_sample(const pixman_region32_t* part, const struct wlr_box* box, bool is_long) {
+  const bool turned = is_long && box->height > box->width;
+  const int columns = turned ? kProbeHeight : is_long ? kLongWidth : kProbeWidth;
+  const int rows = turned ? kLongWidth : kProbeHeight;
+  for (int i = 0; i < columns * rows; i++) {
+    const int x = box->x + (2 * (i % columns) + 1) * box->width / (2 * columns);
+    const int y = box->y + (2 * (i / columns) + 1) * box->height / (2 * rows);
     if (pixman_region32_contains_rectangle(
             part, &(pixman_box32_t){x - kSampleReach, y - kSampleReach, x + kSampleReach, y + kSampleReach}
         )
@@ -259,7 +276,7 @@ static bool reaches_sample(const pixman_region32_t* part, const struct wlr_box* 
 void fx_backdrop_probe_mark_part(
     struct fx_backdrop_probe* probe, const pixman_region32_t* part, const struct wlr_box* box
 ) {
-  if (probe == NULL || probe->age >= PROBE_CHANGING || !reaches_sample(part, box)) {
+  if (probe == NULL || probe->age >= PROBE_CHANGING || !reaches_sample(part, box, probe->wants_long)) {
     return;
   }
   const int64_t now = monotonic_ns();
@@ -369,6 +386,7 @@ bool fx_backdrop_probe_queue(
   probe->state = PROBE_QUEUED;
   probe->queued_source = *source;
   probe->box = *box;
+  probe->is_long = probe->wants_long;
   probe->linear = linear;
   batch.queued[batch.count++] = probe;
   return true;
@@ -419,12 +437,17 @@ static void flush_batch(
   glVertexAttribPointer(shader->pos, 2, GL_FLOAT, GL_FALSE, 0, quad);
   glEnableVertexAttribArray(shader->pos);
   const int64_t now = monotonic_ns();
+  readback->columns = kProbeWidth;
   for (int i = 0; i < batch.count; i++) {
     struct fx_backdrop_probe* probe = batch.queued[i];
     const struct wlr_box* box = &probe->box;
-    glViewport(0, i * kProbeHeight, kProbeWidth, kProbeHeight);
-    // Each probe pixel center samples one point of a 4x2 grid over the box; the grid is symmetric in y, so the
-    // texture's row order does not move it.
+    if (probe->is_long) {
+      readback->columns = kLongWidth;
+    }
+    glViewport(0, i * kProbeHeight, probe->is_long ? kLongWidth : kProbeWidth, kProbeHeight);
+    // Each probe pixel center samples one point of a grid over the box, of 4x2, or for a long probe of 2 across and
+    // kLongWidth along; the grid is symmetric in y, so the texture's row order does not move it.
+    glUniform1f(shader->turned, probe->is_long && box->height > box->width ? 1.0f : 0.0f);
     glUniform4f(
         shader->src, (float)box->x / (float)texture_width, (float)box->y / (float)texture_height,
         (float)box->width / (float)texture_width, (float)box->height / (float)texture_height
@@ -440,11 +463,11 @@ static void flush_batch(
   }
   glDisableVertexAttribArray(shader->pos);
   // The pass submit fences this copy with the draws, so poll maps the buffer only once the GPU finished it.
-  const GLsizeiptr bytes = (GLsizeiptr)batch.count * kProbeWidth * kProbeHeight * 4;
+  const GLsizeiptr bytes = (GLsizeiptr)batch.count * readback->columns * kProbeHeight * 4;
   glGenBuffers(1, &readback->pack_buffer);
   glBindBuffer(GL_PIXEL_PACK_BUFFER, readback->pack_buffer);
   glBufferData(GL_PIXEL_PACK_BUFFER, bytes, NULL, GL_STREAM_READ);
-  glReadPixels(0, 0, kProbeWidth, kProbeHeight * batch.count, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+  glReadPixels(0, 0, readback->columns, kProbeHeight * batch.count, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
   glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
   readback->refs = batch.count;
   batch.count = 0;
@@ -545,20 +568,23 @@ bool fx_backdrop_probe_poll(struct fx_backdrop_probe* probe, struct fx_backdrop_
     return false;
   }
   bool done = false;
-  const GLsizeiptr bytes = kProbeWidth * kProbeHeight * 4;
+  const int stride = probe->readback->columns;
+  const GLsizeiptr bytes = (GLsizeiptr)stride * kProbeHeight * 4;
   glBindBuffer(GL_PIXEL_PACK_BUFFER, probe->readback->pack_buffer);
   const GLubyte* pixels = glMapBufferRange(GL_PIXEL_PACK_BUFFER, probe->slot * bytes, bytes, GL_MAP_READ_BIT);
   if (pixels != NULL) {
     // Rec.709 weights apply to linear light; on encoded bytes they underrate saturated colours (pink reads as dark).
-    enum { kSamples = kProbeWidth * kProbeHeight };
     _Static_assert(
         (int)kProbeWidth == (int)FX_BACKDROP_COLUMNS && (int)kProbeHeight == (int)FX_BACKDROP_ROWS,
         "the grid is the sample list"
     );
+    const int columns = probe->is_long ? kLongWidth : kProbeWidth;
+    const int count = columns * kProbeHeight;
+    memset(luminance->grid, 0, sizeof(luminance->grid));
     double sum = 0.0;
-    double sorted[kSamples];
-    for (int i = 0; i < kSamples; i++) {
-      const GLubyte* p = &pixels[i * 4];
+    double sorted[kLongWidth * kProbeHeight];
+    for (int i = 0; i < count; i++) {
+      const GLubyte* p = &pixels[(i / columns * stride + i % columns) * 4];
       double rgb[3];
       for (int c = 0; c < 3; c++) {
         const double v = p[c] / 255.0;
@@ -566,18 +592,22 @@ bool fx_backdrop_probe_poll(struct fx_backdrop_probe* probe, struct fx_backdrop_
       }
       const double y = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
       sum += y;
-      luminance->grid[i] = (float)pow(y, 1.0 / 2.2);
+      if (!probe->is_long) {
+        luminance->grid[i] = (float)pow(y, 1.0 / 2.2);
+      }
       int j = i;
       for (; j > 0 && sorted[j - 1] > y; j--) {
         sorted[j] = sorted[j - 1];
       }
       sorted[j] = y;
     }
-    luminance->mean = (float)pow(sum / kSamples, 1.0 / 2.2);
-    luminance->lower = (float)pow(sorted[kSamples / 4], 1.0 / 2.2);
-    luminance->upper = (float)pow(sorted[kSamples - 1 - kSamples / 4], 1.0 / 2.2);
-    for (int i = 0; i < kSamples; i++) {
-      luminance->samples[i] = (float)pow(sorted[i], 1.0 / 2.2);
+    luminance->mean = (float)pow(sum / count, 1.0 / 2.2);
+    luminance->lower = (float)pow(sorted[count / 4], 1.0 / 2.2);
+    luminance->upper = (float)pow(sorted[count - 1 - count / 4], 1.0 / 2.2);
+    luminance->darkest = (float)pow(sorted[0], 1.0 / 2.2);
+    luminance->brightest = (float)pow(sorted[count - 1], 1.0 / 2.2);
+    for (int i = 0; i < FX_BACKDROP_SAMPLES; i++) {
+      luminance->samples[i] = (float)pow(sorted[(2 * i + 1) * count / (2 * FX_BACKDROP_SAMPLES)], 1.0 / 2.2);
     }
     done = true;
     glUnmapBuffer(GL_PIXEL_PACK_BUFFER);

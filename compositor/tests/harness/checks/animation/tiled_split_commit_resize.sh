@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # A client that commits its window geometry and its content in separate commits (Firefox, with its page in a subsurface)
 # never leaves a hole in its tile while it resizes, whichever of the two lands first. Its last frame covers it while it
-# shrinks; when it grows, nothing moves and the closed neighbour stays until both halves have landed.
+# shrinks; when it grows, nothing moves and the closed neighbour stays until both halves have landed. A page that lands
+# before the geometry still shows the old picture, so the tile keeps its last frame until the page is drawn again.
 set -euo pipefail
 source "$ANDROMEDA_HARNESS_LIB"
 
@@ -75,6 +76,10 @@ run_case() {
   echo r >&"$control_fd"
   await_lines "$log" 'resized' 1 0.025
   expect_no_hole "shrunk, $order first" 12
+  if [[ $order == stale ]]; then
+    echo r >&"$control_fd"
+    await_lines "$log" 'redrawn' 1 0.025
+  fi
   "$ANDROMEDA" clock-advance 3000 > /dev/null
 
   "$ANDROMEDA" msg "window-close:$(window_by_title "$title-side" | jq -r .id)" > /dev/null
@@ -82,12 +87,18 @@ run_case() {
   expect_no_hole "growing, $order first" 8
   echo r >&"$control_fd"
   await_lines "$log" 'resized' 2 0.025
+  if [[ $order == stale ]]; then
+    expect_no_hole "grown over the old page" 1
+    echo r >&"$control_fd"
+    await_lines "$log" 'redrawn' 2 0.025
+  fi
   "$ANDROMEDA" clock-advance 64 > /dev/null
   local moving final
   moving=$(tile_width)
   "$ANDROMEDA" clock-advance 3000 > /dev/null
   final=$(tile_width)
-  if ((moving <= 640 || moving >= 1280 || final != 1280)); then
+  # A page that lands first and is never drawn again is waited for until the time limit.
+  if ((final != 1280)) || [[ $order != child ]] && ((moving <= 640 || moving >= 1280)); then
     echo "grown, $order first: the tile covers $moving px in the slide and $final px at rest"
     fail=1
   fi
@@ -97,5 +108,8 @@ run_case parent
 "$ANDROMEDA" msg workspace-switch:2 > /dev/null
 "$ANDROMEDA" clock-advance 3000 > /dev/null
 run_case child
+"$ANDROMEDA" msg workspace-switch:3 > /dev/null
+"$ANDROMEDA" clock-advance 3000 > /dev/null
+run_case stale
 ((fail == 0)) || exit 1
 echo "a tile stays covered while its geometry and content resize in separate commits"

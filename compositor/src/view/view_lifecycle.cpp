@@ -1107,6 +1107,7 @@ namespace andromeda {
 
   void View::handleCommit(bool reconfigureOpeningState) {
     ANDROMEDA_ZONE("View::handleCommit");
+    dropReleasedDecorations();
     // Client transparency can change on any commit. An unmap commit reaches here after handleUnmap hid the backdrop.
     if (mapped()) {
       m_presentation.setFullscreenOpaque(fullscreenOpaque());
@@ -1243,7 +1244,7 @@ namespace andromeda {
         const auto* state = dsk->state(rootSurface());
         m_cardFrame = state != nullptr ? state->cardFrame : std::nullopt;
         if (m_cardFrame.has_value()) {
-          m_decoration.applyRule(rule, *m_cardFrame && !wantsTitleBar(titleBarModeFor(rule.titleBar, target)));
+          m_decoration.applyRule(rule, *m_cardFrame && !wantsTitleBar(titleBarModeFor(rule.titleBar)));
           const int radius = nestedRadius(m_decoration.cornerRadius(), m_decoration.totalBorderWidth());
           dsk->sendFrameRadius(rootSurface(), wantFullscreen || wantMaximizeToEdges ? 0 : radius);
         }
@@ -1314,7 +1315,7 @@ namespace andromeda {
         const bool opensTabbed = openingLayout.tabs.defaultDisplay == ColumnDisplay::Tabbed
             || rule.defaultColumnDisplay.value_or(ColumnDisplay::Normal) == ColumnDisplay::Tabbed;
         if (!wantMaximizeToEdges
-            && wantsTitleBar(titleBarModeFor(rule.titleBar, target))
+            && wantsTitleBar(titleBarModeFor(rule.titleBar))
             && !opensTabbed) {
           initial.height = std::max(1, initial.height - windowTitleBarHeight());
         }
@@ -1339,7 +1340,7 @@ namespace andromeda {
       } else {
         if (wantMaximized) {
           // The maximized box, as placeFloatingMaximized sizes it after map: not a floating size the client may adopt.
-          const int titleBar = wantsTitleBar(titleBarModeFor(rule.titleBar, target)) ? windowTitleBarHeight() : 0;
+          const int titleBar = wantsTitleBar(titleBarModeFor(rule.titleBar)) ? windowTitleBarHeight() : 0;
           const wlr_box box = wantMaximizeToEdges
               ? usable
               : floatingMaximizedBox(usable, target != nullptr ? &target->layoutConfig() : nullptr, titleBar);

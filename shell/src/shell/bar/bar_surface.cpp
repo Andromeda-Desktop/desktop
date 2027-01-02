@@ -653,6 +653,41 @@ namespace {
     return has[0] == has[1] ? 0 : has[0] ? 1 : -1;
   }
 
+  // The app's island gives way to the clock: its name is cut, then left out, before the clock loses its room.
+  template <typename LayoutForRoom>
+  void fitAppPill(BarInstance& instance, float barAreaW, float padding, const LayoutForRoom& layoutForRoom) {
+    const auto appIn = [](const std::unique_ptr<Widget>& widget) { return dynamic_cast<ActiveWindowWidget*>(widget.get()); };
+    const auto it = std::ranges::find_if(instance.startWidgets, [&](const auto& widget) { return appIn(widget) != nullptr; });
+    if (!instance.barConfig.islands || it == instance.startWidgets.end() || clockRoomOf(instance) != nullptr) {
+      return;
+    }
+    const float spacing = static_cast<float>(instance.barConfig.widgetSpacing);
+    const auto extent = [spacing](const std::vector<std::unique_ptr<Widget>>& widgets, const Widget* skip) {
+      float total = 0.0F;
+      const Widget* before = nullptr;
+      for (const auto& widget : widgets) {
+        if (widget->root() == nullptr || !widget->root()->visible()) {
+          continue;
+        }
+        total += widget.get() == skip ? 0.0F : widget->layoutBoundsNode()->width();
+        total += before != nullptr && !before->noGapAroundMe() && !widget->noGapAroundMe() ? spacing : 0.0F;
+        before = widget.get();
+      }
+      return total;
+    };
+    const float scale = instance.barConfig.scale;
+    const float gap = Tokens::componentIslandGap * scale;
+    const float half = barAreaW * 0.5F;
+    const float after = half - 2.0F * padding - extent(instance.endWidgets, nullptr) - gap;
+    // Past the middle the clock has stepped aside, toward this pill (Bar::centerIslandSpace).
+    const float least = kCenterIslandLeastWidth * scale * 0.5F;
+    const float clock =
+        after >= least ? std::min(after, Tokens::componentIslandCenterRestWidth * scale * 0.5F) : 2.0F * least - after;
+    ActiveWindowWidget* app = appIn(*it);
+    const float room = half - clock - gap - 2.0F * padding - extent(instance.startWidgets, app);
+    layoutForRoom(*app, app->setWidthLimit(std::max(1.0F, room)));
+  }
+
   // The dock's pill may grow up to the islands in the middle, whose room it leaves whole whether they speak or not; the
   // apps past that wait behind its "+N".
   template <typename LayoutForRoom>
@@ -691,7 +726,8 @@ namespace {
       const float after = extent(std::span(at, instance.centerWidgets.end()), nullptr) - instance.clockMiddle + past.end;
       center = 2.0F * std::max(before, after);
     }
-    const float middle = std::max(Tokens::componentIslandCenterRestWidth * scale, center);
+    // The room of a clock at rest: no app folds behind "+N" for a card that is open for a moment.
+    const float middle = std::max(Tokens::componentIslandCenterRestWidth * scale, center - instance.clockGrown);
     const float room = (barAreaW - middle) * 0.5F - Tokens::componentIslandGap * scale - padding
         - extent(instance.startWidgets, dock);
     layoutForRoom(*dock, dock->setStripRoom(std::max(1.0F, room - dock->endRoom())));
@@ -865,6 +901,7 @@ namespace {
     resolveIslandBreaks(instance, renderer, barAreaW, barAreaH);
     if (!isVertical) {
       fitDockPill(instance, barAreaW, padding, layoutForRoom);
+      fitAppPill(instance, barAreaW, padding, layoutForRoom);
     }
 
     auto finalizeCapsules = [isVertical, capsuleCross, widgetHoverPadding = Tokens::componentIslandInsetSymbol,
@@ -1122,9 +1159,14 @@ namespace {
     if (!instance.centerWidgets.empty()) {
       startSlotMain = std::max(0.0F, centerSlotStart - contentMainStart);
       endSlotMain = std::max(0.0F, contentMainEnd - centerSlotEnd);
+      if (instance.barConfig.islands && centerNaturalMain < 1.0F) {
+        // Nothing of the bar's own stands in the middle: a long end side passes it whole, and the clock steps aside.
+        const float natural = isVertical ? instance.endSection->height() : instance.endSection->width();
+        endSlotMain = std::max(endSlotMain, std::min(natural, contentMainSpan));
+      }
       configureSlot(instance.startSlot, contentMainStart, startSlotMain);
       configureSlot(instance.centerSlot, centerSlotStart, centerSlotMain);
-      configureSlot(instance.endSlot, centerSlotEnd, endSlotMain);
+      configureSlot(instance.endSlot, contentMainEnd - endSlotMain, endSlotMain);
     } else {
       // Allow start/end sections to take the full width if center is empty
       const float startNaturalMain = isVertical ? instance.startSection->height() : instance.startSection->width();
@@ -1367,6 +1409,8 @@ void Bar::buildScene(BarInstance& instance, std::uint32_t width, std::uint32_t h
 
     instance.scrim = static_cast<Box*>(instance.slideRoot->addChild(ui::box()));
     instance.scrim->setHitTestVisible(false);
+    instance.frost = static_cast<Box*>(instance.slideRoot->addChild(ui::box({.visible = false})));
+    instance.frost->setHitTestVisible(false);
     // Bar background
     instance.bg = static_cast<Box*>(instance.slideRoot->addChild(ui::box()));
     instance.edgeLine = static_cast<Box*>(instance.slideRoot->addChild(ui::box()));
@@ -1520,6 +1564,11 @@ void Bar::buildScene(BarInstance& instance, std::uint32_t width, std::uint32_t h
   }
   if (instance.scrim != nullptr) {
     applyBackdropInk(instance);
+  }
+  if (instance.frost != nullptr) {
+    instance.frost->setPosition(barAreaX, barAreaY);
+    instance.frost->setSize(barAreaW, barAreaH);
+    syncFrost(instance); // the scrim under the text counts, and where the text is depends on the size
   }
   if (instance.edgeLine != nullptr) {
     const std::string& position = instance.barConfig.position;

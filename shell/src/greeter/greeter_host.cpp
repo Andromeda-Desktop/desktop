@@ -1141,7 +1141,7 @@ namespace {
         }
         break;
       case Say::Line:
-        setHint(line->message, line->type == GreetdAuthMessageType::Error);
+        addHintLine(line->message, line->type == GreetdAuthMessageType::Error);
         break;
       case Say::WrongPassword:
         setHint(i18n::tr("auth.greeter.wrong-password"), true);
@@ -1193,6 +1193,7 @@ namespace {
         sent = m_greetd.requestPostAuthData({});
         break;
       case Send::Start: {
+        clearPassword();
         writeState("last-user", m_user);
         writeState("last-session", m_sessions[m_sessionIndex].id);
         GreetdSessionCommand command = m_sessions[m_sessionIndex].command;
@@ -1215,11 +1216,19 @@ namespace {
       m_hint = std::move(hint);
       m_hintError = error;
       m_hintUntilPrompt = false;
+      m_hintFromLines = false;
       if (!m_hint.empty()) {
         m_lastInput = std::chrono::steady_clock::now();
         setAwake(true);
       }
       relayout();
+    }
+
+    // PAM says one thing in several lines: why the account is locked, then for how long.
+    void addHintLine(const std::string& line, bool error) {
+      const bool more = m_hintFromLines && !m_hint.empty();
+      setHint(more ? m_hint + " " + line : line, error || (more && m_hintError));
+      m_hintFromLines = true;
     }
 
     static const char* phaseName(GreetdConversation::Phase phase) {
@@ -1271,14 +1280,15 @@ namespace {
         m_peek.keyReleased(event.key);
         return;
       }
-      if (event.preedit || m_login.checking()) {
+      // PAM holds back a wrong password's answer for about 2 s: what is typed meanwhile begins the next password.
+      if (event.preedit || (m_login.checking() && m_login.phase() != GreetdConversation::Phase::Posting)) {
         return;
       }
       for (auto& view : m_views) {
         view->auth.finishIntro();
       }
       setAwake(true);
-      if (onChromeKey(event)) {
+      if (!m_login.checking() && onChromeKey(event)) {
         relayout();
         return;
       }
@@ -1336,9 +1346,7 @@ namespace {
         } else if (!event.repeat) {
           pressChrome(*view, answer.hit);
           // The first item is the one that Enter takes next.
-          m_hover = m_menu == AuthChrome::Menu::None ? -1
-              : m_menu == AuthChrome::Menu::People   ? view->chrome.firstPerson()
-                                                     : 0;
+          m_hover = m_menu == AuthChrome::Menu::None ? -1 : 0;
         }
         break;
       case AuthChrome::KeyResult::Close:
@@ -1366,7 +1374,7 @@ namespace {
         }
       }
       std::erase_if(m_others, [this](const AuthPerson& person) { return person.login == m_user; });
-      if (m_others.size() < 2 && m_menu == AuthChrome::Menu::People) {
+      if (m_others.empty() && m_menu == AuthChrome::Menu::People) {
         m_menu = AuthChrome::Menu::None;
         m_menuView = nullptr;
       }
@@ -1763,6 +1771,7 @@ namespace {
     bool m_hintError = false;
     // The hint reports a session being opened again: the next password prompt clears it.
     bool m_hintUntilPrompt = false;
+    bool m_hintFromLines = false;
     bool m_sessionStarted = false;
     // Login accepted: the auth column Returns, then the greeter exits and leaves its last frame on screen for the
     // session compositor's held frame (.agent/DESIGN.md "Login transition design").

@@ -51,10 +51,18 @@ struct Inspection {
 inline constexpr std::size_t kMaxInspectFiles = 500;
 inline constexpr std::size_t kMaxInspectThreads = 200;
 
+// The memory of a process without mapped files and shared memory: the row counts the first not at all and the second once
+// for all processes. Pages that processes still share after a fork are split between them all, also those of other rows.
+struct OwnMemory {
+  std::uint64_t bytes = 0;
+  bool upperBound = false; // the kernel gives the split only for the user's own processes: shared pages count in full
+};
+[[nodiscard]] OwnMemory readOwnMemory(int pid);
+
 struct ProcessGroupUsage {
   std::string command; // /proc/<pid>/comm
   int count = 0;
-  std::uint64_t ownBytes = 0; // memory of these processes alone
+  OwnMemory own; // of these processes together
   double cpuPercent = 0.0; // share of all CPUs since the previous update
 };
 
@@ -115,6 +123,11 @@ public:
     std::vector<int> fds;        // fds that link to /dev/dri/*
     std::chrono::steady_clock::time_point scannedAt;
   };
+  struct RowOwnMemory {
+    std::chrono::steady_clock::time_point at;
+    std::set<int> members;
+    std::map<int, OwnMemory> byPid;
+  };
   // State that only the worker job reads and writes; it moves into the job and back with the result.
   struct ProbeState {
     std::chrono::steady_clock::time_point at; // the previous probe; rates divide by now - at
@@ -125,6 +138,7 @@ public:
     std::map<int, std::uint64_t> pidSlices; // thread timeslices per process at the previous probe (wake-ups)
     std::map<int, std::uint64_t> tidTicks;  // CPU ticks per thread of the inspected row at the previous probe
     std::map<int, DrmFds> drmFds;
+    std::map<std::string, RowOwnMemory> ownMemory; // of expanded rows, by key
     std::map<std::uint32_t, std::uint64_t> socketBytes; // every dumped TCP socket inode -> bytes at the previous probe
     bool socketsComplete = false; // socketBytes came from a full dump: an inode not in it opened since then
   };

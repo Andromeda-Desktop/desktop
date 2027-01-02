@@ -2715,13 +2715,13 @@ CairoTextRenderer::CacheEntry* CairoTextRenderer::lookupOrRasterize(
 void CairoTextRenderer::evictUnusedBefore(std::chrono::steady_clock::time_point cutoff) {
   m_cache.evictUnusedBefore(cutoff, 0);
   m_paragraphs.evictUnusedBefore(cutoff, 0);
-  // Drop shaped PangoLayouts held from the last frame so they do not pin fonts in pango_fc_font_map_cache_clear().
   m_shaped.clear();
   m_shapedLayouts = 0;
   if (m_cache.size() == 0) {
     m_metricsCache.clear();
     std::vector<float>{}.swap(m_runPositions);
   }
+  // The font map keeps its choices: finding the fonts again stalls the next text, and they are under 2 MB.
   bool clearedAtlas = false;
   if (m_colorAtlas.texture() != 0 && m_colorAtlasLastUsed <= cutoff) {
     m_colorAtlas.clear(m_textureManager);
@@ -2731,8 +2731,7 @@ void CairoTextRenderer::evictUnusedBefore(std::chrono::steady_clock::time_point 
     m_atlas.clear(m_textureManager);
     clearedAtlas = true;
   }
-  if ((clearedAtlas || m_cache.size() == 0) && m_fontMap != nullptr && PANGO_IS_FC_FONT_MAP(m_fontMap)) {
-    pango_fc_font_map_cache_clear(PANGO_FC_FONT_MAP(m_fontMap));
+  if (clearedAtlas || m_cache.size() == 0) {
     m_familyFonts.trim();
   }
 }

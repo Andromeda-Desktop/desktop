@@ -348,6 +348,10 @@ namespace andromeda {
     // Border widths and corner_radius after this window's rule overrides; overview cards draw with the same ones.
     void setXdgDecorationPreference(std::optional<bool> serverSide);
     void setLegacyDecorationPreference(std::optional<bool> serverSide);
+    // The client dropped its decoration object. Its preference holds until the next commit, as xdg-decoration asks: a
+    // closing window drops the object first and must not gain or lose its bar on the way out.
+    void releaseXdgDecoration() { m_xdgDecorationReleased = true; }
+    void releaseLegacyDecoration() { m_legacyDecorationReleased = true; }
     [[nodiscard]] int titleBarHeight() const;
     void syncSsdFrame();
     [[nodiscard]] SsdFramePoint ssdFramePointAt(double lx, double ly) const;
@@ -1295,10 +1299,13 @@ namespace andromeda {
     std::unique_ptr<AgentMark> m_agentMark;
     std::optional<bool> m_xdgDecorationPreference;
     std::optional<bool> m_legacyDecorationPreference;
+    bool m_xdgDecorationReleased = false;
+    bool m_legacyDecorationReleased = false;
+    void dropReleasedDecorations();
     std::optional<TitleBarMode> m_titleBarMode;
     [[nodiscard]] bool wantsTitleBar(TitleBarMode mode) const;
     // A window rule's mode, else the global one, with Auto resolved for `workspace`.
-    [[nodiscard]] static TitleBarMode titleBarModeFor(std::optional<TitleBarMode> rule, const Workspace* workspace);
+    [[nodiscard]] static TitleBarMode titleBarModeFor(std::optional<TitleBarMode> rule);
     void refreshTitleBar();
     // A window rule's title_bar_buttons, which replaces [appearance.title_bar] buttons.
     std::optional<std::vector<TitleBarButton>> m_titleBarButtons;
@@ -1377,7 +1384,7 @@ namespace andromeda {
     // A completed layout motion keeps its final logical size until the client commit for that configure arrives.
     bool m_layoutPresentationHeld = false;
     struct ContentCover {
-      const wlr_surface* surface = nullptr;
+      wlr_surface* surface = nullptr;
       bool covers = false;
     };
     // Whether subsurface `of` covers the window geometry; for nullptr, the largest one that does.
@@ -1391,6 +1398,8 @@ namespace andromeda {
       ClientSize baseBuffer;
       // The subsurface that draws the window's content, only ever compared; nullptr when the root draws it.
       const wlr_surface* contentSurface = nullptr;
+      // What clientFrames counted for it when the root took the size.
+      std::optional<uint64_t> contentFrames;
     };
     std::optional<TiledSizeRequest> m_tiledSizeRequest;
     // The last frame drawn before a resize, shown for the live surfaces; it exists only while m_layoutMotion is set.

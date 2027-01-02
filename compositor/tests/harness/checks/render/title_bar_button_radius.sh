@@ -16,12 +16,11 @@ enabled = false
 mode = "forced"
 height = 28
 button_position = "right"
+style = "macos"
 button_corner_radius = -1
 [colors.title_bar]
 background = "#FF00FFFF"
 background_unfocused = "#FF00FFFF"
-close = "#00FF00FF"
-maximize = "#00FF00FF"
 [overview]
 background_blur = false
 [output.HEADLESS-1]
@@ -38,11 +37,11 @@ EOF
 title_bar_wait_box ssd-button-radius 240x140+100+100
 image=$ANDROMEDA_RUNTIME_DIR/button-radius.png
 
-# Green buttons; the overview card is the live target and keeps its focused lights.
+# The green zoom light; the overview card is the live target and keeps its focused lights.
 area() {
   "$ANDROMEDA" settle >/dev/null
   grim -l 0 -o HEADLESS-1 "$image"
-  "$ANDROMEDA_PIXEL_PROBE" "$image" count 'g > 0.8 && r < 0.2 && b < 0.2'
+  "$ANDROMEDA_PIXEL_PROBE" "$image" count 'g > 0.7 && r < 0.25 && b < 0.35'
 }
 radius() {
   sed -i "s/^button_corner_radius = .*/button_corner_radius = $1/" "$ANDROMEDA_CONFIG"
@@ -78,10 +77,8 @@ for scale in 1 1.25 2; do
         exit 1
       }
       if [[ $scale != 1.25 ]]; then
-        # Andromeda buttons: 12 px up to a 30 px bar, 16 at 40 (ssd_frame_geometry.cpp).
-        d=$((height * 2 / 5 / 2 * 2))
-        diameter=$((d < 12 ? 12 : d > 16 ? 16 : d))
-        ((square == 2 * diameter * diameter * scale * scale)) || {
+        diameter=12
+        ((square == diameter * diameter * scale * scale)) || {
           echo "square buttons lost corner pixels"
           exit 1
         }
@@ -137,7 +134,7 @@ id=$(title_bar_window ssd-button-radius | jq -r '.id')
 "$ANDROMEDA" msg "window-close:$id" >/dev/null
 title_bar_wait_absent ssd-button-radius
 grim -l 0 -o HEADLESS-1 "$image"
-snapshot=$("$ANDROMEDA_PIXEL_PROBE" "$image" count 'g > 0.8 && r < 0.2 && b < 0.2')
+snapshot=$("$ANDROMEDA_PIXEL_PROBE" "$image" count 'g > 0.7 && r < 0.25 && b < 0.35')
 [[ $snapshot == "$rounded" ]] || {
   echo "close snapshot changed button corners: $rounded to $snapshot"
   exit 1

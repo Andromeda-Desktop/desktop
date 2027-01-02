@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 
 // The shade behind the white ink of a bar with no surface: dark at the screen edge, gone at the token's height.
 namespace bar_scrim {
@@ -40,6 +41,14 @@ namespace bar_scrim {
     }
     const float start = fromEnd ? extent - size : 0.0F;
     return {vertical ? Rect{start, 0.0F, size, h} : Rect{0.0F, start, w, size}, stops};
+  }
+
+  // The alpha `depth` px from the screen edge.
+  [[nodiscard]] inline float alphaAt(float depth) noexcept {
+    const float at = std::clamp(depth / Tokens::componentBarScrimHeight, 0.0F, 1.0F);
+    const float mid = Tokens::componentBarScrimMidAt;
+    return at < mid ? std::lerp(Tokens::componentBarScrimDarkEdge, Tokens::componentBarScrimDarkMid, at / mid)
+                    : std::lerp(Tokens::componentBarScrimDarkMid, 0.0F, (at - mid) / (1.0F - mid));
   }
 
 } // namespace bar_scrim

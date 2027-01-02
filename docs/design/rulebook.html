@@ -133,9 +133,9 @@ body { font-optical-sizing: none; font-variation-settings: "opsz" 14; }
 
 /* sheet */
 .sheet { width: 360px; border-radius: 28px; padding: 12px; display: grid; grid-template-columns: 164px 164px; gap: 8px; }
-.tile { height: 56px; border-radius: 16px; padding: 12px; display: flex; align-items: center; gap: 12px; background: var(--f1); min-width: 0; }
+.tile { height: 56px; border-radius: 16px; padding: 8px 12px 8px 8px; display: flex; align-items: center; gap: 12px; background: var(--f1); min-width: 0; }
 .tile:hover { background: var(--f2); }
-.ri { width: 32px; height: 32px; border-radius: 16px; display: grid; place-items: center; background: var(--f2); color: var(--l1); flex: none; }
+.ri { width: 40px; height: 40px; border-radius: 20px; display: grid; place-items: center; background: var(--f2); color: var(--l1); flex: none; }
 .on > .ri, .ri.on { background: var(--acc); color: #fff; }
 .tt { min-width: 0; } .tt > div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .span2 { grid-column: span 2; }
@@ -1054,7 +1054,8 @@ colours); Increase Contrast and Reduce Transparency still win over clear. Light 
 above and shaded below. Clear glass is fullest at the top and along its edges and lets more of the picture through toward
 the foot and in the middle of a stroke, so that it reads as glass over an even sky as well. A faint hue behind the letters grows until it can be named, and a picture without colour gives
 none. What stands in front of a clock keeps its own soft edge, down to single hairs, and casts a soft shadow on the glass
-and on nothing else. The date beside it takes the glass's tone: white by light glass, the light scheme's label_1 without a
+and on nothing else. A sticker or a photo with its depth effect on stands behind the same front, cut out with the same
+soft edge and without a shadow; a new sticker starts with it on, a new photo with it off. The date beside the clock takes the glass's tone: white by light glass, the light scheme's label_1 without a
 shadow by dark glass.</p>
 <p>The ink of bar and dock turns black when four fifths of the surface is over something brighter than .74, and white again below .62.</p>
 <p>Menus, panels and notices choose once, as they open, and keep it until they close (user, 2026-12-23). They are dark glass with
@@ -1081,7 +1082,11 @@ the wallpaper shows through follows that wallpaper, white over dark and dark ove
 light glass under dark ink.</p>
 <p>Bare text: a bar with no surface (macOS preset) puts that ink on the wallpaper itself. White ink has a scrim, 56 px from the
 screen edge: black 32 % -&gt; 12 % at half -&gt; 0; label_1 ink, on a bright wallpaper, has none. No per-item shadow.
-Ink meets 4.5:1 over an even backdrop.</p>
+Ink meets 4.5:1 over an even backdrop, and there the bar is clear. Over a mixed one, bright in one place and dark in
+another, one ink is lost somewhere: only there the bar gets frost, its backdrop blurred under a veil in the ink's opposite,
+just dense enough for 4.5:1 over the worst place (user, 2027-01-02). The compositor looks at 32 places along the bar, so a
+part as wide as a menu title counts wherever it lies. The frost grows from nothing with the wallpaper's range and comes and
+goes on fade.</p>
 <h3 id="ch-5-5-4-elevation">5.4 Elevation</h3>
 <p>Two shadows per level: a key shadow (y offset = 3/8 of blur) and a contact shadow. Shadow colour: light
 rgb(20,20,40), dark black. On layer shapes (islands, dock, sheets) opacity follows the backdrop, not the glass scheme: the dark value over
@@ -1467,9 +1472,10 @@ reduced motion.</p>
   While the shape travels, the content covers its current bounds (uniform scale, at most 1:1, pinned to the edge that
   faces the bar); the compositor derives it from the clip of the same frame.</li>
 <li><strong>Exits overlap.</strong> On Return, content <code>fade_out</code> and the shape's <code>close</code> start on the same frame. Nothing waits. A card
-  of the center island fades and shrinks its content along the travel, until 70 % of it: no empty glass moves (user, 2026-12-27).</li>
+  of the center island fades and shrinks its content along the travel, until 85 % of it: no empty glass moves (user, 2026-12-27).</li>
 <li><strong>Cross the faces.</strong> In a Morph the outgoing face fades out (fade_out), scales to 0.92 and blurs to 8 px; the
-  incoming face fades in from 50 % of travel, from scale 0.92 and blur 8 px to 1 and 0. Both stay inside the clip.</li>
+  incoming face fades in from 50 % of travel, from scale 0.92 and blur 8 px to 1 and 0. Both stay inside the clip. In
+  the center island the two overlap by 15 % of the travel on either side of that point, so the pill is never empty.</li>
 <li><strong>Stagger entries only.</strong> Children of a growing surface start 8 ms apart; the sixth starts at 40 ms and the rest
   start with it. This is the one time offset in the system. Exits never stagger.</li>
 <li><strong>Source hand-off.</strong> A source that becomes the surface (the center island, a dock icon that opens a window, a banner
@@ -1555,13 +1561,13 @@ focused control as the source; global shortcuts use the island that owns the sur
 <td>P8</td>
 <td>Banner stack</td>
 <td>a banner arrives</td>
-<td>the first Grows at its corner (the screen's end, the bar's side): scale 0.92 -&gt; 1 on open, opacity along it; a second one: the old banner moves 8 away from the bar and scales to 0.96, the new one takes its card; three visible, older ones stack behind</td>
+<td>the first Slides in over the screen's end to its corner (the bar's side) on page, at its full size and opacity; the next message of the same chat changes the text in place, the card does not move; other banners wait behind the shown one, 8 away from the bar and at 0.96, and take the card one after the other when it ends; three visible</td>
 </tr>
 <tr>
 <td>P9</td>
 <td>Banner dismiss</td>
 <td>swipe up / right, timeout</td>
-<td>swipe: follows the finger, release on page with velocity, then fade_out; timeout: Return to its corner on close, scale 1 -&gt; 0.92 with the opacity (§7.5: it has no source on the screen); after a swipe the next one Grows as the first did</td>
+<td>swipe: follows the finger, release on page with velocity; timeout: Slides out over the screen's end on close, the way it came; a banner that arrives while the card leaves turns it round; after a swipe the next one Slides in as the first did</td>
 </tr>
 <tr>
 <td>P10</td>
@@ -1971,8 +1977,10 @@ row says so.</p>
   and draws on; Escape, Super+G or a press on it goes back, and a crashed shell gives it the display back too. With a
   game in a window, or none, Super+G opens the stats card (user, 2026-12-25).
 - <strong>Beside the clock (islands bar):</strong> the stats before it, a live pill as wide as its words (up to 160) after it, 8 from it. The clock
-  is at least 160 wide and grows for its date, and the pills make room (user, 2026-12-27); the
-  clock stays in the middle of the screen. With one of the two turned off, the clock and the other stand in the middle as
+  is at least 160 wide with the time in it and as wide as its content with a song; it grows for its date, its song and its
+  cards, and the pills glide aside (user, 2027-01-02); the clock stays in the middle of the screen. A live pill springs to
+  the width of new words, grows from a round as it comes and fades with its glass as it goes. The playing song is in the
+  clock, so no live pill repeats it; a paused one is theirs. With one of the two turned off, the clock and the other stand in the middle as
   a pair (user, 2026-12-27). The live pill says the most urgent of everything (user, 2026-12-25): what the
   user started (a timer, a copy, a transfer, an install, a paused job), a login code (2 min), an event from 60 min before
   to 10 min in or a Focus with an end, a finished download (5 min), the song, rain within two hours, a meeting that goes
@@ -1995,8 +2003,9 @@ row says so.</p>
   accent round, and its button (a check) stops it. In Andromeda it keeps the pill after the clock until the last timer is
   stopped, before an event and before other running things, which wait as "+1" (user, 2026-12-23). It never shows in the
   clock's island while it counts; when it ends, its notice opens in the corner (§9.11). A press opens the timer card at it (§9.2).
-- <strong>Live capsules (macOS layout):</strong> what runs, in capsules of 160 x 24 before the tray, 8 apart: two from 1600 up,
-  one from 1280, by the bar's width alone. One line, ends 12, everything round 20 with an inset of 2. The first thing that
+- <strong>Live capsules (macOS layout):</strong> what runs, in capsules 24 high before the tray, as wide as their words up to 160, 8 apart: two from 1600
+  up, one from 1280, by the bar's width alone. A capsule springs open as it comes, to the width of new words, and shut as
+  it goes, and the one beside it glides along (user, 2027-01-02). One line, ends 12, everything round 20 with an inset of 2. The first thing that
   runs takes the capsule beside the tray, and one that ends takes its capsule with it: with nothing running the bar has
   none, and no room for one either (user, 2026-12-28). "When Nothing Runs" in their settings keeps them all the time: then
   the first says what the user left, the second what is ahead; one alone says what is about to happen, else what the
@@ -2004,7 +2013,9 @@ row says so.</p>
 - <strong>Narrow bars:</strong> a pill, place or capsule without room for its words becomes its symbol alone, as wide as high, with the
   ring while something counts. A press opens the card of everything live. Pills from 968 to 1224, places from 992 to 1112,
   the capsule below 1280. Nothing live floats over windows in its stead, except a ringing call, and that not while the
-  card is open. A side bar has no pills: its clock shows what runs.
+  card is open. A side bar has no pills: its clock shows what runs. The clock always keeps 104 for the time: the date
+  goes first, and while music plays the title, then the cover, then the waveform. The app's name is cut, then left out.
+  Where a side pill takes the middle of the screen, the clock steps aside into the free room.
 - <strong>Sheets under islands:</strong> 8 below the island, aligned to the island's outer edge (right sheet: right edges equal).
 - <strong>Dock:</strong> 8 from the bottom edge, centred, or a pill of the panel (§9.4). Windows end 8 above it when it is not set to hide.
 - <strong>Tiling:</strong> 8 between windows and between a window and the screen, bar or dock. Maximize keeps the 8 gaps and the
@@ -2151,14 +2162,16 @@ row says so.</p>
 </tr>
 </tbody>
 </table>
-<p><strong>Between live pills</strong> (the clock pill of an islands bar on the top or bottom edge; user, 2026-12-23): the clock pill keeps
-its 160 and its place, and every expanded state is a card of its own, 8 under it (over it on a bottom bar), centred on it,
-336 wide at most. Nothing beside the clock is covered or moves. At rest the pill says, with 8 between the parts: a call
-"phone 04:12 | 14:20", a recording "dot 04:12 | 14:20", a shared screen "Sharing | 14:20"; what does not fit leaves, never
-the other way round. A level replaces the clock inside the pill for its 1.5 s. By itself the card opens only for a ringing
-call or a state the user must act on; else on a press, or on pointing for 150 ms, and it closes 300 ms after the
-pointer leaves. Notifications do not open here but in the corner (§9.11). While the screen is shared the card names no caller. Without glass shapes from the compositor the pill
-itself grows, as elsewhere, and the live pills step back.</p>
+<p><strong>Between live pills</strong> (the clock pill of an islands bar on the top or bottom edge): one living centre (user, 2027-01-02).
+The clock pill itself holds what happens and grows into it: every expanded state is this one pill, stretched on morph and
+back on collapse, with its middle in place. The pills beside it glide along with its edge, 8 from it, while the row has
+room for that; for a wider card they fade out and come back as it closes. At rest the pill says, with 8 between the
+parts: the playing song as cover, title and moving waveform; a call "phone 04:12 | 14:20", a recording "dot 04:12 |
+14:20", a shared screen "Sharing | 14:20"; what does not fit leaves. A new song takes its width on the same spring while
+its title fades in. A level stretches the pill for its 1.5 s. By itself the pill opens only for a level, a ringing call or
+a state the user must act on; else on a press, or on pointing for 150 ms, and it closes 300 ms after the pointer leaves.
+No app of the dock in the bar folds behind "+N" because the pill is open. Notifications do not open here but in the
+corner (§9.11). While the screen is shared the card names no caller.</p>
 <h3 id="ch-9-9-3-control-center-sheet">9.3 Control center sheet</h3>
 <table>
 <thead>
@@ -2674,16 +2687,28 @@ matches the primary action. Values (fields, pop-ups) are rounded rectangles r 8.
 <td>the trailing corner on the bar's side, in every layout (user, 2026-12-28): the upper one, or the lower one over a bottom bar; beside a side bar the upper one. 8 from the bar and from the screen's end, measured from the bar at rest, so a bar that hides changes nothing. It opens past what reaches into the corner (8 from it): a dock, one that hides included, the screenshot preview, a recording's trim card; the preview opens past a banner that was there first. What is on the screen never moves aside. The clock and what opens under it stay where they are, and a level shows beside a banner; with a full-width bar all of them share the corner, and a level or a call covers the banner for as long as it shows</td>
 </tr>
 <tr>
+<td>which notifications get a banner</td>
+<td>people and what is about now: messages, calls, alarms, events, sign-in codes, warnings the user must act on, answers of the desktop to what the user just did. The rest (promotions, shared reels, mail, sync and update notices, tips, what the phone posts silently) goes to the notification center with no banner and no sound; "Always Show Pop-ups" in an app's bell menu lets one through. The desktop posts nothing about normal work, as a program that uses the CPU or keeps the computer awake</td>
+</tr>
+<tr>
 <td>banner</td>
-<td>§9.2; timeout 5 s, hover pauses, calls stay until answered; a newer banner covers the shown one, which comes back with its own 5 s after it; up to 2 wait, their edges 8 lower each as the back cards of a stack (0.96 per step), and a further one leaves the oldest to the notification center; a reply draft with text holds the banner (no timeout, newer banners wait behind it); Enter sends, Esc returns to the actions; after "Sent" the banner closes and the notification with it</td>
+<td>§9.2; timeout 5 s, a critical one 10 s, hover pauses; only a call, a ringing alarm and a nearly empty battery stay until acted on. One banner at a time: the next message of the same chat takes its place on the card, whose first line then counts them ("WhatsApp · 3 messages"); other apps wait, first in first out, and no banner comes back; a critical one takes the card at once. Up to 2 wait, their edges 8 lower each as the back cards of a stack (0.96 per step), and a further one leaves the one that waits longest to the notification center; a reply draft with text holds the banner (no timeout, newer banners wait behind it); Enter sends, Esc returns to the actions; after "Sent" the banner closes and the notification with it</td>
 </tr>
 <tr>
 <td>notification center</td>
 <td>sheet from the center island: w 360, r 28, p 12; cards r 16 (R7), p 12, fill_1; same anatomy as a banner; app groups collapse to 2 peeking cards 8 lower each; "Clear" plain button small per group</td>
 </tr>
 <tr>
-<td>notification center: days, Focus and keys</td>
-<td>groups last heard from before today stand under "Yesterday" and "Earlier" (footnote, label_2), today's under none; while a Focus holds notifications a card on top names it, how many and from which apps, with "Turn Off"; a clear goes at once and "Undo" stays 8 s in the head (Ctrl+Z too), the next clear or closing makes it final; Up and Down choose a card (accent ring 2), Enter opens, Delete clears, Right and Left open and close its stack or text</td>
+<td>notification center: sections</td>
+<td>"Messages", then "Reminders and Alerts" (headings: footnote semibold, label_2), then the quiet ones folded into one row: h 40, r 16, glass_card, "Quiet" headline, its apps footnote label_2, the count with a chevron; a click unfolds them under it, with "Clear" in the row. An app's messages and its quiet notifications are two groups. A folded message shows its newest two lines</td>
+</tr>
+<tr>
+<td>card under the pointer</td>
+<td>the marks (bell, expand, clear: circles 24, g 4) take the place of the age, 4 from the top and 8 from the end, so they end above the title; the age keeps their width free, and nothing on the card moves</td>
+</tr>
+<tr>
+<td>notification center: Focus and keys</td>
+<td>while a Focus holds notifications a card on top names it, how many and from which apps, with "Turn Off"; a clear goes at once and "Undo" stays 8 s in the head (Ctrl+Z too), the next clear or closing makes it final; Up and Down choose a card (accent ring 2), Enter opens, Delete clears, Right and Left open and close its stack or text</td>
 </tr>
 <tr>
 <td>pictures and running tasks</td>
@@ -2695,7 +2720,7 @@ matches the primary action. Values (fields, pop-ups) are rounded rectangles r 8.
 </tr>
 <tr>
 <td>a click opens the app</td>
-<td>a banner or card with a "default" action sends it; without one, or when the app has quit since, the click brings the app's window forward or starts the app; when no app matches, a banner opens the notification center and a card shows its whole text</td>
+<td>a banner or card with a "default" action sends it; without one, or when the app has quit since, the click brings the app's window forward or starts the app; a phone's app that this computer does not have opens the phone's page; when nothing matches, a banner ends and a card shows its whole text</td>
 </tr>
 <tr>
 <td>quiet one app</td>
@@ -3179,15 +3204,15 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 </tr>
 <tr>
 <td>switch user</td>
-<td>only with another account: a pill for one person, h 48, regular glass, left 24, bottom 24, p 8; avatar 32, g 10, name headline over footnote label_2 "Logged in"; with more people a button h 32 on fill_2 at its end, "N more" and a chevron. A press on the person switches</td>
+<td>only with another account: a pill for one person, h 48, regular glass, left 24, bottom 24, p 8; avatar 32, g 10, name headline over footnote label_2 "Logged in"; with more people a button h 32 on fill_2 at its end, "N more" and a chevron. A press anywhere on it opens the people list, also with one person: one stray touch never switches</td>
 </tr>
 <tr>
 <td>people list</td>
-<td>opens over the pill: thick glass, r 20, p 4, w 280, 8 above it, left-aligned with it; rows h 44, r 16, avatar 28, g 12, name headline, "Logged in" footnote label_2 at the end; logged-in people first, then the most recent; five rows, then it scrolls. The power menu shows the same person and list in its own materials</td>
+<td>everybody else on the computer, the person in the pill too; a press on a row switches. Opens over the pill: thick glass, r 20, p 4, w 280, 8 above it, left-aligned with it; rows h 44, r 16, avatar 28, g 12, name headline, "Logged in" footnote label_2 at the end; logged-in people first, then the most recent; five rows, then it scrolls. The power menu shows the same person and list in its own materials</td>
 </tr>
 <tr>
 <td>the row</td>
-<td>Picture has one row along the foot in place of the island, the session button and the pill: its middle 38 above the bottom, every control 40 high, no glass (the shade at the foot is behind it), fill_3 under the pointer. It comes and goes with the field. At the start, 12 in: up to three faces of 24, 19 apart, then the person's name or, with more people, "Other people", which opens the list of all of them; then the session where there is more than one. At the end: the keyboard layout by name (a press takes the next one), the on-screen keyboard, the network, the battery, and power on a 40 circle of fill_2. At rest a low battery is a chip with the other chips</td>
+<td>Picture has one row along the foot in place of the island, the session button and the pill: its middle 38 above the bottom, every control 40 high, no glass (the shade at the foot is behind it), fill_3 under the pointer. It comes and goes with the field. At the start, 12 in: up to three faces of 24, 19 apart, then the person's name or, with more people, "Other people"; a press opens the people list; then the session where there is more than one. At the end: the keyboard layout by name (a press takes the next one), the on-screen keyboard, the network, the battery, and power on a 40 circle of fill_2. At rest a low battery is a chip with the other chips</td>
 </tr>
 <tr>
 <td>keys</td>
@@ -3261,7 +3286,11 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 </tr>
 <tr>
 <td>tray, open</td>
-<td>up to 1240 wide, 16 from the edges; a strip of tiles 176 x 110, g 12, r 12, over the row of the tabs; at the row's end what belongs to the tab (filter, Blur, Dim; Layout, Keep This Look, Same as the other side)</td>
+<td>up to 1240 wide, 16 from the edges; a strip of tiles 176 x 110, g 12, r 12, over the row of the tabs; at the row's end what belongs to the tab (filter, Blur, Dim; Layout, Same as the other side; Snap to zones)</td>
+</tr>
+<tr>
+<td>looks</td>
+<td>a look is a whole screen: the clock with its place and a few widgets; one the user keeps has its picture too. Its tile is the screen made 110 high, with what stands in front of the clock. In order: "Keep This Look" (a plus), "Before", the user's own with a round 24 cross, a line, the ready-made ones. A tap replaces the clock and all widgets of that screen in one step; "Before" is the screen as it was, and stays until the user changes the screen by hand and puts on another look. A ready-made look keeps the picture and brings no widget that shows something private</td>
 </tr>
 <tr>
 <td>tile</td>

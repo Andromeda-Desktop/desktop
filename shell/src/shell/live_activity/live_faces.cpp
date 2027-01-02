@@ -212,7 +212,8 @@ std::optional<LivePlaceFace> LiveFaces::leftFace() {
   }
   const LeftBehind* left = m_services.left;
   std::optional<MprisPlayerInfo> player = m_options.song && m_services.mpris != nullptr ? m_services.mpris->activePlayer() : std::nullopt;
-  if (player.has_value() && player->title.empty()) {
+  if (player.has_value()
+      && (player->title.empty() || (m_clockPlays && player->playbackStatus == PlaybackStatus::Playing))) {
     player.reset();
   }
   const bool playing = player.has_value() && player->playbackStatus == PlaybackStatus::Playing;

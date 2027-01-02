@@ -10,8 +10,8 @@
 #include <cstdint>
 #include <vector>
 
-// The presence of each of N faces of one shape: `shown` arrives from `gate` of the travel, and every other face
-// leaves with the shape until then, so the glass never travels empty.
+// The presence of each of N faces of one shape: round `gate` of the travel `shown` arrives while every other face, which
+// left with the shape until then, goes, so the glass never travels empty.
 template <std::size_t N> class FacePresence {
 public:
   explicit FacePresence(std::size_t shown) { m_faces[shown] = MotionPresence(1.0F); }
@@ -25,9 +25,9 @@ public:
   void travel(std::size_t shown, float t, float gate) noexcept {
     for (std::size_t i = 0; i < N; ++i) {
       if (i == shown) {
-        m_faces[i].enter(t, gate);
+        m_faces[i].enter(t, gate - kCross);
       } else {
-        m_faces[i].leave(t, gate);
+        m_faces[i].leave(t, gate + kCross);
       }
     }
   }
@@ -35,6 +35,8 @@ public:
   [[nodiscard]] float operator[](std::size_t face) const noexcept { return m_faces[face].value(); }
 
 private:
+  // Of the travel, on both sides of the gate: there the two faces are drawn over each other.
+  static constexpr float kCross = 0.15F;
   std::array<MotionPresence, N> m_faces;
 };
 

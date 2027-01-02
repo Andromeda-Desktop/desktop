@@ -504,6 +504,7 @@ _noctalia_source_paths = [
   'src/notification/focus_timer.cpp',
   'src/notification/focus_triggers.cpp',
   'src/notification/notification_display_name.cpp',
+  'src/notification/notification_kind.cpp',
   'src/notification/notification_link.cpp',
   'src/notification/verification_code.cpp',
   'src/pipewire/pipewire_service.cpp',
@@ -2069,6 +2070,7 @@ if build_tests
       'notification_history_utf8',
       'notification_inline_reply',
       'notification_internal_history',
+      'notification_kind',
       'notification_link',
       'notification_owner_model',
       'notification_popup',
@@ -2425,6 +2427,7 @@ if build_tests
     'bar': [
       'bar_eye_mind',
       'bar_fixed_start',
+      'bar_frost',
       'bar_ink',
       'bar_scrim',
       'bar_symbol_margin',

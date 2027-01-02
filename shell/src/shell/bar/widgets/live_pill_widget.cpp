@@ -30,7 +30,11 @@ LivePillWidget::LivePillWidget(Side side, Services services, ConfigService& conf
                                              },
                                          }) {}
 
-LivePillWidget::~LivePillWidget() = default;
+LivePillWidget::~LivePillWidget() {
+  if (m_animations != nullptr) {
+    m_animations->cancelForOwner(this);
+  }
+}
 
 void LivePillWidget::create() {
   m_view = std::make_unique<LivePlaceView>(
@@ -48,7 +52,10 @@ void LivePillWidget::create() {
   sync();
 }
 
-bool LivePillWidget::vacant() const noexcept { return m_view == nullptr || !m_view->face().has_value(); }
+bool LivePillWidget::speaks() const noexcept { return m_view != nullptr && m_view->face().has_value(); }
+
+// A pill that leaves keeps its glass until it has faded.
+bool LivePillWidget::vacant() const noexcept { return !speaks() && m_presence <= 0.0F; }
 
 void LivePillWidget::doLayout(Renderer& renderer, float containerWidth, float /*containerHeight*/) {
   if (m_view == nullptr) {
@@ -65,7 +72,69 @@ void LivePillWidget::doLayout(Renderer& renderer, float containerWidth, float /*
     return;
   }
   // The root is the whole pill: the bar gives it no inset of its own.
-  m_view->layout(renderer, root()->x(), width(renderer), std::round(Tokens::sizeControlM * m_contentScale));
+  place(renderer, std::round(Tokens::sizeControlM * m_contentScale));
+}
+
+void LivePillWidget::place(Renderer& renderer, float height) {
+  // The bar builds its pills anew on every change of a setting: one that had something to say is simply there.
+  const bool first = m_drawn <= 0.0F;
+  const float to = width(renderer);
+  m_view->layout(renderer, root()->x(), to, height);
+  const bool comes = speaks() && !std::exchange(m_there, speaks());
+  if (comes && m_presence <= 0.0F && m_drawn > 0.0F && m_animations != nullptr) {
+    m_animations->cancel(std::exchange(m_widthId, 0));
+    m_drawn = std::min(height, to);
+    m_goal = m_drawn;
+  }
+  if (m_animations == nullptr || m_drawn <= 0.0F || m_dot) {
+    if (m_animations != nullptr) {
+      m_animations->cancel(std::exchange(m_widthId, 0));
+    }
+    m_drawn = to;
+    m_goal = to;
+  } else if (std::abs(to - m_goal) >= 0.5F) {
+    m_goal = to;
+    m_widthId = m_animations->drive(
+        m_widthId, m_drawn, to, Style::spring(to > m_drawn ? Tokens::springMorph : Tokens::springCollapse),
+        [this, height](float v) {
+          m_drawn = std::max(0.0F, v);
+          m_view->holdEnd(m_drawn);
+          resizeLaidOut(m_drawn, height);
+        },
+        [this] {
+          m_widthId = 0;
+          root()->setClipChildren(false);
+        },
+        this, 0.0F, Unit::Px
+    );
+  }
+  root()->setClipChildren(m_widthId != 0);
+  m_view->holdEnd(m_drawn);
+  root()->setSize(m_drawn, height);
+  showPresence(!first);
+}
+
+void LivePillWidget::showPresence(bool animate) {
+  const float to = speaks() ? 1.0F : 0.0F;
+  const auto apply = [this](float v) {
+    m_presence = std::clamp(v, 0.0F, 1.0F);
+    layoutBoundsNode()->setOpacity(m_presence);
+  };
+  if (m_animations == nullptr || !animate) {
+    apply(to);
+    return;
+  }
+  if (m_presenceId == 0 && m_presence == to) {
+    return;
+  }
+  m_presenceId = m_animations->drive(
+      m_presenceId, m_presence, to, Style::spring(to > 0.0F ? Tokens::springFade : Tokens::springFadeOut),
+      [this, apply](float v) {
+        apply(v);
+        resizeLaidOut(m_drawn, root()->height()); // the bar fades the island along
+      },
+      [this] { m_presenceId = 0; }, this
+  );
 }
 
 float LivePillWidget::width(Renderer& renderer) {
@@ -73,7 +142,7 @@ float LivePillWidget::width(Renderer& renderer) {
     return std::round(Tokens::sizeControlM * m_contentScale);
   }
   const float widest = std::round(Tokens::componentIslandCenterRestWidth * m_contentScale);
-  if (vacant()) {
+  if (!speaks()) {
     return m_width > 0.0F ? m_width : widest; // its room stays
   }
   const float words = std::min(widest, m_view->pillWidth(renderer));
@@ -87,7 +156,7 @@ void LivePillWidget::doUpdate(Renderer& renderer) {
   }
   m_view->setAnimationManager(m_animations);
   sync();
-  m_view->layout(renderer, root()->x(), width(renderer), root()->height());
+  place(renderer, root()->height());
 }
 
 void LivePillWidget::setCovered(bool covered) {
@@ -196,7 +265,7 @@ void LivePillWidget::act() {
 }
 
 std::string LivePillWidget::describe() const {
-  if (vacant()) {
+  if (!speaks()) {
     return "-";
   }
   const LivePlaceFace& face = *m_view->face();

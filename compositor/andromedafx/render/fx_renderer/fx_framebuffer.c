@@ -550,7 +550,8 @@ bool fx_renderer_trim_client_imports(struct fx_renderer* renderer, int64_t now_m
     }
     // Without a lock no texture shows the buffer: the client draws over it before it commits it again. Held by more
     // than its textures, a display plane shows it, and a copy would not give it back to the client.
-    if (buffer->buffer->n_locks > 0
+    if (renderer->submits_lock_imports
+        && buffer->buffer->n_locks > 0
         && buffer->buffer->n_locks == texture_count(buffer)
         && renderer->shadow_bytes + shadow_size(buffer) <= FX_SHADOW_BUDGET_BYTES
         && shadow_copyable(buffer)

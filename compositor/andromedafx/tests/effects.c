@@ -2716,8 +2716,8 @@ static bool test_backdrop_probe_frame(struct fixture* fixture) {
 }
 
 // Two probes drawn in one batch over a texture whose halves differ: each must read its own half, not its neighbour's
-// slot of the shared readback.
-static bool test_backdrop_probe_batch(struct fixture* fixture) {
+// slot of the shared readback, also when the second is a long one, whose rows are wider.
+static bool test_backdrop_probe_batch(struct fixture* fixture, bool second_long) {
   static const uint8_t halves[2][4] = {{200, 100, 50, 255}, {20, 240, 90, 255}};
   uint8_t pixels[8 * 8 * 4];
   for (int i = 0; i < 8 * 8; i++) {
@@ -2726,6 +2726,7 @@ static bool test_backdrop_probe_batch(struct fixture* fixture) {
   struct fx_backdrop_probe* probes[2] = {
       fx_backdrop_probe_create(fixture->renderer), fx_backdrop_probe_create(fixture->renderer)
   };
+  fx_backdrop_probe_set_long(probes[1], second_long);
   struct wlr_texture* source = wlr_texture_from_pixels(fixture->renderer, DRM_FORMAT_ABGR8888, 8 * 4, 8, 8, pixels);
   struct wlr_buffer* target = create_output_buffer(fixture, DRM_FORMAT_ARGB8888, TEST_WIDTH, TEST_HEIGHT);
   struct wlr_render_pass* pass = probes[0] != NULL && probes[1] != NULL && source != NULL && target != NULL
@@ -6959,7 +6960,7 @@ int main(int argc, char* argv[]) {
   } else if (strcmp(argv[1], "backdrop-probe-frame") == 0) {
     ok = test_backdrop_probe_frame(&fixture);
   } else if (strcmp(argv[1], "backdrop-probe-batch") == 0) {
-    ok = test_backdrop_probe_batch(&fixture);
+    ok = test_backdrop_probe_batch(&fixture, false) && test_backdrop_probe_batch(&fixture, true);
   } else if (strcmp(argv[1], "faded-blur") == 0) {
     ok = test_faded_blur(&fixture);
   } else if (strcmp(argv[1], "shared-blur") == 0) {

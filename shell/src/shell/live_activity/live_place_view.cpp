@@ -209,6 +209,7 @@ bool LivePlaceView::show(std::optional<LivePlaceFace> face) {
       button->setEnabled(false);
       button->setTabStop(false);
     }
+    m_waits = old.opacity > 0.0F && m_face.has_value();
     fade(old, 0.0F);
     m_front = 1 - m_front;
   }
@@ -333,9 +334,18 @@ void LivePlaceView::fade(Side& side, float to) {
     side.root->setVisible(true);
   }
   m_animations->cancelForOwner(side.root);
-  m_animations->animateSpring(
-      side.opacity, to, Style::spring(to > 0.0F ? Tokens::springFade : Tokens::springFadeOut), apply, {}, side.root
-  );
+  if (to > 0.0F && m_waits) {
+    // Both faces stand in the same place: the new words come when the old ones are all but gone.
+    constexpr float kGate = 0.5F;
+    m_animations->animateSpring(
+        side.opacity > 0.0F ? kGate + side.opacity * (1.0F - kGate) : 0.0F, 1.0F, Style::spring(Tokens::springFade),
+        [apply](float v) { apply(std::clamp((v - kGate) / (1.0F - kGate), 0.0F, 1.0F)); }, {}, side.root
+    );
+  } else {
+    m_animations->animateSpring(
+        side.opacity, to, Style::spring(to > 0.0F ? Tokens::springFade : Tokens::springFadeOut), apply, {}, side.root
+    );
+  }
   if (m_callbacks.redraw) {
     m_callbacks.redraw();
   }
@@ -396,9 +406,33 @@ void LivePlaceView::layout(Renderer& renderer, float x, float width, float heigh
   for (Side& side : m_sides) {
     side.root->setPosition(0.0F, 0.0F);
     side.root->setSize(width, height);
-    if (side.root->visible()) {
+    if (side.root->visible() || &side == &m_sides[m_front]) { // a face that waits for the old one is not visible yet
       layoutSide(renderer, side, width);
     }
+  }
+}
+
+// Narrower than high it is on its way in or out, and its fill goes with it.
+void LivePlaceView::stretch(float x, float width) {
+  m_root->setPosition(x, 0.0F);
+  m_root->setFrameSize(width, m_root->height());
+  m_root->setClipChildren(true);
+  m_root->setOpacity(std::clamp(width / std::max(1.0F, m_root->height()), 0.0F, 1.0F));
+  holdEnd(width);
+  m_wash->setFrameSize(width, m_root->height());
+  if (m_plate != nullptr) {
+    m_plate->setFrameSize(width, m_root->height());
+    m_plate->setVisible(width > 0.0F);
+  }
+}
+
+void LivePlaceView::holdEnd(float width) {
+  const float height = m_root->height();
+  for (Side& side : m_sides) {
+    // It never passes the lead: in a pill that narrow it is not there yet.
+    const float moved = std::max(width - side.root->width(), height - side.root->width());
+    side.action->setTranslation(moved, 0.0F);
+    side.action->setOpacity(std::clamp((width - height) / std::max(1.0F, height), 0.0F, 1.0F));
   }
 }
 
@@ -489,13 +523,15 @@ float LivePlaceView::pillWidth(Renderer& renderer) {
   Side& side = m_sides[m_front];
   setPillWords(side);
   const bool action = side.action->visible();
-  const float round = kPillInset + kPillRound + kPillGap;
+  const bool capsule = m_form == Form::Capsule;
+  const float end = capsule ? kCapsuleEnd : kPillEnd;
+  const float round = (capsule ? kCapsuleInset + kCapsuleRound : kPillInset + kPillRound) + kPillGap;
   float width = 0.0F;
   if (action || side.ring->visible() || side.alert) {
-    width = (round + (action ? round : kPillEnd)) * m_scale;
+    width = (round + (action ? round : end)) * m_scale;
   } else {
     side.glyph->measure(renderer);
-    width = (2.0F * kPillEnd + kPillGap) * m_scale + side.glyph->width();
+    width = (2.0F * end + kPillGap) * m_scale + side.glyph->width();
   }
   side.title->setMaxWidth(kWhole);
   side.title->measure(renderer);
@@ -536,8 +572,8 @@ void LivePlaceView::layoutPill(Renderer& renderer, Side& side, float width) {
   if (roundLead) {
     layoutLead(renderer, side, inset * m_scale + round * 0.5F, round);
     from = (inset + roundSize + kPillGap) * m_scale;
-    if (capsule || action) {
-      to = width - from; // the words are centred between the lead and its mirror image; a capsule keeps its size
+    if (action) {
+      to = width - from; // the words are centred between the lead and its mirror image
     }
   }
   const float symbol = roundLead ? 0.0F : side.glyph->width() + kPillGap * m_scale;

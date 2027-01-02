@@ -16,11 +16,12 @@
 #include "notification/verification_code.h"
 #include "render/scene/hover_tracker.h"
 #include "render/scene/input_area.h"
+#include "shell/notifications/newest_lines.h"
 #include "shell/notifications/notification_icon.h"
 #include "shell/notifications/notification_reply_field.h"
+#include "shell/notifications/open_sender.h"
 #include "ui/controls/input.h"
 #include "shell/panel/panel_manager.h"
-#include "system/app_open.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/flex.h"
@@ -160,7 +161,7 @@ void NotificationCenterPanel::onOpen(std::string_view /*context*/) {
     if (event != NotificationEvent::Closed && !n.progress.has_value()) {
       m_hidden.erase(n.id); // new words under a cleared id are a new notification; the next step of a task is not
     }
-    if (event == NotificationEvent::Added) {
+    if (event == NotificationEvent::Added || event == NotificationEvent::Listed) {
       m_notifications->markNotificationHistorySeen();
     }
     PanelManager::instance().refresh();
@@ -173,10 +174,11 @@ void NotificationCenterPanel::onClose() {
   }
   m_eventToken.reset();
   commitClear();
-  m_selected = 0;
+  m_selected = {};
   m_revealSelected = false;
   m_undo = nullptr;
   m_openGroups.clear();
+  m_quietOpen = false;
   m_expanded.clear();
   m_clearAll = nullptr;
   m_column = nullptr;
@@ -188,6 +190,7 @@ void NotificationCenterPanel::onClose() {
   m_focusReply = false;
   m_copiedId = 0;
   m_cards.clear();
+  m_stops.clear();
   m_peeks.clear();
   m_reflow.clear();
   m_icons.clear();
@@ -267,6 +270,7 @@ std::string NotificationCenterPanel::contentKey() const {
   for (const AppMute& mute : m_notifications->mutedApps()) {
     key += std::format("!{}{}", mute.app, mute.untilEpochSec.value_or(0));
   }
+  key += m_quietOpen ? "q" : "";
   for (const std::uint32_t id : m_expanded) {
     key += std::format("~{}", id);
   }
@@ -314,6 +318,7 @@ void NotificationCenterPanel::rebuild() {
     marksShown[card.id] = card.marks->shown;
   }
   m_cards.clear();
+  m_stops.clear();
   m_peeks.clear();
   m_icons.clear();
   m_pictures.clear();
@@ -344,19 +349,33 @@ void NotificationCenterPanel::rebuild() {
     m_reflow.add("empty", empty.get());
     m_list->addChild(std::move(empty));
   } else {
-    // Today needs no heading; each earlier day says its name once, above the first app last heard from that day.
-    nc::Day day = nc::Day::Today;
-    for (const nc::Group& group : groups) {
-      if (const nc::Day at = nc::dayOf(*group.items.front(), std::chrono::system_clock::now()); at > day) {
-        day = at;
-        addHeading(*m_list, i18n::tr(at == nc::Day::Yesterday ? "control-center.notifications.filter.yesterday"
-                                                              : "control-center.detail.notifications.earlier"));
+    for (auto from = groups.begin(); from != groups.end();) {
+      const NotificationKind kind = from->kind;
+      const auto end = std::find_if(from, groups.end(), [kind](const nc::Group& g) { return g.kind != kind; });
+      bool open = true;
+      switch (kind) {
+      case NotificationKind::Message:
+        addHeading(*m_list, i18n::tr("control-center.detail.notifications.messages"));
+        break;
+      case NotificationKind::Alert:
+        addHeading(*m_list, i18n::tr("control-center.detail.notifications.alerts"));
+        break;
+      case NotificationKind::Quiet:
+        open = m_quietOpen || std::any_of(from, end, [this](const nc::Group& g) {
+          return m_replyId != 0 && std::ranges::contains(g.items, m_replyId, &Notification::id);
+        });
+        addQuietRow(*m_list, {from, end}, open);
+        break;
       }
-      addGroup(*m_list, group);
+      for (; from != end; ++from) {
+        if (open) {
+          addGroup(*m_list, *from);
+        }
+      }
     }
   }
-  if (std::ranges::find(m_cards, m_selected, &Card::id) == m_cards.end()) {
-    m_selected = 0;
+  if (!std::ranges::contains(m_stops, m_selected, &StopNode::stop)) {
+    m_selected = {};
   }
   styleSelected();
   // The pointer reaches the new cards after their layout; until then the marks stay as they were.
@@ -513,7 +532,9 @@ std::unique_ptr<Flex> NotificationCenterPanel::makeCard(const Notification& n) {
       {.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale, .fillWidth = true},
       ui::label({.text = std::move(source), .fontSize = small, .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 1,
                  .flexGrow = 1.0F}),
-      ui::label({.out = &entry.marks->age,.text = nc::ageText(n), .fontSize = small, .color = colorSpecFromRole(ColorRole::Label2)})
+      // As wide as the three marks that take its place, so they never lie on the app's name.
+      ui::label({.out = &entry.marks->age, .text = nc::ageText(n), .fontSize = small, .color = colorSpecFromRole(ColorRole::Label2),
+                 .minWidth = (3.0F * Tokens::sizeControlS + Tokens::spaceP4) * scale, .textAlign = TextAlign::End})
   );
   auto text = ui::column({.align = FlexAlign::Stretch, .fillWidth = true}, std::move(top));
   text->setFlexGrow(1.0F);
@@ -536,6 +557,9 @@ std::unique_ptr<Flex> NotificationCenterPanel::makeCard(const Notification& n) {
         .maxLines = entry.expanded ? 0 : 2,
         .configure = [scale](Label& l) { l.setLineHeight(Tokens::typeFootnote.line * scale); },
     }));
+    if (!entry.expanded && notificationKind(n) == NotificationKind::Message) {
+      entry.chat = n.body;
+    }
   }
   if (picture) {
     auto view = std::make_unique<Image>();
@@ -660,6 +684,7 @@ std::unique_ptr<Flex> NotificationCenterPanel::makeCard(const Notification& n) {
   });
   entry.node = card.get();
   m_cards.push_back(entry);
+  m_stops.push_back({.stop = {.kind = Stop::Kind::Card, .id = n.id}, .node = entry.node});
   return card;
 }
 
@@ -673,6 +698,46 @@ void NotificationCenterPanel::addHeading(Flex& list, std::string text) {
   m_reflow.add(key, row.get());
   row->setPadding(Tokens::spaceP4 * scale, Tokens::spaceP4 * scale, 0.0F, Tokens::spaceP4 * scale);
   list.addChild(std::move(row));
+}
+
+void NotificationCenterPanel::addQuietRow(Flex& list, std::span<const nc::Group> groups, bool open) {
+  const float scale = contentScale();
+  std::vector<std::uint32_t> ids;
+  std::string apps;
+  for (const nc::Group& group : groups) {
+    for (const Notification* n : group.items) {
+      ids.push_back(n->id);
+    }
+    apps += (apps.empty() ? "" : ", ") + group.label;
+  }
+  const auto toggle = [this, open] { setQuietOpen(!open); };
+  auto row = ui::row(
+      {.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale, .minHeight = Tokens::sizeControlL * scale, .fillWidth = true},
+      ui::label({.text = i18n::tr("control-center.detail.notifications.quiet"), .fontSize = Tokens::typeHeadline.size * scale,
+                 .fontWeight = static_cast<FontWeight>(Tokens::typeHeadline.weight), .color = colorSpecFromRole(ColorRole::Label1)}),
+      ui::label({.text = open ? std::string{} : std::move(apps), .fontSize = Tokens::typeFootnote.size * scale,
+                 .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 1, .flexGrow = 1.0F})
+  );
+  row->setPadding(0.0F, Tokens::spaceP4 * scale, 0.0F, Tokens::spaceP12 * scale);
+  const std::string count = std::to_string(ids.size());
+  if (open) {
+    row->addChild(plainPill(i18n::tr("control-center.detail.notifications.clear"), scale, [this, ids = std::move(ids)] { clearItems(ids); }));
+  }
+  row->addChild(plainPill(count, scale, toggle, open ? "chevron-up" : "chevron-down"));
+  auto area = std::make_unique<CardArea>();
+  area->setCursorShape(CursorShape::Pointer);
+  area->setOnClick([toggle](const InputArea::PointerData&) { toggle(); });
+  area->addChild(std::move(row));
+  auto card = ui::column({.align = FlexAlign::Stretch, .fillWidth = true}, std::move(area));
+  styleCard(*card, scale);
+  m_reflow.add("quiet", card.get());
+  m_stops.push_back({.stop = {.kind = Stop::Kind::QuietRow}, .node = card.get()});
+  list.addChild(std::move(card));
+}
+
+void NotificationCenterPanel::setQuietOpen(bool open) {
+  m_quietOpen = open;
+  requestRebuild();
 }
 
 void NotificationCenterPanel::addFocusCard(Flex& list) {
@@ -724,14 +789,18 @@ void NotificationCenterPanel::addFocusCard(Flex& list) {
 void NotificationCenterPanel::clearItems(std::vector<std::uint32_t> ids) {
   commitClear();
   // The keys go on from the card that takes the cleared one's place.
-  if (const auto at = std::ranges::find(m_cards, m_selected, &Card::id); at != m_cards.end() && std::ranges::contains(ids, m_selected)) {
-    const auto left = [&ids](const Card& card) { return !std::ranges::contains(ids, card.id); };
-    auto next = std::find_if(at, m_cards.end(), left);
-    if (next == m_cards.end()) {
-      const auto before = std::find_if(std::make_reverse_iterator(at), m_cards.rend(), left);
-      m_selected = before != m_cards.rend() ? before->id : 0;
+  const auto at = std::ranges::find(m_stops, m_selected, &StopNode::stop);
+  if (at != m_stops.end() && m_selected.kind == Stop::Kind::Card && std::ranges::contains(ids, m_selected.id)) {
+    const auto cardLeft = [&ids](const StopNode& s) { return s.stop.kind == Stop::Kind::Card && !std::ranges::contains(ids, s.stop.id); };
+    // The open Quiet row goes with the last card under it.
+    const auto left = [&](const StopNode& s) {
+      return s.stop.kind == Stop::Kind::QuietRow ? !m_quietOpen || std::any_of(at, m_stops.end(), cardLeft) : cardLeft(s);
+    };
+    if (const auto next = std::find_if(at, m_stops.end(), left); next != m_stops.end()) {
+      m_selected = next->stop;
     } else {
-      m_selected = next->id;
+      const auto before = std::find_if(std::make_reverse_iterator(at), m_stops.rend(), left);
+      m_selected = before != m_stops.rend() ? before->stop : Stop{};
     }
   }
   m_hidden.insert(ids.begin(), ids.end());
@@ -763,17 +832,17 @@ void NotificationCenterPanel::undoClear() {
   requestRebuild();
 }
 
-void NotificationCenterPanel::select(std::uint32_t id) {
-  m_selected = id;
-  m_revealSelected = id != 0;
+void NotificationCenterPanel::select(Stop stop) {
+  m_selected = stop;
+  m_revealSelected = true;
   styleSelected();
   PanelManager::instance().requestLayout();
 }
 
 void NotificationCenterPanel::styleSelected() {
-  for (const Card& card : m_cards) {
-    const bool on = card.id == m_selected;
-    card.node->setBorder(on ? focusRingColorSpec() : colorSpecFromRole(ColorRole::GlassCardEdge),
+  for (const StopNode& row : m_stops) {
+    const bool on = row.stop == m_selected;
+    row.node->setBorder(on ? focusRingColorSpec() : colorSpecFromRole(ColorRole::GlassCardEdge),
                          (on ? Style::focusRingWidth : 0.5F) * contentScale());
   }
 }
@@ -786,20 +855,50 @@ bool NotificationCenterPanel::handleGlobalKey(std::uint32_t sym, std::uint32_t m
     undoClear();
     return true;
   }
-  if (m_cards.empty() || modifiers != 0) {
+  if (m_stops.empty() || modifiers != 0) {
     return false;
   }
-  const auto at = std::ranges::find(m_cards, m_selected, &Card::id);
   if (sym == XKB_KEY_Down || sym == XKB_KEY_Up) {
-    if (at == m_cards.end()) {
-      select(sym == XKB_KEY_Down ? m_cards.front().id : m_cards.back().id);
-    } else if (sym == XKB_KEY_Down && std::next(at) != m_cards.end()) {
-      select(std::next(at)->id);
-    } else if (sym == XKB_KEY_Up && at != m_cards.begin()) {
-      select(std::prev(at)->id);
+    const auto stop = std::ranges::find(m_stops, m_selected, &StopNode::stop);
+    if (stop == m_stops.end()) {
+      select(sym == XKB_KEY_Down ? m_stops.front().stop : m_stops.back().stop);
+    } else if (sym == XKB_KEY_Down && std::next(stop) != m_stops.end()) {
+      select(std::next(stop)->stop);
+    } else if (sym == XKB_KEY_Up && stop != m_stops.begin()) {
+      select(std::prev(stop)->stop);
     }
     return true;
   }
+  switch (m_selected.kind) {
+  case Stop::Kind::None:
+    return false;
+  case Stop::Kind::Card:
+    return handleCardKey(sym, m_selected.id);
+  case Stop::Kind::QuietRow:
+    return handleQuietRowKey(sym);
+  }
+  return false;
+}
+
+bool NotificationCenterPanel::handleQuietRowKey(std::uint32_t sym) {
+  switch (sym) {
+  case XKB_KEY_Return:
+  case XKB_KEY_KP_Enter:
+    setQuietOpen(!m_quietOpen);
+    return true;
+  case XKB_KEY_Right:
+    setQuietOpen(true);
+    return true;
+  case XKB_KEY_Left:
+    setQuietOpen(false);
+    return true;
+  default:
+    return false;
+  }
+}
+
+bool NotificationCenterPanel::handleCardKey(std::uint32_t sym, std::uint32_t id) {
+  const auto at = std::ranges::find(m_cards, id, &Card::id);
   if (at == m_cards.end()) {
     return false;
   }
@@ -808,26 +907,26 @@ bool NotificationCenterPanel::handleGlobalKey(std::uint32_t sym, std::uint32_t m
   switch (sym) {
   case XKB_KEY_Return:
   case XKB_KEY_KP_Enter:
-    openCard(m_selected);
+    openCard(id);
     return true;
   case XKB_KEY_Delete:
   case XKB_KEY_BackSpace:
-    clearItems({m_selected});
+    clearItems({id});
     return true;
   case XKB_KEY_Right:
     if (stacked && !m_openGroups.contains(group)) {
       m_openGroups.insert(group);
       requestRebuild();
     } else if (!at->expanded && at->marks->expandable) {
-      toggleExpanded(m_selected);
+      toggleExpanded(id);
     }
     return true;
   case XKB_KEY_Left:
     if (at->expanded) {
-      toggleExpanded(m_selected);
+      toggleExpanded(id);
     } else if (stacked && m_openGroups.contains(group)) {
       const auto front = std::ranges::find(m_cards, group, &Card::group);
-      m_selected = front->id;
+      m_selected = {.kind = Stop::Kind::Card, .id = front->id};
       m_openGroups.erase(group);
       requestRebuild();
     }
@@ -912,10 +1011,12 @@ void NotificationCenterPanel::openCard(std::uint32_t id) {
     return;
   }
   // Another app sent no action, or it has gone since. The shell's own message without one only unfolds.
-  if (n.origin != NotificationOrigin::Internal
-      && (app_open::open(m_platform, n.desktopEntry.value_or("")) || app_open::open(m_platform, n.appName))) {
-    PanelManager::instance().closePanel();
-    return;
+  if (n.origin != NotificationOrigin::Internal) {
+    switch (notification_sender::open(m_platform, n.desktopEntry.value_or(""), n.appName)) {
+    case notification_sender::Opened::App: PanelManager::instance().closePanel(); return;
+    case notification_sender::Opened::PhonePage: return;
+    case notification_sender::Opened::Nothing: break;
+    }
   }
   if (const auto card = std::ranges::find(m_cards, id, &Card::id); card != m_cards.end() && card->marks->expandable) {
     toggleExpanded(id);
@@ -984,6 +1085,12 @@ void NotificationCenterPanel::doLayout(Renderer& renderer, float width, float he
   const float scale = contentScale();
   // Card padding, icon tile and gap beside the text column.
   const float pictureWidth = std::max(1.0F, width - (3.0F * Tokens::spaceP12 + Tokens::sizeControlM) * scale);
+  for (Card& card : m_cards) {
+    if (card.body != nullptr && !card.chat.empty()) {
+      card.body->setMaxWidth(pictureWidth);
+      card.older = showNewestLines(*card.body, card.chat, renderer);
+    }
+  }
   for (Picture& picture : m_pictures) {
     picture.image->setSize(pictureWidth, notificationPictureHeight(*picture.raw, pictureWidth / scale) * scale);
     if (!std::exchange(picture.done, true)) {
@@ -1003,13 +1110,15 @@ void NotificationCenterPanel::doLayout(Renderer& renderer, float width, float he
     marks.clear->layout(renderer);
     marks.expand->layout(renderer);
     marks.quiet->layout(renderer);
+    // On the line of the age, above the title.
     const float inset = Tokens::spaceP8 * scale;
-    marks.clear->setPosition(card.node->width() - inset - marks.clear->width(), inset);
-    marks.expand->setPosition(marks.clear->x() - Tokens::spaceP4 * scale - marks.expand->width(), inset);
+    const float top = Tokens::spaceP4 * scale;
+    marks.clear->setPosition(card.node->width() - inset - marks.clear->width(), top);
+    marks.expand->setPosition(marks.clear->x() - Tokens::spaceP4 * scale - marks.expand->width(), top);
     // Whether the text was cut is known only after this layout.
-    marks.expandable = card.expanded || card.title->ellipsized() || (card.body != nullptr && card.body->ellipsized());
+    marks.expandable = card.expanded || card.older || card.title->ellipsized() || (card.body != nullptr && card.body->ellipsized());
     marks.quiet->setPosition(
-        (marks.expandable ? marks.expand : marks.clear)->x() - Tokens::spaceP4 * scale - marks.quiet->width(), inset
+        (marks.expandable ? marks.expand : marks.clear)->x() - Tokens::spaceP4 * scale - marks.quiet->width(), top
     );
     marks.apply();
   }
@@ -1027,7 +1136,7 @@ void NotificationCenterPanel::doLayout(Renderer& renderer, float width, float he
     peek.card->setSize(w, h);
   }
   // Keep the card the keys chose in view.
-  if (const auto at = std::ranges::find(m_cards, m_selected, &Card::id); std::exchange(m_revealSelected, false) && at != m_cards.end()) {
+  if (const auto at = std::ranges::find(m_stops, m_selected, &StopNode::stop); std::exchange(m_revealSelected, false) && at != m_stops.end()) {
     float x = 0.0F;
     float cardY = 0.0F;
     float listY = 0.0F;

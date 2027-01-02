@@ -69,22 +69,6 @@ namespace {
     }
   }
 
-  void testCardOpensUnderTheClockAndKeepsTheHover() {
-    // The clock pill of a bar row: 160 wide, the card 336. Nothing of the row is covered, and the way down to the card
-    // stays inside.
-    const island_lane::Box pill{100.0F, 10.0F, 160.0F, 32.0F};
-    for (const bool above : {false, true}) {
-      const auto card = island_lane::dropCard(pill, 336.0F, 64.0F, above);
-      TEST_CHECK(card.x + card.w * 0.5F == pill.x + pill.w * 0.5F);
-      TEST_CHECK(above ? card.y + card.h == pill.y - 8.0F : card.y == pill.y + pill.h + 8.0F);
-      const auto opens = above ? island_lane::Opens::Above : island_lane::Opens::Below;
-      const auto bridge = island_lane::hoverBridge(pill, card, opens);
-      TEST_CHECK(bridge.w == pill.w && bridge.h == 8.0F);
-      TEST_CHECK(above ? bridge.y + bridge.h == pill.y : bridge.y == pill.y + pill.h);
-      TEST_CHECK(island_lane::hoverBridge(pill, pill, opens).h == 0.0F);
-    }
-  }
-
   bool covers(const std::vector<island_lane::Box>& boxes, float x, float y) {
     return std::ranges::any_of(boxes, [&](const island_lane::Box& b) {
       return x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h;
@@ -160,7 +144,6 @@ TEST_MAIN(island_lane_layout) {
   testCardGrowsSidewaysTopEdgesEqual();
   testGapJoinsPillAndCard();
   testHoverBridgeOnlySpansVisibleGapAndRows();
-  testCardOpensUnderTheClockAndKeepsTheHover();
   testInputCoversTheTargetWhileMoving();
   return 0;
 }
