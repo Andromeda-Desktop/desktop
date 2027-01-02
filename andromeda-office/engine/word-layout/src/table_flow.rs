@@ -687,6 +687,9 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, t: &wordcraft_doc
                 (true, false) => table::split_row(cur, nested_keep_cut(ctx.doc, cur, room)).or_else(|| table::split_row(cur, room)),
             };
             match split {
+                // All its text is on this page, and only the empty paragraph that ends a cell after a table in it is not:
+                // it stays whole, as in Word.
+                Some((a, b)) if t.rows.get(ri).is_some_and(ends_after_table) && only_ends(&b) && !only_ends(&a) => break,
                 Some((a, b)) => {
                     place(pb, &a, (x, fragment_bottom), true);
                     table_notes(ctx, pb, &a.items);
@@ -735,6 +738,28 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, t: &wordcraft_doc
     pb.beside_table = ran_on;
 }
 
+/// Whether a cell of the row ends in a table and the empty paragraph that has to follow one.
+fn ends_after_table(row: &wordcraft_doc::Row) -> bool {
+    row.cells.iter().any(|c| {
+        let mut last = c.blocks.iter().rev();
+        last.next().and_then(|b| b.as_para()).is_some_and(|p| p.text.is_empty()) && last.next().is_some_and(|b| b.as_para().is_none())
+    })
+}
+
+/// Whether a part of a row holds no more than the end of a cell: nothing, or one line without letters.
+fn only_ends(row: &table::RowLayout) -> bool {
+    let mut lines = 0;
+    let bare = row.items.iter().all(|item| match item {
+        Placed::Lines { para, l0, l1, .. } => para.lines.get(*l0..*l1).is_some_and(|here| {
+            lines += here.len();
+            para.label.is_none() && here.iter().all(|l| para.clusters.get(l.c0..l.c1).is_some_and(|c| c.iter().all(|c| c.adv == 0.0)))
+        }),
+        Placed::Fill { .. } | Placed::Rule { .. } | Placed::Cell { .. } => true,
+        _ => false,
+    });
+    bare && lines <= 1 && row.height < 20.0
+}
+
 /// The most space a table's own space above or below can add, points (22 inches, Word's
 /// largest paragraph spacing).
 const MAX_TABLE_SPACE: f32 = 1584.0;
@@ -763,7 +788,7 @@ fn place_floating_table(ctx: &mut Ctx, pb: &mut PageBuilder, tl: &table::TableLa
         obstacles.extend_from_slice(&pb.float_tables);
         // Moved below another, it keeps its distance from the text's edge, half its border in.
         let r = clear_of_float_tables(
-            Rect::new(x, align_in(v_area, f.y, h, f.v_align), w, h),
+            Rect::new(x, align_in(v_area, f.y, h, f.v_align.filter(|_| f.v_rel != Anchor::Paragraph)), w, h),
             f,
             ctx.doc.settings.effective_compat_mode() >= 15,
             h_area.0 - legacy,

@@ -43,6 +43,8 @@ pub fn arabic_like_arial(family: &str, bold: bool, face: &crate::FontFace) -> f3
 
 #[derive(Debug)]
 struct Widths {
+    /// Whether enough letters are known to set text by them; else they only say how wide the font is.
+    full: bool,
     ascii: [u16; 95],
     others: Vec<(u32, u16)>,
 }
@@ -61,7 +63,7 @@ impl Widths {
 impl Office {
     /// How wide `text`, the letters drawn as one, is; nothing where one of them isn't known.
     pub fn width(&self, text: &str) -> Option<f32> {
-        let widths = self.widths?;
+        let widths = self.widths.filter(|w| w.full || matches!(text, " " | "\u{a0}"))?;
         let mut all = None;
         for c in text.chars() {
             if matches!(c, '\u{300}'..='\u{36f}' | '\u{200b}'..='\u{200f}' | '\u{fe00}'..='\u{fe0f}') {
@@ -77,7 +79,7 @@ impl Office {
     }
 
     pub fn has(&self, c: char) -> bool {
-        self.widths.is_some_and(|w| w.of(c).is_some())
+        self.widths.is_some_and(|w| w.full && w.of(c).is_some())
     }
 
     /// How much wider or narrower than its own the letters of `face` are best drawn to stand in for this font.
@@ -163,7 +165,7 @@ fn tables() -> &'static Tables {
                         .filter_map(|o| o.split_once(':').and_then(|(c, w)| Some((c.parse().ok()?, w.parse().ok()?))))
                         .collect();
                     others.sort_unstable();
-                    let widths: &'static Widths = Box::leak(Box::new(Widths { ascii, others }));
+                    let widths: &'static Widths = Box::leak(Box::new(Widths { full: ascii.iter().filter(|w| **w > 0).count() >= 45, ascii, others }));
                     let m = ((number(3) + number(5)) / 1000.0, -number(4) / 1000.0);
                     if let Some(slot) = part.get(1).and_then(|n| t.widths.entry(n).or_default().get_mut(style)) {
                         *slot = Some((widths, m));

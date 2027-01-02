@@ -1194,6 +1194,9 @@ impl<'a> Flow<'a> {
                 self.p.text.get(l.start..l.stop).is_some_and(|t| !t.is_empty() && t.chars().all(|c| c == wordcraft_doc::para::PAGE_BREAK))
             });
         match forced {
+            // A break with only the section's end after it ends nothing where the next section goes on in place: that one
+            // starts here, as in Word.
+            Some(LineEnd::PageBreak) if mark_with_break && self.p.section.is_some() && !pb.next_starts_page && !pb.web => {}
             Some(LineEnd::PageBreak) if mark_with_break => {
                 pb.new_page(block, body_top);
                 pb.after_break_mark = true;
@@ -1450,7 +1453,9 @@ fn place_para_in_flow(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block:
     // A continuous section's top mid-page is not a page top, so the break still applies. A
     // page-anchored frame is not content above the paragraph, so it does not make the break
     // apply either: the frame's wrap area moves the text below or beside it (#8577).
-    let broke_before = f.pl.rp.page_break_before && !pb.at_page_top() && !pb.web;
+    // An empty paragraph that ends its section has no page of its own either.
+    let only_ends = p.section.is_some() && p.text.is_empty() && pb.next_starts_page;
+    let broke_before = f.pl.rp.page_break_before && !pb.at_page_top() && !pb.web && !only_ends;
     if broke_before {
         pb.new_page(block, body_top);
     }
