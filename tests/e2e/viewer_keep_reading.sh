@@ -3,7 +3,8 @@
 # Fails when:
 #   - a PDF left on page 7 is not remembered with its path, its page and its length,
 #   - an empty window does not show the remembered documents, or shows one that is gone,
-#   - a click on the newest cover does not open it on page 7.
+#   - a click on the newest cover does not open it on page 7,
+#   - a document that was opened and closed, and never scrolled, is not remembered.
 # The covers come from thumbnails this script puts in the shared cache. Writes viewer-*.log and the pictures
 # 1-keep-reading.png and 2-opened.png to $OUT (default ./artifacts/viewer-keep-reading).
 set -euo pipefail
@@ -101,3 +102,14 @@ wait_for "it did not open on page 7: $(cat "$STATE")" again
 sleep 1
 run grim "$OUT/2-opened.png"
 echo "PASS a cover opens its document where it was left"
+
+action window.close
+wait_for "the window did not close again" unmapped
+cp "$FILES/Floor plan.pdf" "$FILES/Only looked at.pdf"
+start look "$FILES/Only looked at.pdf"
+wait_for "the new file was not rendered" logged look "shown pdf page 1"
+action window.close
+wait_for "the window of the new file did not close" unmapped
+looked() { jq -e --arg path "$FILES/Only looked at.pdf" '.viewer.documents[] | select(.path == $path) | .pages == 1' "$STATE" > /dev/null; }
+wait_for "a file that was opened is not among the last ones: $(cat "$STATE")" looked
+echo "PASS a document that was only looked at"

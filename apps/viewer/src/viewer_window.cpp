@@ -4086,7 +4086,7 @@ namespace viewer {
     scroll->setOnPinch([this](const InputArea::PinchData& data) { pinch(data); });
     scroll->setAxisFilter([this](const InputArea::PointerData& data) { return wheelZoom(data); });
     m_scroll = scroll.get();
-    m_restoreScroll = m_scrollOffset > 0.0F;
+    m_restoreScroll = m_scrollOffset > 0.0F || !m_savedView; // a file nobody scrolled in is remembered too
     if (std::exchange(m_columnSettles, false) && !m_pinchScale) {
       settleColumn();
     }
