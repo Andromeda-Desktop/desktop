@@ -137,6 +137,7 @@ void StoreWindow::prepare() {
       .takeBack = [this](const std::string& id) { takeBackReview(id); },
       .system = [this] { return systemUpdates(); },
       .openUpdateSettings = [] { openSettings("software-update"); },
+      .openAndroidSettings = [] { openSettings("android"); },
       .inPlace = [this](const std::function<void()>& change) {
         m_window->updateInPlace([&change](Renderer& /*renderer*/) { change(); });
       },

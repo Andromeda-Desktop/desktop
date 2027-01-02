@@ -80,6 +80,7 @@ public:
     std::function<void(const std::string& id)> takeBack; // the review from here
     std::function<SoftwareUpdateService*()> system;      // the updates that are not apps; nullptr without a service
     std::function<void()> openUpdateSettings;
+    std::function<void()> openAndroidSettings;
     std::function<void(const std::function<void()>& change)> inPlace; // changes parts of the page that shows
   };
 
@@ -145,6 +146,7 @@ private:
   [[nodiscard]] std::unique_ptr<Flex> pair(const std::string& name, const std::string& value, Label** shown = nullptr);
   // What others make of an app: a line in its header, a part of its page, and a page with every review.
   [[nodiscard]] std::unique_ptr<Flex> standing(const StoreApp& app, bool wide);
+  void onPhone(Flex& page, const StoreData::OnPhone& found, float width);
   void ratings(Flex& page, const StoreApp& app, float width);
   void reviews(Flex& page, const std::string& id, float width);
   [[nodiscard]] std::unique_ptr<Flex> askOpinions(bool refused, float width);

@@ -186,10 +186,6 @@ namespace android {
                                             : std::string(text.substr(from, text.find_last_not_of(kSpace) - from + 1));
     }
 
-    bool nameChar(char c) {
-      return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.';
-    }
-
   } // namespace
 
   const App* Runner::find(std::string_view package) const {
@@ -354,56 +350,6 @@ namespace android {
     } else if (const auto may = std::ranges::find(app.mayUse, key, &MayUse::key); may != app.mayUse.end()) {
       may->value = value;
     }
-  }
-
-  bool validPackage(std::string_view name) {
-    return name.size() <= 255 && name.contains('.') && !name.starts_with('.') && !name.ends_with('.')
-        && !name.contains("..") && std::ranges::all_of(name, nameChar);
-  }
-
-  bool validApkName(std::string_view name) {
-    return name.size() <= 200 && name.ends_with(".apk") && !name.starts_with('.')
-        && std::ranges::all_of(name, [](char c) { return nameChar(c) || c == '-'; });
-  }
-
-  std::optional<std::vector<PhoneApp>> parsePhoneApps(std::string_view source) {
-    const json root = json::parse(source, nullptr, false);
-    if (!root.is_object() || !root.contains("apps")) {
-      return std::nullopt;
-    }
-    std::vector<PhoneApp> apps;
-    for (const json& object : list(root, "apps")) {
-      if (!object.is_object() || !validPackage(text(object, "package"))) {
-        continue;
-      }
-      PhoneApp app{
-          .package = text(object, "package"),
-          .name = trimmed(text(object, "name")),
-          .version = text(object, "version"),
-          .versionCode = number(object, "version_code"),
-          .bytes = number(object, "bytes"),
-      };
-      if (app.name.empty()) {
-        app.name = app.package;
-      }
-      if (const auto code = object.find("code"); code != object.end() && code->is_object()) {
-        for (const auto& [chip, libraries] : code->items()) {
-          if (libraries.is_array() && !libraries.empty()) {
-            app.chips.push_back(chip);
-          }
-        }
-      }
-      apps.push_back(std::move(app));
-    }
-    std::ranges::sort(apps, [](const PhoneApp& a, const PhoneApp& b) {
-      return std::ranges::lexicographical_compare(a.name, b.name, {}, ::tolower, ::tolower);
-    });
-    return apps;
-  }
-
-  bool runsHere(const PhoneApp& app, bool phoneOnlyPart) {
-    const auto made = [&app](std::string_view chip) { return std::ranges::contains(app.chips, chip); };
-    return app.chips.empty() || made("x86_64") || (phoneOnlyPart && made("arm64-v8a"));
   }
 
   Inspected parseInspected(std::string_view source) {

@@ -2,6 +2,7 @@
 
 #include "core/requested.h"
 #include "core/timer_manager.h"
+#include "dbus/link/phone_apps.h"
 #include "shell/settings/android_info.h"
 
 #include <chrono>
@@ -17,6 +18,7 @@
 #include <vector>
 
 class LinkService;
+class SessionBus;
 
 // Settings › Android apps data: the apps the runner (`droiduin`) has here with their choices, and those of the phone
 // Link is connected to. The runner's commands run on the blocking pool; results arrive on the main loop.
@@ -25,8 +27,9 @@ public:
   enum class State : std::uint8_t { Loading, Ready, Failed };
 
   // `visible` tells the refresh timer whether a page still shows it. `link` may give null.
-  AndroidModel(std::function<void()> changed, std::function<bool()> visible, std::function<LinkService*()> link);
-  ~AndroidModel();
+  AndroidModel(
+      std::function<void()> changed, std::function<bool()> visible, std::function<LinkService*()> link, SessionBus* bus
+  );
 
   // Whether the runner is on this computer: without it the page does not exist.
   [[nodiscard]] static bool available();
@@ -87,40 +90,21 @@ public:
   [[nodiscard]] const std::optional<std::vector<android::Problem>>& problems() const noexcept { return m_problems; }
   void findProblems(bool fix);
 
-  // The connected phone and its apps.
-  enum class Access : std::uint8_t {
-    Loading,
-    Off,    // the phone keeps its apps to itself
-    Asked,  // the question stands on the phone
-    Denied, // its user said no
-    TooOld, // its Link does not know apps yet
-    Failed,
-    Ready,
-  };
-  struct Phone {
-    std::string id;
-    std::string name;
-    Access access = Access::Loading;
-    std::vector<android::PhoneApp> apps;
-  };
-  [[nodiscard]] const std::optional<Phone>& phone() const noexcept { return m_phone; }
+  // The phone Link is connected to, its apps, and bringing one here; error(package) says why one did not come.
+  using Access = PhoneApps::Access;
+  using Phone = PhoneApps::Phone;
+  using Bringing = PhoneApps::Bringing;
+  [[nodiscard]] const std::optional<Phone>& phone() const noexcept { return m_phoneApps.phone(); }
   // Link's state changed: a phone came, went, or let us see more.
   void onPhonesChanged();
-  void askPhone();
-  // Copies an app from the phone and installs it.
-  struct Bringing {
-    std::uint64_t bytes = 0;
-    std::uint64_t total = 0;
-    bool installing = false;
-  };
+  void askPhone() { m_phoneApps.ask(); }
   void bring(const std::string& package);
-  void stopBringing(const std::string& package);
-  [[nodiscard]] const Bringing* bringing(const std::string& package) const;
+  void stopBringing(const std::string& package) { m_phoneApps.stop(package); }
+  [[nodiscard]] const Bringing* bringing(const std::string& package) const { return m_phoneApps.bringing(package); }
   // Shows the phone in a window here.
   void showPhone();
 
 private:
-  struct Copy;
   // {exit code 0, what it printed or why not}
   struct Answer {
     bool ok = false;
@@ -142,10 +126,6 @@ private:
   void refresh();
   void readUse();
   void readAccounts();
-  void readPhone();
-  void readIndex(std::uint64_t offset, std::string text);
-  void copyNext(const std::shared_ptr<Copy>& copy);
-  void endCopy(const std::shared_ptr<Copy>& copy, std::string error);
 
   std::function<void()> m_changed;
   std::function<bool()> m_visible;
@@ -182,9 +162,7 @@ private:
   std::deque<Action> m_actions; // the first one runs
   std::map<std::string, float> m_partProgress;
   std::optional<std::vector<android::Problem>> m_problems;
-  std::optional<Phone> m_phone;
-  std::uint64_t m_phoneAsk = 0; // a reply to an earlier look at a phone is dropped
-  std::map<std::string, std::shared_ptr<Copy>> m_copies;
+  PhoneApps m_phoneApps;
   // Last member: expires first.
   std::shared_ptr<void> m_alive = std::make_shared<char>();
 };

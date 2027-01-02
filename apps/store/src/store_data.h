@@ -1,6 +1,8 @@
 #pragma once
 
 #include "dbus/andromeda/store_service.h"
+#include "dbus/link/link_lock_client.h"
+#include "dbus/link/phone_apps.h"
 
 #include <chrono>
 #include <cstddef>
@@ -8,6 +10,7 @@
 #include <deque>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -71,6 +74,24 @@ public:
     return it != m_lists.end() ? &it->second : nullptr;
   }
   [[nodiscard]] const List& search(const std::string& query);
+  // An app of the connected phone that `query` names, where nothing that was found has its name; nullopt also while the
+  // phone is asked. Only for a search that has its answer: the first call starts to follow the phone.
+  struct OnPhone {
+    std::string phone;
+    android::PhoneApp app;
+  };
+  [[nodiscard]] std::optional<OnPhone> onPhone(const std::string& query, const List& found);
+  struct Bringing {
+    enum class Step : std::uint8_t { No, Copying, Installing, Here } step = Step::No;
+    std::uint64_t percent = 0;
+    PhoneApps::Failure failure = PhoneApps::Failure::None; // of the last try
+    bool runs = true; // what is made only for phones needs a part that is not here
+  };
+  [[nodiscard]] Bringing bringing(const android::PhoneApp& app) const;
+  void bring(const std::string& package);
+  void stopBringing(const std::string& package);
+  // Looks again whether apps made only for phones run here now: then `changed` runs, else `still`.
+  void askPhoneOnly(std::function<void()> still) { askRunner(std::move(still)); }
   // Apps that go with `id`, or with everything installed for "".
   [[nodiscard]] const List& similar(const std::string& id);
 
@@ -216,8 +237,19 @@ private:
   void setUpdates(StoreUpdates found);
   [[nodiscard]] std::set<std::uint32_t> endedJobs() const;
 
+  void followPhone();
+  void askRunner(std::function<void()> same);
+  void phoneMoved();
+
+  SessionBus& m_bus;
   StoreBusService m_store;
   Callbacks m_callbacks;
+  std::unique_ptr<LinkLockClient> m_link;
+  std::unique_ptr<PhoneApps> m_phoneApps;
+  std::optional<std::pair<std::string, PhoneApps::Access>> m_phoneSeen;
+  enum class Runner : std::uint8_t { None, Plain, PhoneOnly } m_runner = Runner::None;
+  std::map<std::string, PhoneApps::Failure> m_notBrought;
+  std::set<std::string> m_brought; // and not in the list of installed ones yet
   Stock m_stock = Stock::Unknown;
   std::string m_stockReason;
   std::set<std::string> m_read;
@@ -277,4 +309,6 @@ private:
   void forgetWaiting();
   std::deque<std::string> m_waiting;
   std::size_t m_fetching = 0;
+  // Last member: expires first.
+  std::shared_ptr<void> m_alive = std::make_shared<char>();
 };

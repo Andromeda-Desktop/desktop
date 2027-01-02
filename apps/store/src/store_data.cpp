@@ -1,5 +1,7 @@
 #include "store_data.h"
 
+#include "core/blocking_pool.h"
+#include "core/process/process.h"
 #include "dbus/session_bus.h"
 #include "desktop_file.h"
 #include "protocols/app_energy_log.h"
@@ -21,7 +23,7 @@ namespace {
   constexpr std::uint32_t kSimilar = 24;
 } // namespace
 
-StoreData::StoreData(SessionBus& bus, Callbacks callbacks) : m_store(bus), m_callbacks(std::move(callbacks)) {
+StoreData::StoreData(SessionBus& bus, Callbacks callbacks) : m_bus(bus), m_store(bus), m_callbacks(std::move(callbacks)) {
   m_store.setJobsCallback([this] { jobsMoved(); });
   m_store.setInstalledCallback([this] {
     askInstalled();
@@ -94,6 +96,7 @@ void StoreData::askInstalled() {
       return;
     }
     m_installed = std::move(*apps);
+    m_brought.clear();
     // An app that came here another way since then: the refusal is over, also once the app is removed again.
     std::erase_if(m_refusedInstalls, [this](const auto& refusal) { return installed(refusal.first) != nullptr; });
     m_listed = std::move(ended);
@@ -759,6 +762,91 @@ const StoreData::List& StoreData::listed(const std::vector<std::string>& ids) {
   }
   return it->second;
 }
+
+void StoreData::followPhone() {
+  if (m_phoneApps != nullptr) {
+    return;
+  }
+  m_phoneApps = std::make_unique<PhoneApps>(&m_bus, "android-store", [this] { phoneMoved(); });
+  m_link = std::make_unique<LinkLockClient>(m_bus);
+  m_link->setChangeCallback([this] { m_phoneApps->setDevices(m_link->devices()); });
+  askRunner({});
+}
+
+void StoreData::askRunner(std::function<void()> done) {
+  BlockingPool::instance().run<Runner>(
+      m_alive,
+      [] {
+        const auto parts = process::runSync({"droiduin", "component", "list"});
+        return !parts ? Runner::None : parts.out.contains("arm64-bridge") ? Runner::PhoneOnly : Runner::Plain;
+      },
+      [this, done = std::move(done)](Runner runner) {
+        if (std::exchange(m_runner, runner) != runner) {
+          m_callbacks.changed();
+        } else if (done) {
+          done();
+        }
+      }
+  );
+}
+
+void StoreData::phoneMoved() {
+  const auto& phone = m_phoneApps->phone();
+  const auto seen = phone ? std::optional(std::pair(phone->id, phone->access)) : std::nullopt;
+  if (std::exchange(m_phoneSeen, seen) != seen) {
+    m_callbacks.changed();
+  } else {
+    m_callbacks.jobs();
+  }
+}
+
+std::optional<StoreData::OnPhone> StoreData::onPhone(const std::string& query, const List& found) {
+  followPhone();
+  const auto& phone = m_phoneApps->phone();
+  if (m_runner == Runner::None || !phone || phone->access != PhoneApps::Access::Ready) {
+    return std::nullopt;
+  }
+  const android::PhoneApp* app = android::named(phone->apps, query);
+  if (app == nullptr) {
+    return std::nullopt;
+  }
+  const std::string name = android::plainName(app->name);
+  const auto same = [&](const StoreApp& other) {
+    return other.id == "apk/" + app->package || android::plainName(other.name) == name;
+  };
+  return std::ranges::any_of(found.apps, same) ? std::nullopt : std::optional(OnPhone{.phone = phone->name, .app = *app});
+}
+
+StoreData::Bringing StoreData::bringing(const android::PhoneApp& app) const {
+  using Step = Bringing::Step;
+  if (installed("apk/" + app.package) != nullptr) {
+    return {.step = Step::Here};
+  }
+  if (const auto* now = m_phoneApps->bringing(app.package)) {
+    return {.step = now->installing ? Step::Installing : Step::Copying,
+            .percent = now->total == 0 ? 0 : now->bytes * 100 / now->total};
+  }
+  if (m_brought.contains(app.package)) {
+    return {.step = Step::Installing};
+  }
+  const auto failed = m_notBrought.find(app.package);
+  return {.failure = failed != m_notBrought.end() ? failed->second : PhoneApps::Failure::None,
+          .runs = android::runsHere(app, m_runner == Runner::PhoneOnly)};
+}
+
+void StoreData::bring(const std::string& package) {
+  m_notBrought.erase(package);
+  m_phoneApps->bring(package, [this, package](PhoneApps::Failure failure) {
+    if (failure != PhoneApps::Failure::None) {
+      m_notBrought[package] = failure;
+      return;
+    }
+    m_brought.insert(package);
+    askInstalled();
+  });
+}
+
+void StoreData::stopBringing(const std::string& package) { m_phoneApps->stop(package); }
 
 void StoreData::find(const std::string& id, std::function<void(const std::string& id)> done) {
   constexpr std::string_view kSuffix = ".desktop";

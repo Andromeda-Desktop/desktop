@@ -100,6 +100,10 @@ namespace {
     TEST_CHECK(android::runsHere((*apps)[1], false));
     TEST_CHECK(android::runsHere((*apps)[2], false)); // no code of its own
     TEST_CHECK(!android::parsePhoneApps("").has_value());
+    TEST_CHECK(android::named(*apps, "ALPHA") == &(*apps)[0] && android::named(*apps, " be ta") == &(*apps)[1]);
+    TEST_CHECK(android::named(*apps, "gam") == &(*apps)[2]);
+    TEST_CHECK(android::named(*apps, "al") == nullptr && android::named(*apps, "pha") == nullptr);
+    TEST_CHECK(android::named(*apps, "alpha beta") == nullptr && android::named(*apps, "") == nullptr);
   }
 
   void namesStayInTheirFolder() {

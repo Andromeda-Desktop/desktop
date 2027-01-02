@@ -29,6 +29,8 @@ namespace {
   // An app's page puts the facts beside the pictures from this width.
   constexpr float kTwoColumns = 760.0F;
   constexpr float kPageMost = 1280.0F;
+  constexpr float kPhoneBadge = 36.0F;
+  constexpr float kBring = 116.0F;
   constexpr float kTextMost = 720.0F;
   constexpr float kShotRatio = 10.0F / 16.0F;
   constexpr std::size_t kShelf = 8;
@@ -365,13 +367,82 @@ std::unique_ptr<Node> StorePages::list(StoreVisit& visit, float width, float pad
   return view;
 }
 
+void StorePages::onPhone(Flex& page, const StoreData::OnPhone& found, float width) {
+  const float s = m_parts.scale();
+  auto box = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * s});
+  box->setMinWidth(width);
+  box->addChild(m_parts.heading(i18n::tr("store.search.looking", "name", found.app.name)));
+  auto plate = m_parts.plate();
+  plate->setPadding(Tokens::spaceP4 * s, Tokens::spaceP16 * s);
+  auto row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * s, .minHeight = Tokens::spaceP64 * s});
+  row->addChild(StoreParts::picture(m_parts.renderer(), {}, kPhoneBadge * s, "device-mobile"));
+  auto words = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP2 * s, .flexGrow = 1.0F});
+  words->addChild(m_parts.text(tr("search.on-phone"), Tokens::typeBody.size, ColorRole::Label1));
+  Label* about = static_cast<Label*>(words->addChild(m_parts.text({}, Tokens::typeFootnote.size, ColorRole::Label2, 2)));
+  row->addChild(std::move(words));
+  auto made = ui::button({.fontSize = Tokens::typeBody.size * s, .controlHeight = Tokens::sizeControlM * s,
+                          .variant = ButtonVariant::Primary, .minWidth = kBring * s,
+                          .radius = Tokens::sizeControlM * s / 2.0F});
+  made->setTabStop(true);
+  Button* button = made.get();
+  button->setOnClick([this, app = found.app] {
+    StoreData& data = m_parts.data();
+    const StoreData::Bringing now = data.bringing(app);
+    switch (now.step) {
+    case StoreData::Bringing::Step::No:
+      if (!now.runs) {
+        data.askPhoneOnly(m_actions.openAndroidSettings);
+        return;
+      }
+      data.bring(app.package);
+      return;
+    case StoreData::Bringing::Step::Copying:
+      data.stopBringing(app.package);
+      return;
+    case StoreData::Bringing::Step::Installing:
+      return;
+    case StoreData::Bringing::Step::Here:
+      m_parts.actions().launch("apk/" + app.package);
+    }
+  });
+  row->addChild(std::move(made));
+  plate->addChild(std::move(row));
+  box->addChild(std::move(plate));
+  page.addChild(std::move(box));
+  m_parts.watch([this, about, button, found] {
+    using Step = StoreData::Bringing::Step;
+    const StoreData::Bringing now = m_parts.data().bringing(found.app);
+    const bool idle = now.step == Step::No;
+    using Failure = PhoneApps::Failure;
+    about->setText(now.step == Step::Here         ? tr("search.phone-here")
+                   : now.step == Step::Installing ? tr("search.phone-installing")
+                   : now.step == Step::Copying    ? i18n::tr("store.search.phone-copying", "percent", std::to_string(now.percent))
+                   : !now.runs                    ? tr("search.phone-stays")
+                   : now.failure == Failure::Copy ? tr("search.phone-copy-failed")
+                   : now.failure == Failure::Room ? tr("search.phone-no-room")
+                   : now.failure != Failure::None ? tr("search.phone-not-installed")
+                                                  : i18n::tr("store.search.phone-has", "phone", found.phone));
+    button->setText(now.step == Step::Here ? i18n::tr("store.open") : !idle ? tr("cancel") : now.runs ? tr("search.bring") : tr("search.phone-settings"));
+    button->setVariant(idle || now.step == Step::Here ? ButtonVariant::Primary : ButtonVariant::Default);
+    button->setControlHeight(Tokens::sizeControlM * m_parts.scale()); // a variant brings its own
+    button->setEnabled(now.step != Step::Installing);
+  });
+}
+
 void StorePages::search(Flex& page, StoreVisit& visit, float width) {
   const float s = m_parts.scale();
   const StoreData::List& found = m_parts.data().search(visit.route.about);
   if (found.loading) {
     return;
   }
+  const auto there = m_parts.data().onPhone(visit.route.about, found);
+  if (there) {
+    onPhone(page, *there, width);
+  }
   if (found.apps.empty()) {
+    if (there) {
+      return;
+    }
     auto none = ui::emptyState({.glyph = "search", .title = tr("search.nothing"), .body = tr("search.nothing-hint"), .scale = s});
     none->setMinWidth(width);
     none->setMinHeight(360.0F * s);

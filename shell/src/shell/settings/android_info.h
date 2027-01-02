@@ -1,5 +1,7 @@
 #pragma once
 
+#include "dbus/link/phone_apps.h"
+
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -142,26 +144,6 @@ namespace android {
 
   // Puts the choice `settings set` takes as `key` `value`, of one app or (empty package) of every app, into `runner`.
   void choose(Runner& runner, std::string_view package, std::string_view key, std::string_view value);
-
-  struct PhoneApp {
-    std::string package;
-    std::string name;
-    std::string version;
-    std::uint64_t versionCode = 0;
-    std::uint64_t bytes = 0;
-    std::vector<std::string> chips; // its native code is made for these; empty: it has none
-
-    bool operator==(const PhoneApp&) const = default;
-  };
-
-  // By name. An app with a package name no Android app can have is left out: the name becomes a path here.
-  [[nodiscard]] std::optional<std::vector<PhoneApp>> parsePhoneApps(std::string_view json);
-  [[nodiscard]] bool validPackage(std::string_view name);
-  // A file of an app as Android names them ("base.apk"): safe to write under a folder of ours.
-  [[nodiscard]] bool validApkName(std::string_view name);
-  // Whether the phone's copy runs here: without native code, or with some for this computer's processor. A copy made
-  // only for a phone's needs the part "phone-only".
-  [[nodiscard]] bool runsHere(const PhoneApp& app, bool phoneOnlyPart);
 
   // What `droiduin inspect` says of an app file.
   struct Inspected {

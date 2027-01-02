@@ -41,7 +41,19 @@
     "found-plural": "{count} apps",
     "all": "All",
     "linux": "Linux",
-    "android": "Android"
+    "android": "Android",
+    "looking": "Looking for {name}?",
+    "on-phone": "On your phone",
+    "phone-has": "{phone} has it. It comes over with Link, without a store.",
+    "phone-stays": "It is made only for phones and can't run here yet. Turn on \"Apps made only for phones\" in Settings.",
+    "phone-copying": "Copying, {percent}%",
+    "phone-installing": "Installing",
+    "phone-here": "It is on this computer now.",
+    "phone-copy-failed": "The copy stopped. Keep the phone connected and try again.",
+    "phone-no-room": "There is not enough room on this computer.",
+    "phone-not-installed": "It could not be installed here.",
+    "phone-settings": "Open Settings",
+    "bring": "Bring it here"
   },
   "android-tag": "Android",
   "home": {

@@ -53,7 +53,8 @@ AndroidModel& SettingsWindow::androidModel() {
             requestContentRebuild();
           }
         },
-        [this] { return androidShown(); }, [this] { return m_linkProvider ? m_linkProvider() : nullptr; }
+        [this] { return androidShown(); }, [this] { return m_linkProvider ? m_linkProvider() : nullptr; },
+        m_sessionBus
     );
   }
   return *m_android;
