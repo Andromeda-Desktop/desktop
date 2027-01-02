@@ -164,8 +164,13 @@ namespace editor {
               const auto current = text.lineAt(selection.caret);
               std::optional<float> origin;
               std::size_t used = 0;
-              for (auto line = first; line < text.lines() && line <= first + 160; ++line) {
-                const auto offset = text.lineStart(line);
+              const auto page = text.read(field.firstByte(), field.value().size());
+              const auto nextLine = [&](std::size_t at) {
+                const auto end = page.find('\n', std::max(at, field.firstByte()) - field.firstByte());
+                return end == std::string::npos ? pageEnd + 1 : field.firstByte() + end + 1;
+              };
+              auto offset = text.lineStart(first);
+              for (auto line = first; line < text.lines() && line <= first + 160; ++line, offset = nextLine(offset)) {
                 if (offset > pageEnd) break;
                 const auto stop = field.visibleAt(offset);
                 if (!stop) continue;

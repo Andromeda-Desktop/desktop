@@ -14,6 +14,7 @@ namespace desk::text {
   namespace {
     constexpr std::size_t kPageBytes = 8192;
     constexpr std::size_t kPageLines = 120;
+    constexpr std::size_t kStepLines = 16;
     // Text kept laid out past the viewport while it scrolls: more than one frame of the fastest swipe.
     constexpr float kMinRoom = 200.0F; // px
   }
@@ -153,8 +154,17 @@ namespace desk::text {
     const auto lines = std::max(kPageLines, 4 * (lastLine - firstLine + 1));
     const auto linesAbove = down ? lines / 4 : lines / 2, bytesAbove = down ? bytes / 4 : bytes / 2;
     const auto linesBelow = down ? lines / 2 : lines / 4, bytesBelow = down ? bytes / 2 : bytes / 4;
+    // Past the page so far only a few lines more, unless the viewport needs them: a page of new lines is more than one
+    // frame of work.
+    const auto spare = (lastLine - firstLine) / 2 + kStepLines;
+    const auto less = [](std::size_t line, std::size_t by) { return line > by ? line - by : 0; };
+    const auto startLine = std::max(
+        less(firstLine, linesAbove), std::min(less(text.lineAt(m_start), kStepLines), less(firstLine, spare))
+    );
+    const auto endLine =
+        std::min(lastLine + linesBelow, std::max(text.lineAt(pageEnd()) + kStepLines, lastLine + spare));
 
-    auto start = text.lineStart(firstLine > linesAbove ? firstLine - linesAbove : 0);
+    auto start = text.lineStart(startLine);
     if (first - start > bytesAbove) {
       start = first - bytesAbove;
       // At a line's start, or inside a line longer than a page at the start of one of its rows: the rows stay as they are.
@@ -163,7 +173,7 @@ namespace desk::text {
       else if (start > m_start && start < pageEnd() && visibleRows()) start = m_start + lineStartForByte(start - m_start);
       while (!text.boundary(start)) ++start;
     }
-    auto end = std::min(text.lineStart(lastLine + linesBelow), last + bytesBelow);
+    auto end = std::min(text.lineStart(endLine), last + bytesBelow);
     while (!text.boundary(end)) --end;
     if (start != m_start || end != pageEnd()) loadPage(start, end, selection());
   }
